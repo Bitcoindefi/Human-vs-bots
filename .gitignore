@@ -11,3 +11,5 @@ godot/**/*.import
 /dist/
 
 # godot/export_presets.cfg is intentionally tracked.
+
+.vercel

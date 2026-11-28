@@ -112,9 +112,41 @@ body {
 #arena {
   width: 100%;
   height: auto;
+  /* Que el mapa entre entero en la ventana, sin scroll vertical. */
+  max-height: calc(100vh - 112px);
+  max-width: 100%;
   aspect-ratio: 1280 / 768;
   display: block;
   object-fit: contain;
+}
+
+/* El drawer cerrado queda corrido a la derecha: que no genere scroll lateral. */
+html, body { overflow-x: clip; }
+.layout { overflow-x: clip; }
+
+/*
+ * Pantallas anchas: mapa y panel lado a lado, con el panel siempre visible.
+ * Antes el drawer arrancaba cerrado, corrido fuera de la pantalla, y tapaba
+ * el mapa al abrirse. En pantallas angostas sigue siendo un drawer.
+ */
+@media (min-width: 1101px) {
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 338px;
+    gap: 12px;
+    align-items: start;
+  }
+  .panel-drawer {
+    position: sticky;
+    top: 12px;
+    transform: none;
+    pointer-events: auto;
+    max-width: none;
+    max-height: calc(100vh - 102px);
+    overflow-y: auto;
+  }
+  .drawer-toggle { display: none; }
+  .arena-wrap { min-height: 0; }
 }
 .overlay {
   position: absolute;
