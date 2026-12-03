@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────
-   game.js – CIV Lite Engine
+   game.js – Legacy prototype engine
    Layered rendering with procedural sprites
    Inspired by Freeciv-web layers, C7 terrain system,
    and Unciv tile groups.
@@ -1043,7 +1043,10 @@ function applyGameSetup(options = readSetupOptions()) {
   S.diplomacy = buildDiplomacy(civs);
   S.map = civState.map;
   S.units = civState.units;
-  S.cities = civState.cities.map(city => createCity(city));
+  S.cities = civState.cities.map(city => ({
+    ...createCity(city),
+    productionQueue: createProductionQueue(PRODUCTION_OPTIONS),
+  }));
   S.resources = civState.resources;
   S.empireResources = { player: null, bot: null };
   S.tradeRoutes = [];
@@ -2294,6 +2297,16 @@ function handleClick(tx, ty) {
 
 // Keyboard shortcuts
 document.addEventListener('keydown', e => {
+  const target = e.target instanceof Element ? e.target : null;
+  // Text-entry controls keep every key for themselves.
+  if (target?.closest('input,select,textarea')) return;
+  if (target?.closest('button')) {
+    // Outside a match (menu, game over), focused buttons keep their native activation.
+    if (S.ux.screen !== 'playing') return;
+    // In a match, Enter/Space must not re-click a still-focused button (Start Game
+    // would restart the match, End Turn would skip a turn); the shortcuts below run instead.
+    if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+  }
   keysDown.add(e.key.toLowerCase());
 
   if (S.ux.screen === 'menu') {

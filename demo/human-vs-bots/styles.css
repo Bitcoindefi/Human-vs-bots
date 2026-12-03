@@ -273,6 +273,8 @@ html, body { overflow-x: clip; }
 }
 .flow strong { font-size: .83rem; }
 .flow small { color: var(--ok); font-size: .7rem; }
+.credits { margin: 8px 0 0; font-size: .75rem; color: var(--muted); }
+.credits a { color: inherit; text-decoration: underline; }
 
 .field-label {
   display: block;

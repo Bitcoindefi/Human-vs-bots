@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────
-   CIV Lite – Polished dark-theme UI
+   Legacy prototype – Polished dark-theme UI
    Inspired by classic 4X game interfaces
    ───────────────────────────────────────────────────── */
 
@@ -47,6 +47,12 @@ header h1 {
   letter-spacing: 1px;
   color: var(--accent);
   text-shadow: 0 0 12px rgba(88,166,255,0.3);
+}
+
+.legacy-link {
+  color: var(--accent);
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 #turnLabel {
