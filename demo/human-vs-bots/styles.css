@@ -389,6 +389,70 @@ button:disabled {
   border-color: #5f91d4;
 }
 
+#btnFound {
+  background: linear-gradient(180deg, #2f8a6a, #246f55 56%, #1b5641);
+  border-color: #6cc3a0;
+}
+
+.wallet-hint {
+  margin: -2px 0 8px;
+  font-size: .72rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.city-info {
+  border: 1px solid #716144;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 8px;
+  font-size: .78rem;
+  color: var(--muted);
+  background: linear-gradient(180deg, rgba(36, 30, 19, .92), rgba(27, 22, 15, .92));
+}
+.city-info:empty { display: none; }
+.city-info > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(139, 117, 79, .42);
+}
+.city-info > div:last-child { border-bottom: 0; }
+.city-info strong {
+  color: #f7edda;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.queue-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid #706241;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(19, 32, 56, .95), rgba(13, 22, 40, .95));
+  font-size: .78rem;
+}
+.queue-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(95, 123, 156, .34);
+  color: #dbe4f0;
+}
+.queue-list li:last-child { border-bottom: 0; }
+.queue-list .queue-empty { color: var(--muted); font-style: italic; }
+.queue-remove {
+  width: auto;
+  margin: 0;
+  padding: 4px 10px;
+  min-height: 30px;
+  font-size: .72rem;
+}
+
 #btnConquer {
   background: linear-gradient(180deg, #8d6b31, #715325 56%, #5a411d);
   border-color: #b7914e;

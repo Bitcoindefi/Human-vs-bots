@@ -54,8 +54,8 @@
                         </select>
                         <label class="field-label" for="aiProviderSelect">AI Decision Provider</label>
                         <select id="aiProviderSelect">
-                            <option value="heuristic" selected>Heuristic fallback</option>
-                            <option value="proxy">Cloud proxy</option>
+                            <option value="heuristic" selected>Heuristic (default, no API cost)</option>
+                            <option value="proxy">Cloud proxy (bring your own endpoint)</option>
                             <option value="local-openai">Local OpenAI-compatible</option>
                             <option value="mcp">MCP tool</option>
                         </select>
@@ -79,7 +79,9 @@
                     <div class="group-body">
                         <button id="btnConnect" class="action-wallet">Connect Wallet</button>
                         <button id="btnStart" class="action-start">Start Game</button>
+                        <p class="wallet-hint" id="walletHint">No wallet: Start plays a practice match (walletless, not reward-eligible).</p>
                         <button id="btnEndTurn" class="action-end">End Turn</button>
+                        <button id="btnFound" class="found-btn" type="button">Found City (selected settler)</button>
 
                         <label class="field-label">Map Zoom</label>
                         <div class="zoom-row">
@@ -88,17 +90,6 @@
                             <button id="btnZoomIn" type="button" class="zoom-btn">+</button>
                         </div>
 
-                        <label class="field-label" for="buildingSelect">Human Building</label>
-                        <select id="buildingSelect">
-                            <option value="barracks">Barracks (Warrior)</option>
-                            <option value="factory">Factory (Car)</option>
-                        </select>
-                        <label class="field-label" for="produceSelect">Produce Unit</label>
-                        <select id="produceSelect">
-                            <option value="warrior">Warrior</option>
-                            <option value="car">Car</option>
-                        </select>
-                        <button id="btnProduce" class="action-produce">Produce Unit</button>
                         <button id="btnConquer" class="action-conquer">Conquer Tile (uses selected unit action)</button>
                         <button id="btnProof">Generate ZK Proof</button>
                         <button id="btnExportProofs">Export Proofs JSON</button>
@@ -109,6 +100,22 @@
                             <span>Testnet Hub Contract</span>
                             <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>
                         </div>
+                    </div>
+                </details>
+
+                <details class="menu-group" open>
+                    <summary>Cities</summary>
+                    <div class="group-body">
+                        <label class="field-label" for="citySelect">City</label>
+                        <select id="citySelect">
+                            <option value="">No cities</option>
+                        </select>
+                        <div class="city-info" id="cityInfo"></div>
+                        <span class="field-label">Production Queue</span>
+                        <ul class="queue-list" id="queueList"></ul>
+                        <label class="field-label" for="produceSelect">Build</label>
+                        <select id="produceSelect"></select>
+                        <button id="btnProduce" class="action-produce">Add to Queue</button>
                     </div>
                 </details>
 
@@ -125,8 +132,12 @@
                             <div><span>Bots</span><strong id="botsCount">0</strong></div>
                             <div><span>Turn</span><strong id="turnCount">0</strong></div>
                             <div><span>Phase</span><strong id="phaseState">player</strong></div>
+                            <div><span>Human Cities</span><strong id="humanCities">0</strong></div>
+                            <div><span>Bot Cities</span><strong id="botCities">0</strong></div>
                             <div><span>Human Territory</span><strong id="humanTerritory">0</strong></div>
                             <div><span>Bot Territory</span><strong id="botTerritory">0</strong></div>
+                            <div><span>Human Dominion (60%, 3 turns)</span><strong id="humanDominion">0%</strong></div>
+                            <div><span>Bot Dominion (60%, 3 turns)</span><strong id="botDominion">0%</strong></div>
                             <div><span>Proofs</span><strong id="proofCount">0</strong></div>
                             <div><span>Match</span><strong id="matchState">Idle</strong></div>
                         </div>

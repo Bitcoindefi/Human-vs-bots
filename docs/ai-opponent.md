@@ -12,26 +12,41 @@ Each provider receives a compact public state:
 - visible map cells with terrain and owner
 - an explicit `legalActions` array
 
+When the game has cities, the state also carries `cities`: `[{ id, owner, name, q, r, pop }]`. Older states without cities serialize exactly as before.
+
 The provider must return JSON only. The game validates the returned action against `legalActions`; invalid JSON, unavailable providers, timeouts, or illegal actions fall back to the built-in heuristic bot.
+
+Replies wrapped in a markdown code fence (three backticks, optionally tagged `json`) are accepted: the fence is stripped before parsing, the same way the proxy's `parseJson` does it.
 
 Example response:
 
 ```json
-{ "type": "attack", "unitId": 3, "targetId": 7 }
+{ "type": "attack", "unitId": 3, "targetId": 7, "reason": "Finish the wounded warrior" }
 ```
 
 Supported action types:
 
-- `move`: `{ "type": "move", "unitId": 3, "q": 5, "r": 4 }`
+- `move`: `{ "type": "move", "unitId": 3, "q": 5, "r": 4 }`. Moving a military unit into an empty enemy city captures it (the city loses 1 pop and is razed at 0 pop).
 - `conquer`: `{ "type": "conquer", "unitId": 3, "q": 5, "r": 4 }`
 - `attack`: `{ "type": "attack", "unitId": 3, "targetId": 7 }`
+- `found_city`: `{ "type": "found_city", "unitId": 3 }`. Only a settler gets it, on its own tile, when the tile is land, no city stands within 2 hexes, and the tile is not enemy-owned. The same rule lives in `empire.canFoundCity`, and a shared test keeps the two in step.
 - `wait`: `{ "type": "wait", "unitId": 3 }`
+
+Settlers never get `attack` or `conquer` entries and cannot move into an enemy city.
+
+### Optional reason
+
+A reply may carry a `reason` string next to the action fields (or next to `action` in the `{ "action": {...}, "reason": "..." }` shape). It is trimmed to 120 characters and returned as `decision.rationale`; it never becomes part of `decision.action`, so legality checks only ever see the action fields.
+
+### Timeout
+
+`createAIOpponentController({ provider, fallbackDecider, timeoutMs })` races every `provider.decideTurn` call against `timeoutMs` (default 8000 ms). When the provider does not answer in time, the controller returns the heuristic fallback with `source: 'fallback'` and `reason: 'timeout'`, and the game logs that the provider timed out. A slow answer that arrives later is ignored.
 
 ## Provider Modes
 
 ### Heuristic
 
-Default mode. No network calls or credentials are used.
+Default mode, and the default on the public site. No network calls, credentials or API cost. Real LLMs are bring-your-own: the cloud proxy, a local OpenAI-compatible endpoint, or an MCP tool.
 
 ### Cloud Proxy
 
@@ -102,3 +117,5 @@ Proof snapshots and `start_game` payloads include:
 ```
 
 `LLM vs LLM` and any match where AI controls the human side are marked `rewardEligible: false` so automated games cannot be treated as farmable reward activity.
+
+Matches started without a connected wallet ("Start Game (no wallet)") are practice matches. Their metadata adds `"walletless": true` and forces `"rewardEligible": false`, and every proof snapshot carries a top-level `walletless` flag. No `start_game`, `submit_zk_proof` or `end_game` call is sent for them. When `walletless` is not set, the metadata is unchanged from before.

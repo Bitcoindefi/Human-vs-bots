@@ -5,6 +5,28 @@ import {
   createProxyProvider,
   getAntiFarmMetadata,
 } from './ai-opponent.js';
+import {
+  advanceCity,
+  bordersShare,
+  canQueueItem,
+  captureCity,
+  chooseAutoBuild,
+  cityEconomy,
+  claimCityTerritory,
+  createHexCity,
+  DOMINION_HOLD_TURNS,
+  DOMINION_SHARE,
+  dominionWinner,
+  foundCityBlocker,
+  isSideEliminated,
+  nextCityName,
+  productionOptionsFor,
+  queueItem,
+  releaseCityTerritory,
+  removeQueueItem,
+  transferCityTerritory,
+  updateDominionStreaks,
+} from './empire.js';
 
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
@@ -24,12 +46,24 @@ const UNIT_DEFS = {
   warrior: { hp: 95, atk: 16, sprite: 'Warrior.png', label: 'W' },
   car: { hp: 130, atk: 23, sprite: 'Tank.png', label: 'C' },
   robot: { hp: 120, atk: 20, sprite: 'Infantry.png', label: 'R' },
+  settler: { hp: 40, atk: 0, sprite: 'Settler.png', label: 'S', canAttack: false },
 };
 
-const STRUCTURE_PRODUCTION = {
-  barracks: ['warrior'],
-  factory: ['car'],
-  'tech-core': ['robot'],
+// Difficulty scales the bot side's city production.
+const DIFFICULTY_PROD = { easy: 0.85, normal: 1, hard: 1.15 };
+
+const QUEUE_REASON_TEXT = {
+  'settler-needs-pop-2': 'A settler needs the city at pop 2 or more (it costs 1 pop).',
+  'already-built': 'That building already stands in this city.',
+  'already-queued': 'That building is already in the queue.',
+  'unknown-item': 'Unknown production item.',
+};
+
+const FOUND_REASON_TEXT = {
+  water: 'Cannot found a city on water.',
+  'too-close-to-city': 'Too close: a city needs 3 hexes of distance from every other city.',
+  'enemy-territory': 'Cannot found inside enemy territory.',
+  'off-map': 'That tile is off the map.',
 };
 
 const LLM_MODELS = {
@@ -61,6 +95,15 @@ const ui = {
   selectedDifficulty: document.getElementById('selectedDifficulty'),
   humanTerritory: document.getElementById('humanTerritory'),
   botTerritory: document.getElementById('botTerritory'),
+  humanCities: document.getElementById('humanCities'),
+  botCities: document.getElementById('botCities'),
+  humanDominion: document.getElementById('humanDominion'),
+  botDominion: document.getElementById('botDominion'),
+  walletHint: document.getElementById('walletHint'),
+  citySelect: document.getElementById('citySelect'),
+  cityInfo: document.getElementById('cityInfo'),
+  queueList: document.getElementById('queueList'),
+  btnFound: document.getElementById('btnFound'),
   aiSelect: document.getElementById('aiSelect'),
   aiProviderSelect: document.getElementById('aiProviderSelect'),
   aiEndpointInput: document.getElementById('aiEndpointInput'),
@@ -70,7 +113,6 @@ const ui = {
   modeSelect: document.getElementById('modeSelect'),
   llmHumanSelect: document.getElementById('llmHumanSelect'),
   difficultySelect: document.getElementById('difficultySelect'),
-  buildingSelect: document.getElementById('buildingSelect'),
   produceSelect: document.getElementById('produceSelect'),
   resultBanner: document.getElementById('resultBanner'),
   log: document.getElementById('log'),
@@ -87,6 +129,7 @@ const ui = {
 
 const state = {
   connected: false,
+  walletless: false,
   inMatch: false,
   phase: 'player',
   turn: 0,
@@ -106,18 +149,18 @@ const state = {
   botsByPos: {},
   humans: [],
   bots: [],
+  cities: [],
+  cityByPos: {},
+  dominion: { human: 0, bot: 0 },
   proofs: [],
   nextId: 1,
   selectedUnitId: null,
+  selectedCityId: null,
   captureMode: false,
   camera: {
     zoom: 1,
     minZoom: 0.75,
     maxZoom: 1.8,
-  },
-  structures: {
-    human: {},
-    bot: {},
   },
   assets: {
     terrains: {},
@@ -125,6 +168,7 @@ const state = {
       warrior: null,
       car: null,
       robot: null,
+      settler: null,
     },
     city: null,
     uiCrosshair: null,
@@ -276,11 +320,12 @@ async function loadAssets() {
     state.assets.terrains[type] = await loadImage(ASSET_BASE + file);
   });
 
-  const [warrior, car, robot, city, crosshair] = await Promise.all([
+  const [warrior, car, robot, settler, city, crosshair] = await Promise.all([
     loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.warrior.sprite),
     loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.car.sprite),
     loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.robot.sprite),
-    loadImage(ASSET_BASE + 'City_center-Modern_era.png'),
+    loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.settler.sprite),
+    loadImage(ASSET_BASE + 'City_center-Ancient_era.png'),
     loadImage(ASSET_BASE + 'Crosshair.png'),
     ...terrainPromises,
   ]);
@@ -288,6 +333,7 @@ async function loadAssets() {
   state.assets.units.warrior = warrior;
   state.assets.units.car = car;
   state.assets.units.robot = robot;
+  state.assets.units.settler = settler;
   state.assets.city = city;
   state.assets.uiCrosshair = crosshair;
 }
@@ -334,12 +380,8 @@ function buildMap() {
         else terrain = 'desert';
       }
 
-      let owner = 'neutral';
-      if (terrain !== 'water') {
-        if (q <= centerQ - 3) owner = 'human';
-        else if (q >= centerQ + 3) owner = 'bot';
-      }
-      const cell = { q, r, x, y, terrain, owner };
+      // Land starts neutral: ownership now comes from city borders.
+      const cell = { q, r, x, y, terrain, owner: 'neutral' };
       state.mapCells.push(cell);
       state.mapByKey[key(q, r)] = cell;
     }
@@ -358,37 +400,66 @@ function nearestPassable(q, r, minQ, maxQ) {
   return fallback[0] || null;
 }
 
-function placeStructures() {
-  const hq = nearestPassable(2, 6, 0, 5);
-  const barracks = nearestPassable(4, 4, 1, 7);
-  const factory = nearestPassable(4, 8, 1, 8);
-  const techCore = nearestPassable(14, 6, 11, 17);
+// Capital site near the former HQ / tech-core anchor: plains within 2 hexes
+// when there is one (so the capital can grow), otherwise the nearest land.
+function pickCapitalSite(q, r, minQ, maxQ) {
+  const land = state.mapCells
+    .filter(c => c.q >= minQ && c.q <= maxQ && c.terrain !== 'water')
+    .sort((a, b) => hexDistance(q, r, a.q, a.r) - hexDistance(q, r, b.q, b.r));
+  const plains = land.find(c => c.terrain === 'plains' && hexDistance(q, r, c.q, c.r) <= 2);
+  return plains || land[0] || nearestPassable(q, r, minQ, maxQ);
+}
 
-  if (!hq || !barracks || !factory || !techCore) {
-    return false;
-  }
+function sideLabel(side) {
+  if (state.matchMode === 'llm-vs-llm') return side === 'human' ? 'LLM A' : 'Opponent LLM';
+  return side === 'human' ? 'Humans' : 'Bots';
+}
 
-  state.structures.human = {
-    hq: { id: 'hq', kind: 'human', type: 'hq', q: hq.q, r: hq.r, acted: false },
-    barracks: { id: 'barracks', kind: 'human', type: 'barracks', q: barracks.q, r: barracks.r, acted: false },
-    factory: { id: 'factory', kind: 'human', type: 'factory', q: factory.q, r: factory.r, acted: false },
-  };
+function getCityById(id) {
+  return state.cities.find(city => city.id === id) || null;
+}
 
-  state.structures.bot = {
-    techCore: { id: 'tech-core', kind: 'bot', type: 'tech-core', q: techCore.q, r: techCore.r, acted: false },
-  };
+function getCityAt(q, r) {
+  const id = state.cityByPos[key(q, r)];
+  return id ? getCityById(id) : null;
+}
 
-  state.mapByKey[key(hq.q, hq.r)].owner = 'human';
-  state.mapByKey[key(barracks.q, barracks.r)].owner = 'human';
-  state.mapByKey[key(factory.q, factory.r)].owner = 'human';
-  state.mapByKey[key(techCore.q, techCore.r)].owner = 'bot';
+function citiesOf(side) {
+  return state.cities.filter(city => city.owner === side);
+}
+
+function addCity(owner, q, r, { capital = false, foundedTurn = state.turn } = {}) {
+  const city = createHexCity({
+    id: state.nextId++,
+    owner,
+    name: nextCityName(owner, state.cities),
+    q,
+    r,
+    capital,
+    foundedTurn,
+  });
+  state.cities.push(city);
+  state.cityByPos[key(q, r)] = city.id;
+  claimCityTerritory(state.mapByKey, city);
+  return city;
+}
+
+// Each side starts with a capital on the former HQ / tech-core site.
+function placeCapitals() {
+  state.cities = [];
+  state.cityByPos = {};
+  const humanSite = pickCapitalSite(2, 6, 0, 5);
+  const botSite = pickCapitalSite(14, 6, 11, 17);
+  if (!humanSite || !botSite) return false;
+  addCity('human', humanSite.q, humanSite.r, { capital: true, foundedTurn: 0 });
+  addCity('bot', botSite.q, botSite.r, { capital: true, foundedTurn: 0 });
   return true;
 }
 
 function initializeArenaWithRetries(maxAttempts = 8) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     buildMap();
-    if (!placeStructures()) continue;
+    if (!placeCapitals()) continue;
     addInitialUnits();
     return true;
   }
@@ -451,17 +522,45 @@ function createUnit(kind, unitType) {
     r: 0,
     hp: Math.round(def.hp * difficultyMul * modelHpMul),
     hpMax: Math.round(def.hp * difficultyMul * modelHpMul),
-    atk: Math.max(6, Math.round(def.atk * difficultyMul * modelAtkMul)),
+    // Settlers never fight, so they skip the minimum attack floor.
+    atk: def.canAttack === false ? 0 : Math.max(6, Math.round(def.atk * difficultyMul * modelAtkMul)),
     acted: false,
     selected: false,
     alive: true,
   };
 }
 
-function availableSpawnHex(structure) {
-  const options = getNeighbors(structure.q, structure.r)
-    .filter(c => isPassable(c.q, c.r) && !isOccupied(c.q, c.r));
-  return options[0] || null;
+// A free hex next to the city (never inside an enemy city), else the city
+// tile itself when it is empty.
+function availableSpawnHex(city) {
+  const options = getNeighbors(city.q, city.r)
+    .filter(c => isPassable(c.q, c.r) && !isOccupied(c.q, c.r))
+    .filter(c => {
+      const other = getCityAt(c.q, c.r);
+      return !other || other.owner === city.owner;
+    });
+  if (options[0]) return options[0];
+  if (!isOccupied(city.q, city.r)) return { q: city.q, r: city.r };
+  return null;
+}
+
+// The starting settler stands 2 hexes from its capital, on the side with the
+// most room to found, so one step puts it on a legal city site.
+function settlerStartHex(city) {
+  const mapCenterQ = 8.5;
+  const mapCenterR = 6;
+  const candidates = state.mapCells
+    .filter(c => c.terrain !== 'water' && !isOccupied(c.q, c.r))
+    .filter(c => hexDistance(city.q, city.r, c.q, c.r) === 2)
+    .map(c => {
+      const room = getNeighbors(c.q, c.r)
+        .filter(n => isPassable(n.q, n.r))
+        .filter(n => state.cities.every(other => hexDistance(other.q, other.r, n.q, n.r) >= 3))
+        .length;
+      return { c, room, centre: hexDistance(c.q, c.r, Math.round(mapCenterQ), mapCenterR) };
+    })
+    .sort((a, b) => (b.room - a.room) || (a.centre - b.centre));
+  return candidates[0]?.c || availableSpawnHex(city);
 }
 
 function addInitialUnits() {
@@ -470,33 +569,32 @@ function addInitialUnits() {
   state.humansByPos = {};
   state.botsByPos = {};
 
-  const humanStructures = [state.structures.human.barracks, state.structures.human.factory];
-  const botStructure = state.structures.bot.techCore;
+  const templates = {
+    human: ['warrior', 'warrior', 'car'],
+    bot: ['robot', 'robot', 'robot'],
+  };
 
-  const humanTemplate = ['warrior', 'warrior', 'car'];
-  for (const unitType of humanTemplate) {
-    const unit = createUnit('human', unitType);
-    const source = unitType === 'car' ? state.structures.human.factory : state.structures.human.barracks;
-    const spawn = availableSpawnHex(source) || availableSpawnHex(state.structures.human.hq);
-    if (spawn) {
-      placeUnit(unit, spawn.q, spawn.r);
-      state.humans.push(unit);
+  for (const side of ['human', 'bot']) {
+    const capital = citiesOf(side)[0];
+    if (!capital) continue;
+    const roster = side === 'human' ? state.humans : state.bots;
+
+    const settler = createUnit(side, 'settler');
+    const settlerSpot = settlerStartHex(capital);
+    if (settlerSpot) {
+      placeUnit(settler, settlerSpot.q, settlerSpot.r);
+      roster.push(settler);
+    }
+
+    for (const unitType of templates[side]) {
+      const unit = createUnit(side, unitType);
+      const spawn = availableSpawnHex(capital);
+      if (spawn) {
+        placeUnit(unit, spawn.q, spawn.r);
+        roster.push(unit);
+      }
     }
   }
-
-  const botTemplate = ['robot', 'robot', 'robot'];
-  for (const unitType of botTemplate) {
-    const unit = createUnit('bot', unitType);
-    const spawn = availableSpawnHex(botStructure);
-    if (spawn) {
-      placeUnit(unit, spawn.q, spawn.r);
-      state.bots.push(unit);
-    }
-  }
-
-  humanStructures.forEach(s => { s.acted = false; });
-  state.structures.human.hq.acted = false;
-  state.structures.bot.techCore.acted = false;
 }
 
 function getSelectedHuman() {
@@ -506,7 +604,15 @@ function getSelectedHuman() {
   return unit;
 }
 
+function canUnitAttack(unit) {
+  return UNIT_DEFS[unit.unitType]?.canAttack !== false;
+}
+
 function attack(attacker, defender) {
+  if (!canUnitAttack(attacker)) {
+    log('Settlers cannot attack', 'warn');
+    return false;
+  }
   const cell = state.mapByKey[key(defender.q, defender.r)];
   const terrainDef = cell?.terrain === 'forest' ? 1.14 : cell?.terrain === 'hill' ? 1.22 : 1;
   const dmg = Math.max(6, Math.round(attacker.atk / terrainDef));
@@ -517,11 +623,64 @@ function attack(attacker, defender) {
     removeUnit(defender);
     log(`${defender.kind.toUpperCase()} ${defender.unitType} destroyed`, 'ok');
   }
+  return true;
+}
+
+// Moving a non-settler into an empty enemy city captures it (-1 pop) or
+// razes it when that leaves 0 pop.
+function captureCityWith(unit, city) {
+  const previousOwner = city.owner;
+  const result = captureCity(city, unit.kind);
+  if (result.razed) {
+    releaseCityTerritory(state.mapCells, city.id);
+    state.cities = state.cities.filter(candidate => candidate.id !== city.id);
+    delete state.cityByPos[key(city.q, city.r)];
+    if (state.selectedCityId === city.id) state.selectedCityId = null;
+    log(`${sideLabel(unit.kind)} razed ${city.name} (${sideLabel(previousOwner)})`, unit.kind === 'human' ? 'ok' : 'warn');
+    return;
+  }
+  Object.assign(city, result.city);
+  transferCityTerritory(state.mapCells, city);
+  claimCityTerritory(state.mapByKey, city);
+  log(`${sideLabel(unit.kind)} captured ${city.name} from ${sideLabel(previousOwner)} (pop ${city.pop})`, unit.kind === 'human' ? 'ok' : 'warn');
+}
+
+// Every unit move goes through here: no tile painting, only city capture.
+function enterCell(unit, q, r) {
+  const city = getCityAt(q, r);
+  if (unit.unitType === 'settler' && city && city.owner !== unit.kind) return false;
+  moveUnit(unit, q, r);
+  if (city && city.owner !== unit.kind) captureCityWith(unit, city);
+  return true;
+}
+
+function foundCity(unit) {
+  if (!unit?.alive || unit.unitType !== 'settler') return false;
+  if (unit.acted) {
+    log('This settler already acted this turn', 'warn');
+    return false;
+  }
+  const blocker = foundCityBlocker(state.mapByKey, state.cities, unit.q, unit.r, unit.kind);
+  if (blocker) {
+    log(FOUND_REASON_TEXT[blocker] || 'Cannot found a city here.', 'warn');
+    return false;
+  }
+  unit.acted = true;
+  removeUnit(unit);
+  if (state.selectedUnitId === unit.id) state.selectedUnitId = null;
+  const city = addCity(unit.kind, unit.q, unit.r, { foundedTurn: state.turn });
+  if (unit.kind === 'human') state.selectedCityId = city.id;
+  log(`${sideLabel(unit.kind)} founded ${city.name} at ${city.q},${city.r}`, unit.kind === 'human' ? 'ok' : 'warn');
+  return true;
 }
 
 function captureCell(unit, cell) {
   if (unit.acted) {
     log(`Unit ${unit.id} already used action this turn`, 'warn');
+    return false;
+  }
+  if (unit.unitType === 'settler') {
+    log('Settlers cannot conquer tiles', 'warn');
     return false;
   }
   if (!isPassable(cell.q, cell.r)) {
@@ -562,10 +721,43 @@ function nearestEnemy(unit, enemies) {
   return { target: best, dist: bestDist };
 }
 
+// Settler heuristic: found a city when legal; otherwise step away from
+// existing cities toward a legal site, keeping clear of enemy units.
+function chooseSettlerAction(unit, teamKind, legalActions) {
+  const found = legalActions.find(action => action.type === 'found_city');
+  if (found) return found;
+  const wait = legalActions.find(action => action.type === 'wait') || null;
+  const moves = legalActions.filter(action => action.type === 'move');
+  if (!moves.length) return wait;
+
+  const enemyKind = teamKind === 'human' ? 'bot' : 'human';
+  const enemies = (enemyKind === 'human' ? state.humans : state.bots).filter(u => u.alive && u.unitType !== 'settler');
+  const ownCities = citiesOf(teamKind);
+
+  const score = (q, r) => {
+    const nearestCity = state.cities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
+    const nearestOwn = ownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
+    const threat = enemies.filter(enemy => hexDistance(enemy.q, enemy.r, q, r) <= 1).length;
+    const legalSite = !foundCityBlocker(state.mapByKey, state.cities, q, r, teamKind);
+    let value = Math.min(nearestCity, 3) * 10 - threat * 25;
+    if (legalSite) value += 40;
+    if (Number.isFinite(nearestOwn)) value += nearestOwn <= 5 ? nearestOwn : 5 - (nearestOwn - 5) * 2;
+    return value;
+  };
+
+  const ranked = moves
+    .map(move => ({ move, value: score(move.q, move.r) }))
+    .sort((a, b) => b.value - a.value);
+  return ranked[0].move;
+}
+
 function chooseHeuristicAction(unit, teamKind, legalActions) {
+  if (unit.unitType === 'settler') return chooseSettlerAction(unit, teamKind, legalActions);
+
   const enemyKind = teamKind === 'human' ? 'bot' : 'human';
   const enemies = (enemyKind === 'human' ? state.humans : state.bots).filter(u => u.alive);
-  if (!enemies.length) return legalActions.find(action => action.type === 'wait') || null;
+  const enemyCities = citiesOf(enemyKind);
+  if (!enemies.length && !enemyCities.length) return legalActions.find(action => action.type === 'wait') || null;
 
   const profile = teamKind === 'bot' ? getOpponentProfile() : (getHumanSideProfile() || getModelProfile('clawbot-v2'));
   const style = profile.style;
@@ -573,11 +765,17 @@ function chooseHeuristicAction(unit, teamKind, legalActions) {
   const attackAction = legalActions.find(action => action.type === 'attack');
   if (attackAction) return attackAction;
 
+  // Walking into an empty enemy city captures it.
+  const captureMove = legalActions.find(action => action.type === 'move' && getCityAt(action.q, action.r)?.owner === enemyKind);
+  if (captureMove) return captureMove;
+
   const shouldConquer = style === 'defensive' ? Math.random() < 0.7 : style === 'swarm' ? Math.random() < 0.55 : Math.random() < 0.4;
   const conquerAction = legalActions.find(action => action.type === 'conquer');
   if (conquerAction && shouldConquer) return conquerAction;
 
-  const { target } = nearestEnemy(unit, enemies);
+  const { target: unitTarget, dist: unitDist } = nearestEnemy(unit, enemies);
+  const { target: cityTarget, dist: cityDist } = nearestEnemy(unit, enemyCities.map(city => ({ ...city, alive: true })));
+  const target = cityTarget && cityDist <= unitDist ? cityTarget : unitTarget || cityTarget;
   if (!target) return legalActions.find(action => action.type === 'wait') || null;
 
   const moveActions = legalActions.filter(action => action.type === 'move');
@@ -635,13 +833,17 @@ function applyAiAction(action, teamKind) {
 
   if (action.type === 'attack') {
     const target = getUnitById(action.targetId);
-    if (!target?.alive) return false;
-    attack(unit, target);
-    return true;
+    if (!target?.alive || !canUnitAttack(unit)) return false;
+    return attack(unit, target);
+  }
+
+  if (action.type === 'found_city') {
+    return foundCity(unit);
   }
 
   if (action.type === 'conquer') {
     const cell = state.mapByKey[key(action.q, action.r)];
+    if (unit.unitType === 'settler') return false;
     if (!cell || cell.terrain === 'water' || isOccupied(action.q, action.r)) return false;
     cell.owner = teamKind;
     unit.acted = true;
@@ -651,7 +853,7 @@ function applyAiAction(action, teamKind) {
 
   if (action.type === 'move') {
     if (!isPassable(action.q, action.r) || isOccupied(action.q, action.r)) return false;
-    moveUnit(unit, action.q, action.r);
+    if (!enterCell(unit, action.q, action.r)) return false;
     log(`${teamKind.toUpperCase()} ${unit.unitType} moved`);
     return true;
   }
@@ -672,7 +874,14 @@ async function chooseAiAction(unit, teamKind) {
 
   const decision = await controller.decideUnitAction({ gameState: state, unit, teamKind });
   if (decision.source === 'fallback' && provider.id !== 'heuristic') {
-    log(`${aiProviderLabel(provider.id)} returned no legal action; heuristic fallback used`, 'warn');
+    if (decision.reason === 'timeout') {
+      log(`${aiProviderLabel(provider.id)} timed out; heuristic fallback used`, 'warn');
+    } else {
+      log(`${aiProviderLabel(provider.id)} returned no legal action; heuristic fallback used`, 'warn');
+    }
+  }
+  if (decision.rationale && provider.id !== 'heuristic') {
+    log(`${sideLabel(teamKind)} ${unit.unitType}: ${decision.rationale}`);
   }
   applyAiAction(decision.action, teamKind);
 }
@@ -681,31 +890,44 @@ function countTerritory(owner) {
   return state.mapCells.filter(c => c.owner === owner).length;
 }
 
+function borderShares() {
+  return {
+    human: bordersShare(state.mapCells, state.cities, 'human'),
+    bot: bordersShare(state.mapCells, state.cities, 'bot'),
+  };
+}
+
+// Dominion streaks advance once per completed turn.
+function updateDominion() {
+  state.dominion = updateDominionStreaks(state.dominion, borderShares(), DOMINION_SHARE);
+}
+
 function checkVictory() {
-  const humansAlive = state.humans.some(u => u.alive);
-  const botsAlive = state.bots.some(u => u.alive);
+  if (!state.inMatch) return false;
   const humanWinLabel = state.matchMode === 'llm-vs-llm' ? 'LLM A Wins' : 'Humans Win';
   const botWinLabel = state.matchMode === 'llm-vs-llm' ? 'Opponent LLM Wins' : 'Bots Win';
+  const allUnits = [...state.humans, ...state.bots];
 
-  if (!botsAlive) {
-    finishMatch(humanWinLabel);
+  // Conquest: a side with no cities and no living settler is out.
+  const humanOut = isSideEliminated('human', state.cities, allUnits);
+  const botOut = isSideEliminated('bot', state.cities, allUnits);
+  if (humanOut && botOut) {
+    finishMatch('Draw');
     return true;
   }
-  if (!humansAlive) {
-    finishMatch(botWinLabel);
+  if (botOut) {
+    finishMatch(`${humanWinLabel} by Conquest`);
+    return true;
+  }
+  if (humanOut) {
+    finishMatch(`${botWinLabel} by Conquest`);
     return true;
   }
 
-  const total = state.mapCells.filter(c => c.terrain !== 'water').length;
-  const humanLand = countTerritory('human');
-  const botLand = countTerritory('bot');
-
-  if (humanLand / total >= 0.65) {
-    finishMatch(`${humanWinLabel} by Territory`);
-    return true;
-  }
-  if (botLand / total >= 0.65) {
-    finishMatch(`${botWinLabel} by Territory`);
+  // Dominion: 60% of land inside own city borders, held for 3 turns.
+  const dominion = dominionWinner(state.dominion, DOMINION_HOLD_TURNS);
+  if (dominion) {
+    finishMatch(`${dominion === 'human' ? humanWinLabel : botWinLabel} by Dominion`);
     return true;
   }
 
@@ -713,114 +935,130 @@ function checkVictory() {
 }
 
 function updateProduceOptions() {
-  const building = ui.buildingSelect.value;
-  const allowed = STRUCTURE_PRODUCTION[building] || [];
   const prev = ui.produceSelect.value;
   ui.produceSelect.innerHTML = '';
-  for (const option of allowed) {
+  for (const option of productionOptionsFor('human')) {
     const node = document.createElement('option');
-    node.value = option;
-    node.textContent = option === 'warrior' ? 'Warrior' : option === 'car' ? 'Car' : 'Robot';
+    node.value = option.id;
+    node.textContent = `${option.label} (${option.cost})`;
     ui.produceSelect.appendChild(node);
   }
-  if (allowed.includes(prev)) ui.produceSelect.value = prev;
+  if ([...ui.produceSelect.options].some(option => option.value === prev)) ui.produceSelect.value = prev;
 }
 
-function produceHumanUnit() {
+function getSelectedCity() {
+  return state.selectedCityId ? getCityById(state.selectedCityId) : null;
+}
+
+function canManageCity(city) {
+  return !!city && city.owner === 'human' && state.matchMode === 'human-vs-llm';
+}
+
+function addToQueue() {
   if (state.matchMode !== 'human-vs-llm') {
-    log('Manual production is available in Human vs LLM mode', 'warn');
+    log('City queues are run by the AI in LLM vs LLM mode', 'warn');
     return;
   }
-  if (!state.inMatch || state.phase !== 'player') {
-    log('You can produce only during your turn', 'warn');
+  const city = getSelectedCity();
+  if (!canManageCity(city)) {
+    log('Select one of your cities first', 'warn');
     return;
   }
-
-  const buildingKey = ui.buildingSelect.value;
-  const unitType = ui.produceSelect.value;
-  const structure = state.structures.human[buildingKey];
-
-  if (!structure) {
-    log('Selected building is not available', 'err');
+  const result = queueItem(city, ui.produceSelect.value);
+  if (!result.ok) {
+    log(QUEUE_REASON_TEXT[result.reason] || 'Cannot queue that item.', 'warn');
     return;
   }
-  if (structure.acted) {
-    log(`${structure.type} already produced this turn`, 'warn');
-    return;
-  }
-
-  const allowed = STRUCTURE_PRODUCTION[structure.type] || [];
-  if (!allowed.includes(unitType)) {
-    log(`${structure.type} cannot produce ${unitType}`, 'warn');
-    return;
-  }
-
-  const spawn = availableSpawnHex(structure);
-  if (!spawn) {
-    log(`No free adjacent hex near ${structure.type}`, 'warn');
-    return;
-  }
-
-  const unit = createUnit('human', unitType);
-  placeUnit(unit, spawn.q, spawn.r);
-  state.humans.push(unit);
-  structure.acted = true;
-  state.mapByKey[key(spawn.q, spawn.r)].owner = 'human';
-  log(`${structure.type} produced ${unitType}`, 'ok');
+  city.queue = result.city.queue;
+  const item = city.queue.items.at(-1);
+  log(`${city.name}: queued ${item.label}`, 'ok');
   syncUi();
 }
 
-function produceHumanAiUnit() {
-  const barracks = state.structures.human.barracks;
-  const factory = state.structures.human.factory;
-  if (!barracks || !factory) return;
+function removeFromQueue(index) {
+  const city = getSelectedCity();
+  if (!canManageCity(city)) return;
+  const item = city.queue.items[index];
+  city.queue = removeQueueItem(city, index).queue;
+  if (item) log(`${city.name}: removed ${item.label} from the queue`);
+  syncUi();
+}
 
-  const attempts = [
-    { structure: barracks, unitType: 'warrior' },
-    { structure: factory, unitType: 'car' },
-  ];
+function autoQueue(city, side) {
+  const roster = side === 'human' ? state.humans : state.bots;
+  const own = citiesOf(side);
+  const queuedSettlers = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.unitType === 'settler').length, 0);
+  const queuedMilitary = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.kind === 'unit' && item.unitType !== 'settler').length, 0);
+  const settlersPending = roster.filter(u => u.alive && u.unitType === 'settler').length + queuedSettlers;
+  const militaryCount = roster.filter(u => u.alive && u.unitType !== 'settler').length + queuedMilitary;
+  const itemId = chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount });
+  const result = queueItem(city, itemId);
+  if (result.ok) city.queue = result.city.queue;
+}
 
-  for (const attempt of attempts) {
-    if (attempt.structure.acted) continue;
-    const spawn = availableSpawnHex(attempt.structure);
-    if (!spawn) continue;
-
-    const unit = createUnit('human', attempt.unitType);
-    placeUnit(unit, spawn.q, spawn.r);
-    state.humans.push(unit);
-    attempt.structure.acted = true;
-    state.mapByKey[key(spawn.q, spawn.r)].owner = 'human';
-    log(`LLM A produced ${attempt.unitType}`);
+function spawnFromCity(city, item) {
+  const spawn = availableSpawnHex(city);
+  if (!spawn) {
+    // Nowhere to stand: keep the finished unit at the head of the queue.
+    city.queue.items.unshift({ ...item });
+    city.queue.progress = item.cost;
+    log(`${city.name}: ${item.label} is ready but every adjacent hex is blocked`, 'warn');
     return;
+  }
+  const unit = createUnit(city.owner, item.unitType);
+  placeUnit(unit, spawn.q, spawn.r);
+  (city.owner === 'human' ? state.humans : state.bots).push(unit);
+  log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn');
+}
+
+// City phase for one side: grow, run each production queue, spawn finished
+// units, add finished buildings and refresh borders.
+function runCityPhase(side) {
+  const own = citiesOf(side);
+  const autoBuild = side === 'bot' || state.matchMode === 'llm-vs-llm';
+  const prodMultiplier = side === 'bot' ? (DIFFICULTY_PROD[state.selectedDifficulty] ?? 1) : 1;
+
+  for (const city of own) {
+    if (autoBuild && city.queue.items.length === 0) autoQueue(city, side);
+    const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length, prodMultiplier });
+    Object.assign(city, result.city);
+    if (result.grew) log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '');
+    claimCityTerritory(state.mapByKey, city);
+
+    for (const item of result.completed) {
+      if (item.kind === 'unit') spawnFromCity(city, item);
+      else log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
+    }
+    if (!autoBuild && result.blocked.length) {
+      log(`${city.name}: settler ready, waiting for pop 2`, 'warn');
+    }
   }
 }
 
-function produceBotRobot(force = false) {
-  const core = state.structures.bot.techCore;
-  if (!core || core.acted) return;
-
-  const profile = getOpponentProfile();
-  const interval = profile.difficulty === 'Very Hard' ? 1 : profile.difficulty === 'Hard' ? 2 : 3;
-  const shouldProduce = force || state.turn % interval === 0 || state.selectedDifficulty === 'hard';
-  if (!shouldProduce) return;
-
-  const spawn = availableSpawnHex(core);
-  if (!spawn) return;
-
-  const robot = createUnit('bot', 'robot');
-  placeUnit(robot, spawn.q, spawn.r);
-  state.bots.push(robot);
-  core.acted = true;
-  state.mapByKey[key(spawn.q, spawn.r)].owner = 'bot';
-  log('Bot tech-core produced robot', 'warn');
+function selectCity(city) {
+  state.selectedCityId = city ? city.id : null;
+  if (city) log(`Selected ${city.name} (${sideLabel(city.owner)})`);
+  syncUi();
 }
 
 function handlePlayerCellClick(cell) {
-  if (state.matchMode !== 'human-vs-llm') return;
-  if (!state.inMatch || state.phase !== 'player') return;
+  const cityOnCell = getCityAt(cell.q, cell.r);
+  if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm') {
+    // Outside the player's turn a click only inspects cities.
+    if (cityOnCell) selectCity(cityOnCell);
+    return;
+  }
 
   const humanOnCell = getCellUnit(cell.q, cell.r, 'human');
   const botOnCell = getCellUnit(cell.q, cell.r, 'bot');
+  const selectedBefore = getSelectedHuman();
+  const movingIntoCity = cityOnCell && !humanOnCell && selectedBefore && !selectedBefore.acted
+    && hexDistance(selectedBefore.q, selectedBefore.r, cell.q, cell.r) === 1;
+
+  if (cityOnCell && !movingIntoCity && !state.captureMode && (!humanOnCell || humanOnCell.acted)) {
+    selectCity(cityOnCell);
+    return;
+  }
 
   if (humanOnCell) {
     if (humanOnCell.acted) {
@@ -831,6 +1069,7 @@ function handlePlayerCellClick(cell) {
     humanOnCell.selected = true;
     state.selectedUnitId = humanOnCell.id;
     state.captureMode = false;
+    if (cityOnCell) state.selectedCityId = cityOnCell.id;
     log(`Selected human ${humanOnCell.unitType}`);
     syncUi();
     return;
@@ -853,38 +1092,68 @@ function handlePlayerCellClick(cell) {
   }
 
   if (botOnCell) {
+    if (!canUnitAttack(selected)) {
+      log('Settlers cannot attack', 'warn');
+      return;
+    }
     attack(selected, botOnCell);
   } else if (!isOccupied(cell.q, cell.r) && isPassable(cell.q, cell.r)) {
-    moveUnit(selected, cell.q, cell.r);
-    if (state.mapByKey[key(cell.q, cell.r)].owner !== 'human') {
-      state.mapByKey[key(cell.q, cell.r)].owner = 'human';
-      log(`Tile ${cell.q},${cell.r} occupied for humans`, 'ok');
-    } else {
-      log(`Human ${selected.unitType} moved`);
+    if (selected.unitType === 'settler' && cityOnCell && cityOnCell.owner !== 'human') {
+      log('Settlers cannot capture cities', 'warn');
+      return;
     }
+    // Moving no longer paints tiles: borders come from cities.
+    enterCell(selected, cell.q, cell.r);
+    log(`Human ${selected.unitType} moved`);
   }
 
   checkVictory();
   syncUi();
 }
 
-function buildProofSnapshot(tag = 'turn') {
-  const antiFarm = getAntiFarmMetadata({
+function foundCityWithSelected() {
+  const selected = getSelectedHuman();
+  if (!selected || selected.unitType !== 'settler') {
+    log('Select a settler first', 'warn');
+    return;
+  }
+  if (state.matchMode !== 'human-vs-llm' || !state.inMatch || state.phase !== 'player') return;
+  foundCity(selected);
+  checkVictory();
+  syncUi();
+}
+
+function currentAntiFarm() {
+  return getAntiFarmMetadata({
     matchMode: state.matchMode,
     aiControlsHumanSide: state.matchMode === 'llm-vs-llm',
     opponentProvider: state.aiOpponent.provider,
+    walletless: state.walletless,
   });
+}
+
+function totalPop(side) {
+  return citiesOf(side).reduce((sum, city) => sum + city.pop, 0);
+}
+
+function buildProofSnapshot(tag = 'turn') {
+  const antiFarm = currentAntiFarm();
   const payload = {
     tag,
     turn: state.turn,
     ai: state.selectedAI,
     aiOpponentProvider: state.aiOpponent.provider,
     difficulty: state.selectedDifficulty,
+    walletless: state.walletless,
     antiFarm,
     humansAlive: state.humans.filter(u => u.alive).length,
     botsAlive: state.bots.filter(u => u.alive).length,
     humanTerritory: countTerritory('human'),
     botTerritory: countTerritory('bot'),
+    humanCities: citiesOf('human').length,
+    botCities: citiesOf('bot').length,
+    humanPop: totalPop('human'),
+    botPop: totalPop('bot'),
     timestamp: new Date().toISOString(),
     proofInputHash: btoa(`${state.turn}|${countTerritory('human')}|${countTerritory('bot')}|${state.selectedAI}`),
   };
@@ -898,17 +1167,20 @@ function resetTurnActors() {
     unit.selected = false;
   }
   for (const unit of state.bots) unit.acted = false;
-
-  Object.values(state.structures.human).forEach(structure => { structure.acted = false; });
-  Object.values(state.structures.bot).forEach(structure => { structure.acted = false; });
   state.selectedUnitId = null;
 }
 
 function completeTurnCycle(message) {
   resetTurnActors();
   state.turn += 1;
+  updateDominion();
   const proof = buildProofSnapshot('turn');
   log(message(proof), 'ok');
+  if (state.matchMode === 'human-vs-llm') {
+    const idle = citiesOf('human').filter(city => city.queue.items.length === 0);
+    if (idle.length) log(`Idle production: ${idle.map(city => city.name).join(', ')}. Pick a city and Add to Queue.`, 'warn');
+  }
+  checkVictory();
   syncUi();
 }
 
@@ -920,15 +1192,17 @@ async function runTeamAiTurns(units, teamKind) {
   return false;
 }
 
+let roundInFlight = false;
+
 async function runSimulationRound() {
   state.phase = 'simulation';
   state.captureMode = false;
   syncUi();
 
-  produceHumanAiUnit();
+  runCityPhase('human');
   if (await runTeamAiTurns(state.humans, 'human')) return;
 
-  produceBotRobot();
+  runCityPhase('bot');
   if (await runTeamAiTurns(state.bots, 'bot')) return;
 
   completeTurnCycle(proof => `Round ${state.turn}: ${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)} • ${proof.proofInputHash.slice(0, 14)}...`);
@@ -942,7 +1216,7 @@ async function runBotTurn() {
   syncUi();
   log(`Opponent turn: ${formatModelLabel(state.selectedAI)}`);
 
-  produceBotRobot();
+  runCityPhase('bot');
   if (await runTeamAiTurns(state.bots, 'bot')) return;
 
   state.phase = 'player';
@@ -950,12 +1224,20 @@ async function runBotTurn() {
 }
 
 async function endPlayerTurn() {
-  if (!state.inMatch) return;
-  if (state.matchMode === 'llm-vs-llm') {
-    await runSimulationRound();
-    return;
+  if (!state.inMatch || roundInFlight) return;
+  roundInFlight = true;
+  try {
+    if (state.matchMode === 'llm-vs-llm') {
+      await runSimulationRound();
+      return;
+    }
+    if (state.phase !== 'player') return;
+    runCityPhase('human');
+    await runBotTurn();
+  } finally {
+    roundInFlight = false;
+    syncUi();
   }
-  await runBotTurn();
 }
 
 function finishMatch(result) {
@@ -966,14 +1248,6 @@ function finishMatch(result) {
   ui.resultBanner.classList.add('show');
   syncUi();
   log(`Match finished: ${result}`, 'ok');
-}
-
-function structureLabel(type) {
-  if (type === 'hq') return 'HQ';
-  if (type === 'barracks') return 'B';
-  if (type === 'factory') return 'F';
-  if (type === 'tech-core') return 'TC';
-  return '?';
 }
 
 function drawHexCell(cell) {
@@ -1027,27 +1301,52 @@ function drawHexCell(cell) {
   ctx.stroke();
 }
 
-function drawStructure(structure) {
-  const pos = hexToPixel(structure.q, structure.r);
-  const size = 46;
+function drawCity(city) {
+  const pos = hexToPixel(city.q, city.r);
+  const size = 50;
+  const sideColor = city.owner === 'human' ? '#60a5fa' : '#f87171';
+
+  if (state.selectedCityId === city.id) {
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, HEX_SIZE - 4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
 
   if (state.assets.city) {
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    ctx.globalAlpha = structure.acted ? 0.7 : 1;
     ctx.drawImage(state.assets.city, pos.x - size / 2, pos.y - size / 2, size, size);
-    ctx.globalAlpha = 1;
   } else {
-    ctx.fillStyle = structure.kind === 'human' ? '#60a5fa' : '#f87171';
+    ctx.fillStyle = sideColor;
     ctx.fillRect(pos.x - 14, pos.y - 14, 28, 28);
   }
 
-  ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
-  ctx.fillRect(pos.x - 12, pos.y + 12, 24, 14);
-  ctx.fillStyle = '#e5e7eb';
-  ctx.font = '10px system-ui';
+  // Name plate above the city.
+  ctx.font = 'bold 11px system-ui';
   ctx.textAlign = 'center';
-  ctx.fillText(structureLabel(structure.type), pos.x, pos.y + 22);
+  const label = city.capital ? `${city.name} *` : city.name;
+  const plateWidth = Math.max(40, ctx.measureText(label).width + 12);
+  const plateY = pos.y - HEX_SIZE - 4;
+  ctx.fillStyle = 'rgba(11, 16, 32, 0.88)';
+  ctx.fillRect(pos.x - plateWidth / 2, plateY - 9, plateWidth, 16);
+  ctx.fillStyle = sideColor;
+  ctx.fillRect(pos.x - plateWidth / 2, plateY + 5, plateWidth, 2);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(label, pos.x, plateY + 3);
+
+  // Pop badge, bottom left of the city.
+  const bx = pos.x - 18;
+  const by = pos.y + 16;
+  ctx.fillStyle = sideColor;
+  ctx.beginPath();
+  ctx.arc(bx, by, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0b1020';
+  ctx.font = 'bold 11px system-ui';
+  ctx.fillText(String(city.pop), bx, by + 4);
 }
 
 function drawUnit(unit) {
@@ -1115,8 +1414,7 @@ function gameLoop() {
   ctx.save();
   applyCameraTransform();
   for (const cell of state.mapCells) drawHexCell(cell);
-  Object.values(state.structures.human).forEach(drawStructure);
-  Object.values(state.structures.bot).forEach(drawStructure);
+  state.cities.forEach(drawCity);
   state.humans.forEach(drawUnit);
   state.bots.forEach(drawUnit);
   ctx.restore();
@@ -1142,18 +1440,31 @@ function syncUi() {
   ui.walletState.textContent = state.connected ? 'Wallet: Connected' : 'Wallet: Disconnected';
   ui.humanTerritory.textContent = String(countTerritory('human'));
   ui.botTerritory.textContent = String(countTerritory('bot'));
+  ui.humanCities.textContent = String(citiesOf('human').length);
+  ui.botCities.textContent = String(citiesOf('bot').length);
+  const shares = borderShares();
+  ui.humanDominion.textContent = `${Math.round(shares.human * 100)}% (${state.dominion.human}/${DOMINION_HOLD_TURNS})`;
+  ui.botDominion.textContent = `${Math.round(shares.bot * 100)}% (${state.dominion.bot}/${DOMINION_HOLD_TURNS})`;
+  ui.walletHint.textContent = state.connected
+    ? 'Wallet connected: matches are recorded on the hub contract.'
+    : 'No wallet: Start plays a practice match (walletless, not reward-eligible).';
 
   const selected = getSelectedHuman();
   const manualHuman = state.matchMode === 'human-vs-llm';
   const canPlayTurn = state.inMatch && state.phase === 'player' && manualHuman;
-  const canAdvance = state.inMatch && (manualHuman ? state.phase === 'player' : true);
+  const canAdvance = state.inMatch && !roundInFlight && (manualHuman ? state.phase === 'player' : true);
+  const selectedCity = getSelectedCity();
 
   ui.btnEndTurn.disabled = !canAdvance;
   ui.btnProof.disabled = !state.inMatch;
   ui.btnEnd.disabled = !state.inMatch;
-  ui.btnStart.disabled = !state.connected || state.inMatch;
-  ui.btnProduce.disabled = !canPlayTurn;
-  ui.btnConquer.disabled = !canPlayTurn || !selected || selected.acted;
+  ui.btnStart.disabled = state.inMatch;
+  ui.btnStart.textContent = state.connected ? 'Start Game' : 'Start Game (no wallet)';
+  ui.btnProduce.disabled = !canPlayTurn || !canManageCity(selectedCity);
+  ui.btnConquer.disabled = !canPlayTurn || !selected || selected.acted || selected.unitType === 'settler';
+  ui.btnFound.disabled = !canPlayTurn || !selected || selected.acted || selected.unitType !== 'settler'
+    || !!foundCityBlocker(state.mapByKey, state.cities, selected.q, selected.r, 'human');
+  renderCityPanel(canPlayTurn);
   ui.btnEndTurn.textContent = manualHuman ? 'End Turn' : 'Run LLM Round';
   ui.llmHumanSelect.disabled = state.matchMode !== 'llm-vs-llm' || state.inMatch;
   ui.modeSelect.disabled = state.inMatch;
@@ -1165,6 +1476,92 @@ function syncUi() {
 
   ui.btnEndTurn.classList.toggle('active-turn', canAdvance);
   ui.btnConquer.classList.toggle('active-turn', state.captureMode);
+}
+
+let citySelectSignature = '';
+
+function renderCityPanel(canPlayTurn) {
+  // City picker: rebuilt only when the city list changes, so an open
+  // dropdown is not reset on every refresh.
+  const ordered = [...citiesOf('human'), ...citiesOf('bot')];
+  const signature = ordered.map(city => `${city.id}:${city.owner}:${city.name}`).join('|');
+  if (signature !== citySelectSignature) {
+    citySelectSignature = signature;
+    ui.citySelect.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = ordered.length ? 'Choose a city' : 'No cities';
+    ui.citySelect.appendChild(placeholder);
+    for (const city of ordered) {
+      const node = document.createElement('option');
+      node.value = String(city.id);
+      node.textContent = `${city.name} (${sideLabel(city.owner)})`;
+      ui.citySelect.appendChild(node);
+    }
+  }
+  const city = getSelectedCity();
+  ui.citySelect.value = city ? String(city.id) : '';
+
+  ui.cityInfo.innerHTML = '';
+  ui.queueList.innerHTML = '';
+  if (!city) {
+    ui.cityInfo.textContent = 'Click a city on the map or pick one above.';
+    return;
+  }
+
+  const ownCities = citiesOf(city.owner).length;
+  const economy = cityEconomy(city, state.mapByKey, ownCities);
+  const rows = [
+    ['Owner', sideLabel(city.owner) + (city.capital ? ', capital' : '')],
+    ['Pop', String(city.pop)],
+    ['Food', `${city.food}/${economy.foodRequired} (+${economy.totalYields.food})`],
+    ['Prod', `+${economy.totalYields.prod} per turn`],
+    ['Sci', `+${economy.totalYields.sci} per turn`],
+    ['Buildings', city.buildings.length
+      ? city.buildings.map(id => productionOptionsFor(city.owner).find(option => option.id === id)?.label || id).join(', ')
+      : 'none'],
+  ];
+  for (const [label, value] of rows) {
+    const row = document.createElement('div');
+    const name = document.createElement('span');
+    name.textContent = label;
+    const val = document.createElement('strong');
+    val.textContent = value;
+    row.append(name, val);
+    ui.cityInfo.appendChild(row);
+  }
+
+  const manageable = canManageCity(city) && canPlayTurn;
+  if (!city.queue.items.length) {
+    const empty = document.createElement('li');
+    empty.className = 'queue-empty';
+    empty.textContent = city.owner === 'human' && state.matchMode === 'human-vs-llm'
+      ? 'Queue empty: production is idle.'
+      : 'Queue empty.';
+    ui.queueList.appendChild(empty);
+  }
+  city.queue.items.forEach((item, index) => {
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    const progress = index === 0 ? `${Math.min(city.queue.progress, item.cost)}/${item.cost}` : `0/${item.cost}`;
+    text.textContent = `${item.label} ${progress}`;
+    li.appendChild(text);
+    if (manageable) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'queue-remove';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', `Remove ${item.label} from the queue`);
+      remove.addEventListener('click', () => removeFromQueue(index));
+      li.appendChild(remove);
+    }
+    ui.queueList.appendChild(li);
+  });
+
+  if (manageable) {
+    const check = canQueueItem(city, ui.produceSelect.value);
+    ui.btnProduce.title = check.ok ? '' : (QUEUE_REASON_TEXT[check.reason] || '');
+  }
 }
 
 function syncAiProviderConfigFromUi() {
@@ -1211,9 +1608,12 @@ function resetArena() {
   state.turn = 0;
   state.phase = 'player';
   state.inMatch = false;
+  state.walletless = false;
+  state.dominion = { human: 0, bot: 0 };
   state.proofs = [];
   state.captureMode = false;
   state.selectedUnitId = null;
+  state.selectedCityId = citiesOf('human')[0]?.id ?? null;
   state.matchMode = ui.modeSelect.value;
   state.selectedAI = ui.aiSelect.value;
   state.selectedHumanModel = ui.llmHumanSelect.value;
@@ -1236,7 +1636,7 @@ function resetArena() {
 
   updateProduceOptions();
   syncUi();
-  if (ok) log('Arena reset with island map and ocean ring.', 'warn');
+  if (ok) log('Arena reset: each side has a capital, a settler and a small army.', 'warn');
 }
 
 canvas.addEventListener('click', event => {
@@ -1302,9 +1702,14 @@ ui.difficultySelect.addEventListener('change', () => {
   log(`Difficulty selected: ${state.selectedDifficulty}`, 'warn');
 });
 
-ui.buildingSelect.addEventListener('change', () => {
-  updateProduceOptions();
+ui.citySelect.addEventListener('change', () => {
+  const city = getCityById(Number(ui.citySelect.value));
+  selectCity(city);
 });
+
+ui.produceSelect.addEventListener('change', () => syncUi());
+
+ui.btnFound.addEventListener('click', foundCityWithSelected);
 
 ui.btnConnect.addEventListener('click', async () => {
   const acc = await StellarGameService.connectWallet();
@@ -1313,49 +1718,56 @@ ui.btnConnect.addEventListener('click', async () => {
   log(`Wallet connected: ${acc.address}`, 'ok');
 });
 
+let startInFlight = false;
+
 ui.btnStart.addEventListener('click', async () => {
-  if (!state.connected) {
-    log('Connect wallet first.', 'warn');
-    return;
+  if (state.inMatch || startInFlight) return;
+  startInFlight = true;
+  try {
+    // Without a wallet the match is a practice game: proofs are tagged
+    // walletless and the anti-farm metadata marks them not reward-eligible.
+    state.walletless = !state.connected;
+    const matchup = state.matchMode === 'llm-vs-llm'
+      ? `${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)}`
+      : `Human vs ${formatModelLabel(state.selectedAI)}`;
+
+    let startNote;
+    if (state.walletless) {
+      startNote = `Practice match without wallet (walletless, not reward-eligible) • ${matchup}`;
+    } else {
+      const tx = await StellarGameService.start_game({
+        mode: state.matchMode,
+        llmA: state.selectedHumanModel,
+        ai: state.selectedAI,
+        aiOpponentProvider: state.aiOpponent.provider,
+        antiFarm: currentAntiFarm(),
+        difficulty: state.selectedDifficulty,
+        contract: 'CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG',
+      });
+      startNote = `start_game sent: ${tx.txHash} • ${matchup}`;
+    }
+
+    state.inMatch = true;
+    state.phase = state.matchMode === 'llm-vs-llm' ? 'simulation' : 'player';
+    state.turn = 1;
+    state.captureMode = false;
+    state.selectedUnitId = null;
+    state.proofs = [];
+    state.dominion = { human: 0, bot: 0 };
+    state.humans.forEach(u => { u.acted = false; u.selected = false; });
+    state.bots.forEach(u => { u.acted = false; u.selected = false; });
+
+    ui.resultBanner.classList.remove('show');
+    syncUi();
+    log(startNote, state.walletless ? 'warn' : 'ok');
+  } finally {
+    startInFlight = false;
   }
-
-  const tx = await StellarGameService.start_game({
-    mode: state.matchMode,
-    llmA: state.selectedHumanModel,
-    ai: state.selectedAI,
-    aiOpponentProvider: state.aiOpponent.provider,
-    antiFarm: getAntiFarmMetadata({
-      matchMode: state.matchMode,
-      aiControlsHumanSide: state.matchMode === 'llm-vs-llm',
-      opponentProvider: state.aiOpponent.provider,
-    }),
-    difficulty: state.selectedDifficulty,
-    contract: 'CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG',
-  });
-
-  state.inMatch = true;
-  state.phase = state.matchMode === 'llm-vs-llm' ? 'simulation' : 'player';
-  state.turn = 1;
-  state.captureMode = false;
-  state.selectedUnitId = null;
-  state.proofs = [];
-  state.humans.forEach(u => { u.acted = false; u.selected = false; });
-  state.bots.forEach(u => { u.acted = false; u.selected = false; });
-  Object.values(state.structures.human).forEach(structure => { structure.acted = false; });
-  Object.values(state.structures.bot).forEach(structure => { structure.acted = false; });
-
-  ui.resultBanner.classList.remove('show');
-  syncUi();
-  log(`start_game sent: ${tx.txHash} • ${state.matchMode === 'llm-vs-llm' ? `${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)}` : `Human vs ${formatModelLabel(state.selectedAI)}`}`, 'ok');
 });
 
 ui.btnEndTurn.addEventListener('click', endPlayerTurn);
 
-ui.btnProduce.addEventListener('click', () => {
-  produceHumanUnit();
-  checkVictory();
-  syncUi();
-});
+ui.btnProduce.addEventListener('click', addToQueue);
 
 ui.btnConquer.addEventListener('click', () => {
   const selected = getSelectedHuman();
@@ -1372,6 +1784,11 @@ ui.btnConquer.addEventListener('click', () => {
 
 ui.btnProof.addEventListener('click', async () => {
   const payload = buildProofSnapshot('manual');
+  if (state.walletless) {
+    log('Proof snapshot stored locally (walletless match, not submitted)', 'warn');
+    syncUi();
+    return;
+  }
   const res = await StellarGameService.submit_zk_proof(payload);
   log(`ZK proof submitted: ${res.proofId}`, 'ok');
   syncUi();
@@ -1385,7 +1802,8 @@ ui.btnExportProofs.addEventListener('click', () => {
 
   const blob = new Blob([JSON.stringify({
     game: 'human-vs-bots',
-    mode: 'turn-based-buildings',
+    mode: 'turn-based-4x',
+    walletless: state.walletless,
     ai: state.selectedAI,
     aiOpponentProvider: state.aiOpponent.provider,
     difficulty: state.selectedDifficulty,
@@ -1402,14 +1820,21 @@ ui.btnExportProofs.addEventListener('click', () => {
 });
 
 ui.btnEnd.addEventListener('click', async () => {
-  const winner = state.humans.filter(u => u.alive).length >= state.bots.filter(u => u.alive).length
-    ? 'human'
-    : 'bot';
+  const humanCities = citiesOf('human').length;
+  const botCities = citiesOf('bot').length;
+  const winner = humanCities !== botCities
+    ? (humanCities > botCities ? 'human' : 'bot')
+    : (state.humans.filter(u => u.alive).length >= state.bots.filter(u => u.alive).length ? 'human' : 'bot');
   buildProofSnapshot('end');
-  const tx = await StellarGameService.end_game({ winner, turn: state.turn });
   state.inMatch = false;
   state.phase = 'player';
   state.captureMode = false;
+  if (state.walletless) {
+    syncUi();
+    log(`Practice match ended (walletless): ${winner} ahead`, 'ok');
+    return;
+  }
+  const tx = await StellarGameService.end_game({ winner, turn: state.turn });
   syncUi();
   log(`end_game sent: ${tx.txHash}`, 'ok');
 });
@@ -1425,6 +1850,12 @@ ui.btnZoomIn.addEventListener('click', () => setZoom(state.camera.zoom + 0.1));
 ui.btnZoomOut.addEventListener('click', () => setZoom(state.camera.zoom - 0.1));
 ui.btnZoomReset.addEventListener('click', () => setZoom(1));
 
+// Read-only hook for browser tests (Playwright) and debugging.
+globalThis.HumanVsBotsDebug = {
+  getState: () => state,
+  hexToPixel,
+};
+
 resetArena();
 setZoom(1);
 requestAnimationFrame(gameLoop);
@@ -1433,4 +1864,4 @@ loadAssets()
   .then(() => log('Terrain, unit and structure sprites loaded.', 'ok'))
   .catch(() => log('Sprite loading failed, using fallback visuals.', 'warn'));
 
-log('Ready: produce units, conquer tiles, and defeat bot tech-core army.', 'ok');
+log('Ready: found cities, grow them, queue units and buildings, and take every rival city.', 'ok');

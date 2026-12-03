@@ -51,35 +51,90 @@ function compactUnit(unit) {
   };
 }
 
+// Cities closer than this (in hexes) block founding: no city within distance 2.
+const FOUND_MIN_DISTANCE = 3;
+const REASON_MAX_LENGTH = 120;
+const DEFAULT_TIMEOUT_MS = 8000;
+
+// Optional provider `reason` strings, kept off the action object itself so
+// actions stay plain {type, unitId, ...} records.
+const actionReasons = new WeakMap();
+
+function hexDistance(aq, ar, bq, br) {
+  const as = -aq - ar;
+  const bs = -bq - br;
+  return (Math.abs(aq - bq) + Math.abs(ar - br) + Math.abs(as - bs)) / 2;
+}
+
+function getCities(gameState) {
+  return Array.isArray(gameState.cities) ? gameState.cities : null;
+}
+
+function getCityAt(gameState, q, r) {
+  return getCities(gameState)?.find(city => city.q === q && city.r === r) || null;
+}
+
+function canFoundCityHere(gameState, unit, teamKind) {
+  const cities = getCities(gameState);
+  if (!cities) return false;
+  const cell = getMapCell(gameState, unit.q, unit.r);
+  if (!cell || cell.terrain === 'water') return false;
+  if (cities.some(city => hexDistance(city.q, city.r, unit.q, unit.r) < FOUND_MIN_DISTANCE)) return false;
+  const enemyKind = teamKind === 'human' ? 'bot' : 'human';
+  return cell.owner !== enemyKind;
+}
+
 function actionsEqual(a, b) {
   if (!a || !b || a.type !== b.type || a.unitId !== b.unitId) return false;
   if (a.type === 'move' || a.type === 'conquer') return a.q === b.q && a.r === b.r;
   if (a.type === 'attack') return a.targetId === b.targetId;
+  if (a.type === 'found_city') return true;
   return a.type === 'wait';
 }
 
-function normalizeAction(rawAction) {
+function stripJsonFences(text) {
+  return text.trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+}
+
+function readReason(rawAction) {
+  const reason = rawAction?.reason ?? actionReasons.get(rawAction);
+  if (typeof reason !== 'string') return null;
+  const trimmed = reason.trim().slice(0, REASON_MAX_LENGTH).trim();
+  return trimmed || null;
+}
+
+function withReason(action, reason) {
+  if (action && reason) actionReasons.set(action, reason);
+  return action;
+}
+
+export function normalizeAction(rawAction) {
   if (typeof rawAction === 'string') {
-    const parsed = JSON.parse(rawAction);
+    const parsed = JSON.parse(stripJsonFences(rawAction));
     return normalizeAction(parsed);
   }
   if (rawAction && typeof rawAction === 'object' && rawAction.action) {
-    return normalizeAction(rawAction.action);
+    const inner = normalizeAction(rawAction.action);
+    return withReason(inner, readReason(rawAction) || actionReasons.get(inner) || null);
   }
   if (!rawAction || typeof rawAction !== 'object') return null;
 
   const type = String(rawAction.type || '').toLowerCase();
   const unitId = Number(rawAction.unitId);
   if (!type || !Number.isFinite(unitId)) return null;
+  const reason = readReason(rawAction);
 
   if (type === 'move' || type === 'conquer') {
-    return { type, unitId, q: Number(rawAction.q), r: Number(rawAction.r) };
+    return withReason({ type, unitId, q: Number(rawAction.q), r: Number(rawAction.r) }, reason);
   }
   if (type === 'attack') {
-    return { type, unitId, targetId: Number(rawAction.targetId) };
+    return withReason({ type, unitId, targetId: Number(rawAction.targetId) }, reason);
+  }
+  if (type === 'found_city') {
+    return withReason({ type, unitId }, reason);
   }
   if (type === 'wait') {
-    return { type, unitId };
+    return withReason({ type, unitId }, reason);
   }
   return null;
 }
@@ -103,6 +158,8 @@ function providerPrompt() {
     'You are the opponent player in Human-vs-bots.',
     'Choose exactly one legal action from the supplied legalActions array.',
     'Return JSON only, with no markdown or prose.',
+    'A settler can use found_city to found a new city on its current tile; moving a military unit into an empty enemy city captures it.',
+    'You may add a short "reason" string (max 120 characters) next to the action fields.',
   ].join(' ');
 }
 
@@ -180,35 +237,49 @@ export function createMcpProvider({ mcpClient, toolName = 'decideTurn' } = {}) {
   };
 }
 
-export function getAntiFarmMetadata({ matchMode, aiControlsHumanSide, opponentProvider }) {
+export function getAntiFarmMetadata({ matchMode, aiControlsHumanSide, opponentProvider, walletless }) {
   const aiVsAi = matchMode === 'llm-vs-llm' || !!aiControlsHumanSide;
-  return {
+  const metadata = {
     aiControlsHumanSide: !!aiControlsHumanSide,
     aiVsAi,
     opponentProvider: opponentProvider || 'heuristic',
     rewardEligible: !aiVsAi,
   };
+  // Matches played without a wallet are practice only: never reward-eligible.
+  if (walletless) {
+    metadata.walletless = true;
+    metadata.rewardEligible = false;
+  }
+  return metadata;
 }
 
 export function getLegalUnitActions({ gameState, unit, teamKind }) {
   if (!unit?.alive || unit.acted) return [];
   const enemyKind = teamKind === 'human' ? 'bot' : 'human';
+  const isSettler = unit.unitType === 'settler';
   const actions = [];
 
   for (const pos of getNeighbors(gameState, unit.q, unit.r)) {
     const enemy = getCellUnit(gameState, pos.q, pos.r, enemyKind);
     if (enemy?.alive) {
-      actions.push({ type: 'attack', unitId: unit.id, targetId: enemy.id });
+      // Settlers never attack.
+      if (!isSettler) actions.push({ type: 'attack', unitId: unit.id, targetId: enemy.id });
       continue;
     }
 
     if (!isPassable(gameState, pos.q, pos.r) || isOccupied(gameState, pos.q, pos.r)) continue;
+    // Settlers cannot capture, so they cannot enter an enemy city either.
+    if (isSettler && getCityAt(gameState, pos.q, pos.r)?.owner === enemyKind) continue;
     actions.push({ type: 'move', unitId: unit.id, q: pos.q, r: pos.r });
 
     const cell = getMapCell(gameState, pos.q, pos.r);
-    if (cell && cell.owner !== teamKind) {
+    if (!isSettler && cell && cell.owner !== teamKind) {
       actions.push({ type: 'conquer', unitId: unit.id, q: pos.q, r: pos.r });
     }
+  }
+
+  if (isSettler && canFoundCityHere(gameState, unit, teamKind)) {
+    actions.push({ type: 'found_city', unitId: unit.id });
   }
 
   actions.push({ type: 'wait', unitId: unit.id });
@@ -216,7 +287,7 @@ export function getLegalUnitActions({ gameState, unit, teamKind }) {
 }
 
 export function serializeGameStateForAI({ gameState, unit, teamKind, legalActions }) {
-  return {
+  const serialized = {
     turn: gameState.turn,
     mode: gameState.matchMode,
     team: teamKind,
@@ -232,13 +303,47 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
     })),
     legalActions,
   };
+  const cities = getCities(gameState);
+  if (cities) {
+    serialized.cities = cities.map(city => ({
+      id: city.id,
+      owner: city.owner,
+      name: city.name,
+      q: city.q,
+      r: city.r,
+      pop: city.pop,
+    }));
+  }
+  return serialized;
 }
 
 export function isLegalAction(action, legalActions) {
   return legalActions.some(legal => actionsEqual(action, legal));
 }
 
-export function createAIOpponentController({ provider, fallbackDecider }) {
+class ProviderTimeoutError extends Error {
+  constructor() {
+    super('timeout');
+    this.name = 'ProviderTimeoutError';
+  }
+}
+
+// Resolves with the provider's answer, or rejects with 'timeout' once
+// timeoutMs passes. The timer is always cleared.
+async function callWithTimeout(task, timeoutMs) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return task();
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new ProviderTimeoutError()), timeoutMs);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(task), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createAIOpponentController({ provider, fallbackDecider, timeoutMs = DEFAULT_TIMEOUT_MS }) {
   const safeProvider = provider || { id: 'heuristic', decideTurn: async () => null };
   const safeFallback = fallbackDecider || (({ legalActions }) => legalActions.at(-1) || null);
 
@@ -259,13 +364,20 @@ export function createAIOpponentController({ provider, fallbackDecider }) {
 
       try {
         const aiState = serializeGameStateForAI({ gameState, unit, teamKind, legalActions });
-        const rawAction = await safeProvider.decideTurn({ gameState: aiState, legalActions });
+        const rawAction = await callWithTimeout(
+          () => safeProvider.decideTurn({ gameState: aiState, legalActions }),
+          timeoutMs,
+        );
         const action = normalizeAction(rawAction);
         if (!isLegalAction(action, legalActions)) {
           return fallback('Provider action is not legal for the current turn.');
         }
-        return { source: safeProvider.id || 'provider', action, legalActions };
+        const decision = { source: safeProvider.id || 'provider', action, legalActions };
+        const rationale = actionReasons.get(action) || null;
+        if (rationale) decision.rationale = rationale;
+        return decision;
       } catch (error) {
+        if (error instanceof ProviderTimeoutError) return fallback('timeout');
         return fallback(error instanceof Error ? error.message : String(error));
       }
     },

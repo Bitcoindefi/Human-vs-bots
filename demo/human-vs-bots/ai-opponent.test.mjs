@@ -8,9 +8,12 @@ import {
   createProxyProvider,
   getAntiFarmMetadata,
   getLegalUnitActions,
+  isLegalAction,
+  normalizeAction,
   serializeGameStateForAI,
   trimTrailingSlashes,
 } from './ai-opponent.js';
+import { canFoundCity } from './empire.js';
 
 function makeFixture() {
   const cells = [
@@ -214,4 +217,192 @@ test('anti-farm metadata marks AI-controlled human side as not reward eligible',
     opponentProvider: 'mcp',
     rewardEligible: false,
   });
+});
+
+// ---- M1: cities, settlers, found_city, fences, timeout, reason ----
+
+function makeCityFixture() {
+  const cells = [];
+  for (let q = 0; q <= 6; q++) {
+    for (let r = 0; r <= 4; r++) {
+      cells.push({ q, r, terrain: q === 6 ? 'water' : 'plains', owner: 'neutral' });
+    }
+  }
+  const mapByKey = Object.fromEntries(cells.map(cell => [`${cell.q},${cell.r}`, cell]));
+  mapByKey['5,2'].owner = 'human';
+  return {
+    turn: 2,
+    matchMode: 'human-vs-llm',
+    mapCells: cells,
+    mapByKey,
+    cities: [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 }],
+    humans: [{ id: 9, kind: 'human', unitType: 'warrior', q: 4, r: 1, hp: 95, hpMax: 95, alive: true }],
+    bots: [{ id: 4, kind: 'bot', unitType: 'settler', q: 3, r: 2, hp: 40, hpMax: 40, alive: true }],
+    humansByPos: { '4,1': 9 },
+    botsByPos: { '3,2': 4 },
+  };
+}
+
+function placeBot(gameState, unit, q, r) {
+  delete gameState.botsByPos[`${unit.q},${unit.r}`];
+  unit.q = q;
+  unit.r = r;
+  gameState.botsByPos[`${q},${r}`] = unit.id;
+}
+
+test('found_city is legal for a settler on a valid tile and never for other units', () => {
+  const gameState = makeCityFixture();
+  const settler = gameState.bots[0];
+  const actions = getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' });
+  assert.deepEqual(actions.at(-2), { type: 'found_city', unitId: 4 });
+  assert.deepEqual(actions.at(-1), { type: 'wait', unitId: 4 });
+
+  const warrior = gameState.humans[0];
+  const humanActions = getLegalUnitActions({ gameState, unit: warrior, teamKind: 'human' });
+  assert.equal(humanActions.some(action => action.type === 'found_city'), false);
+});
+
+test('found_city is not legal within distance 2 of a city, on enemy land, or without cities', () => {
+  const gameState = makeCityFixture();
+  const settler = gameState.bots[0];
+
+  placeBot(gameState, settler, 2, 2);
+  assert.equal(getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' }).some(a => a.type === 'found_city'), false);
+
+  placeBot(gameState, settler, 5, 2);
+  assert.equal(getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' }).some(a => a.type === 'found_city'), false);
+
+  placeBot(gameState, settler, 3, 2);
+  const noCities = { ...gameState };
+  delete noCities.cities;
+  assert.equal(getLegalUnitActions({ gameState: noCities, unit: settler, teamKind: 'bot' }).some(a => a.type === 'found_city'), false);
+});
+
+test('found_city legality matches empire.canFoundCity on every tile', () => {
+  const gameState = makeCityFixture();
+  const settler = gameState.bots[0];
+  for (const cell of gameState.mapCells) {
+    if (gameState.humansByPos[`${cell.q},${cell.r}`]) continue;
+    placeBot(gameState, settler, cell.q, cell.r);
+    const legal = getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' }).some(a => a.type === 'found_city');
+    assert.equal(legal, canFoundCity(gameState.mapByKey, gameState.cities, cell.q, cell.r, 'bot'), `tile ${cell.q},${cell.r}`);
+  }
+});
+
+test('a settler adjacent to an enemy gets no attack and no conquer actions', () => {
+  const gameState = makeCityFixture();
+  const settler = gameState.bots[0];
+  placeBot(gameState, settler, 4, 2);
+  const actions = getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' });
+  assert.ok(actions.length > 1);
+  assert.equal(actions.some(action => action.type === 'attack'), false);
+  assert.equal(actions.some(action => action.type === 'conquer'), false);
+});
+
+test('a settler cannot move into an enemy city', () => {
+  const gameState = makeCityFixture();
+  const settler = gameState.bots[0];
+  placeBot(gameState, settler, 1, 2);
+  const actions = getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' });
+  assert.equal(actions.some(action => action.type === 'move' && action.q === 0 && action.r === 2), false);
+});
+
+test('found_city round-trips through normalizeAction and isLegalAction', () => {
+  const gameState = makeCityFixture();
+  const settler = gameState.bots[0];
+  const legalActions = getLegalUnitActions({ gameState, unit: settler, teamKind: 'bot' });
+  const action = normalizeAction('{"type":"FOUND_CITY","unitId":"4"}');
+  assert.deepEqual(action, { type: 'found_city', unitId: 4 });
+  assert.equal(isLegalAction(action, legalActions), true);
+  assert.equal(isLegalAction({ type: 'found_city', unitId: 9 }, legalActions), false);
+});
+
+test('serializeGameStateForAI includes cities only when the state has them', () => {
+  const gameState = makeCityFixture();
+  const withCities = serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions: [] });
+  assert.deepEqual(withCities.cities, [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 }]);
+
+  const without = { ...gameState };
+  delete without.cities;
+  const noCities = serializeGameStateForAI({ gameState: without, unit: gameState.bots[0], teamKind: 'bot', legalActions: [] });
+  assert.equal('cities' in noCities, false);
+});
+
+test('normalizeAction accepts a fenced JSON reply', () => {
+  const fence = '`'.repeat(3);
+  assert.deepEqual(normalizeAction(`${fence}json\n{"type":"wait","unitId":3}\n${fence}`), { type: 'wait', unitId: 3 });
+  assert.deepEqual(normalizeAction(`${fence}\n{"type":"move","unitId":3,"q":1,"r":0}\n${fence}`), { type: 'move', unitId: 3, q: 1, r: 0 });
+});
+
+test('AI controller accepts a fenced JSON reply from a provider', async () => {
+  const gameState = makeFixture();
+  const fence = '`'.repeat(3);
+  const controller = createAIOpponentController({
+    provider: { id: 'fenced', decideTurn: async () => `${fence}json\n{"type":"move","unitId":3,"q":1,"r":0}\n${fence}` },
+    fallbackDecider: () => ({ type: 'wait', unitId: 3 }),
+  });
+  const decision = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.equal(decision.source, 'fenced');
+  assert.deepEqual(decision.action, { type: 'move', unitId: 3, q: 1, r: 0 });
+});
+
+test('a never-resolving provider falls back with reason timeout within timeoutMs', async () => {
+  const gameState = makeFixture();
+  const controller = createAIOpponentController({
+    provider: { id: 'stuck', decideTurn: () => new Promise(() => {}) },
+    fallbackDecider: () => ({ type: 'wait', unitId: 3 }),
+    timeoutMs: 40,
+  });
+  const started = Date.now();
+  const decision = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  const elapsed = Date.now() - started;
+  assert.equal(decision.source, 'fallback');
+  assert.equal(decision.reason, 'timeout');
+  assert.deepEqual(decision.action, { type: 'wait', unitId: 3 });
+  assert.ok(elapsed < 1000, `took ${elapsed}ms`);
+});
+
+test('provider reason lands in decision.rationale, trimmed, and not in the action', async () => {
+  const gameState = makeFixture();
+  const longReason = `  ${'x'.repeat(200)}  `;
+  const controller = createAIOpponentController({
+    provider: { id: 'chatty', decideTurn: async () => ({ type: 'attack', unitId: 3, targetId: 7, reason: longReason }) },
+    fallbackDecider: () => ({ type: 'wait', unitId: 3 }),
+  });
+  const decision = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.deepEqual(decision.action, { type: 'attack', unitId: 3, targetId: 7 });
+  assert.equal('reason' in decision.action, false);
+  assert.equal(decision.rationale, 'x'.repeat(120));
+});
+
+test('reason survives a provider that normalizes JSON text itself', async () => {
+  const gameState = makeFixture();
+  const fence = '`'.repeat(3);
+  const provider = createLocalOpenAIProvider({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: `${fence}json\n{"type":"wait","unitId":3,"reason":"Hold the line"}\n${fence}` } }] }),
+    }),
+  });
+  const controller = createAIOpponentController({ provider, fallbackDecider: () => null });
+  const decision = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.equal(decision.source, 'local-openai');
+  assert.deepEqual(decision.action, { type: 'wait', unitId: 3 });
+  assert.equal(decision.rationale, 'Hold the line');
+});
+
+test('walletless anti-farm metadata is never reward eligible', () => {
+  assert.deepEqual(getAntiFarmMetadata({
+    matchMode: 'human-vs-llm',
+    aiControlsHumanSide: false,
+    opponentProvider: 'heuristic',
+    walletless: true,
+  }), {
+    aiControlsHumanSide: false,
+    aiVsAi: false,
+    opponentProvider: 'heuristic',
+    rewardEligible: false,
+    walletless: true,
+  });
+  assert.equal('walletless' in getAntiFarmMetadata({ matchMode: 'human-vs-llm', walletless: false }), false);
 });
