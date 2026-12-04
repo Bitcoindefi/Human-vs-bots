@@ -4,6 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Human vs Bots</title>
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "../vendor/three/build/three.module.min.js",
+        "three/addons/": "../vendor/three/examples/jsm/"
+      }
+    }
+    </script>
     <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -16,9 +24,10 @@
     </header>
 
     <main class="layout">
-        <section class="arena-wrap">
-            <canvas id="arena" aria-label="Hex map. Drag to pan, wheel or pinch to zoom, click or tap to select."></canvas>
-            <div class="overlay" id="resultBanner" role="status" aria-live="polite"></div>
+        <section class="arena-wrap" id="arenaWrap">
+            <canvas id="arena" class="arena-canvas" aria-label="Hex map. Drag to pan, wheel or pinch to zoom, click or tap to select."></canvas>
+            <div class="map-labels" id="mapLabels" aria-hidden="true"></div>
+            <div class="overlay" id="resultBanner" role="status" aria-live="polite"><div class="result-plate" id="resultPlate"></div></div>
         </section>
 
         <aside class="panel-drawer" id="panelDrawer">
@@ -28,12 +37,12 @@
                     <div class="group-body">
                         <div class="btn-row">
                             <button id="btnConnect" class="action-wallet" type="button">Connect Wallet</button>
-                            <button id="btnStart" class="action-start" type="button">Start Game</button>
+                            <button id="btnStart" class="action-start" type="button" data-sfx="none">Start Game</button>
                         </div>
                         <p class="wallet-hint" id="walletHint">No wallet: Start plays a practice match (walletless, not reward-eligible).</p>
-                        <button id="btnEndTurn" class="action-end" type="button" title="Shortcut: Enter or E">End Turn</button>
+                        <button id="btnEndTurn" class="action-end" type="button" title="Shortcut: Enter or E" data-sfx="none">End Turn</button>
                         <div class="btn-row">
-                            <button id="btnFound" class="found-btn action-found" type="button" title="Found a city with the selected settler (shortcut: B)">Found City</button>
+                            <button id="btnFound" class="found-btn action-found" type="button" title="Found a city with the selected Pioneer (shortcut: B)" data-sfx="none">Found City</button>
                             <button id="btnConquer" class="action-conquer" type="button" title="Claim an adjacent loose tile with the selected unit (never a city or city borders)">Conquer Tile</button>
                         </div>
 
@@ -45,6 +54,16 @@
                             <button id="btnFit" type="button" class="zoom-btn" title="Fit the island to the view (F)">Fit</button>
                             <button id="btnCenter" type="button" class="zoom-btn" title="Center on the selected unit or city">Center</button>
                         </div>
+                        <div class="view-toggle" role="group" aria-label="Map view">
+                            <button id="btnView2d" type="button" class="zoom-btn" aria-pressed="true" title="Show the flat 2D map (V)">2D</button>
+                            <button id="btnView3d" type="button" class="zoom-btn" aria-pressed="false" title="Show the 3D board (V)">3D</button>
+                        </div>
+                        <div class="view3d-row" id="view3dRow" hidden>
+                            <button id="btnRotateLeft" type="button" class="zoom-btn" title="Rotate the 3D view left (Shift + Left or [)">Rotate L</button>
+                            <button id="btnRotateRight" type="button" class="zoom-btn" title="Rotate the 3D view right (Shift + Right or ])">Rotate R</button>
+                            <button id="btnNorth" type="button" class="zoom-btn" title="North up, default tilt (N)">North</button>
+                        </div>
+                        <p class="view-note" id="viewNote" hidden></p>
 
                         <div class="btn-row">
                             <button id="btnProof" type="button" title="Generate a ZK proof snapshot">ZK Proof</button>
@@ -53,6 +72,23 @@
                         <div class="btn-row">
                             <button id="btnEnd" class="action-stop" type="button">End Game</button>
                             <button id="btnReset" type="button">Reset Arena</button>
+                        </div>
+                    </div>
+                </details>
+
+                <details class="menu-group" id="soundGroup" open>
+                    <summary>Sound</summary>
+                    <div class="group-body">
+                        <button id="btnMute" type="button" class="mute-btn" aria-pressed="false" title="Mute or unmute all sound (M)">Mute</button>
+                        <div class="slider-row">
+                            <label class="field-label" for="musicVolume">Music</label>
+                            <input id="musicVolume" type="range" min="0" max="100" step="1" value="50">
+                            <span class="slider-value" id="musicVolumeValue">50%</span>
+                        </div>
+                        <div class="slider-row">
+                            <label class="field-label" for="sfxVolume">Effects</label>
+                            <input id="sfxVolume" type="range" min="0" max="100" step="1" value="80">
+                            <span class="slider-value" id="sfxVolumeValue">80%</span>
                         </div>
                     </div>
                 </details>
@@ -166,12 +202,12 @@
                             <div><span>2</span><strong>create human-vs-bots</strong><small id="stepCreate">ready</small></div>
                             <div><span>3</span><strong>dev:game human-vs-bots</strong><small id="stepDev">running</small></div>
                         </div>
-                        <p class="key-hint">Keys: Enter or E ends the turn, Esc deselects, WASD or arrows pan, B founds a city, + and - zoom, F fits the map. Drag to pan, wheel or pinch to zoom.</p>
+                        <p class="key-hint">Keys: Enter or E ends the turn, Esc deselects, WASD or arrows pan, B founds a city, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north. Drag to pan, wheel or pinch to zoom; in 3D right drag or two fingers rotate and tilt.</p>
                         <div class="contract-box">
                             <span>Testnet Hub Contract</span>
                             <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>
                         </div>
-                        <p class="credits"><a href="/THIRD_PARTY_UNCIV_LICENSE.txt">Art: Unciv (MPL-2.0)</a></p>
+                        <p class="credits"><a href="/THIRD_PARTY_UNCIV_LICENSE.txt">Art: Unciv (MPL-2.0)</a> | <a href="../vendor/three/LICENSE">3D: three.js (MIT)</a> | Sound: original, made for this game</p>
                     </div>
                 </details>
             </div>
@@ -181,8 +217,8 @@
     <nav class="action-bar" id="actionBar" aria-label="Quick actions">
         <button id="btnTogglePanel" class="bar-btn bar-menu" type="button" aria-controls="panelDrawer" aria-expanded="false">Menu</button>
         <button id="btnBarFit" class="bar-btn" type="button" aria-label="Fit the map">Fit</button>
-        <button id="btnBarFound" class="bar-btn bar-found" type="button">Found</button>
-        <button id="btnBarEndTurn" class="bar-btn bar-end" type="button">End Turn</button>
+        <button id="btnBarFound" class="bar-btn bar-found" type="button" data-sfx="none">Found</button>
+        <button id="btnBarEndTurn" class="bar-btn bar-end" type="button" data-sfx="none">End Turn</button>
     </nav>
 
     <script type="module" src="./game.js"></script>

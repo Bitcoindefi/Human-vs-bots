@@ -47,6 +47,21 @@ const UNIT_OPTIONS = {
 
 export const MILITARY_UNIT = { human: 'warrior', bot: 'robot' };
 
+// Player-facing unit names. Internal ids stay 'settler'; each side calls
+// its settler by its own name.
+const UNIT_DISPLAY_NAMES = {
+  warrior: 'Warrior',
+  car: 'Car',
+  robot: 'Robot',
+};
+
+export function unitDisplayName(kind, unitType) {
+  if (unitType === 'settler') return kind === 'bot' ? 'Seeder' : 'Pioneer';
+  if (UNIT_DISPLAY_NAMES[unitType]) return UNIT_DISPLAY_NAMES[unitType];
+  const text = String(unitType || 'Unit');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function otherSide(side) {
   return side === 'human' ? 'bot' : 'human';
 }

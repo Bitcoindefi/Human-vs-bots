@@ -1,0 +1,286 @@
+// 3D models: procedural low-poly placeholders per model id, plus GLB files
+// from demo/assets/models/ when the manifest marks them available. Missing
+// or broken files never throw: they log one warning and keep the
+// placeholder. Imported only by render3d.js.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
+
+const HUMAN = '#3b82f6';
+const BRONZE = '#b0793a';
+const BOT = '#dc3c3c';
+const GRAPHITE = '#3a3f47';
+const CREAM = '#e3d3b0';
+const TIRE = '#222222';
+
+// One primitive, moved into place and painted with a vertex colour.
+function part(geometry, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = {}) {
+  let g = geometry.index ? geometry.toNonIndexed() : geometry;
+  if (g !== geometry) geometry.dispose();
+  g.deleteAttribute('uv');
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(sx, sy, sz),
+  );
+  g.applyMatrix4(m);
+  const c = new THREE.Color(color);
+  const count = g.attributes.position.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return g;
+}
+
+function merged(parts) {
+  const g = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+const R90 = Math.PI / 2;
+
+// Placeholder shapes, ground at y = 0, front toward +z. Original shapes.
+const BUILDERS = {
+  'unit-warrior': () => merged([
+    part(new THREE.CylinderGeometry(0.16, 0.2, 0.42, 8), HUMAN, { y: 0.21 }),
+    part(new THREE.SphereGeometry(0.11, 8, 5), BRONZE, { y: 0.53 }),
+    part(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 8), BRONZE, { x: 0.21, y: 0.27, rz: R90 }),
+    part(new THREE.CylinderGeometry(0.02, 0.02, 0.75, 5), BRONZE, { x: -0.22, y: 0.375 }),
+  ]),
+  'unit-car': () => merged([
+    part(new THREE.BoxGeometry(0.36, 0.2, 0.62), HUMAN, { y: 0.19 }),
+    part(new THREE.BoxGeometry(0.3, 0.16, 0.3), BRONZE, { y: 0.37, z: -0.05 }),
+    ...[[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]].map(([x, z]) => part(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 8), TIRE, { x, y: 0.09, z, rz: R90 })),
+  ]),
+  'unit-pioneer': () => merged([
+    part(new THREE.CylinderGeometry(0.14, 0.18, 0.28, 8), HUMAN, { y: 0.14 }),
+    part(new THREE.ConeGeometry(0.15, 0.14, 8), HUMAN, { y: 0.35 }),
+    part(new THREE.BoxGeometry(0.18, 0.2, 0.1), BRONZE, { y: 0.22, z: -0.17 }),
+    part(new THREE.CylinderGeometry(0.015, 0.015, 0.7, 5), BRONZE, { x: 0.21, y: 0.35 }),
+    part(new THREE.BoxGeometry(0.16, 0.1, 0.012), BRONZE, { x: 0.29, y: 0.64 }),
+  ]),
+  'unit-robot': () => merged([
+    part(new THREE.BoxGeometry(0.08, 0.26, 0.1), GRAPHITE, { x: -0.08, y: 0.13 }),
+    part(new THREE.BoxGeometry(0.08, 0.26, 0.1), GRAPHITE, { x: 0.08, y: 0.13 }),
+    part(new THREE.BoxGeometry(0.3, 0.32, 0.22), GRAPHITE, { y: 0.42 }),
+    part(new THREE.BoxGeometry(0.22, 0.06, 0.02), BOT, { y: 0.48, z: 0.115 }),
+    part(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 5), GRAPHITE, { y: 0.65 }),
+    part(new THREE.SphereGeometry(0.035, 6, 4), BOT, { y: 0.74 }),
+  ]),
+  'unit-seeder': () => merged([
+    part(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 5), BOT, { y: 0.11 }),
+    part(new THREE.SphereGeometry(0.07, 6, 4), GRAPHITE, { y: 0.24 }),
+    part(new THREE.IcosahedronGeometry(0.22, 0), GRAPHITE, { y: 0.42, sy: 0.6 }),
+    part(new THREE.TorusGeometry(0.27, 0.03, 4, 12), BOT, { y: 0.42, rx: R90 }),
+  ]),
+  'city-human': () => merged([
+    part(new THREE.CylinderGeometry(0.66, 0.66, 0.12, 12, 1, true), CREAM, { y: 0.06 }),
+    part(new THREE.BoxGeometry(0.3, 0.4, 0.3), CREAM, { x: -0.2, y: 0.2, z: 0.05 }),
+    part(new THREE.ConeGeometry(0.24, 0.2, 4), BRONZE, { x: -0.2, y: 0.5, z: 0.05, ry: Math.PI / 4 }),
+    part(new THREE.BoxGeometry(0.26, 0.55, 0.26), CREAM, { x: 0.13, y: 0.275, z: -0.17 }),
+    part(new THREE.ConeGeometry(0.21, 0.22, 4), BRONZE, { x: 0.13, y: 0.66, z: -0.17, ry: Math.PI / 4 }),
+    part(new THREE.BoxGeometry(0.24, 0.32, 0.24), CREAM, { x: 0.2, y: 0.16, z: 0.24 }),
+    part(new THREE.ConeGeometry(0.2, 0.18, 4), BRONZE, { x: 0.2, y: 0.41, z: 0.24, ry: Math.PI / 4 }),
+    part(new THREE.CylinderGeometry(0.015, 0.015, 0.9, 5), BRONZE, { x: -0.42, y: 0.45, z: -0.3 }),
+    part(new THREE.BoxGeometry(0.22, 0.14, 0.012), HUMAN, { x: -0.31, y: 0.82, z: -0.3 }),
+  ]),
+  'city-bot': () => merged([
+    part(new THREE.CylinderGeometry(0.22, 0.27, 0.8, 6), GRAPHITE, { y: 0.4 }),
+    part(new THREE.CylinderGeometry(0.235, 0.235, 0.06, 6), BOT, { y: 0.68 }),
+    part(new THREE.SphereGeometry(0.22, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), GRAPHITE, { y: 0.8 }),
+    part(new THREE.BoxGeometry(0.3, 0.22, 0.24), GRAPHITE, { x: -0.38, y: 0.11, z: 0.2 }),
+    part(new THREE.BoxGeometry(0.31, 0.03, 0.25), BOT, { x: -0.38, y: 0.235, z: 0.2 }),
+    part(new THREE.BoxGeometry(0.28, 0.28, 0.24), GRAPHITE, { x: 0.36, y: 0.14, z: -0.22 }),
+    part(new THREE.BoxGeometry(0.29, 0.03, 0.25), BOT, { x: 0.36, y: 0.295, z: -0.22 }),
+  ]),
+};
+
+// Prop parts, instanced per cell by render3d.js.
+const PROP_BUILDERS = {
+  tree: () => merged([
+    part(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 5), '#6b4a2b', { y: 0.05 }),
+    part(new THREE.ConeGeometry(0.13, 0.32, 6), '#2f6b34', { y: 0.26 }),
+  ]),
+  rock: () => merged([part(new THREE.DodecahedronGeometry(0.2, 0), '#8a7d68', { y: 0.05, sy: 0.6 })]),
+  dune: () => merged([part(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), '#e2c27e', { sy: 0.4 })]),
+  pebble: () => merged([part(new THREE.DodecahedronGeometry(0.05, 0), '#8d8d8d', { y: 0.025 })]),
+};
+
+export const PROP_PART_IDS = Object.freeze({ tree: 'prop-forest', rock: 'prop-hill', dune: 'prop-desert', pebble: 'prop-desert' });
+
+// Model files that failed this session are not requested again when the 3D
+// view is mounted a second time (the module stays cached between mounts).
+const failedThisSession = new Set();
+
+export function createModelLibrary({ baseUrl = '../assets/models/', onChange = () => {}, warn = (...a) => console.warn(...a) } = {}) {
+  const geometries = new Set();
+  const materialsSet = new Set();
+  const textures = new Set();
+  const placeholders = new Map();
+  const props = new Map();
+  const templates = new Map();
+  const warned = new Set();
+  let manifest = EMPTY_MANIFEST;
+  let disposed = false;
+  let version = 0;
+  let loadingStarted = false;
+
+  const track = (set, value) => { set.add(value); return value; };
+  const materials = {
+    normal: track(materialsSet, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })),
+    acted: track(materialsSet, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, color: '#8c8c8c' })),
+  };
+
+  function warnOnce(key, ...args) {
+    if (warned.has(key)) return;
+    warned.add(key);
+    warn(...args);
+  }
+
+  function placeholderGeometry(id) {
+    const known = BUILDERS[id] ? id : (String(id).includes('bot') || String(id).includes('robot') ? 'unit-robot' : 'unit-warrior');
+    if (!placeholders.has(known)) {
+      const geometry = track(geometries, BUILDERS[known]());
+      const box = geometry.boundingBox;
+      placeholders.set(known, { geometry, height: box.max.y - box.min.y });
+    }
+    return placeholders.get(known);
+  }
+
+  function propGeometry(partId) {
+    if (!props.has(partId)) props.set(partId, track(geometries, (PROP_BUILDERS[partId] || PROP_BUILDERS.rock)()));
+    return props.get(partId);
+  }
+
+  async function loadManifest() {
+    try {
+      const res = await fetch(baseUrl + 'manifest.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      manifest = parseManifest(await res.text());
+    } catch (error) {
+      manifest = EMPTY_MANIFEST;
+      warnOnce('manifest', '3D model manifest unavailable; using placeholders.', error?.message || error);
+    }
+    return manifest;
+  }
+
+  function collect(object) {
+    object.traverse(node => {
+      if (node.geometry) geometries.add(node.geometry);
+      const list = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
+      for (const m of list) {
+        materialsSet.add(m);
+        for (const value of Object.values(m)) if (value && value.isTexture) textures.add(value);
+      }
+    });
+  }
+
+  async function loadOne(loader, id) {
+    const info = resolveModel(manifest, id, baseUrl);
+    if (!info.url) return;
+    try {
+      const gltf = await loader.loadAsync(info.url);
+      if (disposed) return;
+      const scene = gltf.scene || gltf.scenes?.[0];
+      if (!scene) throw new Error('no scene');
+      scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(scene);
+      if (box.isEmpty()) throw new Error('empty model');
+      const fit = normalizeFit({ min: box.min, max: box.max }, { ...manifest.models[id], scale: info.transform.scale, offset: info.transform.offset, rotationY: info.transform.rotationY });
+      const pivot = new THREE.Group();
+      scene.scale.setScalar(fit.scale);
+      scene.position.set(fit.offset[0], fit.offset[1], fit.offset[2]);
+      pivot.add(scene);
+      pivot.rotation.y = fit.rotationY;
+      scene.traverse(node => {
+        if (node.isMesh) {
+          node.castShadow = true;
+          node.receiveShadow = false;
+        }
+      });
+      collect(pivot);
+      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale });
+      version += 1;
+      onChange(id);
+    } catch (error) {
+      failedThisSession.add(info.url);
+      warnOnce(`glb-${id}`, `3D model ${id} could not be loaded; keeping the placeholder.`, error?.message || error);
+    }
+  }
+
+  // Load every available GLB, at most two at a time. Called after the first
+  // 3D frame so the placeholders paint first.
+  function startLoading() {
+    if (loadingStarted || disposed) return;
+    loadingStarted = true;
+    const queue = MODEL_IDS.filter(id => manifest.models[id]?.available && !failedThisSession.has(resolveModel(manifest, id, baseUrl).url));
+    if (!queue.length) return;
+    let loader;
+    try {
+      loader = new GLTFLoader();
+    } catch (error) {
+      warnOnce('loader', 'GLTFLoader unavailable; keeping placeholders.', error?.message || error);
+      return;
+    }
+    const worker = async () => {
+      while (queue.length && !disposed) await loadOne(loader, queue.shift());
+    };
+    worker();
+    worker();
+  }
+
+  // A unit or city model: the GLB clone when loaded, else the placeholder.
+  function createObject(id, { acted = false } = {}) {
+    const template = templates.get(id);
+    if (template) {
+      const object = SkeletonUtils.clone(template.object);
+      return { object, height: template.height, source: 'glb' };
+    }
+    const ph = placeholderGeometry(id);
+    const mesh = new THREE.Mesh(ph.geometry, acted ? materials.acted : materials.normal);
+    mesh.castShadow = true;
+    return { object: mesh, height: ph.height, source: 'placeholder' };
+  }
+
+  function setActed(entry, acted) {
+    if (entry.source !== 'placeholder') return;
+    entry.object.material = acted ? materials.acted : materials.normal;
+  }
+
+  return {
+    loadManifest,
+    startLoading,
+    createObject,
+    setActed,
+    propGeometry,
+    propTemplate: id => templates.get(id) || null,
+    hasTemplate: id => templates.has(id),
+    placeholderHeight: id => placeholderGeometry(id).height,
+    propMaterial: () => materials.normal,
+    get manifest() { return manifest; },
+    get version() { return version; },
+    dispose() {
+      disposed = true;
+      for (const g of geometries) g.dispose();
+      for (const m of materialsSet) m.dispose();
+      for (const t of textures) t.dispose();
+      geometries.clear();
+      materialsSet.clear();
+      textures.clear();
+      placeholders.clear();
+      props.clear();
+      templates.clear();
+    },
+  };
+}

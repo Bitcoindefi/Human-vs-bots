@@ -1,0 +1,13 @@
+Package: three
+Version: 0.170.0
+Source: https://registry.npmjs.org/three/-/three-0.170.0.tgz
+Tarball sha256: 4a608a355dcaba72e0e5383cdc814303f5b6060b43c238cdf6932dceb699238d
+License: MIT (see LICENSE)
+Vendored: 2026-12-03, files copied unchanged from the package/ folder
+
+File sha256:
+4c40a1ef62450b857c3b2aaf294936304cd552d965fbcd9d32d4c5bcf4ba4454  LICENSE
+08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7  build/three.module.min.js
+45139faddd5aaf48ed2d62203d976e5cbd703db1a592de40527f9f6cf58abd44  examples/jsm/loaders/GLTFLoader.js
+c25b7930e570e9ec56173cd3b866ec8d2e10016630db3937efb439daf1cedbf6  examples/jsm/utils/BufferGeometryUtils.js
+ee412be1aa05f3051c2bda8ea89612c1ba70c5c87de62b56040282120d5eb991  examples/jsm/utils/SkeletonUtils.js

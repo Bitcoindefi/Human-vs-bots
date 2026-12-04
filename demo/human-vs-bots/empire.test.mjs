@@ -23,6 +23,7 @@ import {
   removeQueueItem,
   TERRAIN_YIELD,
   transferCityTerritory,
+  unitDisplayName,
   updateDominionStreaks,
 } from './empire.js';
 import { key } from './hex.js';
@@ -333,5 +334,18 @@ test('nextCityName uses original per-side names without repeats', () => {
   assert.notEqual(nextCityName('bot', []), first);
   for (const banned of ['Athens', 'Babylon', 'Memphis', 'Uruk']) {
     assert.notEqual(first, banned);
+  }
+});
+
+test('unitDisplayName names each side and never says Settler', () => {
+  assert.equal(unitDisplayName('human', 'settler'), 'Pioneer');
+  assert.equal(unitDisplayName('bot', 'settler'), 'Seeder');
+  assert.equal(unitDisplayName('human', 'warrior'), 'Warrior');
+  assert.equal(unitDisplayName('human', 'car'), 'Car');
+  assert.equal(unitDisplayName('bot', 'robot'), 'Robot');
+  for (const kind of ['human', 'bot']) {
+    for (const unitType of ['settler', 'warrior', 'car', 'robot']) {
+      assert.ok(!/settler/i.test(unitDisplayName(kind, unitType)));
+    }
   }
 });

@@ -1,0 +1,167 @@
+{
+  "generatedWith": "ElevenLabs API (pay-as-you-go plan)",
+  "date": "2026-12-03",
+  "format": "mp3_44100_128",
+  "sounds": [
+    {
+      "id": "ui_click",
+      "kind": "sfx",
+      "file": "ui_click.mp3",
+      "prompt": "Soft wooden UI click, short and clean, no reverb",
+      "durationSeconds": 0.5,
+      "loop": false
+    },
+    {
+      "id": "end_turn",
+      "kind": "sfx",
+      "file": "end_turn.mp3",
+      "prompt": "Deep ceremonial drum hit with a short brass swell, signalling the end of a turn",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "bot_turn",
+      "kind": "sfx",
+      "file": "bot_turn.mp3",
+      "prompt": "Low digital synth whoosh with small data chirps, a machine faction begins its turn",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "unit_select",
+      "kind": "sfx",
+      "file": "unit_select.mp3",
+      "prompt": "Short metallic tick with a soft confirmation chime",
+      "durationSeconds": 0.6,
+      "loop": false
+    },
+    {
+      "id": "move_human",
+      "kind": "sfx",
+      "file": "move_human.mp3",
+      "prompt": "Three quick boot footsteps on dirt with a light gear rattle",
+      "durationSeconds": 1,
+      "loop": false
+    },
+    {
+      "id": "move_bot",
+      "kind": "sfx",
+      "file": "move_bot.mp3",
+      "prompt": "Short robotic servo whir and one heavy mechanical step",
+      "durationSeconds": 1,
+      "loop": false
+    },
+    {
+      "id": "attack_human",
+      "kind": "sfx",
+      "file": "attack_human.mp3",
+      "prompt": "Steel sword clashing against metal armor, single impact",
+      "durationSeconds": 1,
+      "loop": false
+    },
+    {
+      "id": "attack_bot",
+      "kind": "sfx",
+      "file": "attack_bot.mp3",
+      "prompt": "Short sci-fi laser zap with an electric crackle",
+      "durationSeconds": 1,
+      "loop": false
+    },
+    {
+      "id": "destroyed_human",
+      "kind": "sfx",
+      "file": "destroyed_human.mp3",
+      "prompt": "A soldier falls, armor clattering on the ground, short",
+      "durationSeconds": 1.2,
+      "loop": false
+    },
+    {
+      "id": "destroyed_bot",
+      "kind": "sfx",
+      "file": "destroyed_bot.mp3",
+      "prompt": "A robot breaks apart, crunching metal and sparking electronics",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "city_founded",
+      "kind": "sfx",
+      "file": "city_founded.mp3",
+      "prompt": "Short triumphant fanfare of horns with a small crowd cheering, a new settlement is founded",
+      "durationSeconds": 3,
+      "loop": false
+    },
+    {
+      "id": "city_grow",
+      "kind": "sfx",
+      "file": "city_grow.mp3",
+      "prompt": "Gentle rising chime arpeggio, a town grows",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "production_done",
+      "kind": "sfx",
+      "file": "production_done.mp3",
+      "prompt": "Hammer strikes on an anvil followed by a soft bell, an item is completed",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "building_done",
+      "kind": "sfx",
+      "file": "building_done.mp3",
+      "prompt": "Stone blocks settling into place and a short construction thud",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "city_captured",
+      "kind": "sfx",
+      "file": "city_captured.mp3",
+      "prompt": "Wooden gate breaking, a war horn and distant crowd shouting, a city falls",
+      "durationSeconds": 2.5,
+      "loop": false
+    },
+    {
+      "id": "research_done",
+      "kind": "sfx",
+      "file": "research_done.mp3",
+      "prompt": "Bright electronic discovery chime with a rising shimmer",
+      "durationSeconds": 1.5,
+      "loop": false
+    },
+    {
+      "id": "victory",
+      "kind": "sfx",
+      "file": "victory.mp3",
+      "prompt": "Short orchestral victory sting with brass and timpani, triumphant",
+      "durationSeconds": 4,
+      "loop": false
+    },
+    {
+      "id": "defeat",
+      "kind": "sfx",
+      "file": "defeat.mp3",
+      "prompt": "Short somber defeat sting, low strings and a fading synth",
+      "durationSeconds": 4,
+      "loop": false
+    },
+    {
+      "id": "ambient_grassland",
+      "kind": "ambient",
+      "file": "ambient_grassland.mp3",
+      "prompt": "Calm outdoor ambience, gentle wind over grassland, distant birds, steady and seamless",
+      "durationSeconds": 20,
+      "loop": true
+    },
+    {
+      "id": "theme_main",
+      "kind": "music",
+      "file": "theme_main.mp3",
+      "prompt": "Original instrumental main theme for a turn-based strategy game about humans versus machines. Opens with warm acoustic strings and frontier hand drums, gradually blends in pulsing analog synths and electronic percussion. Hopeful and determined, builds to a confident climax, then resolves calmly so it can loop. No vocals.",
+      "durationSeconds": 90,
+      "loop": true
+    }
+  ]
+}

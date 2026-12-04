@@ -1,0 +1,247 @@
+// 3D world layout of the hex board. Pure: no DOM, no Three.js, no random
+// numbers, no clock.
+//
+// One 3D unit is one hex circumradius. A cell centre is hexToPixelRaw(q, r, 1)
+// with 2D y becoming 3D z, so pixelToHex(x, z, 1) is the exact inverse and a
+// 2D world point maps to 3D by dividing by HEX_SIZE.
+
+import { HEX_DIRS, hexToPixelRaw, key, pixelToHex } from './hex.js';
+
+export const SQRT3 = Math.sqrt(3);
+export const HEX_INRADIUS = SQRT3 / 2;
+export const PRISM_BOTTOM = -0.4;
+export const PRISM_SCALE = 0.97;
+// Mean land height: the 3D camera target and the pan plane.
+export const GROUND_Y = 0.25;
+
+export const TERRAIN_STYLE = Object.freeze({
+  water: Object.freeze({ top: 0.05, color: '#2b6f9e' }),
+  desert: Object.freeze({ top: 0.22, color: '#d8b56d' }),
+  plains: Object.freeze({ top: 0.25, color: '#6fae4f' }),
+  forest: Object.freeze({ top: 0.28, color: '#3f7d3a' }),
+  hill: Object.freeze({ top: 0.55, color: '#8c8270' }),
+});
+
+export const SIDE_COLORS = Object.freeze({
+  human: '#3b82f6',
+  humanAccent: '#b0793a',
+  bot: '#dc3c3c',
+  botAccent: '#3a3f47',
+});
+
+export const OWNER_TINT = 0.18;
+
+// Edge i runs from corner i to corner i + 1 (corners at 60 i - 30 degrees in
+// the 2D frame, y down). EDGE_DIRS[i] is the neighbour across that edge.
+export const EDGE_DIRS = Object.freeze([[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]);
+
+export function terrainStyle(terrain) {
+  return TERRAIN_STYLE[terrain] || TERRAIN_STYLE.plains;
+}
+
+export function topHeight(terrain) {
+  return terrainStyle(terrain).top;
+}
+
+export function cellPosition3d(q, r) {
+  const p = hexToPixelRaw(q, r, 1);
+  return { x: p.x, z: p.y };
+}
+
+export function hexAtPoint(x, z) {
+  return pixelToHex(x, z, 1);
+}
+
+// Corner i of the hex centred at (x, z), scaled by `scale` (1 = circumradius).
+export function hexCorner(x, z, i, scale = 1) {
+  const a = (Math.PI / 180) * (60 * i - 30);
+  return { x: x + Math.cos(a) * scale, z: z + Math.sin(a) * scale };
+}
+
+function parseHex(color) {
+  const v = String(color).replace('#', '');
+  const n = parseInt(v.length === 3 ? v.split('').map(c => c + c).join('') : v, 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function toHex({ r, g, b }) {
+  const c = x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+export function mixColor(a, b, t) {
+  const ca = parseHex(a);
+  const cb = parseHex(b);
+  return toHex({ r: ca.r + (cb.r - ca.r) * t, g: ca.g + (cb.g - ca.g) * t, b: ca.b + (cb.b - ca.b) * t });
+}
+
+export function darken(color, amount) {
+  const c = parseHex(color);
+  const f = 1 - amount;
+  return toHex({ r: c.r * f, g: c.g * f, b: c.b * f });
+}
+
+export function sideColor(owner) {
+  return owner === 'bot' ? SIDE_COLORS.bot : SIDE_COLORS.human;
+}
+
+// Top colour of a cell including the ownership tint.
+export function cellColor(cell) {
+  const base = terrainStyle(cell.terrain).color;
+  if (cell.owner === 'human' || cell.owner === 'bot') return mixColor(base, sideColor(cell.owner), OWNER_TINT);
+  return base;
+}
+
+// One entry per map cell, in the same order as `cells`, so an instance id
+// maps straight back to q, r.
+export function layoutCells(cells) {
+  return (cells || []).map((cell, index) => {
+    const { x, z } = cellPosition3d(cell.q, cell.r);
+    const style = terrainStyle(cell.terrain);
+    return { index, q: cell.q, r: cell.r, x, z, terrain: TERRAIN_STYLE[cell.terrain] ? cell.terrain : 'plains', top: style.top, color: style.color };
+  });
+}
+
+function boundsOfPoints(points) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z);
+    maxZ = Math.max(maxZ, p.z);
+  }
+  if (!Number.isFinite(minX)) return { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  return { minX, maxX, minZ, maxZ };
+}
+
+// Everything pick3d and camera3d need about the board.
+export function createLayout(cells) {
+  const list = layoutCells(cells);
+  const byKey = {};
+  let maxTop = 0;
+  for (const c of list) {
+    byKey[key(c.q, c.r)] = c;
+    maxTop = Math.max(maxTop, c.top);
+  }
+  const land = list.filter(c => c.terrain !== 'water');
+  return {
+    cells: list,
+    byKey,
+    maxTop,
+    bottom: PRISM_BOTTOM,
+    bounds: boundsOfPoints(list),
+    landBounds: boundsOfPoints(land.length ? land : list),
+  };
+}
+
+export function cellTop(layout, q, r) {
+  const c = layout.byKey[key(q, r)];
+  return c ? c.top : null;
+}
+
+// Every edge of an owned hex whose neighbour has another owner (or none).
+export function borderEdges(cells, mapByKey) {
+  const out = [];
+  for (const cell of cells || []) {
+    if (cell.owner !== 'human' && cell.owner !== 'bot') continue;
+    EDGE_DIRS.forEach(([dq, dr], edge) => {
+      const other = mapByKey[key(cell.q + dq, cell.r + dr)];
+      if (!other || other.owner !== cell.owner) out.push({ q: cell.q, r: cell.r, edge, owner: cell.owner });
+    });
+  }
+  return out;
+}
+
+// Quad of a border ribbon: a strip `width` wide, inset `inset` from the
+// drawn prism edge, in hex units. Returns four {x, z} points (outer a, outer
+// b, inner b, inner a).
+export function borderQuad(q, r, edge, { inset = 0.06, width = 0.08 } = {}) {
+  const { x, z } = cellPosition3d(q, r);
+  const outer = PRISM_SCALE - inset / HEX_INRADIUS;
+  const inner = outer - width / HEX_INRADIUS;
+  const a0 = hexCorner(x, z, edge, outer);
+  const b0 = hexCorner(x, z, (edge + 1) % 6, outer);
+  const b1 = hexCorner(x, z, (edge + 1) % 6, inner);
+  const a1 = hexCorner(x, z, edge, inner);
+  return [a0, b0, b1, a1];
+}
+
+// Small deterministic integer hash of (q, r, salt) in [0, 1).
+export function cellHash(q, r, salt = 0) {
+  let h = (q * 374761393 + r * 668265263 + salt * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+export const PROP_MAX_OFFSET = 0.6 * HEX_INRADIUS;
+
+// Props per cell, deterministic from (q, r). Offsets are relative to the cell
+// centre and stay inside 0.6 of the inradius, away from the centre where
+// units stand (min 0.3).
+export function propsFor(cell) {
+  const { q, r } = cell;
+  const parts = [];
+  const place = (salt, minR = 0.3, maxR = PROP_MAX_OFFSET) => {
+    const angle = cellHash(q, r, salt) * Math.PI * 2;
+    const dist = minR + cellHash(q, r, salt + 1) * (maxR - minR);
+    return { dx: Math.cos(angle) * dist, dz: Math.sin(angle) * dist };
+  };
+  if (cell.terrain === 'forest') {
+    const base = cellHash(q, r, 3) * Math.PI * 2;
+    for (let i = 0; i < 3; i++) {
+      const angle = base + (i * Math.PI * 2) / 3;
+      const dist = 0.32 + cellHash(q, r, 10 + i) * (PROP_MAX_OFFSET - 0.32);
+      parts.push({
+        part: 'tree',
+        dx: Math.cos(angle) * dist,
+        dz: Math.sin(angle) * dist,
+        scale: 0.85 + cellHash(q, r, 20 + i) * 0.3,
+        yaw: cellHash(q, r, 30 + i) * Math.PI * 2,
+      });
+    }
+  } else if (cell.terrain === 'hill') {
+    const p = place(40, 0.3, 0.42);
+    parts.push({ part: 'rock', ...p, scale: 0.9 + cellHash(q, r, 42) * 0.25, yaw: cellHash(q, r, 43) * Math.PI * 2 });
+  } else if (cell.terrain === 'desert') {
+    const count = cellHash(q, r, 50) < 0.5 ? 1 : 2;
+    for (let i = 0; i < count; i++) {
+      const p = place(52 + i * 3);
+      parts.push({ part: 'dune', ...p, scale: 0.8 + cellHash(q, r, 60 + i) * 0.4, yaw: cellHash(q, r, 61 + i) * Math.PI * 2 });
+    }
+    const pebble = place(70, 0.3, 0.45);
+    parts.push({ part: 'pebble', ...pebble, scale: 1, yaw: cellHash(q, r, 72) * Math.PI * 2 });
+  }
+  return parts;
+}
+
+// Where a unit stands. A unit on a city hex is offset toward the south-east
+// so the unit and the city both stay visible.
+export const UNIT_ON_CITY_OFFSET = 0.35;
+
+export function unitAnchor(q, r, terrain, { onCity = false } = {}) {
+  const { x, z } = cellPosition3d(q, r);
+  const y = topHeight(terrain);
+  if (!onCity) return { x, y, z };
+  const d = UNIT_ON_CITY_OFFSET / Math.SQRT2;
+  return { x: x + d, y, z: z + d };
+}
+
+export function cityAnchor(q, r, terrain) {
+  const { x, z } = cellPosition3d(q, r);
+  return { x, y: topHeight(terrain), z };
+}
+
+// 2D world px <-> 3D hex units.
+export function worldToHexUnits(point, hexSize) {
+  return { x: point.x / hexSize, z: point.y / hexSize };
+}
+
+export function hexUnitsToWorld(point, hexSize) {
+  return { x: point.x * hexSize, y: point.z * hexSize };
+}
+
+export { HEX_DIRS };

@@ -26,27 +26,44 @@ import {
   releaseCityTerritory,
   removeQueueItem,
   transferCityTerritory,
+  unitDisplayName,
   updateDominionStreaks,
 } from './empire.js';
-import { hexToPixelRaw, pixelToHex } from './hex.js';
+import { hexToPixelRaw } from './hex.js';
 import {
   boundsOf,
-  cameraTransform,
-  centerOn,
   clampPan,
   fitToView,
-  panBy,
-  screenToWorld,
-  worldToScreen,
-  zoomAt,
+  tapFriendlyFit,
 } from './camera.js';
+import { createFrameScheduler } from './frame-scheduler.js';
+import { createGestureRecognizer } from './gestures.js';
+import { createRenderer2D } from './render2d.js';
+import { modelIdFor } from './model-manifest.js';
+import { DEFAULT_VIEW3D } from './camera3d.js';
+import { createAudioEngine } from './audio.js';
+import { normalizeAudioSettings } from './audio-events.js';
+import {
+  chooseInitialRenderer,
+  loadAudioSettings,
+  loadFallbackFlag,
+  loadRenderer,
+  parseUrlOptions,
+  safeStorage,
+  saveAudioSettings,
+  saveFallbackFlag,
+  saveRenderer,
+} from './settings.js';
 
 const canvas = document.getElementById('arena');
-const ctx = canvas.getContext('2d');
+const arenaWrap = document.getElementById('arenaWrap');
+const mapLabels = document.getElementById('mapLabels');
 const HEX_SIZE = 34;
-const DRAG_THRESHOLD_PX = 6;
 const KEY_PAN_PX = 80;
 const CAMERA_MARGIN_PX = 16;
+const DEG = Math.PI / 180;
+const ROTATE_STEP = 15 * DEG;
+const TILT_STEP = 5 * DEG;
 
 const ASSET_BASE = '../civ-lite/assets/unciv/';
 const TERRAIN_FILES = {
@@ -68,7 +85,7 @@ const UNIT_DEFS = {
 const DIFFICULTY_PROD = { easy: 0.85, normal: 1, hard: 1.15 };
 
 const QUEUE_REASON_TEXT = {
-  'settler-needs-pop-2': 'A settler needs the city at pop 2 or more (it costs 1 pop).',
+  'settler-needs-pop-2': 'A Pioneer needs the city at pop 2 or more (it costs 1 pop).',
   'already-built': 'That building already stands in this city.',
   'already-queued': 'That building is already in the queue.',
   'unknown-item': 'Unknown production item.',
@@ -146,6 +163,19 @@ const ui = {
   difficultySelect: document.getElementById('difficultySelect'),
   produceSelect: document.getElementById('produceSelect'),
   resultBanner: document.getElementById('resultBanner'),
+  resultPlate: document.getElementById('resultPlate'),
+  btnView2d: document.getElementById('btnView2d'),
+  btnView3d: document.getElementById('btnView3d'),
+  view3dRow: document.getElementById('view3dRow'),
+  btnRotateLeft: document.getElementById('btnRotateLeft'),
+  btnRotateRight: document.getElementById('btnRotateRight'),
+  btnNorth: document.getElementById('btnNorth'),
+  viewNote: document.getElementById('viewNote'),
+  btnMute: document.getElementById('btnMute'),
+  musicVolume: document.getElementById('musicVolume'),
+  sfxVolume: document.getElementById('sfxVolume'),
+  musicVolumeValue: document.getElementById('musicVolumeValue'),
+  sfxVolumeValue: document.getElementById('sfxVolumeValue'),
   log: document.getElementById('log'),
   btnConnect: document.getElementById('btnConnect'),
   btnStart: document.getElementById('btnStart'),
@@ -196,6 +226,8 @@ const state = {
   // World point at the centre of the canvas, and zoom (CSS px per world px).
   camera: { x: 0, y: 0, zoom: 1 },
   cameraLimits: { minZoom: 0.35, maxZoom: 2.5 },
+  // 3D orbit angles (session only); the 3D camera is state.camera plus these.
+  view3d: { ...DEFAULT_VIEW3D },
   // True once the player pans or zooms by hand (Fit clears it).
   cameraTouched: false,
   mapVersion: 0,
@@ -302,8 +334,11 @@ function getCellUnit(q, r, kind) {
 }
 
 // ---- Viewport and camera ------------------------------------------------
-// The canvas backing store is sized to its CSS box times devicePixelRatio by
-// a ResizeObserver; all screen/world math lives in camera.js.
+// The map container (#arenaWrap) is measured by a ResizeObserver; the active
+// renderer sizes its own canvas. state.camera {x, y, zoom} in 2D world px is
+// the one source of focus and zoom for both renderers; the 3D view derives
+// its orbit camera from it plus state.view3d. All 2D math lives in
+// camera.js, the 3D math in camera3d.js.
 
 const viewport = { width: 1, height: 1, dpr: 1 };
 
@@ -321,59 +356,80 @@ function updateZoomLabel() {
   if (ui.btnZoomReset) ui.btnZoomReset.textContent = `${Math.round(state.camera.zoom * 100)}%`;
 }
 
-function setCamera(next, { touched = true } = {}) {
-  state.camera = clampPan(next, mapBounds(), viewport, CAMERA_MARGIN_PX);
+// clamp: false is used by the 3D view, which keeps its own limits.
+// Player moves (touched) clamp softly against the current camera: a view
+// the 3D renderer left outside the 2D limits keeps its focus instead of
+// snapping, and can only move back toward the map. Fits clamp hard.
+function setCamera(next, { touched = true, clamp = true } = {}) {
+  const keep = touched && state.camera ? state.camera : null;
+  state.camera = clamp ? clampPan(next, mapBounds(), viewport, CAMERA_MARGIN_PX, keep) : { x: next.x, y: next.y, zoom: next.zoom };
   if (touched) state.cameraTouched = true;
   updateZoomLabel();
+  invalidate();
+}
+
+function setView3d(next) {
+  state.view3d = { yaw: next.yaw, pitch: next.pitch };
+  invalidate();
+}
+
+function humanCapital() {
+  const own = citiesOf('human');
+  return own.find(city => city.capital) || own[0] || null;
+}
+
+// The 2D fit, with the phone rule: on narrow screens hexes are at least
+// 44 CSS px wide and the view centres on the human capital.
+function computeFit() {
+  const fit = fitToView(landBounds(), viewport, CAMERA_MARGIN_PX, state.cameraLimits);
+  // Let the player zoom back out to the whole island on small screens.
+  state.cameraLimits = { minZoom: Math.min(0.35, fit.zoom * 0.9), maxZoom: 2.5 };
+  const capital = humanCapital();
+  const camera = tapFriendlyFit(fit, viewport, {
+    // 44 CSS px touch targets, plus a pixel of headroom for rounding.
+    minHexCss: 45,
+    hexWidthWorld: Math.sqrt(3) * HEX_SIZE,
+    narrowMaxWidth: 700,
+    focus: capital ? hexToPixel(capital.q, capital.r) : null,
+    limits: state.cameraLimits,
+  });
+  return { camera, wide: camera === fit };
 }
 
 function fitCamera() {
-  const fit = fitToView(landBounds(), viewport, CAMERA_MARGIN_PX, state.cameraLimits);
-  // Let the player zoom back out to the fit level on small screens.
-  state.cameraLimits = { minZoom: Math.min(0.35, fit.zoom * 0.9), maxZoom: 2.5 };
-  setCamera(fit, { touched: false });
+  const { camera, wide } = computeFit();
+  if (activeRenderer) activeRenderer.camera.fit(camera, { wide });
+  else setCamera(camera, { touched: false });
   state.cameraTouched = false;
 }
 
-function viewportCentre() {
-  return { x: (viewport.width / 2) * viewport.dpr, y: (viewport.height / 2) * viewport.dpr };
+function wrapCentreClient() {
+  const rect = arenaWrap.getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-function setZoom(nextZoom, anchor = viewportCentre()) {
-  setCamera(zoomAt(state.camera, anchor, nextZoom, viewport, state.cameraLimits));
+function setZoom(nextZoom, anchor = wrapCentreClient()) {
+  if (!activeRenderer || !(nextZoom > 0)) return;
+  activeRenderer.camera.zoomAt(anchor.x, anchor.y, nextZoom / state.camera.zoom);
 }
 
 function centerOnSelection() {
   const unit = getSelectedHuman();
   const city = getSelectedCity();
   const target = unit || city || citiesOf('human')[0] || null;
-  if (!target) return;
-  setCamera(centerOn(state.camera, hexToPixel(target.q, target.r)));
+  if (!target || !activeRenderer) return;
+  activeRenderer.camera.centerOnHex(target.q, target.r);
 }
 
-// Pointer position (client CSS px) to backing-store px.
-function clientToScreen(clientX, clientY) {
-  const rect = canvas.getBoundingClientRect();
-  return { x: (clientX - rect.left) * viewport.dpr, y: (clientY - rect.top) * viewport.dpr };
-}
-
-function cellAtClient(clientX, clientY) {
-  const world = screenToWorld(clientToScreen(clientX, clientY), state.camera, viewport);
-  const hex = pixelToHex(world.x, world.y, HEX_SIZE);
-  return state.mapByKey[key(hex.q, hex.r)] || null;
-}
-
-// Client (CSS px, page viewport) position of a hex centre. Used by browser
-// tests through HumanVsBotsDebug.
+// Client (CSS px, page viewport) position of a hex. Used by browser tests
+// through HumanVsBotsDebug; the active renderer answers.
 function hexToClient(q, r) {
-  const rect = canvas.getBoundingClientRect();
-  const s = worldToScreen(hexToPixel(q, r), state.camera, viewport);
-  return { x: rect.left + s.x / viewport.dpr, y: rect.top + s.y / viewport.dpr };
+  return activeRenderer ? activeRenderer.hexToClient(q, r) : null;
 }
 
-function resizeCanvas() {
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
+function measureViewport() {
+  const width = arenaWrap.clientWidth;
+  const height = arenaWrap.clientHeight;
   if (!width || !height) return;
   const dpr = Math.max(1, Math.min(4, window.devicePixelRatio || 1));
   const widthChanged = Math.abs(width - viewport.width) > 0.5;
@@ -382,12 +438,11 @@ function resizeCanvas() {
   viewport.width = width;
   viewport.height = height;
   viewport.dpr = dpr;
-  canvas.width = Math.round(width * dpr);
-  canvas.height = Math.round(height * dpr);
-  if (dpr !== terrainCache.dpr) terrainCache.signature = '';
+  activeRenderer?.resize({ ...viewport });
   // Fit on resize. A height-only change (a phone's URL bar sliding away)
   // keeps a view the player has moved by hand.
   if (widthChanged || !state.cameraTouched) fitCamera();
+  else if (activeRenderer?.kind === '3d') invalidate();
   else setCamera(state.camera, { touched: true });
 }
 
@@ -429,6 +484,26 @@ function log(text, cls = '') {
   row.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
   ui.log.prepend(row);
   while (ui.log.children.length > 90) ui.log.lastChild.remove();
+}
+
+// ---- Game events ---------------------------------------------------------
+// Rule functions announce what happened; listeners (audio, the debug log)
+// react. Emitting never changes game state.
+
+const gameEventLog = [];
+const gameEventListeners = [];
+
+function emitGameEvent(type, payload = {}) {
+  gameEventLog.push({ type, payload, turn: state.turn, phase: state.phase });
+  if (gameEventLog.length > 300) gameEventLog.shift();
+  for (const listener of gameEventListeners) {
+    try {
+      listener(type, payload);
+    } catch (error) {
+      console.warn('Game event listener failed', error);
+    }
+  }
+  invalidate();
 }
 
 function buildMap() {
@@ -544,6 +619,8 @@ function placeCapitals() {
 
 function initializeArenaWithRetries(maxAttempts = 8) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Ids restart with every arena (Reset Arena and New Game).
+    state.nextId = 1;
     buildMap();
     if (!placeCapitals()) continue;
     addInitialUnits();
@@ -694,9 +771,13 @@ function canUnitAttack(unit) {
   return UNIT_DEFS[unit.unitType]?.canAttack !== false;
 }
 
+function unitName(unit) {
+  return unitDisplayName(unit.kind, unit.unitType);
+}
+
 function attack(attacker, defender) {
   if (!canUnitAttack(attacker)) {
-    log('Settlers cannot attack', 'warn');
+    log(`${unitDisplayName(attacker.kind, 'settler')}s cannot attack`, 'warn');
     return false;
   }
   const cell = state.mapByKey[key(defender.q, defender.r)];
@@ -704,10 +785,12 @@ function attack(attacker, defender) {
   const dmg = Math.max(6, Math.round(attacker.atk / terrainDef));
   defender.hp -= dmg;
   attacker.acted = true;
-  log(`${attacker.kind.toUpperCase()} ${attacker.unitType} hits ${defender.kind.toUpperCase()} ${defender.unitType} for ${dmg}`);
+  log(`${attacker.kind.toUpperCase()} ${unitName(attacker)} hits ${defender.kind.toUpperCase()} ${unitName(defender)} for ${dmg}`);
+  emitGameEvent('unit.attacked', { side: attacker.kind });
   if (defender.hp <= 0) {
     removeUnit(defender);
-    log(`${defender.kind.toUpperCase()} ${defender.unitType} destroyed`, 'ok');
+    log(`${defender.kind.toUpperCase()} ${unitName(defender)} destroyed`, 'ok');
+    emitGameEvent('unit.destroyed', { side: defender.kind });
   }
   return true;
 }
@@ -723,12 +806,14 @@ function captureCityWith(unit, city) {
     delete state.cityByPos[key(city.q, city.r)];
     if (state.selectedCityId === city.id) state.selectedCityId = null;
     log(`${sideLabel(unit.kind)} razed ${city.name} (${sideLabel(previousOwner)})`, unit.kind === 'human' ? 'ok' : 'warn');
+    emitGameEvent('city.razed', { side: unit.kind });
     return;
   }
   Object.assign(city, result.city);
   transferCityTerritory(state.mapCells, city);
   claimCityTerritory(state.mapByKey, city);
   log(`${sideLabel(unit.kind)} captured ${city.name} from ${sideLabel(previousOwner)} (pop ${city.pop})`, unit.kind === 'human' ? 'ok' : 'warn');
+  emitGameEvent('city.captured', { side: unit.kind });
 }
 
 // Every unit move goes through here: no tile painting, only city capture.
@@ -736,6 +821,7 @@ function enterCell(unit, q, r) {
   const city = getCityAt(q, r);
   if (unit.unitType === 'settler' && city && city.owner !== unit.kind) return false;
   moveUnit(unit, q, r);
+  emitGameEvent('unit.moved', { side: unit.kind });
   if (city && city.owner !== unit.kind) captureCityWith(unit, city);
   return true;
 }
@@ -743,7 +829,7 @@ function enterCell(unit, q, r) {
 function foundCity(unit) {
   if (!unit?.alive || unit.unitType !== 'settler') return false;
   if (unit.acted) {
-    log('This settler already acted this turn', 'warn');
+    log(`This ${unitName(unit)} already acted this turn`, 'warn');
     return false;
   }
   const blocker = foundCityBlocker(state.mapByKey, state.cities, unit.q, unit.r, unit.kind);
@@ -757,16 +843,17 @@ function foundCity(unit) {
   const city = addCity(unit.kind, unit.q, unit.r, { foundedTurn: state.turn });
   if (unit.kind === 'human') state.selectedCityId = city.id;
   log(`${sideLabel(unit.kind)} founded ${city.name} at ${city.q},${city.r}`, unit.kind === 'human' ? 'ok' : 'warn');
+  emitGameEvent('city.founded', { side: unit.kind });
   return true;
 }
 
 function captureCell(unit, cell) {
   if (unit.acted) {
-    log(`Unit ${unit.id} already used action this turn`, 'warn');
+    log(`${unitName(unit)} ${unit.id} already used its action this turn`, 'warn');
     return false;
   }
   if (unit.unitType === 'settler') {
-    log('Settlers cannot conquer tiles', 'warn');
+    log(`${unitName(unit)}s cannot conquer tiles`, 'warn');
     return false;
   }
   if (hexDistance(unit.q, unit.r, cell.q, cell.r) !== 1) {
@@ -787,7 +874,7 @@ function captureCell(unit, cell) {
   cell.owner = 'human';
   unit.acted = true;
   state.captureMode = false;
-  log(`Tile ${cell.q},${cell.r} conquered by humans`, 'ok');
+  log(`Tile ${cell.q},${cell.r} conquered by a human ${unitName(unit)}`, 'ok');
   return true;
 }
 
@@ -934,14 +1021,14 @@ function applyAiAction(action, teamKind) {
     if (conquerTileBlocker(cell, teamKind)) return false;
     cell.owner = teamKind;
     unit.acted = true;
-    log(`${teamKind.toUpperCase()} ${unit.unitType} conquered ${action.q},${action.r}`, teamKind === 'bot' ? 'warn' : 'ok');
+    log(`${teamKind.toUpperCase()} ${unitName(unit)} conquered ${action.q},${action.r}`, teamKind === 'bot' ? 'warn' : 'ok');
     return true;
   }
 
   if (action.type === 'move') {
     if (!isPassable(action.q, action.r) || isOccupied(action.q, action.r)) return false;
     if (!enterCell(unit, action.q, action.r)) return false;
-    log(`${teamKind.toUpperCase()} ${unit.unitType} moved`);
+    log(`${teamKind.toUpperCase()} ${unitName(unit)} moved`);
     return true;
   }
 
@@ -968,9 +1055,11 @@ async function chooseAiAction(unit, teamKind) {
     }
   }
   if (decision.rationale && provider.id !== 'heuristic') {
-    log(`${sideLabel(teamKind)} ${unit.unitType}: ${decision.rationale}`);
+    log(`${sideLabel(teamKind)} ${unitName(unit)}: ${decision.rationale}`);
   }
   applyAiAction(decision.action, teamKind);
+  // AI moves happen outside syncUi: redraw the board after each one.
+  invalidate();
 }
 
 function countTerritory(owner) {
@@ -999,22 +1088,22 @@ function checkVictory() {
   const humanOut = isSideEliminated('human', state.cities, allUnits);
   const botOut = isSideEliminated('bot', state.cities, allUnits);
   if (humanOut && botOut) {
-    finishMatch('Draw');
+    finishMatch('Draw', { winner: null });
     return true;
   }
   if (botOut) {
-    finishMatch(`${humanWinLabel} by Conquest`);
+    finishMatch(`${humanWinLabel} by Conquest`, { winner: 'human' });
     return true;
   }
   if (humanOut) {
-    finishMatch(`${botWinLabel} by Conquest`);
+    finishMatch(`${botWinLabel} by Conquest`, { winner: 'bot' });
     return true;
   }
 
   // Dominion: 60% of land inside own city borders, held for 3 turns.
   const dominion = dominionWinner(state.dominion, DOMINION_HOLD_TURNS);
   if (dominion) {
-    finishMatch(`${dominion === 'human' ? humanWinLabel : botWinLabel} by Dominion`);
+    finishMatch(`${dominion === 'human' ? humanWinLabel : botWinLabel} by Dominion`, { winner: dominion });
     return true;
   }
 
@@ -1145,6 +1234,7 @@ function spawnFromCity(city, item) {
   placeUnit(unit, spawn.q, spawn.r);
   (city.owner === 'human' ? state.humans : state.bots).push(unit);
   log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn');
+  emitGameEvent('production.unit', { side: city.owner });
 }
 
 // City phase for one side: grow, run each production queue, spawn finished
@@ -1158,16 +1248,22 @@ function runCityPhase(side) {
     if (autoBuild && city.queue.items.length === 0) autoQueue(city, side);
     const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length, prodMultiplier });
     Object.assign(city, result.city);
-    if (result.grew) log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '');
+    if (result.grew) {
+      log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '');
+      emitGameEvent('city.grew', { side });
+    }
     claimCityTerritory(state.mapByKey, city);
 
     for (const item of result.completed) {
       city.lastBuiltId = item.id;
       if (item.kind === 'unit') spawnFromCity(city, item);
-      else log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
+      else {
+        log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
+        emitGameEvent('production.building', { side });
+      }
     }
     if (!autoBuild && result.blocked.length) {
-      log(`${city.name}: settler ready, waiting for pop 2`, 'warn');
+      log(`${city.name}: ${unitDisplayName(side, 'settler')} ready, waiting for pop 2`, 'warn');
     }
   }
 }
@@ -1210,7 +1306,7 @@ function handlePlayerCellClick(cell) {
 
   if (humanOnCell) {
     if (humanOnCell.acted) {
-      log(`Human ${humanOnCell.unitType} already acted`, 'warn');
+      log(`Human ${unitName(humanOnCell)} already acted`, 'warn');
       return;
     }
     state.humans.forEach(u => { u.selected = false; });
@@ -1218,7 +1314,8 @@ function handlePlayerCellClick(cell) {
     state.selectedUnitId = humanOnCell.id;
     state.captureMode = false;
     if (cityOnCell) state.selectedCityId = cityOnCell.id;
-    log(`Selected human ${humanOnCell.unitType}`);
+    log(`Selected human ${unitName(humanOnCell)}`);
+    emitGameEvent('unit.selected', { side: 'human' });
     syncUi();
     return;
   }
@@ -1241,18 +1338,18 @@ function handlePlayerCellClick(cell) {
 
   if (botOnCell) {
     if (!canUnitAttack(selected)) {
-      log('Settlers cannot attack', 'warn');
+      log(`${unitName(selected)}s cannot attack`, 'warn');
       return;
     }
     attack(selected, botOnCell);
   } else if (!isOccupied(cell.q, cell.r) && isPassable(cell.q, cell.r)) {
     if (selected.unitType === 'settler' && cityOnCell && cityOnCell.owner !== 'human') {
-      log('Settlers cannot capture cities', 'warn');
+      log(`${unitName(selected)}s cannot capture cities`, 'warn');
       return;
     }
     // Moving no longer paints tiles: borders come from cities.
     enterCell(selected, cell.q, cell.r);
-    log(`Human ${selected.unitType} moved`);
+    log(`Human ${unitName(selected)} moved`);
   }
 
   checkVictory();
@@ -1262,7 +1359,7 @@ function handlePlayerCellClick(cell) {
 function foundCityWithSelected() {
   const selected = getSelectedHuman();
   if (!selected || selected.unitType !== 'settler') {
-    log('Select a settler first', 'warn');
+    log(`Select a ${unitDisplayName('human', 'settler')} first`, 'warn');
     return;
   }
   if (state.matchMode !== 'human-vs-llm' || !state.inMatch || state.phase !== 'player') return;
@@ -1349,9 +1446,12 @@ async function runSimulationRound() {
   syncUi();
 
   runCityPhase('human');
+  invalidate();
   if (await runTeamAiTurns(state.humans, 'human')) return;
 
+  emitGameEvent('turn.botStarted');
   runCityPhase('bot');
+  invalidate();
   if (await runTeamAiTurns(state.bots, 'bot')) return;
 
   if (!state.inMatch) return;
@@ -1365,8 +1465,10 @@ async function runBotTurn() {
   state.captureMode = false;
   syncUi();
   log(`Opponent turn: ${formatModelLabel(state.selectedAI)}`);
+  emitGameEvent('turn.botStarted');
 
   runCityPhase('bot');
+  invalidate();
   if (await runTeamAiTurns(state.bots, 'bot')) return;
   if (!state.inMatch) return;
 
@@ -1378,6 +1480,7 @@ async function endPlayerTurn() {
   if (!state.inMatch || roundInFlight) return;
   roundInFlight = true;
   try {
+    emitGameEvent('turn.ended');
     if (state.matchMode === 'llm-vs-llm') {
       await runSimulationRound();
       return;
@@ -1394,7 +1497,7 @@ async function endPlayerTurn() {
 // Every way a match ends comes through here: Conquest, Dominion, a draw or
 // a manual End Game. The phase becomes 'finished' and the banner always
 // shows the outcome until the arena is reset.
-function finishMatch(result) {
+function finishMatch(result, { winner = null, manual = false } = {}) {
   if (!state.inMatch) return false;
   state.inMatch = false;
   state.matchOver = true;
@@ -1403,274 +1506,129 @@ function finishMatch(result) {
   state.captureMode = false;
   state.selectedUnitId = null;
   state.humans.forEach(u => { u.selected = false; });
-  ui.resultBanner.textContent = result;
-  ui.resultBanner.classList.add('show');
+  showBanner(result, winner);
   syncUi();
   log(`Match finished: ${result}`, 'ok');
+  emitGameEvent('match.finished', { result, winner, manual });
   return true;
 }
 
+// The result banner keeps its full-area dim; the text sits on a readable
+// plate edged in the winner's side colour.
+function showBanner(text, winner = null) {
+  ui.resultPlate.textContent = text;
+  ui.resultPlate.style.borderColor = winner === 'human' ? '#60a5fa' : winner === 'bot' ? '#f87171' : '#c8b893';
+  ui.resultBanner.classList.add('show');
+}
+
+function hideBanner() {
+  ui.resultBanner.classList.remove('show');
+  ui.resultPlate.textContent = '';
+}
+
 // ---- Rendering -----------------------------------------------------------
-// Terrain, border tint and grid lines are pre-rendered once into an
-// offscreen canvas and redrawn only when the map, the borders, the sprites
-// or the screen density change.
+// Both renderers draw one FrameModel per frame, and only when something
+// called invalidate(): state changes (syncUi, game events), camera moves,
+// resizes, sprite or model loads. Nothing renders while the board is idle.
 
-const terrainCache = { canvas: null, signature: '', bounds: null, scale: 1, dpr: 0 };
+let activeRenderer = null;
+let renderer2d = null;
 
-function terrainSignature() {
-  const loaded = Object.values(state.assets.terrains).filter(Boolean).length;
+const scheduler = createFrameScheduler({
+  raf: callback => requestAnimationFrame(callback),
+  caf: handle => cancelAnimationFrame(handle),
+  now: () => performance.now(),
+  render: info => {
+    if (!activeRenderer) return;
+    activeRenderer.render(buildFrame(), info);
+  },
+});
+
+function invalidate() {
+  scheduler.invalidate();
+}
+
+function ownerSignature() {
   let owners = '';
   for (const cell of state.mapCells) owners += cell.owner === 'human' ? 'h' : cell.owner === 'bot' ? 'b' : '.';
-  return `${state.mapVersion}|${loaded}|${viewport.dpr}|${owners}`;
+  return owners;
 }
 
-function rebuildTerrainCache(signature) {
-  const bounds = mapBounds();
-  const worldW = Math.max(1, bounds.maxX - bounds.minX);
-  const worldH = Math.max(1, bounds.maxY - bounds.minY);
-  // Enough density to stay sharp when zoomed in on a retina screen, capped
-  // so the offscreen canvas stays within mobile canvas limits.
-  let scale = Math.min(3, Math.max(1.5, viewport.dpr * 1.5));
-  scale = Math.min(scale, 4096 / worldW, 4096 / worldH, Math.sqrt(12e6 / (worldW * worldH)));
-  const layer = terrainCache.canvas || document.createElement('canvas');
-  layer.width = Math.ceil(worldW * scale);
-  layer.height = Math.ceil(worldH * scale);
-  const layerCtx = layer.getContext('2d');
-  layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-  layerCtx.clearRect(0, 0, layer.width, layer.height);
-  layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
-  for (const cell of state.mapCells) drawHexCell(layerCtx, cell);
-  Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
-}
-
-function drawTerrainLayer() {
-  const signature = terrainSignature();
-  if (signature !== terrainCache.signature || !terrainCache.canvas) rebuildTerrainCache(signature);
-  const { canvas: layer, bounds } = terrainCache;
-  // Zoomed in past the cache's density: draw only the visible hexes
-  // straight from the sprites so the terrain stays sharp.
-  if (state.camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
-    const topLeft = screenToWorld({ x: 0, y: 0 }, state.camera, viewport);
-    const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, state.camera, viewport);
-    for (const cell of state.mapCells) {
-      if (cell.x < topLeft.x - HEX_SIZE || cell.x > bottomRight.x + HEX_SIZE) continue;
-      if (cell.y < topLeft.y - HEX_SIZE || cell.y > bottomRight.y + HEX_SIZE) continue;
-      drawHexCell(ctx, cell);
+// Hints for the selected unit, computed with the same helpers as
+// handlePlayerCellClick (which stays the authority).
+function computeHighlights() {
+  const selectedCity = getSelectedCity();
+  const h = {
+    selected: null,
+    move: [],
+    attack: [],
+    conquer: [],
+    city: selectedCity ? { q: selectedCity.q, r: selectedCity.r } : null,
+  };
+  const sel = getSelectedHuman();
+  if (!sel) return h;
+  h.selected = { q: sel.q, r: sel.r };
+  if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm' || sel.acted) return h;
+  for (const n of getNeighbors(sel.q, sel.r)) {
+    const cell = state.mapByKey[key(n.q, n.r)];
+    const botThere = getCellUnit(n.q, n.r, 'bot');
+    if (state.captureMode) {
+      if (sel.unitType === 'settler' || botThere) continue;
+      if (!conquerTileBlocker(cell, 'human')) h.conquer.push({ q: n.q, r: n.r });
+      continue;
     }
-    return;
-  }
-  ctx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(layer, bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
-}
-
-function drawHexCell(ctx, cell) {
-  const { x, y, terrain } = cell;
-  const sprite = state.assets.terrains[terrain];
-  const pts = [];
-  for (let i = 0; i < 6; i++) {
-    const a = Math.PI / 180 * (60 * i - 30);
-    pts.push({ x: x + HEX_SIZE * Math.cos(a), y: y + HEX_SIZE * Math.sin(a) });
-  }
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.closePath();
-  ctx.clip();
-
-  if (sprite) {
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    const terrainSize = HEX_SIZE * 2.16;
-    ctx.drawImage(sprite, x - terrainSize / 2, y - terrainSize / 2, terrainSize, terrainSize);
-  } else {
-    ctx.fillStyle = terrain === 'water'
-      ? '#1e3a8a'
-      : terrain === 'forest'
-        ? '#14532d'
-        : terrain === 'hill'
-          ? '#6b7280'
-          : terrain === 'desert'
-            ? '#a16207'
-            : '#166534';
-    ctx.fillRect(x - HEX_SIZE, y - HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
-  }
-
-  if (cell.owner === 'human') {
-    ctx.fillStyle = 'rgba(96, 165, 250, 0.18)';
-    ctx.fillRect(x - HEX_SIZE, y - HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
-  } else if (cell.owner === 'bot') {
-    ctx.fillStyle = 'rgba(248, 113, 113, 0.18)';
-    ctx.fillRect(x - HEX_SIZE, y - HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
-  }
-
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-  ctx.closePath();
-  ctx.stroke();
-}
-
-function sideColorOf(owner) {
-  return owner === 'human' ? '#60a5fa' : '#f87171';
-}
-
-// City sprite and selection ring. Name plates are drawn later, above units.
-function drawCity(city) {
-  const pos = hexToPixel(city.q, city.r);
-  const size = 50;
-  const sideColor = sideColorOf(city.owner);
-
-  if (state.selectedCityId === city.id) {
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, HEX_SIZE - 4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 1;
-  }
-
-  if (state.assets.city) {
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(state.assets.city, pos.x - size / 2, pos.y - size / 2, size, size);
-  } else {
-    ctx.fillStyle = sideColor;
-    ctx.fillRect(pos.x - 14, pos.y - 14, 28, 28);
-  }
-}
-
-// Name plate, idle tag and pop badge: drawn after every unit so a unit on
-// or next to the city never covers them.
-function drawCityOverlay(city) {
-  const pos = hexToPixel(city.q, city.r);
-  const sideColor = sideColorOf(city.owner);
-  const idle = isIdleHumanCity(city);
-
-  ctx.font = 'bold 11px system-ui';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  const label = city.capital ? `${city.name} *` : city.name;
-  const tag = idle ? 'IDLE' : '';
-  const labelWidth = ctx.measureText(label).width;
-  ctx.font = 'bold 9px system-ui';
-  const tagWidth = tag ? ctx.measureText(tag).width + 10 : 0;
-  const plateWidth = Math.max(40, labelWidth + 12 + (tag ? tagWidth + 4 : 0));
-  const plateY = pos.y - HEX_SIZE - 4;
-  const left = pos.x - plateWidth / 2;
-
-  ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
-  ctx.fillRect(left, plateY - 9, plateWidth, 16);
-  ctx.fillStyle = sideColor;
-  ctx.fillRect(left, plateY + 5, plateWidth, 2);
-  if (idle) {
-    // Amber outline plus an IDLE tag: the queue is empty and nothing is built.
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(left - 0.75, plateY - 9.75, plateWidth + 1.5, 17.5);
-    const tagX = left + plateWidth - 6 - tagWidth;
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(tagX, plateY - 6, tagWidth, 11);
-    ctx.fillStyle = '#1f1500';
-    ctx.fillText(tag, tagX + tagWidth / 2, plateY + 3);
-  }
-  ctx.font = 'bold 11px system-ui';
-  ctx.fillStyle = '#f8fafc';
-  const labelCentre = idle ? left + 6 + labelWidth / 2 : pos.x;
-  ctx.fillText(label, labelCentre, plateY + 3);
-
-  // Pop badge, bottom left of the city.
-  const bx = pos.x - 18;
-  const by = pos.y + 16;
-  ctx.fillStyle = sideColor;
-  ctx.beginPath();
-  ctx.arc(bx, by, 9, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = '#0b1020';
-  ctx.font = 'bold 11px system-ui';
-  ctx.fillText(String(city.pop), bx, by + 4);
-}
-
-function drawUnit(unit) {
-  if (!unit.alive) return;
-  const pos = hexToPixel(unit.q, unit.r);
-  const image = state.assets.units[unit.unitType];
-
-  ctx.fillStyle = unit.kind === 'human' ? '#60a5fa' : '#f87171';
-  ctx.beginPath();
-  ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (image) {
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, pos.x - 18, pos.y - 18, 36, 36);
-    if (unit.unitType === 'robot') {
-      ctx.fillStyle = 'rgba(248, 113, 113, 0.35)';
-      ctx.fillRect(pos.x - 18, pos.y - 18, 36, 36);
+    if (botThere) {
+      if (canUnitAttack(sel)) h.attack.push({ q: n.q, r: n.r });
+      continue;
     }
-  } else {
-    ctx.fillStyle = '#e5e7eb';
-    ctx.font = '12px system-ui';
-    ctx.textAlign = 'center';
-    ctx.fillText(UNIT_DEFS[unit.unitType].label, pos.x, pos.y + 4);
+    if (isOccupied(n.q, n.r) || !isPassable(n.q, n.r)) continue;
+    const city = getCityAt(n.q, n.r);
+    if (sel.unitType === 'settler' && city && city.owner !== 'human') continue;
+    h.move.push({ q: n.q, r: n.r, capture: !!city && city.owner !== 'human' });
   }
-
-  if (unit.selected && state.assets.uiCrosshair) {
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(state.assets.uiCrosshair, pos.x - 30, pos.y - 28, 60, 54);
-    ctx.globalAlpha = 1;
-  }
-
-  const hpPct = Math.max(0, unit.hp) / unit.hpMax;
-  ctx.fillStyle = 'rgba(0,0,0,.58)';
-  ctx.fillRect(pos.x - 16, pos.y - 22, 32, 5);
-  ctx.fillStyle = hpPct > 0.55 ? '#22c55e' : hpPct > 0.3 ? '#f59e0b' : '#ef4444';
-  ctx.fillRect(pos.x - 16, pos.y - 22, 32 * hpPct, 5);
+  return h;
 }
 
-function drawBackground() {
-  const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  gradient.addColorStop(0, '#1c6faa');
-  gradient.addColorStop(0.45, '#125785');
-  gradient.addColorStop(1, '#0b365e');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  ctx.fillStyle = 'rgba(255,255,255,0.045)';
-  for (let i = 0; i < 22; i++) {
-    const y = (i / 22) * canvas.height;
-    const wobble = Math.sin(i * 1.37) * 8;
-    ctx.fillRect(0, y + wobble, canvas.width, 1);
+function buildFrame() {
+  const units = [];
+  for (const unit of [...state.humans, ...state.bots]) {
+    if (!unit.alive) continue;
+    units.push({
+      id: unit.id,
+      q: unit.q,
+      r: unit.r,
+      kind: unit.kind,
+      unitType: unit.unitType,
+      modelId: modelIdFor(unit),
+      label: unitName(unit),
+      hpPct: Math.max(0, unit.hp) / unit.hpMax,
+      damaged: unit.hp < unit.hpMax,
+      selected: unit.id === state.selectedUnitId && unit.kind === 'human',
+      acted: !!unit.acted,
+      onCity: !!state.cityByPos[key(unit.q, unit.r)],
+    });
   }
-
-  const glare = ctx.createRadialGradient(canvas.width * 0.25, canvas.height * 0.12, 20, canvas.width * 0.25, canvas.height * 0.12, canvas.width * 0.55);
-  glare.addColorStop(0, 'rgba(255,255,255,0.11)');
-  glare.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = glare;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-}
-
-function gameLoop() {
-  resizeCanvas();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawBackground();
-  ctx.setTransform(...cameraTransform(state.camera, viewport));
-  drawTerrainLayer();
-  state.cities.forEach(drawCity);
-  state.humans.forEach(drawUnit);
-  state.bots.forEach(drawUnit);
-  state.cities.forEach(drawCityOverlay);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  requestAnimationFrame(gameLoop);
+  return {
+    mapVersion: state.mapVersion,
+    ownerSignature: ownerSignature(),
+    cells: state.mapCells,
+    mapByKey: state.mapByKey,
+    cities: state.cities.map(city => ({
+      id: city.id,
+      q: city.q,
+      r: city.r,
+      owner: city.owner,
+      name: city.name,
+      capital: !!city.capital,
+      pop: city.pop,
+      idle: isIdleHumanCity(city),
+      selected: state.selectedCityId === city.id,
+    })),
+    units,
+    highlights: computeHighlights(),
+    phase: state.phase,
+    inMatch: state.inMatch,
+  };
 }
 
 function syncUi() {
@@ -1737,6 +1695,10 @@ function syncUi() {
 
   ui.btnEndTurn.classList.toggle('active-turn', canAdvance);
   ui.btnConquer.classList.toggle('active-turn', state.captureMode);
+  // No reset while a round or a start is running (the click guard stays).
+  ui.btnReset.disabled = roundInFlight || startInFlight;
+  updateViewControls();
+  invalidate();
 }
 
 let citySelectSignature = '';
@@ -1947,113 +1909,107 @@ function resetArena({ quiet = false } = {}) {
     ? 'Heuristic fallback ready'
     : `${aiProviderLabel()} configured`;
 
-  ui.resultBanner.classList.remove('show');
-  ui.resultBanner.textContent = '';
+  hideBanner();
 
   if (!ok) {
-    ui.resultBanner.textContent = 'Map generation failed. Press Reset Arena.';
-    ui.resultBanner.classList.add('show');
+    showBanner('Map generation failed. Press Reset Arena.');
     log('Map generation failed after retries', 'err');
   }
 
   updateProduceOptions();
   fitCamera();
   syncUi();
-  if (ok && !quiet) log('Arena reset: each side has a capital, a settler and a small army.', 'warn');
+  emitGameEvent('match.reset');
+  if (ok && !quiet) log(`Arena reset: each side has a capital, a ${unitDisplayName('human', 'settler')} or ${unitDisplayName('bot', 'settler')}, and a small army.`, 'warn');
 }
 
 // ---- Pointer input -------------------------------------------------------
-// One pointer: a tap selects, a drag beyond 6px pans without selecting.
-// Two pointers: pinch zoom (and pan with the midpoint). Wheel zooms at the
-// cursor. Mouse, pen and touch all go through the same pointer events.
+// One input path for both renderers: pointer and wheel events on the map
+// container go through gestures.js, and the intents go to the active
+// renderer. A tap is picked by the renderer (q, r only) and then handled by
+// handlePlayerCellClick, the one route from the map to the game rules.
 
-const pointers = new Map();
-let gesture = null;
+const gestures = createGestureRecognizer();
 
-function pointerPair() {
-  const [a, b] = [...pointers.values()];
+function gestureEvent(event) {
   return {
-    mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-    dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    button: event.button,
+    pointerType: event.pointerType,
+    shiftKey: event.shiftKey,
+    ctrlKey: event.ctrlKey,
+    altKey: event.altKey,
   };
 }
 
-function startPinch() {
-  const { mid, dist } = pointerPair();
-  gesture = { type: 'pinch', camera: { ...state.camera }, mid, dist };
-}
-
-canvas.addEventListener('pointerdown', event => {
-  if (event.pointerType === 'mouse' && event.button !== 0) return;
-  try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
-  pointers.set(event.pointerId, clientToScreen(event.clientX, event.clientY));
-  if (pointers.size === 1) {
-    const p = pointers.get(event.pointerId);
-    gesture = { type: 'tap', id: event.pointerId, start: p, camera: { ...state.camera }, clientX: event.clientX, clientY: event.clientY };
-  } else if (pointers.size === 2) {
-    startPinch();
-  }
-});
-
-canvas.addEventListener('pointermove', event => {
-  if (!pointers.has(event.pointerId)) return;
-  pointers.set(event.pointerId, clientToScreen(event.clientX, event.clientY));
-  if (!gesture) return;
-
-  if (gesture.type === 'pinch' && pointers.size >= 2) {
-    const { mid, dist } = pointerPair();
-    const panned = panBy(gesture.camera, mid.x - gesture.mid.x, mid.y - gesture.mid.y, viewport);
-    setCamera(zoomAt(panned, mid, gesture.camera.zoom * (dist / gesture.dist), viewport, state.cameraLimits));
-    return;
-  }
-
-  if ((gesture.type === 'tap' || gesture.type === 'pan') && event.pointerId === gesture.id) {
-    const p = pointers.get(event.pointerId);
-    const dx = p.x - gesture.start.x;
-    const dy = p.y - gesture.start.y;
-    if (gesture.type === 'tap' && Math.hypot(dx, dy) / viewport.dpr > DRAG_THRESHOLD_PX) {
-      gesture.type = 'pan';
-      canvas.classList.add('dragging');
+function applyIntents(intents) {
+  const r = activeRenderer;
+  if (!r) return;
+  for (const intent of intents) {
+    switch (intent.type) {
+      case 'tap': {
+        const hex = r.pickClient(intent.x, intent.y);
+        const cell = hex ? state.mapByKey[key(hex.q, hex.r)] : null;
+        if (cell) handlePlayerCellClick(cell);
+        break;
+      }
+      case 'pan':
+        r.camera.pan(intent.dx, intent.dy, intent.x, intent.y);
+        break;
+      case 'zoom':
+        r.camera.zoomAt(intent.x, intent.y, intent.factor);
+        break;
+      case 'rotate':
+        r.camera.rotate(intent.delta);
+        break;
+      case 'tilt':
+        r.camera.tilt(intent.delta);
+        break;
+      case 'start':
+        arenaWrap.classList.add('dragging');
+        break;
+      case 'end':
+        arenaWrap.classList.remove('dragging');
+        break;
+      default:
     }
-    if (gesture.type === 'pan') setCamera(panBy(gesture.camera, dx, dy, viewport));
-  }
-});
-
-function endPointer(event, cancelled) {
-  if (!pointers.has(event.pointerId)) return;
-  pointers.delete(event.pointerId);
-  const g = gesture;
-  if (g?.type === 'tap' && g.id === event.pointerId && !cancelled && pointers.size === 0) {
-    const cell = cellAtClient(event.clientX, event.clientY);
-    if (cell) handlePlayerCellClick(cell);
-  }
-  if (pointers.size === 0) {
-    gesture = null;
-    canvas.classList.remove('dragging');
-  } else if (pointers.size === 1) {
-    // One finger left after a pinch: keep panning from here, never select.
-    const [id, p] = [...pointers.entries()][0];
-    gesture = { type: 'pan', id, start: p, camera: { ...state.camera } };
-  } else {
-    startPinch();
   }
 }
 
-canvas.addEventListener('pointerup', event => endPointer(event, false));
-canvas.addEventListener('pointercancel', event => endPointer(event, true));
-canvas.addEventListener('lostpointercapture', event => endPointer(event, true));
+function isMapSurface(event) {
+  return event.target === arenaWrap || (event.target instanceof Element && !!event.target.closest('canvas'));
+}
 
-canvas.addEventListener('wheel', event => {
+arenaWrap.addEventListener('pointerdown', event => {
+  if (!isMapSurface(event)) return;
+  try { arenaWrap.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
+  applyIntents(gestures.down(gestureEvent(event)));
+});
+arenaWrap.addEventListener('pointermove', event => applyIntents(gestures.move(gestureEvent(event))));
+arenaWrap.addEventListener('pointerup', event => applyIntents(gestures.up(gestureEvent(event))));
+arenaWrap.addEventListener('pointercancel', event => applyIntents(gestures.cancel(gestureEvent(event))));
+arenaWrap.addEventListener('lostpointercapture', event => applyIntents(gestures.cancel(gestureEvent(event))));
+arenaWrap.addEventListener('wheel', event => {
   event.preventDefault();
-  const anchor = clientToScreen(event.clientX, event.clientY);
-  const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1;
-  const factor = Math.exp(-event.deltaY * unit * 0.0015);
-  setZoom(state.camera.zoom * factor, anchor);
+  applyIntents(gestures.wheel({
+    x: event.clientX,
+    y: event.clientY,
+    deltaX: event.deltaX,
+    deltaY: event.deltaY,
+    deltaMode: event.deltaMode,
+    shiftKey: event.shiftKey,
+    ctrlKey: event.ctrlKey,
+  }));
 }, { passive: false });
+arenaWrap.addEventListener('contextmenu', event => event.preventDefault());
 
 // ---- Keyboard ------------------------------------------------------------
 // Enter or E ends the turn, Esc deselects, WASD and arrows pan, B founds a
-// city, + and - zoom, F fits. Never while a form control has focus.
+// city, + and - zoom, F fits, V toggles 2D/3D, M mutes. In 3D: Shift +
+// Left/Right or [ ] rotate, Shift + Up/Down or PageUp/PageDown tilt, N
+// faces north. Never while a form control has focus.
 
 const PAN_KEYS = {
   ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0],
@@ -2069,16 +2025,34 @@ function deselectAll() {
   syncUi();
 }
 
+function rotateView(delta) {
+  if (activeRenderer?.kind === '3d') activeRenderer.camera.rotate(delta);
+}
+
+function tiltView(delta) {
+  if (activeRenderer?.kind === '3d') activeRenderer.camera.tilt(delta);
+}
+
 document.addEventListener('keydown', event => {
   const target = event.target;
   if (target instanceof Element && target.closest('input,select,textarea,button,summary,a,[contenteditable]')) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
 
+  if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    rotateView(event.key === 'ArrowLeft' ? -ROTATE_STEP : ROTATE_STEP);
+    event.preventDefault();
+    return;
+  }
+  if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    tiltView(event.key === 'ArrowUp' ? -TILT_STEP : TILT_STEP);
+    event.preventDefault();
+    return;
+  }
+
   if (PAN_KEYS[event.key]) {
     const [dx, dy] = PAN_KEYS[event.key];
-    const step = KEY_PAN_PX * viewport.dpr;
     // The world moves opposite to the pan direction.
-    setCamera(panBy(state.camera, -dx * step, -dy * step, viewport));
+    activeRenderer?.camera.pan(-dx * KEY_PAN_PX, -dy * KEY_PAN_PX);
     event.preventDefault();
     return;
   }
@@ -2110,9 +2084,38 @@ document.addEventListener('keydown', event => {
     case 'F':
       fitCamera();
       return;
+    case '[':
+      rotateView(-ROTATE_STEP);
+      return;
+    case ']':
+      rotateView(ROTATE_STEP);
+      return;
+    case 'PageUp':
+      tiltView(-TILT_STEP);
+      event.preventDefault();
+      return;
+    case 'PageDown':
+      tiltView(TILT_STEP);
+      event.preventDefault();
+      return;
+    case 'n':
+    case 'N':
+      if (activeRenderer?.kind === '3d') activeRenderer.camera.north();
+      return;
+    case 'v':
+    case 'V':
+      if (event.repeat) return;
+      switchRenderer(activeRenderer?.kind === '3d' ? '2d' : '3d', { persist: true });
+      return;
+    case 'm':
+    case 'M':
+      if (event.repeat) return;
+      setAudioSettings({ ...audioSettings, muted: !audioSettings.muted });
+      return;
     default:
   }
 });
+
 
 ui.aiSelect.addEventListener('change', () => {
   state.selectedAI = ui.aiSelect.value;
@@ -2224,11 +2227,11 @@ async function startGame() {
 
     state.matchOver = false;
     state.outcome = '';
-    ui.resultBanner.classList.remove('show');
-    ui.resultBanner.textContent = '';
+    hideBanner();
     fitCamera();
     log(startNote, state.walletless ? 'warn' : 'ok');
     logIdleCities();
+    emitGameEvent('match.started');
   } finally {
     startInFlight = false;
     syncUi();
@@ -2308,7 +2311,7 @@ ui.btnEnd.addEventListener('click', async () => {
     : (state.humans.filter(u => u.alive).length >= state.bots.filter(u => u.alive).length ? 'human' : 'bot');
   buildProofSnapshot('end');
   const practice = state.walletless ? 'Practice match ended' : 'Match ended';
-  finishMatch(`${practice} at turn ${state.turn}: ${sideLabel(winner)} ahead (${humanCities} vs ${botCities} cities)`);
+  finishMatch(`${practice} at turn ${state.turn}: ${sideLabel(winner)} ahead (${humanCities} vs ${botCities} cities)`, { winner, manual: true });
   if (state.walletless) {
     log(`Practice match ended (walletless): ${winner} ahead`, 'ok');
     return;
@@ -2339,6 +2342,221 @@ ui.btnZoomReset.addEventListener('click', () => setZoom(1));
 ui.btnFit.addEventListener('click', fitCamera);
 ui.btnCenter.addEventListener('click', centerOnSelection);
 
+// ---- Map view: 2D / 3D ---------------------------------------------------
+// 2D starts at once (instant first paint); 3D is a dynamic import, so any
+// failure (no WebGL 2, no import maps, a broken vendor file) leaves 2D
+// running. Renderers own no game state: switching keeps the match, the
+// selection and the camera focus.
+
+const urlOptions = parseUrlOptions(location.search);
+const store = safeStorage(() => globalThis.localStorage);
+let webgl = { ok: false, caveat: false };
+let switchToken = 0;
+let switchInFlight = null;
+let contextLosses = 0;
+
+function detectWebGL2() {
+  const probe = attrs => {
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2', attrs);
+      if (!gl) return false;
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (probe({ failIfMajorPerformanceCaveat: true })) return { ok: true, caveat: false };
+  if (probe({})) return { ok: true, caveat: true };
+  return { ok: false, caveat: false };
+}
+
+function setViewNote(text) {
+  ui.viewNote.textContent = text || '';
+  ui.viewNote.hidden = !text;
+}
+
+function updateViewControls() {
+  const is3d = activeRenderer?.kind === '3d';
+  ui.btnView2d.setAttribute('aria-pressed', String(!is3d));
+  ui.btnView3d.setAttribute('aria-pressed', String(is3d));
+  ui.btnView3d.disabled = !webgl.ok || contextLosses >= 2;
+  ui.btnView3d.title = !webgl.ok
+    ? '3D needs WebGL 2, which this browser does not provide'
+    : contextLosses >= 2 ? '3D lost its graphics context twice; 2D for this session' : 'Show the 3D board (V)';
+  ui.view3dRow.hidden = !is3d;
+}
+
+function rendererDeps() {
+  return {
+    container: arenaWrap,
+    labels: mapLabels,
+    hexSize: HEX_SIZE,
+    getCamera: () => state.camera,
+    setCamera,
+    getView3d: () => state.view3d,
+    setView3d,
+    getCameraLimits: () => state.cameraLimits,
+    getViewport: () => ({ ...viewport }),
+    buildFrame,
+    invalidate,
+    onContextLost: handleContextLost,
+    onSlow: handleSlow,
+    quality: urlOptions.quality,
+    perfWatchdog: urlOptions.perf !== 'off',
+    warn: (...args) => console.warn(...args),
+  };
+}
+
+function activate(next) {
+  const previous = activeRenderer;
+  if (previous && previous !== next) previous.unmount();
+  activeRenderer = next;
+  if (next === renderer2d) next.mount();
+  next.resize({ ...viewport });
+  gestures.reset();
+  gestures.setCapabilities({ rotate: next.kind === '3d', tilt: next.kind === '3d' });
+  arenaWrap.classList.toggle('view-3d', next.kind === '3d');
+  // Before a match, a view the player never moved is re-fitted for the new
+  // renderer (a tilted board needs more room). During a match the switch
+  // keeps the focus and zoom exactly.
+  if (!state.cameraTouched && !state.inMatch) fitCamera();
+  // Entering 2D keeps the 3D focus as is (3D allows a looser pan range);
+  // later 2D moves clamp softly from there, see setCamera.
+  else if (next.kind === '2d') setCamera(state.camera, { touched: state.cameraTouched, clamp: false });
+  updateViewControls();
+  syncUi();
+  invalidate();
+}
+
+async function switchRenderer(next, { persist = false, reason = '' } = {}) {
+  const token = ++switchToken;
+  if (persist) {
+    saveRenderer(store, next);
+    if (next === '3d') saveFallbackFlag(store, null);
+  }
+  if (next === '2d') {
+    if (activeRenderer !== renderer2d) activate(renderer2d);
+    if (reason) setViewNote(reason);
+    else if (persist) setViewNote('');
+    return true;
+  }
+  if (activeRenderer?.kind === '3d') return true;
+  if (!webgl.ok) {
+    setViewNote('3D needs WebGL 2, which is not available here; showing 2D.');
+    updateViewControls();
+    return false;
+  }
+  if (contextLosses >= 2) {
+    setViewNote('3D lost its graphics context twice; staying in 2D for this session.');
+    return false;
+  }
+  let created = null;
+  const attempt = (async () => {
+    const mod = await import('./render3d.js');
+    created = mod.createRenderer3D(rendererDeps());
+    await created.mount();
+    return created;
+  })();
+  switchInFlight = attempt;
+  try {
+    const r3d = await attempt;
+    if (token !== switchToken) {
+      // A newer switch won while this one was loading.
+      r3d.unmount();
+      return false;
+    }
+    activate(r3d);
+    setViewNote('');
+    return true;
+  } catch (error) {
+    console.warn('3D view could not start; using 2D.', error);
+    try { created?.unmount(); } catch { /* nothing to free */ }
+    if (token === switchToken) {
+      setViewNote('3D could not start; using 2D.');
+      log('3D could not start; using 2D.', 'warn');
+      if (activeRenderer !== renderer2d) activate(renderer2d);
+    }
+    return false;
+  } finally {
+    if (switchInFlight === attempt) switchInFlight = null;
+  }
+}
+
+function handleContextLost() {
+  contextLosses += 1;
+  const message = '3D view lost its graphics context; switched to 2D.';
+  console.warn(message);
+  log(message, 'warn');
+  switchRenderer('2d', { reason: message });
+}
+
+function handleSlow() {
+  saveFallbackFlag(store, 'slow');
+  const message = '3D was slow on this device; switched to 2D. You can switch back under Map view.';
+  console.warn(message);
+  log(message, 'warn');
+  switchRenderer('2d', { reason: message });
+}
+
+ui.btnView2d.addEventListener('click', () => switchRenderer('2d', { persist: true }));
+ui.btnView3d.addEventListener('click', () => switchRenderer('3d', { persist: true }));
+ui.btnRotateLeft.addEventListener('click', () => rotateView(-ROTATE_STEP));
+ui.btnRotateRight.addEventListener('click', () => rotateView(ROTATE_STEP));
+ui.btnNorth.addEventListener('click', () => activeRenderer?.kind === '3d' && activeRenderer.camera.north());
+
+// ---- Sound ---------------------------------------------------------------
+// Nothing is created or fetched before the first gesture. Music (theme)
+// starts then; the ambient loop runs during a match.
+
+let audioSettings = loadAudioSettings(store);
+const audio = createAudioEngine({ baseUrl: '../assets/audio/', settings: audioSettings });
+
+gameEventListeners.push((type, payload) => {
+  audio.handleEvent(type, payload, { mode: state.matchMode, aiPhase: state.phase !== 'player' });
+});
+
+function updateSoundControls() {
+  ui.btnMute.setAttribute('aria-pressed', String(audioSettings.muted));
+  ui.btnMute.textContent = audioSettings.muted ? 'Unmute' : 'Mute';
+  const music = Math.round(audioSettings.music * 100);
+  const sfx = Math.round(audioSettings.sfx * 100);
+  if (Number(ui.musicVolume.value) !== music) ui.musicVolume.value = String(music);
+  if (Number(ui.sfxVolume.value) !== sfx) ui.sfxVolume.value = String(sfx);
+  ui.musicVolumeValue.textContent = `${music}%`;
+  ui.sfxVolumeValue.textContent = `${sfx}%`;
+}
+
+function setAudioSettings(next) {
+  audioSettings = normalizeAudioSettings(next);
+  audio.setSettings(audioSettings);
+  saveAudioSettings(store, audioSettings);
+  updateSoundControls();
+}
+
+ui.btnMute.addEventListener('click', () => setAudioSettings({ ...audioSettings, muted: !audioSettings.muted }));
+ui.musicVolume.addEventListener('input', () => setAudioSettings({ ...audioSettings, music: Number(ui.musicVolume.value) / 100 }));
+ui.sfxVolume.addEventListener('input', () => setAudioSettings({ ...audioSettings, sfx: Number(ui.sfxVolume.value) / 100 }));
+
+const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'];
+function unlockAudio(event) {
+  if (event.type === 'keydown' && (event.ctrlKey || event.metaKey || event.altKey)) return;
+  for (const type of UNLOCK_EVENTS) document.removeEventListener(type, unlockAudio, true);
+  audio.unlock();
+}
+for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockAudio, true);
+
+// One click sound for panel and action-bar buttons, except the ones that
+// already have their own (data-sfx="none").
+document.addEventListener('click', event => {
+  const button = event.target instanceof Element ? event.target.closest('button') : null;
+  if (!button || button.disabled || button.dataset.sfx === 'none') return;
+  if (!button.closest('.panel, .action-bar')) return;
+  emitGameEvent('ui.click');
+});
+
+// ---- Debug hooks -----------------------------------------------------------
 // Read-only hook for browser tests (Playwright) and debugging.
 globalThis.HumanVsBotsDebug = {
   getState: () => state,
@@ -2346,20 +2564,64 @@ globalThis.HumanVsBotsDebug = {
   hexToClient,
   getViewport: () => ({ ...viewport }),
   setZoom: zoom => setZoom(zoom),
-  centerOnHex: (q, r) => setCamera(centerOn(state.camera, hexToPixel(q, r))),
+  centerOnHex: (q, r) => activeRenderer?.camera.centerOnHex(q, r),
   fit: fitCamera,
+  getRenderer: () => activeRenderer?.kind || null,
+  setRenderer: mode => switchRenderer(mode, { persist: false }),
+  isWebGL2: () => ({ ...webgl }),
+  getFrameCount: () => scheduler.frameCount,
+  getView3d: () => ({ ...state.view3d, yawDeg: state.view3d.yaw / DEG, pitchDeg: state.view3d.pitch / DEG }),
+  rotate: deg => rotateView(deg * DEG),
+  tilt: deg => tiltView(deg * DEG),
+  setPitch: deg => tiltView(deg * DEG - state.view3d.pitch),
+  loseContext: () => (activeRenderer?.kind === '3d' ? activeRenderer.loseContext() : false),
+  getRendererInfo: () => (activeRenderer?.info ? activeRenderer.info() : { kind: activeRenderer?.kind || null }),
+  getAudioLog: () => audio.getLog(),
+  getAudioState: () => ({ unlocked: audio.unlocked, context: audio.hasContext, buffers: audio.loadedCount(), settings: audio.settings }),
+  getEventLog: () => gameEventLog.map(entry => ({ ...entry })),
+  pick: (clientX, clientY) => activeRenderer?.pickClient(clientX, clientY) || null,
 };
 
+// ---- Boot ----------------------------------------------------------------
+
+renderer2d = createRenderer2D({
+  canvas,
+  hexSize: HEX_SIZE,
+  getCamera: () => state.camera,
+  setCamera,
+  getCameraLimits: () => state.cameraLimits,
+  getAssets: () => state.assets,
+  mapBounds,
+  invalidate,
+});
+activeRenderer = renderer2d;
+renderer2d.mount();
+gestures.setCapabilities({ rotate: false, tilt: false });
+
 if (typeof ResizeObserver === 'function') {
-  new ResizeObserver(() => resizeCanvas()).observe(canvas);
+  new ResizeObserver(() => measureViewport()).observe(arenaWrap);
 }
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
+window.addEventListener('resize', measureViewport);
+measureViewport();
 resetArena();
-requestAnimationFrame(gameLoop);
+updateSoundControls();
+
+webgl = detectWebGL2();
+const initialView = chooseInitialRenderer({
+  urlView: urlOptions.view,
+  stored: loadRenderer(store),
+  fallbackFlag: loadFallbackFlag(store),
+  webgl,
+});
+updateViewControls();
+if (!webgl.ok) setViewNote('3D needs WebGL 2, which this browser does not provide; showing 2D.');
+else if (initialView === '3d') switchRenderer('3d');
 
 loadAssets()
-  .then(() => log('Terrain, unit and structure sprites loaded.', 'ok'))
+  .then(() => {
+    invalidate();
+    log('Terrain, unit and structure sprites loaded.', 'ok');
+  })
   .catch(() => log('Sprite loading failed, using fallback visuals.', 'warn'));
 
 log('Ready: found cities, grow them, queue units and buildings, and take every rival city.', 'ok');

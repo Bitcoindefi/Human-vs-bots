@@ -41,6 +41,7 @@ Alternative prototype route:
 - Choose models and map difficulty
 - Start match, control turns, produce units, and capture land
 - Win by elimination or territory dominance
+- Map view: a 3D board (three.js, vendored, needs WebGL 2) or the flat 2D map, switched under Match Control or with V; 2D is the automatic fallback. Sound (music and effects, with sliders and mute) starts after the first click or key press.
 
 ## LLM opponents currently available
 

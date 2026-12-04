@@ -107,28 +107,66 @@ export function panBy(camera, dx, dy, viewport) {
   };
 }
 
+// Phone Fit: on narrow viewports the whole-island fit makes hexes too small
+// to tap, so raise the zoom until a hex is at least `minHexCss` CSS px wide
+// and centre on `focus` (the player's capital) instead of the island
+// centre. Wide viewports get the fit unchanged. minZoom still lets the
+// player pinch out to the whole island.
+export function tapFriendlyFit(fit, viewport, {
+  minHexCss = 44,
+  hexWidthWorld = Math.sqrt(3) * 34,
+  narrowMaxWidth = 700,
+  focus = null,
+  limits = DEFAULT_LIMITS,
+} = {}) {
+  if (!(viewport?.width <= narrowMaxWidth)) return fit;
+  const minZoom = minHexCss / hexWidthWorld;
+  if (fit.zoom >= minZoom) return fit;
+  const zoom = Math.min(limits?.maxZoom ?? DEFAULT_LIMITS.maxZoom, minZoom);
+  const centre = focus && Number.isFinite(focus.x) && Number.isFinite(focus.y) ? focus : { x: fit.x, y: fit.y };
+  return { x: centre.x, y: centre.y, zoom };
+}
+
 export function centerOn(camera, point) {
   return { ...camera, x: point.x, y: point.y };
 }
 
-function clampAxis(value, min, max, half, slack) {
-  const span = max - min;
-  if (span + 2 * slack <= 2 * half) return (min + max) / 2;
-  const lo = min - slack + half;
-  const hi = max + slack - half;
+function axisRange(min, max, half, slack) {
+  if (max - min + 2 * slack <= 2 * half) {
+    const mid = (min + max) / 2;
+    return { lo: mid, hi: mid };
+  }
+  return { lo: min - slack + half, hi: max + slack - half };
+}
+
+function clampAxis(value, min, max, half, slack, keep) {
+  let { lo, hi } = axisRange(min, max, half, slack);
+  // A camera that was already outside its own range (for example after
+  // leaving the 3D view, which has looser limits) keeps that much overshoot
+  // allowance: the view never snaps, and the allowance can only shrink as
+  // the player moves back toward the map. In-range cameras clamp as before.
+  if (keep) {
+    const own = axisRange(min, max, keep.half, keep.slack);
+    lo -= Math.max(0, own.lo - keep.value);
+    hi += Math.max(0, keep.value - own.hi);
+  }
   return Math.min(hi, Math.max(lo, value));
 }
 
 // Keep the map on screen. When the bounds fit inside the view on an axis
 // the camera is centred on that axis; otherwise the view may not scroll
 // past the bounds by more than `margin` CSS pixels.
-export function clampPan(camera, bounds, viewport, margin = 16) {
+// `keep` (optional) is the camera before this move; see clampAxis.
+export function clampPan(camera, bounds, viewport, margin = 16, keep = null) {
   const halfW = viewport.width / (2 * camera.zoom);
   const halfH = viewport.height / (2 * camera.zoom);
   const slack = margin / camera.zoom;
+  const valid = keep && Number.isFinite(keep.x) && Number.isFinite(keep.y) && keep.zoom > 0;
+  const kx = valid ? { value: keep.x, half: viewport.width / (2 * keep.zoom), slack: margin / keep.zoom } : null;
+  const ky = valid ? { value: keep.y, half: viewport.height / (2 * keep.zoom), slack: margin / keep.zoom } : null;
   return {
     ...camera,
-    x: clampAxis(camera.x, bounds.minX, bounds.maxX, halfW, slack),
-    y: clampAxis(camera.y, bounds.minY, bounds.maxY, halfH, slack),
+    x: clampAxis(camera.x, bounds.minX, bounds.maxX, halfW, slack, kx),
+    y: clampAxis(camera.y, bounds.minY, bounds.maxY, halfH, slack, ky),
   };
 }

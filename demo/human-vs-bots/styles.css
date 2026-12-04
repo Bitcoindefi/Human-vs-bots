@@ -83,36 +83,171 @@ html, body { overflow-x: clip; }
     inset 0 14px 35px rgba(39, 86, 141, .16);
 }
 
-/* The backing store is sized by a ResizeObserver to this box times the
-   device pixel ratio, so the canvas is always sharp and fills its column. */
-#arena {
-  display: block;
-  width: 100%;
-  height: 100%;
+/* The map container takes every pointer event (one input path for the 2D
+   and 3D renderers). Each canvas's backing store is sized to this box times
+   the device pixel ratio, so it is always sharp and fills its column. */
+.arena-wrap {
   touch-action: none;
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-#arena.dragging { cursor: grabbing; }
+.arena-wrap.dragging { cursor: grabbing; }
+
+.arena-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#arena3d {
+  position: absolute;
+  inset: 0;
+}
+.arena-canvas[hidden] { display: none; }
+
+/* 3D labels: an HTML layer over the canvas, never wider than the map. */
+.map-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.map-label,
+.map-hp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+.map-label[hidden],
+.map-hp[hidden] { display: none; }
+.city-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 2px;
+  border-radius: 4px;
+  background: rgba(11, 16, 32, 0.9);
+  border-bottom: 2px solid #60a5fa;
+  color: #f8fafc;
+  font: 700 11px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.city-label.bot { border-bottom-color: #f87171; }
+.city-label.idle { outline: 1.5px solid var(--idle); }
+.city-label .pop {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #60a5fa;
+  color: #0b1020;
+  font-size: 10px;
+}
+.city-label.bot .pop { background: #f87171; }
+.city-label .idle-tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--idle);
+  color: #1f1500;
+  font-size: 9px;
+}
+.city-label .idle-tag[hidden] { display: none; }
+.map-hp {
+  width: 30px;
+  height: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.map-hp span { display: block; height: 100%; background: #22c55e; }
+.map-hp span.mid { background: #f59e0b; }
+.map-hp span.low { background: #ef4444; }
 
 .overlay {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: none;
   place-items: center;
   padding: 16px;
   text-align: center;
-  font-size: 2rem;
-  font-weight: 800;
-  line-height: 1.25;
   background: rgba(0, 0, 0, 0.5);
   /* The map stays inspectable under the result. */
   pointer-events: none;
-  overflow-wrap: anywhere;
 }
 .overlay.show { display: grid; }
+/* The result text sits on a readable plate edged in the winner's colour. */
+.result-plate {
+  max-width: min(90%, 560px);
+  padding: 16px 24px;
+  border: 2px solid #c8b893;
+  border-radius: 12px;
+  background: rgba(11, 16, 32, 0.92);
+  color: #f8fafc;
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1.25;
+  text-shadow: none;
+  overflow-wrap: anywhere;
+}
+.result-plate:empty { display: none; }
+
+/* Map view toggle, 3D camera row and the fallback note. */
+.view-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.view-toggle button[aria-pressed="true"] {
+  background: linear-gradient(180deg, #2664b4, #20539a 54%, #1a447d);
+  border-color: #8fb8ee;
+}
+.view3d-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.view3d-row[hidden] { display: none; }
+.view-note {
+  margin: 0 0 8px;
+  font-size: .72rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.view-note[hidden] { display: none; }
+
+/* Sound controls. */
+.mute-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #8f2f2c, #7a2523 50%, #5e1b1a);
+  border-color: #ba6a62;
+}
+.slider-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.slider-row .field-label { margin: 0; }
+.slider-row input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: #d6b46a;
+}
+.slider-value {
+  font-size: .75rem;
+  color: var(--text);
+  text-align: right;
+}
 
 .panel {
   position: relative;
@@ -664,7 +799,9 @@ button:disabled {
     border-radius: 0;
     box-shadow: none;
   }
-  .overlay { font-size: 1.35rem; }
+  .result-plate { font-size: 1.2rem; }
+  .slider-row { min-height: 44px; }
+  .slider-row input[type="range"] { height: 44px; }
   .panel-drawer {
     display: none;
     position: absolute;

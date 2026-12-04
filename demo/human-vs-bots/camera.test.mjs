@@ -10,6 +10,7 @@ import {
   fitToView,
   panBy,
   screenToWorld,
+  tapFriendlyFit,
   worldToScreen,
   zoomAt,
 } from './camera.js';
@@ -113,4 +114,43 @@ test('clampPan keeps the map on screen', () => {
   // Zoomed out so the whole map fits: the camera is centred.
   const out = clampPan({ x: -400, y: 900, zoom: 0.2 }, bounds, viewport, margin);
   assert.deepEqual(out, { x: 500, y: 300, zoom: 0.2 });
+});
+
+test('clampPan with keep never snaps a camera left out of range, and only lets it move back', () => {
+  const bounds = { minX: 0, minY: 0, maxX: 1000, maxY: 600 };
+  const viewport = { width: 400, height: 300, dpr: 1 };
+  const margin = 20;
+  // At zoom 1 the hard range is x in [180, 820], y in [130, 470].
+  const outside = { x: 60, y: 300, zoom: 1 };
+  // Re-applying the clamp to the same camera keeps it (no snap after 3D -> 2D).
+  assert.deepEqual(clampPan(outside, bounds, viewport, margin, outside), outside);
+  // Moving further out is stopped at the current overshoot.
+  assert.deepEqual(clampPan({ x: 10, y: 300, zoom: 1 }, bounds, viewport, margin, outside), outside);
+  // Moving back toward the map is free, and the allowance shrinks with it.
+  const back = clampPan({ x: 120, y: 300, zoom: 1 }, bounds, viewport, margin, outside);
+  assert.equal(back.x, 120);
+  assert.equal(clampPan({ x: 60, y: 300, zoom: 1 }, bounds, viewport, margin, back).x, 120);
+  // A camera that was in range clamps exactly as without keep (zoom-out recentres).
+  const inside = { x: 200, y: 300, zoom: 1 };
+  assert.deepEqual(clampPan({ x: -400, y: 900, zoom: 0.2 }, bounds, viewport, margin, inside), { x: 500, y: 300, zoom: 0.2 });
+  assert.deepEqual(clampPan({ x: 0, y: 300, zoom: 1 }, bounds, viewport, margin, inside), { x: 180, y: 300, zoom: 1 });
+  // A bad keep is ignored.
+  assert.deepEqual(clampPan({ x: 0, y: 300, zoom: 1 }, bounds, viewport, margin, { x: NaN, y: 1, zoom: 1 }), { x: 180, y: 300, zoom: 1 });
+});
+
+test('tapFriendlyFit leaves wide viewports alone', () => {
+  const fit = { x: 400, y: 300, zoom: 0.5 };
+  assert.deepEqual(tapFriendlyFit(fit, { width: 1070, height: 860, dpr: 1 }, { focus: { x: 100, y: 200 } }), fit);
+});
+
+test('tapFriendlyFit gives hexes of at least 44 CSS px at 390x664 and centres on the focus', () => {
+  const hexWidthWorld = Math.sqrt(3) * 34;
+  const fit = { x: 400, y: 300, zoom: 0.4 };
+  const out = tapFriendlyFit(fit, { width: 390, height: 664, dpr: 3 }, { focus: { x: 120, y: 210 }, hexWidthWorld });
+  assert.ok(out.zoom * hexWidthWorld >= 44 - 1e-9);
+  assert.equal(out.x, 120);
+  assert.equal(out.y, 210);
+  // A fit that is already close enough is kept.
+  const near = { x: 1, y: 2, zoom: 0.9 };
+  assert.deepEqual(tapFriendlyFit(near, { width: 390, height: 664 }, { focus: { x: 5, y: 5 }, hexWidthWorld }), near);
 });
