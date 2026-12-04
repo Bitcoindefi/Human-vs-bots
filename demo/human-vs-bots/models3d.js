@@ -210,7 +210,9 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         }
       });
       collect(pivot);
-      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale });
+      // radius: half the fitted footprint, so props can be kept inside their hex.
+      const radius = (Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * fit.scale) / 2;
+      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale, radius });
       version += 1;
       onChange(id);
     } catch (error) {
@@ -240,11 +242,34 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     worker();
   }
 
+  // "Already acted" look for GLB models: one darker, less saturated copy of
+  // each GLB material, shared by every clone and made on first use.
+  const actedVariants = new Map();
+  function actedMaterial(material) {
+    if (!actedVariants.has(material)) {
+      const copy = track(materialsSet, material.clone());
+      if (copy.color) copy.color.multiplyScalar(0.55);
+      actedVariants.set(material, copy);
+    }
+    return actedVariants.get(material);
+  }
+
+  const baseMaterials = new WeakMap();
+  function applyGlbActed(object, acted) {
+    object.traverse(node => {
+      if (!node.isMesh) return;
+      if (!baseMaterials.has(node)) baseMaterials.set(node, node.material);
+      const base = baseMaterials.get(node);
+      node.material = acted ? (Array.isArray(base) ? base.map(actedMaterial) : actedMaterial(base)) : base;
+    });
+  }
+
   // A unit or city model: the GLB clone when loaded, else the placeholder.
   function createObject(id, { acted = false } = {}) {
     const template = templates.get(id);
     if (template) {
       const object = SkeletonUtils.clone(template.object);
+      if (acted) applyGlbActed(object, true);
       return { object, height: template.height, source: 'glb' };
     }
     const ph = placeholderGeometry(id);
@@ -254,7 +279,10 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   }
 
   function setActed(entry, acted) {
-    if (entry.source !== 'placeholder') return;
+    if (entry.source === 'glb') {
+      applyGlbActed(entry.object, acted);
+      return;
+    }
     entry.object.material = acted ? materials.acted : materials.normal;
   }
 
@@ -266,6 +294,8 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     propGeometry,
     propTemplate: id => templates.get(id) || null,
     hasTemplate: id => templates.has(id),
+    // Debug: loaded GLB ids and their fitted heights (hex units).
+    templateHeights: () => Object.fromEntries([...templates].map(([id, t]) => [id, t.height])),
     placeholderHeight: id => placeholderGeometry(id).height,
     propMaterial: () => materials.normal,
     get manifest() { return manifest; },
@@ -281,6 +311,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       placeholders.clear();
       props.clear();
       templates.clear();
+      actedVariants.clear();
     },
   };
 }

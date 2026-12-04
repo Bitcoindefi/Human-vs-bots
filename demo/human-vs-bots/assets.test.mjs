@@ -47,6 +47,80 @@ test('the 20 audio files exist and are not empty', () => {
   }
 });
 
+const modelsDir = new URL('../assets/models/', import.meta.url);
+const MAX_GLB_BYTES = 1.5 * 1024 * 1024;
+const MAX_MODELS_TOTAL = 4 * 1024 * 1024;
+// The vendored r170 has GLTFLoader only: no DRACOLoader, meshopt decoder or
+// KTX2Loader, so files needing them would never load.
+const FORBIDDEN_EXTENSIONS = ['KHR_draco_mesh_compression', 'EXT_meshopt_compression', 'KHR_meshopt_compression', 'KHR_texture_basisu'];
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+// Minimal GLB reader: header, JSON chunk and BIN chunk.
+function readGlb(buffer) {
+  assert.ok(buffer.length >= 20, 'GLB too short');
+  assert.equal(buffer.readUInt32LE(0), 0x46546c67, 'magic glTF');
+  assert.equal(buffer.readUInt32LE(4), 2, 'glTF version 2');
+  assert.equal(buffer.readUInt32LE(8), buffer.length, 'declared length matches the file');
+  const jsonLength = buffer.readUInt32LE(12);
+  assert.equal(buffer.readUInt32LE(16), 0x4e4f534a, 'first chunk is JSON');
+  const json = JSON.parse(buffer.subarray(20, 20 + jsonLength).toString('utf8'));
+  let bin = null;
+  const binHeader = 20 + jsonLength;
+  if (buffer.length >= binHeader + 8) {
+    assert.equal(buffer.readUInt32LE(binHeader + 4), 0x004e4942, 'second chunk is BIN');
+    bin = buffer.subarray(binHeader + 8, binHeader + 8 + buffer.readUInt32LE(binHeader));
+  }
+  return { json, bin };
+}
+
+// Pixel size of an embedded JPEG (SOF marker) or PNG (IHDR).
+function imageSize(bytes) {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) { i += 1; continue; }
+      const marker = bytes[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { width: bytes.readUInt16BE(i + 7), height: bytes.readUInt16BE(i + 5) };
+      }
+      i += 2 + bytes.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
+test('every available model is a plain GLB under the size limit that GLTFLoader can read', () => {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', modelsDir), 'utf8'));
+  const available = Object.entries(manifest.models).filter(([, entry]) => entry.available === true);
+  assert.ok(available.length > 0, 'at least one model is available');
+  let total = 0;
+  for (const [id, entry] of available) {
+    const file = new URL(entry.file, modelsDir);
+    assert.ok(existsSync(file), `${entry.file} exists for ${id}`);
+    const buffer = readFileSync(file);
+    total += buffer.length;
+    assert.ok(buffer.length <= MAX_GLB_BYTES, `${entry.file} is ${buffer.length} bytes, over 1.5 MB`);
+    const { json, bin } = readGlb(buffer);
+    assert.equal(json.asset?.version, '2.0', `${entry.file} asset version`);
+    for (const ext of [...(json.extensionsUsed || []), ...(json.extensionsRequired || [])]) {
+      assert.ok(!FORBIDDEN_EXTENSIONS.includes(ext), `${entry.file} uses ${ext}`);
+    }
+    assert.ok(json.meshes?.length > 0, `${entry.file} has a mesh`);
+    // Embedded images only (no external files), in a type the loader decodes,
+    // at most 1024 px.
+    for (const image of json.images || []) {
+      assert.ok(image.bufferView !== undefined && !image.uri, `${entry.file} image is embedded`);
+      assert.ok(ALLOWED_IMAGE_TYPES.includes(image.mimeType), `${entry.file} image type ${image.mimeType}`);
+      const view = json.bufferViews[image.bufferView];
+      const size = imageSize(bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength));
+      if (size) assert.ok(size.width <= 1024 && size.height <= 1024, `${entry.file} texture ${size.width}x${size.height}`);
+    }
+    for (const b of json.buffers || []) assert.ok(!b.uri, `${entry.file} has no external buffer`);
+  }
+  assert.ok(total <= MAX_MODELS_TOTAL, `models total ${total} bytes, over 4 MB`);
+});
+
 const MILESTONE_FILES = [
   'game.js', 'index.html', 'styles.css', 'camera.js', 'empire.js',
   'render2d.js', 'render3d.js', 'models3d.js', 'scene-layout.js', 'camera3d.js', 'pick3d.js',

@@ -7,14 +7,30 @@ import { MODEL_IDS, modelIdFor, normalizeFit, parseManifest, resolveModel } from
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
 const manifestText = readFileSync(new URL('../assets/models/manifest.json', import.meta.url), 'utf8');
 
-test('the shipped manifest parses and lists exactly the 10 ids, none available yet', () => {
+test('the shipped manifest parses and lists exactly the 10 ids, all available with a licence', () => {
   const raw = JSON.parse(manifestText);
   assert.deepEqual(Object.keys(raw.models).sort(), [...MODEL_IDS].sort());
   const m = parseManifest(manifestText);
   assert.deepEqual(Object.keys(m.models).sort(), [...MODEL_IDS].sort());
   for (const id of MODEL_IDS) {
-    assert.equal(m.models[id].file, `${id}.glb`);
-    assert.equal(m.models[id].available, false);
+    const entry = m.models[id];
+    assert.equal(entry.file, `${id}.glb`);
+    assert.equal(entry.available, true, id);
+    assert.equal(entry.kind, id.split('-')[0], id);
+    assert.match(entry.license, /Tripo/, id);
+    // What the manifest says must survive parsing (no silent fallback).
+    assert.equal(entry.fit, raw.models[id].fit, id);
+    assert.equal(entry.maxHeight, raw.models[id].maxHeight, id);
+    assert.equal(entry.rotationY, raw.models[id].rotationY ?? 0, id);
+  }
+});
+
+test('every unit type maps to a model of its own side', () => {
+  const HUMAN_MODELS = ['unit-warrior', 'unit-car', 'unit-pioneer'];
+  const BOT_MODELS = ['unit-robot', 'unit-seeder'];
+  for (const unitType of ['warrior', 'car', 'robot', 'settler', 'unknown']) {
+    assert.ok(HUMAN_MODELS.includes(modelIdFor({ kind: 'human', unitType })), `human ${unitType}`);
+    assert.ok(BOT_MODELS.includes(modelIdFor({ kind: 'bot', unitType })), `bot ${unitType}`);
   }
 });
 
@@ -36,8 +52,10 @@ test('modelIdFor covers units, cities, props and unknown types', () => {
 
 test('resolveModel: url only for available entries; unknown ids use the side placeholder', () => {
   const m = parseManifest(manifestText);
-  assert.equal(resolveModel(m, 'unit-car').url, null);
-  assert.equal(resolveModel(m, 'unit-car').placeholder, 'unit-car');
+  assert.equal(resolveModel(m, 'unit-car').url, '../assets/models/unit-car.glb');
+  const off = parseManifest({ models: { 'unit-car': { available: false } } });
+  assert.equal(resolveModel(off, 'unit-car').url, null);
+  assert.equal(resolveModel(off, 'unit-car').placeholder, 'unit-car');
   const on = parseManifest({ models: { 'unit-car': { available: true, scale: 2 } } });
   assert.equal(resolveModel(on, 'unit-car').url, '../assets/models/unit-car.glb');
   assert.equal(resolveModel(on, 'unit-car').transform.scale, 2);

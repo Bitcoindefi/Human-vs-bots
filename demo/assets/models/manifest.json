@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "note": "Drop <id>.glb in this folder and set available to true. Plain GLB with embedded PNG or JPEG textures, max 1024 px, under 1.5 MB. Record the model licence terms in license.",
+  "note": "Drop <id>.glb in this folder and set available to true. Plain GLB with embedded PNG or JPEG textures (KHR_mesh_quantization allowed; no Draco, meshopt or KTX2), max 1024 px, under 1.5 MB. Record the model licence terms in license. rotationY is in degrees; offset is in hex units.",
   "defaults": { "scale": 1, "offset": [0, 0, 0], "rotationY": 0 },
   "models": {
-    "unit-warrior": { "kind": "unit", "file": "unit-warrior.glb", "available": false, "fit": 0.55, "maxHeight": 0.9, "license": "" },
-    "unit-car":     { "kind": "unit", "file": "unit-car.glb",     "available": false, "fit": 0.70, "maxHeight": 0.6, "license": "" },
-    "unit-pioneer": { "kind": "unit", "file": "unit-pioneer.glb", "available": false, "fit": 0.55, "maxHeight": 0.9, "license": "" },
-    "unit-robot":   { "kind": "unit", "file": "unit-robot.glb",   "available": false, "fit": 0.55, "maxHeight": 0.95, "license": "" },
-    "unit-seeder":  { "kind": "unit", "file": "unit-seeder.glb",  "available": false, "fit": 0.55, "maxHeight": 0.8, "license": "" },
-    "city-human":   { "kind": "city", "file": "city-human.glb",   "available": false, "fit": 0.85, "maxHeight": 1.1, "license": "" },
-    "city-bot":     { "kind": "city", "file": "city-bot.glb",     "available": false, "fit": 0.85, "maxHeight": 1.2, "license": "" },
-    "prop-forest":  { "kind": "prop", "file": "prop-forest.glb",  "available": false, "fit": 0.30, "maxHeight": 0.55, "license": "" },
-    "prop-hill":    { "kind": "prop", "file": "prop-hill.glb",    "available": false, "fit": 0.45, "maxHeight": 0.35, "license": "" },
-    "prop-desert":  { "kind": "prop", "file": "prop-desert.glb",  "available": false, "fit": 0.40, "maxHeight": 0.2, "license": "" }
+    "unit-warrior": { "kind": "unit", "file": "unit-warrior.glb", "available": true, "fit": 0.5, "maxHeight": 0.8, "rotationY": -90, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "unit-car":     { "kind": "unit", "file": "unit-car.glb",     "available": true, "fit": 0.5, "maxHeight": 0.6, "rotationY": -90, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "unit-pioneer": { "kind": "unit", "file": "unit-pioneer.glb", "available": true, "fit": 0.5, "maxHeight": 0.8, "rotationY": -90, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "unit-robot":   { "kind": "unit", "file": "unit-robot.glb",   "available": true, "fit": 0.5, "maxHeight": 0.85, "rotationY": -90, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "unit-seeder":  { "kind": "unit", "file": "unit-seeder.glb",  "available": true, "fit": 0.5, "maxHeight": 0.6, "rotationY": -90, "offset": [0, 0.06, 0], "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "city-human":   { "kind": "city", "file": "city-human.glb",   "available": true, "fit": 0.75, "maxHeight": 1.0, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "city-bot":     { "kind": "city", "file": "city-bot.glb",     "available": true, "fit": 0.75, "maxHeight": 1.0, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "prop-forest":  { "kind": "prop", "file": "prop-forest.glb",  "available": true, "fit": 0.4, "maxHeight": 0.7, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "prop-hill":    { "kind": "prop", "file": "prop-hill.glb",    "available": true, "fit": 0.45, "maxHeight": 0.35, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." },
+    "prop-desert":  { "kind": "prop", "file": "prop-desert.glb",  "available": true, "fit": 0.36, "maxHeight": 0.45, "license": "Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service." }
   }
 }

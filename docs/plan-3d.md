@@ -13,6 +13,9 @@ they differ (for example, the 2D render code moves out of game.js now instead of
 - 3D models arrive later as Tripo GLB files named by id. Until a GLB exists, a procedural
   low-poly placeholder is drawn. Ids: unit-warrior, unit-car, unit-pioneer, unit-robot,
   unit-seeder, city-human, city-bot, prop-forest, prop-hill, prop-desert.
+  Status (2026-12-04): all 10 GLBs ship in demo/assets/models/ with available: true (see
+  section 3.5). The placeholders stay as the loading state and the fallback when a file
+  fails.
 - Audio: the 20 ElevenLabs files in /root/hvb-audio-staging/ (generated on the account's
   ElevenLabs grant tier; confirm the licence terms for that tier before commercial use)
   ship in the repo.
@@ -334,8 +337,9 @@ keep working.
 
 - Units: one Object3D per unit id, reconciled each render (add, move, remove; never rebuilt
   wholesale). Each unit has a side base disc (radius 0.42, side colour, slightly emissive)
-  under the model, so sides read at a glance even after GLBs arrive. Facing: humans face +x,
-  bots -x at spawn; afterwards the renderer turns a unit toward its last move (view-only data
+  under the model, so sides read at a glance even after GLBs arrive. Facing: at spawn a
+  three-quarter turn toward the default camera, humans toward +x and bots toward -x (yaw
+  +45 and -45 degrees); afterwards the renderer turns a unit toward its last move (view-only data
   kept inside render3d.js). Acted units get 60% saturation (material colour multiply), mirroring
   "already acted".
 - Cities: model at the anchor plus a side-coloured ring when selected.
@@ -426,7 +430,28 @@ the file. This matters: a 404 shows up as a console error in Chromium, which wou
 - Any load or parse error: console.warn once per id, keep the placeholder, never throw.
 - No DRACOLoader, KTX2Loader or MeshoptDecoder in this milestone. Tripo exports must be plain
   GLB with embedded PNG or JPEG textures (max 1024 px, target under 1.5 MB per file). If a
-  compressed GLB fails to parse it simply stays a placeholder.
+  compressed GLB fails to parse it simply stays a placeholder. KHR_mesh_quantization is fine
+  (GLTFLoader reads it natively).
+
+### 3.5 Shipped models (2026-12-04)
+
+Source: Tripo v3.1 text-to-model, one mesh and one 2048 px JPEG base colour each, kept
+outside the repo. Generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo
+terms of service (recorded per entry in the manifest license field).
+
+Pipeline (glTF-Transform 4.5.1 with sharp and the meshoptimizer simplifier, build time
+only): dedup, prune, weld, simplify (units ratio 0.55 error 0.005, cities 0.65 / 0.003,
+props 0.3 / 0.012), base colour resized to JPEG quality 82 (units and props 512 px, cities
+1024 px), KHR_mesh_quantization (position 14, normal 10, texcoord 12 bits). No Draco,
+meshopt compression or KTX2. assets.test.mjs checks every available file: valid GLB, under
+1.5 MB, no forbidden extension, embedded textures at most 1024 px, folder under 4 MB.
+
+Tripo models face +x, so units carry rotationY -90 (front to +z, the placeholder
+convention). The warrior keeps its own small round base; it stands on the side disc and
+reads as a miniature. Cities use fit 0.75 so the rectangular base stays inside the hex.
+Props are one GLB patch per cell (the forest file already holds several trees), instanced
+per mesh (one draw call per prop id), scaled by the cell hash and pulled toward the centre
+when the patch would cross the hex edge.
 
 ### 3.4 Placeholder geometry per id
 

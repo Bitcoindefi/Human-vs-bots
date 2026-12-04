@@ -125,6 +125,8 @@ source must be set to **GitHub Actions** under **Settings → Pages**.
 
 - Unciv assets inspiration (visual assets used in demo pipeline)
 - Stellar/Game Studio quickstart alignment
+- 3D board models (units, cities, terrain props in `demo/assets/models/`): generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service. Per-model notes are in `demo/assets/models/manifest.json`.
+- three.js (MIT), vendored in `demo/vendor/three/`
 
 License files in repo root:
 

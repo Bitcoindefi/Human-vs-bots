@@ -32,6 +32,7 @@ import {
   cityAnchor,
   createLayout,
   darken,
+  HEX_INRADIUS,
   propsFor,
   PRISM_BOTTOM,
   PRISM_SCALE,
@@ -45,6 +46,7 @@ const UNIT_RADIUS = 0.45;
 const UNIT_SCALE = 1.25;
 const CITY_RADIUS = 0.6;
 const HIGHLIGHT_CAPACITY = 12;
+const SPAWN_YAW = Math.PI / 4;
 
 function chooseTier(override, viewport) {
   if (override === 'low' || override === 'high') return override;
@@ -383,7 +385,13 @@ export function createRenderer3D(deps) {
         const mesh = new THREE.InstancedMesh(node.geometry, node.material, list.length);
         list.forEach(({ cell, p }, i) => {
           q.setFromAxisAngle(up, p.yaw);
-          m.compose(new THREE.Vector3(cell.x + p.dx, cell.top, cell.z + p.dz), q, new THREE.Vector3(1, 1, 1)).multiply(local);
+          // A GLB prop is a whole patch (several trees, a rock group): pull
+          // it toward the centre when its footprint would cross the hex edge.
+          const reach = (template.radius || 0) * p.scale;
+          const dist = Math.hypot(p.dx, p.dz);
+          const maxDist = Math.max(0, PRISM_SCALE * HEX_INRADIUS - reach - 0.03);
+          const k = dist > maxDist && dist > 0 ? maxDist / dist : 1;
+          m.compose(new THREE.Vector3(cell.x + p.dx * k, cell.top, cell.z + p.dz * k), q, new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(local);
           mesh.setMatrixAt(i, m);
         });
         mesh.castShadow = true;
@@ -429,7 +437,9 @@ export function createRenderer3D(deps) {
         model.height *= UNIT_SCALE;
         model.object.position.y = 0.04;
         group.add(model.object);
-        group.rotation.y = u.kind === 'bot' ? -Math.PI / 2 : Math.PI / 2;
+        // Spawn facing: a three-quarter turn toward the default camera (south)
+        // and toward the other side (humans east, bots west).
+        group.rotation.y = u.kind === 'bot' ? -SPAWN_YAW : SPAWN_YAW;
         scene.add(group);
         entry = { group, disc, model, modelId: u.modelId, q: u.q, r: u.r, acted: u.acted };
         unitObjects.set(u.id, entry);
@@ -887,6 +897,7 @@ export function createRenderer3D(deps) {
         pixelRatio: renderer.getPixelRatio(),
         units: unitObjects.size,
         cities: cityObjects.size,
+        modelHeights: lib ? lib.templateHeights() : {},
       };
     },
     get lastFrame() { return lastFrame; },
