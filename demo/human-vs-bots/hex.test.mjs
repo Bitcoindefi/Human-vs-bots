@@ -1,7 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { HEX_DIRS, hexDistance, hexesInRadius, key, neighbors, parseKey } from './hex.js';
+import { HEX_DIRS, hexDistance, hexesInRadius, hexToPixelRaw, key, neighbors, parseKey, pixelToHex } from './hex.js';
+
+test('pixelToHex(hexToPixelRaw(q, r)) round-trips over a 30x20 sweep', () => {
+  for (const size of [34, 1, 12.5]) {
+    for (let r = -2; r < 18; r++) {
+      for (let q = -5; q < 25; q++) {
+        const p = hexToPixelRaw(q, r, size);
+        assert.deepEqual(pixelToHex(p.x, p.y, size), { q, r });
+      }
+    }
+  }
+});
+
+test('hexToPixelRaw has no screen offset and pixelToHex picks the containing hex', () => {
+  assert.deepEqual(hexToPixelRaw(0, 0, 34), { x: 0, y: 0 });
+  const size = 34;
+  const centre = hexToPixelRaw(4, 3, size);
+  // Points well inside the hex (70% of the inradius) in all six directions.
+  const inner = size * Math.sqrt(3) / 2 * 0.7;
+  for (let i = 0; i < 12; i++) {
+    const a = (Math.PI / 6) * i;
+    assert.deepEqual(pixelToHex(centre.x + inner * Math.cos(a), centre.y + inner * Math.sin(a), size), { q: 4, r: 3 });
+  }
+  // One full step along each neighbour direction lands in that neighbour.
+  for (const n of neighbors(4, 3)) {
+    const p = hexToPixelRaw(n.q, n.r, size);
+    assert.deepEqual(pixelToHex(p.x, p.y, size), n);
+  }
+});
 
 test('HEX_DIRS keeps the ai-opponent order', () => {
   assert.deepEqual(HEX_DIRS, [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]);

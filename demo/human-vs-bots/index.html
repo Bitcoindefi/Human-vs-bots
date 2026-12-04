@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Human vs Bots</title>
     <link rel="stylesheet" href="./styles.css">
 </head>
@@ -17,14 +17,66 @@
 
     <main class="layout">
         <section class="arena-wrap">
-            <canvas id="arena" width="1280" height="768"></canvas>
-            <div class="overlay" id="resultBanner"></div>
+            <canvas id="arena" aria-label="Hex map. Drag to pan, wheel or pinch to zoom, click or tap to select."></canvas>
+            <div class="overlay" id="resultBanner" role="status" aria-live="polite"></div>
         </section>
 
         <aside class="panel-drawer" id="panelDrawer">
-            <button class="drawer-toggle" id="btnTogglePanel" type="button">☰ Menu</button>
             <div class="panel">
-                <details class="menu-group" open>
+                <details class="menu-group" id="matchGroup" open>
+                    <summary>Match Control</summary>
+                    <div class="group-body">
+                        <div class="btn-row">
+                            <button id="btnConnect" class="action-wallet" type="button">Connect Wallet</button>
+                            <button id="btnStart" class="action-start" type="button">Start Game</button>
+                        </div>
+                        <p class="wallet-hint" id="walletHint">No wallet: Start plays a practice match (walletless, not reward-eligible).</p>
+                        <button id="btnEndTurn" class="action-end" type="button" title="Shortcut: Enter or E">End Turn</button>
+                        <div class="btn-row">
+                            <button id="btnFound" class="found-btn action-found" type="button" title="Found a city with the selected settler (shortcut: B)">Found City</button>
+                            <button id="btnConquer" class="action-conquer" type="button" title="Claim an adjacent loose tile with the selected unit (never a city or city borders)">Conquer Tile</button>
+                        </div>
+
+                        <span class="field-label">Map view</span>
+                        <div class="zoom-row">
+                            <button id="btnZoomOut" type="button" class="zoom-btn" aria-label="Zoom out" title="Zoom out (-)">-</button>
+                            <button id="btnZoomReset" type="button" class="zoom-btn" aria-label="Zoom to 100%" title="Zoom to 100%">100%</button>
+                            <button id="btnZoomIn" type="button" class="zoom-btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+                            <button id="btnFit" type="button" class="zoom-btn" title="Fit the island to the view (F)">Fit</button>
+                            <button id="btnCenter" type="button" class="zoom-btn" title="Center on the selected unit or city">Center</button>
+                        </div>
+
+                        <div class="btn-row">
+                            <button id="btnProof" type="button" title="Generate a ZK proof snapshot">ZK Proof</button>
+                            <button id="btnExportProofs" type="button" title="Export the proof snapshots as JSON">Export Proofs</button>
+                        </div>
+                        <div class="btn-row">
+                            <button id="btnEnd" class="action-stop" type="button">End Game</button>
+                            <button id="btnReset" type="button">Reset Arena</button>
+                        </div>
+                    </div>
+                </details>
+
+                <details class="menu-group" id="citiesGroup" open>
+                    <summary>Cities</summary>
+                    <div class="group-body">
+                        <div class="idle-cities" id="idleCities" hidden></div>
+                        <label class="field-label" for="citySelect">City</label>
+                        <select id="citySelect">
+                            <option value="">No cities</option>
+                        </select>
+                        <div class="city-info" id="cityInfo"></div>
+                        <span class="field-label">Production Queue</span>
+                        <ul class="queue-list" id="queueList"></ul>
+                        <label class="field-label" for="produceSelect">Build</label>
+                        <div class="produce-row">
+                            <select id="produceSelect"></select>
+                            <button id="btnProduce" class="action-produce" type="button">Add to Queue</button>
+                        </div>
+                    </div>
+                </details>
+
+                <details class="menu-group" id="setupGroup" open>
                     <summary>Versus Setup</summary>
                     <div class="group-body">
                         <label class="field-label" for="modeSelect">Battle Mode</label>
@@ -75,51 +127,6 @@
                 </details>
 
                 <details class="menu-group" open>
-                    <summary>Match Control</summary>
-                    <div class="group-body">
-                        <button id="btnConnect" class="action-wallet">Connect Wallet</button>
-                        <button id="btnStart" class="action-start">Start Game</button>
-                        <p class="wallet-hint" id="walletHint">No wallet: Start plays a practice match (walletless, not reward-eligible).</p>
-                        <button id="btnEndTurn" class="action-end">End Turn</button>
-                        <button id="btnFound" class="found-btn" type="button">Found City (selected settler)</button>
-
-                        <label class="field-label">Map Zoom</label>
-                        <div class="zoom-row">
-                            <button id="btnZoomOut" type="button" class="zoom-btn">−</button>
-                            <button id="btnZoomReset" type="button" class="zoom-btn">100%</button>
-                            <button id="btnZoomIn" type="button" class="zoom-btn">+</button>
-                        </div>
-
-                        <button id="btnConquer" class="action-conquer">Conquer Tile (uses selected unit action)</button>
-                        <button id="btnProof">Generate ZK Proof</button>
-                        <button id="btnExportProofs">Export Proofs JSON</button>
-                        <button id="btnEnd" class="action-end">End Game</button>
-                        <button id="btnReset">Reset Arena</button>
-
-                        <div class="contract-box">
-                            <span>Testnet Hub Contract</span>
-                            <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>
-                        </div>
-                    </div>
-                </details>
-
-                <details class="menu-group" open>
-                    <summary>Cities</summary>
-                    <div class="group-body">
-                        <label class="field-label" for="citySelect">City</label>
-                        <select id="citySelect">
-                            <option value="">No cities</option>
-                        </select>
-                        <div class="city-info" id="cityInfo"></div>
-                        <span class="field-label">Production Queue</span>
-                        <ul class="queue-list" id="queueList"></ul>
-                        <label class="field-label" for="produceSelect">Build</label>
-                        <select id="produceSelect"></select>
-                        <button id="btnProduce" class="action-produce">Add to Queue</button>
-                    </div>
-                </details>
-
-                <details class="menu-group" open>
                     <summary>Match Stats</summary>
                     <div class="group-body">
                         <div class="stats">
@@ -159,12 +166,24 @@
                             <div><span>2</span><strong>create human-vs-bots</strong><small id="stepCreate">ready</small></div>
                             <div><span>3</span><strong>dev:game human-vs-bots</strong><small id="stepDev">running</small></div>
                         </div>
+                        <p class="key-hint">Keys: Enter or E ends the turn, Esc deselects, WASD or arrows pan, B founds a city, + and - zoom, F fits the map. Drag to pan, wheel or pinch to zoom.</p>
+                        <div class="contract-box">
+                            <span>Testnet Hub Contract</span>
+                            <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>
+                        </div>
                         <p class="credits"><a href="/THIRD_PARTY_UNCIV_LICENSE.txt">Art: Unciv (MPL-2.0)</a></p>
                     </div>
                 </details>
             </div>
         </aside>
     </main>
+
+    <nav class="action-bar" id="actionBar" aria-label="Quick actions">
+        <button id="btnTogglePanel" class="bar-btn bar-menu" type="button" aria-controls="panelDrawer" aria-expanded="false">Menu</button>
+        <button id="btnBarFit" class="bar-btn" type="button" aria-label="Fit the map">Fit</button>
+        <button id="btnBarFound" class="bar-btn bar-found" type="button">Found</button>
+        <button id="btnBarEndTurn" class="bar-btn bar-end" type="button">End Turn</button>
+    </nav>
 
     <script type="module" src="./game.js"></script>
 </body>

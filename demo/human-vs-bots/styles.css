@@ -9,14 +9,18 @@
   --human: #6db8ff;
   --bot: #ff8f86;
   --ok: #62d28f;
+  --idle: #fbbf24;
   --danger: #b44e44;
   --stone-hi: #8f7f5d;
   --stone-mid: #5f533c;
   --stone-lo: #30281b;
 }
 * { box-sizing: border-box; }
+html, body { height: 100%; }
 body {
   margin: 0;
+  display: flex;
+  flex-direction: column;
   background:
     radial-gradient(circle at 12% 8%, rgba(54, 106, 173, 0.35), transparent 34%),
     radial-gradient(circle at 80% 10%, rgba(67, 106, 156, 0.22), transparent 30%),
@@ -24,10 +28,15 @@ body {
   color: var(--text);
   font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
 }
+/* Nothing may scroll sideways, at any width. */
+html, body { overflow-x: clip; }
+
 .topbar {
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   border-bottom: 1px solid rgba(107, 138, 179, 0.35);
   padding: 12px 16px;
   background: linear-gradient(180deg, rgba(8, 19, 35, 0.95), rgba(10, 21, 38, 0.88));
@@ -50,13 +59,17 @@ body {
   padding: 7px 12px;
   border-radius: 8px;
   font-size: .85rem;
+  white-space: nowrap;
   box-shadow: inset 0 1px 0 rgba(124, 180, 229, .45), 0 0 0 1px rgba(0, 0, 0, .25);
 }
+
+/* The map column and the side panel share the rest of the screen height. */
 .layout {
   position: relative;
-  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 12px;
-  min-height: calc(100vh - 78px);
+  overflow-x: clip;
 }
 .arena-wrap {
   position: relative;
@@ -64,108 +77,51 @@ body {
   border-radius: 14px;
   overflow: hidden;
   background: #08172a;
-  min-height: 72vh;
-  display: grid;
-  place-items: center;
   box-shadow:
     0 18px 28px rgba(2, 10, 20, .45),
     inset 0 0 0 1px rgba(176, 208, 242, .16),
     inset 0 14px 35px rgba(39, 86, 141, .16);
 }
 
-.panel-drawer {
-  position: absolute;
-  top: 20px;
-  right: 0;
-  width: 338px;
-  max-width: calc(100vw - 20px);
-  transform: translateX(calc(100% - 34px));
-  transition: transform .24s ease;
-  z-index: 8;
-  pointer-events: none;
-}
-
-.panel-drawer.open {
-  transform: translateX(0);
-}
-
-.panel-drawer .panel,
-.panel-drawer .drawer-toggle {
-  pointer-events: auto;
-}
-
-.drawer-toggle {
-  position: absolute;
-  top: 22px;
-  left: -74px;
-  width: 74px;
-  border-radius: 10px 0 0 10px;
-  background: linear-gradient(180deg, #7f6d49, #59492d 58%, #3e321f);
-  border: 1px solid #89764f;
-  color: #f4ead4;
-  font-size: .78rem;
-  font-family: Georgia, "Times New Roman", serif;
-  letter-spacing: .5px;
-  padding: 9px 6px;
-}
-
+/* The backing store is sized by a ResizeObserver to this box times the
+   device pixel ratio, so the canvas is always sharp and fills its column. */
 #arena {
-  width: 100%;
-  height: auto;
-  /* Que el mapa entre entero en la ventana, sin scroll vertical. */
-  max-height: calc(100vh - 112px);
-  max-width: 100%;
-  aspect-ratio: 1280 / 768;
   display: block;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
+#arena.dragging { cursor: grabbing; }
 
-/* El drawer cerrado queda corrido a la derecha: que no genere scroll lateral. */
-html, body { overflow-x: clip; }
-.layout { overflow-x: clip; }
-
-/*
- * Pantallas anchas: mapa y panel lado a lado, con el panel siempre visible.
- * Antes el drawer arrancaba cerrado, corrido fuera de la pantalla, y tapaba
- * el mapa al abrirse. En pantallas angostas sigue siendo un drawer.
- */
-@media (min-width: 1101px) {
-  .layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 338px;
-    gap: 12px;
-    align-items: start;
-  }
-  .panel-drawer {
-    position: sticky;
-    top: 12px;
-    transform: none;
-    pointer-events: auto;
-    max-width: none;
-    max-height: calc(100vh - 102px);
-    overflow-y: auto;
-  }
-  .drawer-toggle { display: none; }
-  .arena-wrap { min-height: 0; }
-}
 .overlay {
   position: absolute;
   inset: 0;
   display: none;
   place-items: center;
+  padding: 16px;
+  text-align: center;
   font-size: 2rem;
   font-weight: 800;
+  line-height: 1.25;
   background: rgba(0, 0, 0, 0.5);
+  /* The map stays inspectable under the result. */
+  pointer-events: none;
+  overflow-wrap: anywhere;
 }
 .overlay.show { display: grid; }
+
 .panel {
   position: relative;
   isolation: isolate;
   border: 2px solid var(--line);
   border-radius: 12px;
   padding: 8px;
-  max-height: calc(100vh - 118px);
   overflow: auto;
+  overscroll-behavior: contain;
   background:
     linear-gradient(180deg, rgba(56, 48, 33, .95), rgba(36, 31, 22, .95)),
     repeating-linear-gradient(45deg, rgba(255, 255, 255, .03), rgba(255, 255, 255, .03) 2px, rgba(0, 0, 0, 0) 2px, rgba(0, 0, 0, 0) 5px);
@@ -192,6 +148,24 @@ html, body { overflow-x: clip; }
   z-index: 1;
 }
 
+/* Two-column layout: map and panel side by side, both full height. */
+@media (min-width: 1101px) {
+  body { height: 100vh; min-height: 560px; }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 338px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .arena-wrap { height: 100%; min-height: 0; }
+  .panel-drawer {
+    display: flex;
+    min-height: 0;
+    height: 100%;
+  }
+  .panel { flex: 1 1 auto; height: 100%; }
+}
+
 .menu-group {
   margin: 0 0 6px;
   border: 1px solid #776745;
@@ -201,6 +175,9 @@ html, body { overflow-x: clip; }
 
 .menu-group > summary {
   list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   border: 1px solid #736343;
   border-radius: 6px;
   padding: 6px 8px;
@@ -217,23 +194,45 @@ html, body { overflow-x: clip; }
   display: none;
 }
 
+/* Open/closed marker drawn with CSS borders (no glyphs). */
 .menu-group > summary::after {
-  content: '▾';
-  float: right;
+  content: '';
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid #f1e8d3;
   opacity: .9;
 }
 
 .menu-group:not([open]) > summary::after {
-  content: '▸';
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 6px solid #f1e8d3;
+  border-right: 0;
 }
 
 .group-body {
   padding: 7px 8px 8px;
 }
 
+.btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.btn-row button {
+  font-size: .78rem;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.btn-row button[class*="action-"] { padding-left: 26px; }
+.btn-row button[class*="action-"]::before { left: 8px; }
+
 .zoom-row {
   display: grid;
-  grid-template-columns: 1fr 1.2fr 1fr;
+  grid-template-columns: 0.8fr 1.1fr 0.8fr 1fr 1.2fr;
   gap: 6px;
   margin-bottom: 6px;
 }
@@ -241,9 +240,17 @@ html, body { overflow-x: clip; }
 .zoom-btn {
   margin-bottom: 0;
   min-height: 34px;
-  padding: 6px;
-  font-size: .88rem;
+  padding: 6px 4px;
+  font-size: .82rem;
 }
+
+.produce-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+}
+.produce-row button { width: auto; }
 
 .flow {
   border: 1px solid #6f5f43;
@@ -275,6 +282,7 @@ html, body { overflow-x: clip; }
 .flow small { color: var(--ok); font-size: .7rem; }
 .credits { margin: 8px 0 0; font-size: .75rem; color: var(--muted); }
 .credits a { color: inherit; text-decoration: underline; }
+.key-hint { margin: 8px 0; font-size: .72rem; line-height: 1.4; color: var(--muted); }
 
 .field-label {
   display: block;
@@ -328,28 +336,39 @@ button {
   cursor: pointer;
   letter-spacing: .15px;
   font-size: .82rem;
+  font-family: inherit;
   box-shadow: inset 0 1px 0 rgba(255, 240, 199, .22), inset 0 -1px 0 rgba(0, 0, 0, .45);
 }
 
+/* Button icons: inline SVG drawn by CSS, so they render the same on every
+   platform (no emoji or symbol fonts needed). */
 button[class*="action-"] {
   position: relative;
-  padding-left: 34px;
+  padding-left: 30px;
 }
 
 button[class*="action-"]::before {
+  content: '';
   position: absolute;
-  left: 12px;
+  left: 10px;
   top: 50%;
+  width: 14px;
+  height: 14px;
   transform: translateY(-50%);
   opacity: .95;
-  font-size: .95rem;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
 }
 
-.action-wallet::before { content: '◉'; }
-.action-start::before { content: '▶'; }
-.action-end::before { content: '⏳'; }
-.action-produce::before { content: '⚙'; }
-.action-conquer::before { content: '⚔'; }
+.action-wallet::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23f0e7d5' stroke-width='2'/%3E%3Ccircle cx='8' cy='8' r='2.5' fill='%23f0e7d5'/%3E%3C/svg%3E"); }
+.action-start::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2l10 6-10 6z' fill='%23e9fcff'/%3E%3C/svg%3E"); }
+.action-end::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 1h10v2.5L9.2 8l3.8 4.5V15H3v-2.5L6.8 8 3 3.5z' fill='%23f0e7d5'/%3E%3Cpath d='M5.5 3h5L8 6z' fill='%237a2523'/%3E%3C/svg%3E"); }
+.action-stop::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5' fill='%23f0e7d5'/%3E%3C/svg%3E"); }
+.action-produce::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.5 1h3v5.5H15v3H9.5V15h-3V9.5H1v-3h5.5z' fill='%23f0e7d5'/%3E%3C/svg%3E"); }
+.action-conquer::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 1h2v14H3z' fill='%23f0e7d5'/%3E%3Cpath d='M5 2h9l-2.5 3.5L14 9H5z' fill='%23f0e7d5'/%3E%3C/svg%3E"); }
+.action-found::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l7 6h-2v8H3V7H1z' fill='%23f0e7d5'/%3E%3Crect x='6.5' y='10' width='3' height='5' fill='%231b5641'/%3E%3C/svg%3E"); }
+
 button:hover {
   filter: brightness(1.08);
 }
@@ -368,12 +387,14 @@ button:disabled {
     0 0 0 1px rgba(26, 153, 181, .4);
 }
 
-#btnEndTurn {
+#btnEndTurn,
+.bar-end {
   background: linear-gradient(180deg, #8f2f2c, #7a2523 50%, #5e1b1a);
   border-color: #ba6a62;
 }
 
-#btnEndTurn.active-turn {
+#btnEndTurn.active-turn,
+.bar-end.active-turn {
   background: linear-gradient(180deg, #ad443f, #8b2f2a 50%, #6e221f);
   border-color: #d3897c;
   box-shadow: inset 0 1px 0 rgba(255, 218, 206, .35), 0 0 0 1px rgba(183, 102, 95, .45);
@@ -389,7 +410,8 @@ button:disabled {
   border-color: #5f91d4;
 }
 
-#btnFound {
+#btnFound,
+.bar-found {
   background: linear-gradient(180deg, #2f8a6a, #246f55 56%, #1b5641);
   border-color: #6cc3a0;
 }
@@ -411,13 +433,20 @@ button:disabled {
   background: linear-gradient(180deg, rgba(36, 30, 19, .92), rgba(27, 22, 15, .92));
 }
 .city-info:empty { display: none; }
+/* Compact two-column grid: owner and buildings span both columns. */
+.city-info:not(:empty) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
 .city-info > div {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-bottom: 1px solid rgba(139, 117, 79, .42);
 }
+.city-info > div:not(.wide):nth-child(even) { border-right: 1px solid rgba(139, 117, 79, .42); }
+.city-info > .wide { grid-column: 1 / -1; }
 .city-info > div:last-child { border-bottom: 0; }
 .city-info strong {
   color: #f7edda;
@@ -445,6 +474,12 @@ button:disabled {
 }
 .queue-list li:last-child { border-bottom: 0; }
 .queue-list .queue-empty { color: var(--muted); font-style: italic; }
+.queue-list .queue-empty.is-idle {
+  flex-wrap: wrap;
+  color: var(--idle);
+  font-style: normal;
+  font-weight: 650;
+}
 .queue-remove {
   width: auto;
   margin: 0;
@@ -452,6 +487,46 @@ button:disabled {
   min-height: 30px;
   font-size: .72rem;
 }
+
+/* Idle cities: a persistent amber notice with one-click suggestions. */
+.idle-cities {
+  border: 1px solid var(--idle);
+  border-radius: 8px;
+  padding: 6px;
+  margin-bottom: 8px;
+  background: rgba(251, 191, 36, .1);
+}
+.idle-cities[hidden] { display: none; }
+.idle-title {
+  color: var(--idle);
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.idle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.idle-row:last-child { margin-bottom: 0; }
+.idle-row button { margin: 0; padding: 6px; font-size: .76rem; }
+.idle-city {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suggest-btn {
+  width: auto;
+  margin: 0;
+  background: linear-gradient(180deg, #b8892a, #94691d 56%, #74511a);
+  border-color: #e0b55a;
+  color: #fff8e6;
+}
+.queue-empty .suggest-btn { margin-top: 2px; padding: 5px 9px; font-size: .74rem; font-style: normal; }
 
 #btnConquer {
   background: linear-gradient(180deg, #8d6b31, #715325 56%, #5a411d);
@@ -504,6 +579,7 @@ button:disabled {
 .stats div {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   padding: 6px 8px;
   border-bottom: 1px solid rgba(139, 117, 79, .42);
 }
@@ -511,6 +587,7 @@ button:disabled {
 .stats span { color: var(--muted); }
 .stats strong {
   color: #f7edda;
+  text-align: right;
 }
 .log {
   height: 160px;
@@ -526,6 +603,26 @@ button:disabled {
 .log .warn { color: #fbbf24; }
 .log .err { color: #f87171; }
 
+/* Bottom action bar: phones and narrow windows only. */
+.action-bar {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(107, 138, 179, 0.35);
+  background: linear-gradient(180deg, rgba(10, 21, 38, 0.92), rgba(8, 19, 35, 0.98));
+}
+.bar-btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 6px;
+  font-size: .88rem;
+}
+.bar-end { flex: 1.6 1 0; }
+
 ::-webkit-scrollbar {
   width: 10px;
 }
@@ -540,21 +637,66 @@ button:disabled {
   border: 1px solid #3f311f;
 }
 
+/* Narrow screens: full-bleed map, bottom action bar, panels in a drawer
+   that is fully off-screen (display: none) when closed. */
 @media (max-width: 1100px) {
-  .arena-wrap { min-height: 50vh; }
-
+  body {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .topbar { padding: 6px 12px; }
+  .topbar h1 { font-size: 1.1rem; }
+  .topbar > div:first-child { min-width: 0; }
+  .subtitle {
+    font-size: .72rem;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .badge { padding: 5px 8px; font-size: .74rem; }
+  .layout { padding: 0; }
+  .arena-wrap {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .overlay { font-size: 1.35rem; }
   .panel-drawer {
-    width: min(330px, calc(100vw - 14px));
-    top: 12px;
-    transform: translateX(calc(100% - 40px));
+    display: none;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 100%);
+    z-index: 8;
+  }
+  .panel-drawer.open { display: block; }
+  .panel {
+    height: 100%;
+    border-radius: 12px 0 0 12px;
+    border-right: 0;
+    /* Opaque over the map. */
+    background-color: #2a241a;
   }
 
-  .panel-drawer .panel {
-    max-height: calc(100vh - 115px);
+  /* Touch targets: 44px or more for every control in the drawer. */
+  .panel button,
+  .panel select,
+  .panel input[type="text"],
+  .zoom-btn,
+  .queue-remove {
+    min-height: 44px;
   }
+  .menu-group > summary { min-height: 44px; }
+  .idle-row button { min-height: 44px; }
+}
 
-  .drawer-toggle {
-    left: -66px;
-    width: 66px;
-  }
+/* Wide screens never show the phone action bar (kept last so it wins over
+   the base .action-bar rule). */
+@media (min-width: 1101px) {
+  .action-bar { display: none; }
 }

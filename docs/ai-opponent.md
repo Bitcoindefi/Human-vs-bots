@@ -27,7 +27,7 @@ Example response:
 Supported action types:
 
 - `move`: `{ "type": "move", "unitId": 3, "q": 5, "r": 4 }`. Moving a military unit into an empty enemy city captures it (the city loses 1 pop and is razed at 0 pop).
-- `conquer`: `{ "type": "conquer", "unitId": 3, "q": 5, "r": 4 }`
+- `conquer`: `{ "type": "conquer", "unitId": 3, "q": 5, "r": 4 }`. Only for a loose tile: never a city tile or a hex inside any other side's city borders (cells with a `cityId`). Cities change hands only by capture.
 - `attack`: `{ "type": "attack", "unitId": 3, "targetId": 7 }`
 - `found_city`: `{ "type": "found_city", "unitId": 3 }`. Only a settler gets it, on its own tile, when the tile is land, no city stands within 2 hexes, and the tile is not enemy-owned. The same rule lives in `empire.canFoundCity`, and a shared test keeps the two in step.
 - `wait`: `{ "type": "wait", "unitId": 3 }`

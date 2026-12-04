@@ -199,6 +199,17 @@ export function canFoundCity(mapByKey, cities, q, r, side) {
   return foundCityBlocker(mapByKey, cities, q, r, side) === null;
 }
 
+// Why the Conquer Tile action may not claim `cell` for `side`, or null when
+// it may. Conquer only takes loose tiles: a city tile or a hex inside any
+// city's borders changes hands only through city capture.
+export function conquerTileBlocker(cell, side) {
+  if (!cell) return 'off-map';
+  if (cell.terrain === 'water') return 'water';
+  if (cell.owner === side) return 'already-owned';
+  if (cell.cityId != null) return 'city-borders';
+  return null;
+}
+
 export function borderRadius(city) {
   return city.pop >= 4 ? 2 : 1;
 }

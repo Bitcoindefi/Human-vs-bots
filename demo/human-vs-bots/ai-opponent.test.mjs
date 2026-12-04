@@ -50,6 +50,17 @@ test('getLegalUnitActions lists only adjacent legal bot actions', () => {
   ]);
 });
 
+test('conquer is never offered on a city tile or inside enemy city borders', () => {
+  const gameState = makeFixture();
+  // (1,0) becomes an enemy (human) city border hex; (1,-1) stays water.
+  gameState.mapByKey['1,0'].owner = 'human';
+  gameState.mapByKey['1,0'].cityId = 42;
+  const unit = gameState.bots[0];
+  const actions = getLegalUnitActions({ gameState, unit, teamKind: 'bot' });
+  assert.equal(actions.some(action => action.type === 'conquer'), false);
+  assert.ok(actions.some(action => action.type === 'move' && action.q === 1 && action.r === 0));
+});
+
 test('trimTrailingSlashes removes only final slash runs', () => {
   assert.equal(trimTrailingSlashes('http://localhost:11434/v1///'), 'http://localhost:11434/v1');
   assert.equal(trimTrailingSlashes('http://localhost:11434/v1/chat/completions'), 'http://localhost:11434/v1/chat/completions');

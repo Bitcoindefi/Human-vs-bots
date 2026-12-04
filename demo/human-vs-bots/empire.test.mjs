@@ -10,6 +10,7 @@ import {
   chooseAutoBuild,
   cityEconomy,
   claimCityTerritory,
+  conquerTileBlocker,
   createHexCity,
   dominionWinner,
   foundCityBlocker,
@@ -237,6 +238,21 @@ test('claimCityTerritory claims radius 1, grows to radius 2 at pop 4, never take
   assert.equal(mapByKey['4,3'].owner, 'bot');
   assert.equal(cells.filter(cell => cell.cityId === 2).length, 7);
   assert.ok(cells.every(cell => cell.cityId !== 1 || cell.owner === 'human'));
+});
+
+test('conquerTileBlocker never lets Conquer Tile take a city tile or city borders', () => {
+  const { mapByKey } = makeMap(10, 7, (q, r) => (q === 0 && r === 0 ? 'water' : 'plains'));
+  const enemy = createHexCity({ id: 2, owner: 'bot', name: 'B', q: 5, r: 3 });
+  claimCityTerritory(mapByKey, enemy);
+  assert.equal(conquerTileBlocker(mapByKey['5,3'], 'human'), 'city-borders');
+  assert.equal(conquerTileBlocker(mapByKey['4,3'], 'human'), 'city-borders');
+  assert.equal(conquerTileBlocker(mapByKey['5,3'], 'bot'), 'already-owned');
+  assert.equal(conquerTileBlocker(mapByKey['0,0'], 'human'), 'water');
+  assert.equal(conquerTileBlocker(undefined, 'human'), 'off-map');
+  assert.equal(conquerTileBlocker(mapByKey['1,1'], 'human'), null);
+  // A loose tile the rival painted earlier can still be taken back.
+  mapByKey['1,2'].owner = 'bot';
+  assert.equal(conquerTileBlocker(mapByKey['1,2'], 'human'), null);
 });
 
 test('claimCityTerritory skips water', () => {

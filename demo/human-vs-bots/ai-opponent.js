@@ -273,7 +273,9 @@ export function getLegalUnitActions({ gameState, unit, teamKind }) {
     actions.push({ type: 'move', unitId: unit.id, q: pos.q, r: pos.r });
 
     const cell = getMapCell(gameState, pos.q, pos.r);
-    if (!isSettler && cell && cell.owner !== teamKind) {
+    // Conquer only claims loose tiles: a city tile or a hex inside a city's
+    // borders changes hands only by capturing the city.
+    if (!isSettler && cell && cell.owner !== teamKind && cell.cityId == null) {
       actions.push({ type: 'conquer', unitId: unit.id, q: pos.q, r: pos.r });
     }
   }

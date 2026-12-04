@@ -13,6 +13,7 @@ import {
   chooseAutoBuild,
   cityEconomy,
   claimCityTerritory,
+  conquerTileBlocker,
   createHexCity,
   DOMINION_HOLD_TURNS,
   DOMINION_SHARE,
@@ -27,11 +28,25 @@ import {
   transferCityTerritory,
   updateDominionStreaks,
 } from './empire.js';
+import { hexToPixelRaw, pixelToHex } from './hex.js';
+import {
+  boundsOf,
+  cameraTransform,
+  centerOn,
+  clampPan,
+  fitToView,
+  panBy,
+  screenToWorld,
+  worldToScreen,
+  zoomAt,
+} from './camera.js';
 
 const canvas = document.getElementById('arena');
 const ctx = canvas.getContext('2d');
 const HEX_SIZE = 34;
-const SQRT3 = Math.sqrt(3);
+const DRAG_THRESHOLD_PX = 6;
+const KEY_PAN_PX = 80;
+const CAMERA_MARGIN_PX = 16;
 
 const ASSET_BASE = '../civ-lite/assets/unciv/';
 const TERRAIN_FILES = {
@@ -66,6 +81,13 @@ const FOUND_REASON_TEXT = {
   'off-map': 'That tile is off the map.',
 };
 
+const CONQUER_REASON_TEXT = {
+  water: 'Cannot conquer a water tile.',
+  'already-owned': 'That tile is already yours.',
+  'city-borders': 'Tiles inside city borders change hands only by capturing the city.',
+  'off-map': 'That tile is off the map.',
+};
+
 const LLM_MODELS = {
   'claude-3-5-sonnet': { name: 'Claude 3.5 Sonnet', difficulty: 'Hard', atkMul: 1.08, hpMul: 1.05, style: 'balanced' },
   'claude-3-opus': { name: 'Claude 3 Opus', difficulty: 'Very Hard', atkMul: 1.14, hpMul: 1.1, style: 'aggressive' },
@@ -81,6 +103,15 @@ const ui = {
   btnZoomIn: document.getElementById('btnZoomIn'),
   btnZoomOut: document.getElementById('btnZoomOut'),
   btnZoomReset: document.getElementById('btnZoomReset'),
+  btnFit: document.getElementById('btnFit'),
+  btnCenter: document.getElementById('btnCenter'),
+  actionBar: document.getElementById('actionBar'),
+  btnBarFit: document.getElementById('btnBarFit'),
+  btnBarFound: document.getElementById('btnBarFound'),
+  btnBarEndTurn: document.getElementById('btnBarEndTurn'),
+  citiesGroup: document.getElementById('citiesGroup'),
+  setupGroup: document.getElementById('setupGroup'),
+  idleCities: document.getElementById('idleCities'),
   walletState: document.getElementById('walletState'),
   humansCount: document.getElementById('humansCount'),
   botsCount: document.getElementById('botsCount'),
@@ -131,6 +162,11 @@ const state = {
   connected: false,
   walletless: false,
   inMatch: false,
+  // True once a match has been played on this arena (Start resets first).
+  arenaUsed: false,
+  // Set when a match ends (victory or End Game) until the arena is reset.
+  matchOver: false,
+  outcome: '',
   phase: 'player',
   turn: 0,
   matchMode: 'human-vs-llm',
@@ -157,11 +193,12 @@ const state = {
   selectedUnitId: null,
   selectedCityId: null,
   captureMode: false,
-  camera: {
-    zoom: 1,
-    minZoom: 0.75,
-    maxZoom: 1.8,
-  },
+  // World point at the centre of the canvas, and zoom (CSS px per world px).
+  camera: { x: 0, y: 0, zoom: 1 },
+  cameraLimits: { minZoom: 0.35, maxZoom: 2.5 },
+  // True once the player pans or zooms by hand (Fit clears it).
+  cameraTouched: false,
+  mapVersion: 0,
   assets: {
     terrains: {},
     units: {
@@ -233,11 +270,9 @@ function hexDistance(aq, ar, bq, br) {
   return (Math.abs(aq - bq) + Math.abs(ar - br) + Math.abs(as - bs)) / 2;
 }
 
+// World position of a hex centre. The camera maps it to the screen.
 function hexToPixel(q, r) {
-  return {
-    x: HEX_SIZE * SQRT3 * (q + r / 2) + 58,
-    y: HEX_SIZE * 1.5 * r + 58,
-  };
+  return hexToPixelRaw(q, r, HEX_SIZE);
 }
 
 function noise(x, y) {
@@ -266,44 +301,94 @@ function getCellUnit(q, r, kind) {
   return id ? getUnitById(id) : null;
 }
 
-function applyCameraTransform() {
-  const cx = canvas.width / 2;
-  const cy = canvas.height / 2;
-  const zoom = state.camera.zoom;
-  ctx.translate(cx, cy);
-  ctx.scale(zoom, zoom);
-  ctx.translate(-cx, -cy);
+// ---- Viewport and camera ------------------------------------------------
+// The canvas backing store is sized to its CSS box times devicePixelRatio by
+// a ResizeObserver; all screen/world math lives in camera.js.
+
+const viewport = { width: 1, height: 1, dpr: 1 };
+
+function mapBounds() {
+  return boundsOf(state.mapCells, HEX_SIZE);
 }
 
-function screenToWorld(screenX, screenY) {
-  const cx = canvas.width / 2;
-  const cy = canvas.height / 2;
-  const zoom = state.camera.zoom;
-  return {
-    x: (screenX - cx) / zoom + cx,
-    y: (screenY - cy) / zoom + cy,
-  };
+// Fit frames the island (land hexes) rather than the whole ocean ring.
+function landBounds() {
+  const land = state.mapCells.filter(cell => cell.terrain !== 'water');
+  return boundsOf(land.length ? land : state.mapCells, HEX_SIZE);
 }
 
-function setZoom(nextZoom) {
-  const z = Math.max(state.camera.minZoom, Math.min(state.camera.maxZoom, nextZoom));
-  state.camera.zoom = z;
-  if (ui.btnZoomReset) {
-    ui.btnZoomReset.textContent = `${Math.round(z * 100)}%`;
-  }
+function updateZoomLabel() {
+  if (ui.btnZoomReset) ui.btnZoomReset.textContent = `${Math.round(state.camera.zoom * 100)}%`;
 }
 
-function pickCell(px, py) {
-  let best = null;
-  let bestDist = Infinity;
-  for (const c of state.mapCells) {
-    const d = Math.hypot(c.x - px, c.y - py);
-    if (d < bestDist) {
-      best = c;
-      bestDist = d;
-    }
-  }
-  return bestDist <= HEX_SIZE ? best : null;
+function setCamera(next, { touched = true } = {}) {
+  state.camera = clampPan(next, mapBounds(), viewport, CAMERA_MARGIN_PX);
+  if (touched) state.cameraTouched = true;
+  updateZoomLabel();
+}
+
+function fitCamera() {
+  const fit = fitToView(landBounds(), viewport, CAMERA_MARGIN_PX, state.cameraLimits);
+  // Let the player zoom back out to the fit level on small screens.
+  state.cameraLimits = { minZoom: Math.min(0.35, fit.zoom * 0.9), maxZoom: 2.5 };
+  setCamera(fit, { touched: false });
+  state.cameraTouched = false;
+}
+
+function viewportCentre() {
+  return { x: (viewport.width / 2) * viewport.dpr, y: (viewport.height / 2) * viewport.dpr };
+}
+
+function setZoom(nextZoom, anchor = viewportCentre()) {
+  setCamera(zoomAt(state.camera, anchor, nextZoom, viewport, state.cameraLimits));
+}
+
+function centerOnSelection() {
+  const unit = getSelectedHuman();
+  const city = getSelectedCity();
+  const target = unit || city || citiesOf('human')[0] || null;
+  if (!target) return;
+  setCamera(centerOn(state.camera, hexToPixel(target.q, target.r)));
+}
+
+// Pointer position (client CSS px) to backing-store px.
+function clientToScreen(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: (clientX - rect.left) * viewport.dpr, y: (clientY - rect.top) * viewport.dpr };
+}
+
+function cellAtClient(clientX, clientY) {
+  const world = screenToWorld(clientToScreen(clientX, clientY), state.camera, viewport);
+  const hex = pixelToHex(world.x, world.y, HEX_SIZE);
+  return state.mapByKey[key(hex.q, hex.r)] || null;
+}
+
+// Client (CSS px, page viewport) position of a hex centre. Used by browser
+// tests through HumanVsBotsDebug.
+function hexToClient(q, r) {
+  const rect = canvas.getBoundingClientRect();
+  const s = worldToScreen(hexToPixel(q, r), state.camera, viewport);
+  return { x: rect.left + s.x / viewport.dpr, y: rect.top + s.y / viewport.dpr };
+}
+
+function resizeCanvas() {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  const dpr = Math.max(1, Math.min(4, window.devicePixelRatio || 1));
+  const widthChanged = Math.abs(width - viewport.width) > 0.5;
+  const changed = widthChanged || Math.abs(height - viewport.height) > 0.5 || dpr !== viewport.dpr;
+  if (!changed) return;
+  viewport.width = width;
+  viewport.height = height;
+  viewport.dpr = dpr;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  if (dpr !== terrainCache.dpr) terrainCache.signature = '';
+  // Fit on resize. A height-only change (a phone's URL bar sliding away)
+  // keeps a view the player has moved by hand.
+  if (widthChanged || !state.cameraTouched) fitCamera();
+  else setCamera(state.camera, { touched: true });
 }
 
 function loadImage(src) {
@@ -358,8 +443,8 @@ function buildMap() {
 
   for (let r = 0; r < rows; r++) {
     for (let q = 0; q < cols; q++) {
+      // World position only; the camera decides what is on screen.
       const { x, y } = hexToPixel(q, r);
-      if (x < 30 || y < 30 || x > canvas.width - 30 || y > canvas.height - 30) continue;
 
       const normQ = (q - centerQ) / qRadius;
       const normR = (r - centerR) / rRadius;
@@ -386,6 +471,7 @@ function buildMap() {
       state.mapByKey[key(q, r)] = cell;
     }
   }
+  state.mapVersion += 1;
 }
 
 function nearestPassable(q, r, minQ, maxQ) {
@@ -683,10 +769,6 @@ function captureCell(unit, cell) {
     log('Settlers cannot conquer tiles', 'warn');
     return false;
   }
-  if (!isPassable(cell.q, cell.r)) {
-    log('Cannot conquer water tile', 'warn');
-    return false;
-  }
   if (hexDistance(unit.q, unit.r, cell.q, cell.r) !== 1) {
     log('Conquer target must be adjacent', 'warn');
     return false;
@@ -695,8 +777,10 @@ function captureCell(unit, cell) {
     log('Clear enemy unit first to conquer this tile', 'warn');
     return false;
   }
-  if (cell.owner === 'human') {
-    log('Tile already belongs to humans', 'warn');
+  // City tiles and city borders change hands only by capture.
+  const blocker = conquerTileBlocker(cell, 'human');
+  if (blocker) {
+    log(CONQUER_REASON_TEXT[blocker] || 'Cannot conquer that tile.', 'warn');
     return false;
   }
 
@@ -844,7 +928,10 @@ function applyAiAction(action, teamKind) {
   if (action.type === 'conquer') {
     const cell = state.mapByKey[key(action.q, action.r)];
     if (unit.unitType === 'settler') return false;
-    if (!cell || cell.terrain === 'water' || isOccupied(action.q, action.r)) return false;
+    if (!cell || isOccupied(action.q, action.r)) return false;
+    if (hexDistance(unit.q, unit.r, action.q, action.r) !== 1) return false;
+    // Same rule as the human path: never a city tile or city borders.
+    if (conquerTileBlocker(cell, teamKind)) return false;
     cell.owner = teamKind;
     unit.acted = true;
     log(`${teamKind.toUpperCase()} ${unit.unitType} conquered ${action.q},${action.r}`, teamKind === 'bot' ? 'warn' : 'ok');
@@ -984,16 +1071,65 @@ function removeFromQueue(index) {
   syncUi();
 }
 
-function autoQueue(city, side) {
+// The empire-wide recommended build for a city (the bot build order).
+function recommendedBuild(city, side) {
   const roster = side === 'human' ? state.humans : state.bots;
   const own = citiesOf(side);
   const queuedSettlers = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.unitType === 'settler').length, 0);
   const queuedMilitary = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.kind === 'unit' && item.unitType !== 'settler').length, 0);
   const settlersPending = roster.filter(u => u.alive && u.unitType === 'settler').length + queuedSettlers;
   const militaryCount = roster.filter(u => u.alive && u.unitType !== 'settler').length + queuedMilitary;
-  const itemId = chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount });
-  const result = queueItem(city, itemId);
+  return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount });
+}
+
+function autoQueue(city, side) {
+  const result = queueItem(city, recommendedBuild(city, side));
   if (result.ok) city.queue = result.city.queue;
+}
+
+// One-click suggestion for an idle human city: repeat the last finished
+// item when it can be queued again, otherwise the recommended build.
+function idleSuggestion(city) {
+  const options = city.queue.options;
+  if (city.lastBuiltId && canQueueItem(city, city.lastBuiltId).ok) {
+    const option = options.find(candidate => candidate.id === city.lastBuiltId);
+    if (option) return { itemId: option.id, label: option.label, why: 'repeat last' };
+  }
+  for (const itemId of [recommendedBuild(city, city.owner), 'warrior', 'robot']) {
+    const option = options.find(candidate => candidate.id === itemId);
+    if (option && canQueueItem(city, itemId).ok) return { itemId, label: option.label, why: 'recommended' };
+  }
+  return null;
+}
+
+function isIdleHumanCity(city) {
+  return state.matchMode === 'human-vs-llm' && city.owner === 'human' && city.queue.items.length === 0;
+}
+
+function idleHumanCities() {
+  return citiesOf('human').filter(isIdleHumanCity);
+}
+
+function logIdleCities() {
+  const idle = idleHumanCities();
+  if (!idle.length) return;
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Use the suggestion in Cities or Add to Queue.`, 'warn');
+}
+
+function queueSuggestion(cityId) {
+  const city = getCityById(cityId);
+  if (!canManageCity(city) || !state.inMatch || state.phase !== 'player') return;
+  const suggestion = idleSuggestion(city);
+  if (!suggestion) return;
+  const result = queueItem(city, suggestion.itemId);
+  if (!result.ok) {
+    log(QUEUE_REASON_TEXT[result.reason] || 'Cannot queue that item.', 'warn');
+    return;
+  }
+  city.queue = result.city.queue;
+  state.selectedCityId = city.id;
+  log(`${city.name}: queued ${suggestion.label} (${suggestion.why})`, 'ok');
+  syncUi();
 }
 
 function spawnFromCity(city, item) {
@@ -1026,6 +1162,7 @@ function runCityPhase(side) {
     claimCityTerritory(state.mapByKey, city);
 
     for (const item of result.completed) {
+      city.lastBuiltId = item.id;
       if (item.kind === 'unit') spawnFromCity(city, item);
       else log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
     }
@@ -1039,6 +1176,17 @@ function selectCity(city) {
   state.selectedCityId = city ? city.id : null;
   if (city) log(`Selected ${city.name} (${sideLabel(city.owner)})`);
   syncUi();
+  if (city) revealCityPanel();
+}
+
+// Clicking a city opens the Cities group and, on the two-column layout,
+// scrolls the side panel just enough to show it.
+function revealCityPanel() {
+  if (!ui.citiesGroup) return;
+  ui.citiesGroup.open = true;
+  if (window.matchMedia('(min-width: 1101px)').matches) {
+    ui.citiesGroup.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function handlePlayerCellClick(cell) {
@@ -1176,23 +1324,24 @@ function completeTurnCycle(message) {
   updateDominion();
   const proof = buildProofSnapshot('turn');
   log(message(proof), 'ok');
-  if (state.matchMode === 'human-vs-llm') {
-    const idle = citiesOf('human').filter(city => city.queue.items.length === 0);
-    if (idle.length) log(`Idle production: ${idle.map(city => city.name).join(', ')}. Pick a city and Add to Queue.`, 'warn');
-  }
-  checkVictory();
+  // Once per turn: name every human city whose production sits idle.
+  if (!checkVictory()) logIdleCities();
   syncUi();
 }
 
+// Returns true when the match is over (a victory, or End Game pressed
+// while the AI was thinking), so the caller stops the round.
 async function runTeamAiTurns(units, teamKind) {
   for (const unit of units.filter(u => u.alive)) {
+    if (!state.inMatch) return true;
     await chooseAiAction(unit, teamKind);
-    if (checkVictory()) return true;
+    if (!state.inMatch || checkVictory()) return true;
   }
-  return false;
+  return !state.inMatch;
 }
 
 let roundInFlight = false;
+let startInFlight = false;
 
 async function runSimulationRound() {
   state.phase = 'simulation';
@@ -1205,7 +1354,8 @@ async function runSimulationRound() {
   runCityPhase('bot');
   if (await runTeamAiTurns(state.bots, 'bot')) return;
 
-  completeTurnCycle(proof => `Round ${state.turn}: ${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)} • ${proof.proofInputHash.slice(0, 14)}...`);
+  if (!state.inMatch) return;
+  completeTurnCycle(proof => `Round ${state.turn}: ${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)} | ${proof.proofInputHash.slice(0, 14)}...`);
 }
 
 async function runBotTurn() {
@@ -1218,6 +1368,7 @@ async function runBotTurn() {
 
   runCityPhase('bot');
   if (await runTeamAiTurns(state.bots, 'bot')) return;
+  if (!state.inMatch) return;
 
   state.phase = 'player';
   completeTurnCycle(proof => `Turn ${state.turn} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
@@ -1240,17 +1391,80 @@ async function endPlayerTurn() {
   }
 }
 
+// Every way a match ends comes through here: Conquest, Dominion, a draw or
+// a manual End Game. The phase becomes 'finished' and the banner always
+// shows the outcome until the arena is reset.
 function finishMatch(result) {
-  if (!state.inMatch) return;
+  if (!state.inMatch) return false;
   state.inMatch = false;
+  state.matchOver = true;
+  state.outcome = result;
+  state.phase = 'finished';
   state.captureMode = false;
+  state.selectedUnitId = null;
+  state.humans.forEach(u => { u.selected = false; });
   ui.resultBanner.textContent = result;
   ui.resultBanner.classList.add('show');
   syncUi();
   log(`Match finished: ${result}`, 'ok');
+  return true;
 }
 
-function drawHexCell(cell) {
+// ---- Rendering -----------------------------------------------------------
+// Terrain, border tint and grid lines are pre-rendered once into an
+// offscreen canvas and redrawn only when the map, the borders, the sprites
+// or the screen density change.
+
+const terrainCache = { canvas: null, signature: '', bounds: null, scale: 1, dpr: 0 };
+
+function terrainSignature() {
+  const loaded = Object.values(state.assets.terrains).filter(Boolean).length;
+  let owners = '';
+  for (const cell of state.mapCells) owners += cell.owner === 'human' ? 'h' : cell.owner === 'bot' ? 'b' : '.';
+  return `${state.mapVersion}|${loaded}|${viewport.dpr}|${owners}`;
+}
+
+function rebuildTerrainCache(signature) {
+  const bounds = mapBounds();
+  const worldW = Math.max(1, bounds.maxX - bounds.minX);
+  const worldH = Math.max(1, bounds.maxY - bounds.minY);
+  // Enough density to stay sharp when zoomed in on a retina screen, capped
+  // so the offscreen canvas stays within mobile canvas limits.
+  let scale = Math.min(3, Math.max(1.5, viewport.dpr * 1.5));
+  scale = Math.min(scale, 4096 / worldW, 4096 / worldH, Math.sqrt(12e6 / (worldW * worldH)));
+  const layer = terrainCache.canvas || document.createElement('canvas');
+  layer.width = Math.ceil(worldW * scale);
+  layer.height = Math.ceil(worldH * scale);
+  const layerCtx = layer.getContext('2d');
+  layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+  layerCtx.clearRect(0, 0, layer.width, layer.height);
+  layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
+  for (const cell of state.mapCells) drawHexCell(layerCtx, cell);
+  Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
+}
+
+function drawTerrainLayer() {
+  const signature = terrainSignature();
+  if (signature !== terrainCache.signature || !terrainCache.canvas) rebuildTerrainCache(signature);
+  const { canvas: layer, bounds } = terrainCache;
+  // Zoomed in past the cache's density: draw only the visible hexes
+  // straight from the sprites so the terrain stays sharp.
+  if (state.camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
+    const topLeft = screenToWorld({ x: 0, y: 0 }, state.camera, viewport);
+    const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, state.camera, viewport);
+    for (const cell of state.mapCells) {
+      if (cell.x < topLeft.x - HEX_SIZE || cell.x > bottomRight.x + HEX_SIZE) continue;
+      if (cell.y < topLeft.y - HEX_SIZE || cell.y > bottomRight.y + HEX_SIZE) continue;
+      drawHexCell(ctx, cell);
+    }
+    return;
+  }
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(layer, bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+}
+
+function drawHexCell(ctx, cell) {
   const { x, y, terrain } = cell;
   const sprite = state.assets.terrains[terrain];
   const pts = [];
@@ -1294,6 +1508,7 @@ function drawHexCell(cell) {
 
   ctx.restore();
   ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -1301,10 +1516,15 @@ function drawHexCell(cell) {
   ctx.stroke();
 }
 
+function sideColorOf(owner) {
+  return owner === 'human' ? '#60a5fa' : '#f87171';
+}
+
+// City sprite and selection ring. Name plates are drawn later, above units.
 function drawCity(city) {
   const pos = hexToPixel(city.q, city.r);
   const size = 50;
-  const sideColor = city.owner === 'human' ? '#60a5fa' : '#f87171';
+  const sideColor = sideColorOf(city.owner);
 
   if (state.selectedCityId === city.id) {
     ctx.strokeStyle = '#fde68a';
@@ -1323,19 +1543,46 @@ function drawCity(city) {
     ctx.fillStyle = sideColor;
     ctx.fillRect(pos.x - 14, pos.y - 14, 28, 28);
   }
+}
 
-  // Name plate above the city.
+// Name plate, idle tag and pop badge: drawn after every unit so a unit on
+// or next to the city never covers them.
+function drawCityOverlay(city) {
+  const pos = hexToPixel(city.q, city.r);
+  const sideColor = sideColorOf(city.owner);
+  const idle = isIdleHumanCity(city);
+
   ctx.font = 'bold 11px system-ui';
   ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
   const label = city.capital ? `${city.name} *` : city.name;
-  const plateWidth = Math.max(40, ctx.measureText(label).width + 12);
+  const tag = idle ? 'IDLE' : '';
+  const labelWidth = ctx.measureText(label).width;
+  ctx.font = 'bold 9px system-ui';
+  const tagWidth = tag ? ctx.measureText(tag).width + 10 : 0;
+  const plateWidth = Math.max(40, labelWidth + 12 + (tag ? tagWidth + 4 : 0));
   const plateY = pos.y - HEX_SIZE - 4;
-  ctx.fillStyle = 'rgba(11, 16, 32, 0.88)';
-  ctx.fillRect(pos.x - plateWidth / 2, plateY - 9, plateWidth, 16);
+  const left = pos.x - plateWidth / 2;
+
+  ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
+  ctx.fillRect(left, plateY - 9, plateWidth, 16);
   ctx.fillStyle = sideColor;
-  ctx.fillRect(pos.x - plateWidth / 2, plateY + 5, plateWidth, 2);
+  ctx.fillRect(left, plateY + 5, plateWidth, 2);
+  if (idle) {
+    // Amber outline plus an IDLE tag: the queue is empty and nothing is built.
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(left - 0.75, plateY - 9.75, plateWidth + 1.5, 17.5);
+    const tagX = left + plateWidth - 6 - tagWidth;
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(tagX, plateY - 6, tagWidth, 11);
+    ctx.fillStyle = '#1f1500';
+    ctx.fillText(tag, tagX + tagWidth / 2, plateY + 3);
+  }
+  ctx.font = 'bold 11px system-ui';
   ctx.fillStyle = '#f8fafc';
-  ctx.fillText(label, pos.x, plateY + 3);
+  const labelCentre = idle ? left + 6 + labelWidth / 2 : pos.x;
+  ctx.fillText(label, labelCentre, plateY + 3);
 
   // Pop badge, bottom left of the city.
   const bx = pos.x - 18;
@@ -1344,6 +1591,9 @@ function drawCity(city) {
   ctx.beginPath();
   ctx.arc(bx, by, 9, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.fillStyle = '#0b1020';
   ctx.font = 'bold 11px system-ui';
   ctx.fillText(String(city.pop), bx, by + 4);
@@ -1410,14 +1660,16 @@ function drawBackground() {
 }
 
 function gameLoop() {
+  resizeCanvas();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawBackground();
-  ctx.save();
-  applyCameraTransform();
-  for (const cell of state.mapCells) drawHexCell(cell);
+  ctx.setTransform(...cameraTransform(state.camera, viewport));
+  drawTerrainLayer();
   state.cities.forEach(drawCity);
   state.humans.forEach(drawUnit);
   state.bots.forEach(drawUnit);
-  ctx.restore();
+  state.cities.forEach(drawCityOverlay);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   requestAnimationFrame(gameLoop);
 }
 
@@ -1436,7 +1688,8 @@ function syncUi() {
   ui.selectedAIProvider.textContent = aiProviderLabel();
   ui.selectedDifficulty.textContent = state.selectedDifficulty;
   ui.aiConnectionState.textContent = state.aiOpponent.connectionState;
-  ui.matchState.textContent = state.inMatch ? 'Running' : 'Idle';
+  ui.matchState.textContent = state.inMatch ? 'Running' : state.matchOver ? 'Finished' : 'Idle';
+  ui.matchState.title = state.matchOver ? state.outcome : '';
   ui.walletState.textContent = state.connected ? 'Wallet: Connected' : 'Wallet: Disconnected';
   ui.humanTerritory.textContent = String(countTerritory('human'));
   ui.botTerritory.textContent = String(countTerritory('bot'));
@@ -1457,15 +1710,23 @@ function syncUi() {
 
   ui.btnEndTurn.disabled = !canAdvance;
   ui.btnProof.disabled = !state.inMatch;
-  ui.btnEnd.disabled = !state.inMatch;
-  ui.btnStart.disabled = state.inMatch;
-  ui.btnStart.textContent = state.connected ? 'Start Game' : 'Start Game (no wallet)';
+  ui.btnEnd.disabled = !state.inMatch || roundInFlight;
+  ui.btnStart.disabled = state.inMatch || roundInFlight;
+  // The wallet hint right below says whether Start is a practice match.
+  ui.btnStart.textContent = state.matchOver ? 'New Game' : 'Start Game';
   ui.btnProduce.disabled = !canPlayTurn || !canManageCity(selectedCity);
   ui.btnConquer.disabled = !canPlayTurn || !selected || selected.acted || selected.unitType === 'settler';
   ui.btnFound.disabled = !canPlayTurn || !selected || selected.acted || selected.unitType !== 'settler'
     || !!foundCityBlocker(state.mapByKey, state.cities, selected.q, selected.r, 'human');
   renderCityPanel(canPlayTurn);
+  renderIdleCities(canPlayTurn);
   ui.btnEndTurn.textContent = manualHuman ? 'End Turn' : 'Run LLM Round';
+
+  // Phone action bar mirrors the main controls.
+  ui.btnBarEndTurn.textContent = state.inMatch ? ui.btnEndTurn.textContent : (state.matchOver ? 'New Game' : 'Start');
+  ui.btnBarEndTurn.disabled = state.inMatch ? !canAdvance : (roundInFlight || startInFlight);
+  ui.btnBarEndTurn.classList.toggle('active-turn', canAdvance);
+  ui.btnBarFound.disabled = ui.btnFound.disabled;
   ui.llmHumanSelect.disabled = state.matchMode !== 'llm-vs-llm' || state.inMatch;
   ui.modeSelect.disabled = state.inMatch;
   ui.aiSelect.disabled = state.inMatch;
@@ -1495,9 +1756,16 @@ function renderCityPanel(canPlayTurn) {
     for (const city of ordered) {
       const node = document.createElement('option');
       node.value = String(city.id);
-      node.textContent = `${city.name} (${sideLabel(city.owner)})`;
       ui.citySelect.appendChild(node);
     }
+  }
+  // Option labels refresh every sync so the idle marker stays current.
+  for (const node of ui.citySelect.options) {
+    if (!node.value) continue;
+    const c = getCityById(Number(node.value));
+    if (!c) continue;
+    const text = `${c.name} (${sideLabel(c.owner)})${isIdleHumanCity(c) ? ' - IDLE' : ''}`;
+    if (node.textContent !== text) node.textContent = text;
   }
   const city = getSelectedCity();
   ui.citySelect.value = city ? String(city.id) : '';
@@ -1523,6 +1791,7 @@ function renderCityPanel(canPlayTurn) {
   ];
   for (const [label, value] of rows) {
     const row = document.createElement('div');
+    if (label === 'Owner' || label === 'Buildings') row.className = 'wide';
     const name = document.createElement('span');
     name.textContent = label;
     const val = document.createElement('strong');
@@ -1535,9 +1804,13 @@ function renderCityPanel(canPlayTurn) {
   if (!city.queue.items.length) {
     const empty = document.createElement('li');
     empty.className = 'queue-empty';
-    empty.textContent = city.owner === 'human' && state.matchMode === 'human-vs-llm'
-      ? 'Queue empty: production is idle.'
-      : 'Queue empty.';
+    if (isIdleHumanCity(city)) {
+      // The one-click suggestion lives in the idle notice above.
+      empty.classList.add('is-idle');
+      empty.textContent = 'IDLE: queue empty, nothing is being built.';
+    } else {
+      empty.textContent = 'Queue empty.';
+    }
     ui.queueList.appendChild(empty);
   }
   city.queue.items.forEach((item, index) => {
@@ -1561,6 +1834,52 @@ function renderCityPanel(canPlayTurn) {
   if (manageable) {
     const check = canQueueItem(city, ui.produceSelect.value);
     ui.btnProduce.title = check.ok ? '' : (QUEUE_REASON_TEXT[check.reason] || '');
+  }
+}
+
+// Persistent idle notice at the top of the Cities panel: one row per idle
+// human city, with its one-click suggestion. The player decides; nothing
+// is queued automatically for the human side.
+let idleSignature = '';
+
+function renderIdleCities(canPlayTurn) {
+  const idle = idleHumanCities();
+  const rows = idle.map(city => ({ city, suggestion: idleSuggestion(city) }));
+  const signature = `${canPlayTurn}|${state.selectedCityId}|` + rows
+    .map(({ city, suggestion }) => `${city.id}:${city.name}:${suggestion?.itemId}:${suggestion?.why}`)
+    .join('|');
+  if (signature === idleSignature) return;
+  idleSignature = signature;
+  ui.idleCities.innerHTML = '';
+  ui.idleCities.hidden = rows.length === 0;
+  if (!rows.length) return;
+
+  const title = document.createElement('div');
+  title.className = 'idle-title';
+  title.textContent = rows.length === 1 ? '1 idle city' : `${rows.length} idle cities`;
+  ui.idleCities.appendChild(title);
+  for (const { city, suggestion } of rows) {
+    const row = document.createElement('div');
+    row.className = 'idle-row';
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'idle-city';
+    name.textContent = city.name;
+    name.setAttribute('aria-label', `Select idle city ${city.name}`);
+    name.addEventListener('click', () => selectCity(city));
+    row.appendChild(name);
+    if (suggestion) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'suggest-btn';
+      btn.textContent = `Queue ${suggestion.label}`;
+      btn.title = suggestion.why === 'repeat last' ? 'Repeat the last item this city finished' : 'The empire recommended build';
+      btn.setAttribute('aria-label', `${city.name}: queue ${suggestion.label} (${suggestion.why})`);
+      btn.disabled = !canPlayTurn;
+      btn.addEventListener('click', () => queueSuggestion(city.id));
+      row.appendChild(btn);
+    }
+    ui.idleCities.appendChild(row);
   }
 }
 
@@ -1602,12 +1921,15 @@ async function testAiProviderConnection() {
   syncUi();
 }
 
-function resetArena() {
+function resetArena({ quiet = false } = {}) {
   const ok = initializeArenaWithRetries();
 
   state.turn = 0;
   state.phase = 'player';
   state.inMatch = false;
+  state.arenaUsed = false;
+  state.matchOver = false;
+  state.outcome = '';
   state.walletless = false;
   state.dominion = { human: 0, bot: 0 };
   state.proofs = [];
@@ -1635,25 +1957,162 @@ function resetArena() {
   }
 
   updateProduceOptions();
+  fitCamera();
   syncUi();
-  if (ok) log('Arena reset: each side has a capital, a settler and a small army.', 'warn');
+  if (ok && !quiet) log('Arena reset: each side has a capital, a settler and a small army.', 'warn');
 }
 
-canvas.addEventListener('click', event => {
-  const rect = canvas.getBoundingClientRect();
-  const sx = (event.clientX - rect.left) * (canvas.width / rect.width);
-  const sy = (event.clientY - rect.top) * (canvas.height / rect.height);
-  const world = screenToWorld(sx, sy);
-  const cell = pickCell(world.x, world.y);
-  if (!cell) return;
-  handlePlayerCellClick(cell);
+// ---- Pointer input -------------------------------------------------------
+// One pointer: a tap selects, a drag beyond 6px pans without selecting.
+// Two pointers: pinch zoom (and pan with the midpoint). Wheel zooms at the
+// cursor. Mouse, pen and touch all go through the same pointer events.
+
+const pointers = new Map();
+let gesture = null;
+
+function pointerPair() {
+  const [a, b] = [...pointers.values()];
+  return {
+    mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+  };
+}
+
+function startPinch() {
+  const { mid, dist } = pointerPair();
+  gesture = { type: 'pinch', camera: { ...state.camera }, mid, dist };
+}
+
+canvas.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  try { canvas.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
+  pointers.set(event.pointerId, clientToScreen(event.clientX, event.clientY));
+  if (pointers.size === 1) {
+    const p = pointers.get(event.pointerId);
+    gesture = { type: 'tap', id: event.pointerId, start: p, camera: { ...state.camera }, clientX: event.clientX, clientY: event.clientY };
+  } else if (pointers.size === 2) {
+    startPinch();
+  }
 });
+
+canvas.addEventListener('pointermove', event => {
+  if (!pointers.has(event.pointerId)) return;
+  pointers.set(event.pointerId, clientToScreen(event.clientX, event.clientY));
+  if (!gesture) return;
+
+  if (gesture.type === 'pinch' && pointers.size >= 2) {
+    const { mid, dist } = pointerPair();
+    const panned = panBy(gesture.camera, mid.x - gesture.mid.x, mid.y - gesture.mid.y, viewport);
+    setCamera(zoomAt(panned, mid, gesture.camera.zoom * (dist / gesture.dist), viewport, state.cameraLimits));
+    return;
+  }
+
+  if ((gesture.type === 'tap' || gesture.type === 'pan') && event.pointerId === gesture.id) {
+    const p = pointers.get(event.pointerId);
+    const dx = p.x - gesture.start.x;
+    const dy = p.y - gesture.start.y;
+    if (gesture.type === 'tap' && Math.hypot(dx, dy) / viewport.dpr > DRAG_THRESHOLD_PX) {
+      gesture.type = 'pan';
+      canvas.classList.add('dragging');
+    }
+    if (gesture.type === 'pan') setCamera(panBy(gesture.camera, dx, dy, viewport));
+  }
+});
+
+function endPointer(event, cancelled) {
+  if (!pointers.has(event.pointerId)) return;
+  pointers.delete(event.pointerId);
+  const g = gesture;
+  if (g?.type === 'tap' && g.id === event.pointerId && !cancelled && pointers.size === 0) {
+    const cell = cellAtClient(event.clientX, event.clientY);
+    if (cell) handlePlayerCellClick(cell);
+  }
+  if (pointers.size === 0) {
+    gesture = null;
+    canvas.classList.remove('dragging');
+  } else if (pointers.size === 1) {
+    // One finger left after a pinch: keep panning from here, never select.
+    const [id, p] = [...pointers.entries()][0];
+    gesture = { type: 'pan', id, start: p, camera: { ...state.camera } };
+  } else {
+    startPinch();
+  }
+}
+
+canvas.addEventListener('pointerup', event => endPointer(event, false));
+canvas.addEventListener('pointercancel', event => endPointer(event, true));
+canvas.addEventListener('lostpointercapture', event => endPointer(event, true));
 
 canvas.addEventListener('wheel', event => {
   event.preventDefault();
-  const delta = event.deltaY > 0 ? -0.08 : 0.08;
-  setZoom(state.camera.zoom + delta);
+  const anchor = clientToScreen(event.clientX, event.clientY);
+  const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1;
+  const factor = Math.exp(-event.deltaY * unit * 0.0015);
+  setZoom(state.camera.zoom * factor, anchor);
 }, { passive: false });
+
+// ---- Keyboard ------------------------------------------------------------
+// Enter or E ends the turn, Esc deselects, WASD and arrows pan, B founds a
+// city, + and - zoom, F fits. Never while a form control has focus.
+
+const PAN_KEYS = {
+  ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0],
+  ArrowRight: [1, 0], d: [1, 0], D: [1, 0],
+  ArrowUp: [0, -1], w: [0, -1], W: [0, -1],
+  ArrowDown: [0, 1], s: [0, 1], S: [0, 1],
+};
+
+function deselectAll() {
+  state.humans.forEach(u => { u.selected = false; });
+  state.selectedUnitId = null;
+  state.captureMode = false;
+  syncUi();
+}
+
+document.addEventListener('keydown', event => {
+  const target = event.target;
+  if (target instanceof Element && target.closest('input,select,textarea,button,summary,a,[contenteditable]')) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+  if (PAN_KEYS[event.key]) {
+    const [dx, dy] = PAN_KEYS[event.key];
+    const step = KEY_PAN_PX * viewport.dpr;
+    // The world moves opposite to the pan direction.
+    setCamera(panBy(state.camera, -dx * step, -dy * step, viewport));
+    event.preventDefault();
+    return;
+  }
+
+  switch (event.key) {
+    case 'Enter':
+    case 'e':
+    case 'E':
+      if (event.repeat) return;
+      event.preventDefault();
+      if (!ui.btnEndTurn.disabled) endPlayerTurn();
+      return;
+    case 'Escape':
+      deselectAll();
+      return;
+    case 'b':
+    case 'B':
+      if (!ui.btnFound.disabled) foundCityWithSelected();
+      return;
+    case '+':
+    case '=':
+      setZoom(state.camera.zoom * 1.2);
+      return;
+    case '-':
+    case '_':
+      setZoom(state.camera.zoom / 1.2);
+      return;
+    case 'f':
+    case 'F':
+      fitCamera();
+      return;
+    default:
+  }
+});
 
 ui.aiSelect.addEventListener('change', () => {
   state.selectedAI = ui.aiSelect.value;
@@ -1718,12 +2177,18 @@ ui.btnConnect.addEventListener('click', async () => {
   log(`Wallet connected: ${acc.address}`, 'ok');
 });
 
-let startInFlight = false;
-
-ui.btnStart.addEventListener('click', async () => {
-  if (state.inMatch || startInFlight) return;
+async function startGame() {
+  if (state.inMatch || startInFlight || roundInFlight) return;
   startInFlight = true;
   try {
+    // A finished (or ended) match leaves its map, cities, units, proofs,
+    // victory state and banner behind: Start clears all of it exactly like
+    // Reset Arena before the new match begins.
+    if (state.arenaUsed || state.matchOver) {
+      resetArena({ quiet: true });
+      log('New match: arena reset (map, cities, units, proofs and victory state).', 'warn');
+    }
+    state.arenaUsed = true;
     // Without a wallet the match is a practice game: proofs are tagged
     // walletless and the anti-farm metadata marks them not reward-eligible.
     state.walletless = !state.connected;
@@ -1733,7 +2198,7 @@ ui.btnStart.addEventListener('click', async () => {
 
     let startNote;
     if (state.walletless) {
-      startNote = `Practice match without wallet (walletless, not reward-eligible) • ${matchup}`;
+      startNote = `Practice match without wallet (walletless, not reward-eligible) | ${matchup}`;
     } else {
       const tx = await StellarGameService.start_game({
         mode: state.matchMode,
@@ -1744,7 +2209,7 @@ ui.btnStart.addEventListener('click', async () => {
         difficulty: state.selectedDifficulty,
         contract: 'CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG',
       });
-      startNote = `start_game sent: ${tx.txHash} • ${matchup}`;
+      startNote = `start_game sent: ${tx.txHash} | ${matchup}`;
     }
 
     state.inMatch = true;
@@ -1757,15 +2222,30 @@ ui.btnStart.addEventListener('click', async () => {
     state.humans.forEach(u => { u.acted = false; u.selected = false; });
     state.bots.forEach(u => { u.acted = false; u.selected = false; });
 
+    state.matchOver = false;
+    state.outcome = '';
     ui.resultBanner.classList.remove('show');
-    syncUi();
+    ui.resultBanner.textContent = '';
+    fitCamera();
     log(startNote, state.walletless ? 'warn' : 'ok');
+    logIdleCities();
   } finally {
     startInFlight = false;
+    syncUi();
   }
-});
+}
+
+ui.btnStart.addEventListener('click', startGame);
 
 ui.btnEndTurn.addEventListener('click', endPlayerTurn);
+
+// Phone action bar: the same actions as the panel buttons.
+ui.btnBarEndTurn.addEventListener('click', () => {
+  if (state.inMatch) endPlayerTurn();
+  else startGame();
+});
+ui.btnBarFound.addEventListener('click', foundCityWithSelected);
+ui.btnBarFit.addEventListener('click', fitCamera);
 
 ui.btnProduce.addEventListener('click', addToQueue);
 
@@ -1820,17 +2300,16 @@ ui.btnExportProofs.addEventListener('click', () => {
 });
 
 ui.btnEnd.addEventListener('click', async () => {
+  if (!state.inMatch || roundInFlight) return;
   const humanCities = citiesOf('human').length;
   const botCities = citiesOf('bot').length;
   const winner = humanCities !== botCities
     ? (humanCities > botCities ? 'human' : 'bot')
     : (state.humans.filter(u => u.alive).length >= state.bots.filter(u => u.alive).length ? 'human' : 'bot');
   buildProofSnapshot('end');
-  state.inMatch = false;
-  state.phase = 'player';
-  state.captureMode = false;
+  const practice = state.walletless ? 'Practice match ended' : 'Match ended';
+  finishMatch(`${practice} at turn ${state.turn}: ${sideLabel(winner)} ahead (${humanCities} vs ${botCities} cities)`);
   if (state.walletless) {
-    syncUi();
     log(`Practice match ended (walletless): ${winner} ahead`, 'ok');
     return;
   }
@@ -1839,25 +2318,44 @@ ui.btnEnd.addEventListener('click', async () => {
   log(`end_game sent: ${tx.txHash}`, 'ok');
 });
 
-ui.btnReset.addEventListener('click', resetArena);
-
-ui.btnTogglePanel.addEventListener('click', () => {
-  ui.panelDrawer.classList.toggle('open');
-  ui.btnTogglePanel.textContent = ui.panelDrawer.classList.contains('open') ? '✕ Menu' : '☰ Menu';
+ui.btnReset.addEventListener('click', () => {
+  if (roundInFlight || startInFlight) return;
+  resetArena();
 });
 
-ui.btnZoomIn.addEventListener('click', () => setZoom(state.camera.zoom + 0.1));
-ui.btnZoomOut.addEventListener('click', () => setZoom(state.camera.zoom - 0.1));
+function setDrawerOpen(open) {
+  ui.panelDrawer.classList.toggle('open', open);
+  ui.btnTogglePanel.textContent = open ? 'Close' : 'Menu';
+  ui.btnTogglePanel.setAttribute('aria-expanded', String(open));
+}
+
+ui.btnTogglePanel.addEventListener('click', () => {
+  setDrawerOpen(!ui.panelDrawer.classList.contains('open'));
+});
+
+ui.btnZoomIn.addEventListener('click', () => setZoom(state.camera.zoom * 1.2));
+ui.btnZoomOut.addEventListener('click', () => setZoom(state.camera.zoom / 1.2));
 ui.btnZoomReset.addEventListener('click', () => setZoom(1));
+ui.btnFit.addEventListener('click', fitCamera);
+ui.btnCenter.addEventListener('click', centerOnSelection);
 
 // Read-only hook for browser tests (Playwright) and debugging.
 globalThis.HumanVsBotsDebug = {
   getState: () => state,
   hexToPixel,
+  hexToClient,
+  getViewport: () => ({ ...viewport }),
+  setZoom: zoom => setZoom(zoom),
+  centerOnHex: (q, r) => setCamera(centerOn(state.camera, hexToPixel(q, r))),
+  fit: fitCamera,
 };
 
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => resizeCanvas()).observe(canvas);
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
 resetArena();
-setZoom(1);
 requestAnimationFrame(gameLoop);
 
 loadAssets()

@@ -26,6 +26,39 @@ export function neighbors(q, r) {
   return HEX_DIRS.map(([dq, dr]) => ({ q: q + dq, r: r + dr }));
 }
 
+const SQRT3 = Math.sqrt(3);
+
+// World-space centre of a pointy-top hex of circumradius `size`, with no
+// screen offset: the camera owns every screen transform.
+export function hexToPixelRaw(q, r, size) {
+  return {
+    x: size * SQRT3 * (q + r / 2),
+    y: size * 1.5 * r,
+  };
+}
+
+// Cube rounding of fractional axial coordinates to the containing hex.
+export function hexRound(fq, fr) {
+  const fs = -fq - fr;
+  let q = Math.round(fq);
+  let r = Math.round(fr);
+  const s = Math.round(fs);
+  const dq = Math.abs(q - fq);
+  const dr = Math.abs(r - fr);
+  const ds = Math.abs(s - fs);
+  if (dq > dr && dq > ds) q = -r - s;
+  else if (dr > ds) r = -q - s;
+  // Normalise -0 so keys and deepEqual stay clean.
+  return { q: q + 0, r: r + 0 };
+}
+
+// Inverse of hexToPixelRaw: the hex that contains world point (x, y).
+export function pixelToHex(x, y, size) {
+  const fq = (SQRT3 / 3 * x - y / 3) / size;
+  const fr = (2 / 3 * y) / size;
+  return hexRound(fq, fr);
+}
+
 // Every hex within `radius` of (q, r), centre first, then by axial order.
 export function hexesInRadius(q, r, radius) {
   const out = [];
