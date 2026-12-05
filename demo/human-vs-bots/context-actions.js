@@ -1,0 +1,188 @@
+// Pure helpers for the in-map controls: the action card over the selected
+// unit, the turn button in the corner of the map and the city card. No DOM
+// and no game state here; game.js passes plain values in and renders what
+// comes back, so node tests cover the decisions.
+
+export const UNIT_ACTION_IDS = Object.freeze(['found', 'conquer', 'wait', 'next', 'close']);
+
+function plural(n, one, many) {
+  return n === 1 ? one : many;
+}
+
+// The card over the selected unit.
+// unit: { name, kind, unitType, acted, hpPct }
+// canPlay: the player's turn of a human vs LLM match is running
+// foundReason: null when a city can be founded here, else the reason text
+// conquerTargets: adjacent tiles this unit could conquer
+// captureMode: the conquer picker is on
+// otherIdle: other units that can still act this turn
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, otherIdle = 0 }) {
+  if (!unit) return null;
+  const settler = unit.unitType === 'settler';
+  const actions = [];
+  let hint;
+
+  if (!canPlay) {
+    hint = 'Wait for your turn to give orders.';
+  } else if (unit.acted) {
+    hint = otherIdle > 0
+      ? `Done for this turn. ${otherIdle} ${plural(otherIdle, 'unit', 'units')} can still act.`
+      : 'Done for this turn.';
+  } else if (captureMode) {
+    hint = 'Tap a hex with a gold outline to claim it.';
+  } else if (settler) {
+    hint = foundReason
+      ? `Tap a green hex to move. ${foundReason}`
+      : 'Found a city here, or tap a green hex to move.';
+  } else {
+    hint = 'Tap a green hex to move or a red ring to attack.';
+  }
+
+  if (canPlay && !unit.acted) {
+    if (settler) {
+      actions.push({ id: 'found', label: 'Found city', enabled: !foundReason, primary: !foundReason, reason: foundReason || '', key: 'B' });
+    } else {
+      actions.push({
+        id: 'conquer',
+        label: captureMode ? 'Cancel' : 'Conquer tile',
+        enabled: captureMode || conquerTargets > 0,
+        active: captureMode,
+        reason: conquerTargets > 0 ? '' : 'No loose tile next to this unit.',
+        key: 'C',
+      });
+    }
+    actions.push({ id: 'wait', label: 'Wait', enabled: true, reason: 'Skip this unit for the turn.', key: 'H' });
+  }
+  if (canPlay && otherIdle > 0) {
+    actions.push({ id: 'next', label: 'Next unit', enabled: true, primary: !!unit.acted, reason: '', key: 'Space' });
+  }
+  actions.push({ id: 'close', label: 'Close', enabled: true, reason: '', key: 'Esc', icon: true });
+
+  return {
+    title: unit.name,
+    side: unit.kind,
+    hpPct: Math.max(0, Math.min(1, Number(unit.hpPct) || 0)),
+    status: unit.acted ? 'done' : 'ready',
+    hint,
+    actions,
+  };
+}
+
+// The big button in the corner of the map, plus the line under it.
+export function turnButtonModel({
+  inMatch,
+  matchOver = false,
+  phase = 'player',
+  manual = true,
+  roundInFlight = false,
+  startInFlight = false,
+  idleUnits = 0,
+  idleCities = 0,
+}) {
+  if (!inMatch) {
+    return {
+      label: matchOver ? 'New match' : 'Start match',
+      action: 'start',
+      disabled: roundInFlight || startInFlight,
+      busy: startInFlight,
+      tone: 'start',
+      note: matchOver ? 'Pick a rival and play again.' : '',
+    };
+  }
+  if (!manual) {
+    return {
+      label: roundInFlight ? 'Round running' : 'Run round',
+      action: 'end',
+      disabled: roundInFlight,
+      busy: roundInFlight,
+      tone: 'end',
+      note: 'Both sides are played by LLMs.',
+    };
+  }
+  if (phase !== 'player' || roundInFlight) {
+    return { label: 'Bots are playing', action: null, disabled: true, busy: true, tone: 'wait', note: '' };
+  }
+  let note = 'Every unit has acted.';
+  if (idleUnits > 0) note = `${idleUnits} ${plural(idleUnits, 'unit', 'units')} can still act.`;
+  else if (idleCities > 0) note = `${idleCities} ${plural(idleCities, 'city is', 'cities are')} not building anything.`;
+  return {
+    label: 'End turn',
+    action: 'end',
+    disabled: false,
+    busy: false,
+    tone: idleUnits > 0 || idleCities > 0 ? 'end' : 'end-ready',
+    note,
+  };
+}
+
+// The next unit that can still act, after `currentId` in id order, wrapping
+// around. Returns null when none can.
+export function nextIdleUnit(units, currentId = null) {
+  const idle = units.filter(unit => unit && unit.alive && !unit.acted).sort((a, b) => a.id - b.id);
+  if (!idle.length) return null;
+  if (currentId == null) return idle[0];
+  return idle.find(unit => unit.id > currentId) || idle[0];
+}
+
+// Whole turns until an item is done: null when the city makes no
+// production, 0 when it is already paid for.
+export function turnsToBuild(cost, progress, prodPerTurn) {
+  const left = Math.max(0, Number(cost) - Number(progress || 0));
+  if (left === 0) return 0;
+  if (!(prodPerTurn > 0)) return null;
+  return Math.ceil(left / prodPerTurn);
+}
+
+export function turnsLabel(turns) {
+  if (turns === null) return 'no production';
+  if (turns === 0) return 'next turn';
+  return `${turns} ${plural(turns, 'turn', 'turns')}`;
+}
+
+function overlaps(a, b, pad = 0) {
+  return a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+}
+
+// Where a card goes next to an anchor point, inside the map box, without
+// covering the area it must keep clear (avoid: the unit and the hexes it can
+// move to, or the city) or the other controls on the map (blocked: boxes
+// such as the turn button and the map tools). It tries above, below, right
+// and left (prefer: 'side' tries right and left first) and takes the first
+// side with room; then a free corner; then above or below, clamped inside
+// the box. All values in CSS px relative to the map box.
+export function placeCard({
+  anchorX, anchorY, gap = 10, below = 24, cardW, cardH, boxW, boxH, margin = 8, top = 0,
+  avoid = null, prefer = 'vertical', blocked = [],
+}) {
+  const minTop = margin + top;
+  const maxX = boxW - cardW - margin;
+  const maxY = boxH - cardH - margin;
+  const clampX = x => Math.round(Math.max(margin, Math.min(x, maxX)));
+  const clampY = y => Math.round(Math.max(minTop, Math.min(y, maxY)));
+  const area = avoid || { top: anchorY, bottom: anchorY + below - gap, left: anchorX, right: anchorX };
+  const vertical = [
+    { side: 'above', x: anchorX - cardW / 2, y: area.top - gap - cardH },
+    { side: 'below', x: anchorX - cardW / 2, y: area.bottom + gap },
+  ];
+  const sides = [
+    { side: 'right', x: area.right + gap, y: anchorY - cardH / 2 },
+    { side: 'left', x: area.left - gap - cardW, y: anchorY - cardH / 2 },
+  ];
+  const order = prefer === 'side' ? [...sides, ...vertical] : [...vertical, ...sides];
+  const free = (x, y) => !blocked.some(b => b && overlaps({ x, y, w: cardW, h: cardH }, b, 4));
+  for (const c of order) {
+    const isVertical = c.side === 'above' || c.side === 'below';
+    const fits = isVertical ? c.y >= minTop && c.y <= maxY : c.x >= margin && c.x <= maxX;
+    if (fits && free(clampX(c.x), clampY(c.y))) return { x: clampX(c.x), y: clampY(c.y), side: c.side };
+  }
+  const keep = { x: area.left, y: area.top, w: area.right - area.left, h: area.bottom - area.top };
+  for (const [x, y] of [[margin, minTop], [maxX, minTop], [margin, maxY], [maxX, maxY]]) {
+    const spot = { x: clampX(x), y: clampY(y) };
+    if (free(spot.x, spot.y) && !overlaps({ ...spot, w: cardW, h: cardH }, keep)) return { ...spot, side: 'corner' };
+  }
+  const roomAbove = area.top - minTop;
+  const roomBelow = boxH - margin - area.bottom;
+  const pick = roomAbove >= roomBelow ? vertical[0] : vertical[1];
+  // fallback: the card may cover part of the area or a control.
+  return { x: clampX(pick.x), y: clampY(pick.y), side: pick.side, fallback: true };
+}

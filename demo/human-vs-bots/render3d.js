@@ -880,6 +880,20 @@ export function createRenderer3D(deps) {
       }
       return first ? { x: rect.left + first.x, y: rect.top + first.y } : null;
     },
+    // Where the in-map cards hang: a point `lift` world units (hex radii)
+    // above the hex top, in CSS px relative to the canvas, plus the on-screen
+    // size of one hex radius at that spot.
+    anchorClient(q, r, lift = 0) {
+      if (!canvas) return null;
+      const cell = cellAt(q, r);
+      const p = cellPosition3d(q, r);
+      const top = cell ? cell.top : 0.25;
+      const rig = currentRig();
+      const pose = poseOf(rig);
+      const at = projectPoint(pose, viewport, { x: p.x, y: top + lift, z: p.z });
+      const side = projectPoint(pose, viewport, { x: p.x + Math.cos(rig.yaw), y: top + lift, z: p.z - Math.sin(rig.yaw) });
+      return { x: at.x, y: at.y, scale: Math.hypot(side.x - at.x, side.y - at.y), visible: !!at.visible };
+    },
     loseContext() {
       const ext = renderer?.getContext()?.getExtension('WEBGL_lose_context');
       if (ext) ext.loseContext();

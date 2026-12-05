@@ -16,55 +16,142 @@
 </head>
 <body>
     <header class="topbar">
-        <div>
+        <div class="brand">
             <h1>Human vs Bots</h1>
             <p class="subtitle">A hex strategy game: humans vs LLM bots</p>
         </div>
-        <div class="badge" id="walletState">Wallet: Disconnected</div>
+        <div class="topbar-actions">
+            <div class="badge" id="walletState">Wallet: Disconnected</div>
+            <button id="btnQuickMute" class="top-btn top-sound" type="button" aria-pressed="false" title="Mute or unmute all sound (M)">Sound on</button>
+            <button id="btnTogglePanel" class="top-btn top-menu" type="button" aria-controls="panelDrawer" aria-expanded="false">Menu</button>
+        </div>
     </header>
 
     <main class="layout">
         <section class="arena-wrap" id="arenaWrap">
             <canvas id="arena" class="arena-canvas" aria-label="Hex map. Drag to pan, wheel or pinch to zoom, click or tap to select."></canvas>
             <div class="map-labels" id="mapLabels" aria-hidden="true"></div>
+
+            <div class="hud" id="hud">
+                <div class="hud-status" id="hudStatus" aria-live="polite">
+                    <span class="hud-turn" id="hudTurn">Setup</span>
+                    <span class="hud-phase" id="hudPhase" data-phase="setup">Pick a rival</span>
+                    <span class="hud-side human" id="hudHuman"></span>
+                    <span class="hud-side bot" id="hudBot"></span>
+                </div>
+
+                <div class="map-tools" id="mapTools" role="toolbar" aria-label="Map view">
+                    <button id="btnZoomIn" type="button" class="tool-btn tool-zoom-in" aria-label="Zoom in" title="Zoom in (+)"><span class="sr">Zoom in</span></button>
+                    <button id="btnZoomOut" type="button" class="tool-btn tool-zoom-out" aria-label="Zoom out" title="Zoom out (-)"><span class="sr">Zoom out</span></button>
+                    <button id="btnFit" type="button" class="tool-btn tool-fit" aria-label="Fit the map" title="Fit the island to the view (F)"><span class="sr">Fit</span></button>
+                    <button id="btnCenter" type="button" class="tool-btn tool-center" aria-label="Center on the selection" title="Center on the selected unit or city"><span class="sr">Center</span></button>
+                    <div class="view-toggle" role="group" aria-label="2D or 3D">
+                        <button id="btnView2d" type="button" class="tool-btn tool-text" aria-pressed="true" title="Show the flat 2D map (V)">2D</button>
+                        <button id="btnView3d" type="button" class="tool-btn tool-text" aria-pressed="false" title="Show the 3D board (V)">3D</button>
+                    </div>
+                    <div class="view3d-row" id="view3dRow" hidden>
+                        <button id="btnRotateLeft" type="button" class="tool-btn tool-rotate-left" aria-label="Rotate left" title="Rotate the 3D view left (Shift + Left or [)"><span class="sr">Rotate left</span></button>
+                        <button id="btnRotateRight" type="button" class="tool-btn tool-rotate-right" aria-label="Rotate right" title="Rotate the 3D view right (Shift + Right or ])"><span class="sr">Rotate right</span></button>
+                        <button id="btnNorth" type="button" class="tool-btn tool-text" title="North up, default tilt (N)">N</button>
+                    </div>
+                </div>
+                <p class="view-note" id="viewNote" hidden></p>
+
+                <div class="hud-card unit-card" id="unitCard" hidden role="group" aria-label="Unit orders">
+                    <div class="card-head">
+                        <span class="card-dot" id="unitCardDot"></span>
+                        <strong class="card-title" id="unitCardTitle"></strong>
+                        <span class="card-state" id="unitCardState"></span>
+                    </div>
+                    <div class="card-hp"><span id="unitCardHp"></span></div>
+                    <div class="card-actions" id="unitCardActions"></div>
+                    <p class="card-hint" id="unitCardHint"></p>
+                </div>
+
+                <div class="hud-card city-card" id="cityCard" hidden role="group" aria-label="City">
+                    <div class="card-head">
+                        <span class="card-dot" id="cityCardDot"></span>
+                        <strong class="card-title" id="cityCardTitle"></strong>
+                        <button id="btnCityClose" class="card-close" type="button" aria-label="Close the city card" title="Close (Esc)"><span class="sr">Close</span></button>
+                    </div>
+                    <div class="city-stats" id="cityCardStats"></div>
+                    <div class="city-now" id="cityCardNow"></div>
+                    <ol class="city-queue" id="cityCardQueue"></ol>
+                    <div class="city-build" id="cityCardBuild"></div>
+                    <p class="card-hint" id="cityCardHint"></p>
+                </div>
+
+                <div class="turn-dock" id="turnDock">
+                    <div class="dock-chips" id="dockChips"></div>
+                    <button id="btnTurn" class="turn-btn" type="button" data-sfx="none" data-tone="start">Start match</button>
+                    <p class="turn-note" id="turnNote"></p>
+                </div>
+
+                <div class="toasts" id="toasts" role="log" aria-live="polite"></div>
+
+                <div class="setup-card" id="setupCard" role="dialog" aria-labelledby="setupTitle">
+                    <h2 id="setupTitle">New match</h2>
+                    <p class="setup-outcome" id="setupOutcome" hidden></p>
+                    <div class="setup-grid">
+                        <label class="field-label" for="modeSelect">Battle mode</label>
+                        <select id="modeSelect">
+                            <option value="human-vs-llm" selected>Human vs LLM</option>
+                            <option value="llm-vs-llm">LLM vs LLM</option>
+                        </select>
+
+                        <label class="field-label setup-llm-a" for="llmHumanSelect">LLM A (plays the humans)</label>
+                        <select id="llmHumanSelect" class="setup-llm-a">
+                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet (Hard)</option>
+                            <option value="claude-3-opus">Claude 3 Opus (Very Hard)</option>
+                            <option value="clawbot-v2">Clawbot v2 (Medium)</option>
+                            <option value="gpt-4o">OpenAI GPT-4o (Hard)</option>
+                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini (Medium)</option>
+                            <option value="o1-mini">OpenAI o1-mini (Very Hard)</option>
+                        </select>
+
+                        <label class="field-label" for="aiSelect">Rival LLM</label>
+                        <select id="aiSelect">
+                            <option value="claude-3-5-sonnet" selected>Claude 3.5 Sonnet (Hard)</option>
+                            <option value="claude-3-opus">Claude 3 Opus (Very Hard)</option>
+                            <option value="clawbot-v2">Clawbot v2 (Medium)</option>
+                            <option value="gpt-4o">OpenAI GPT-4o (Hard)</option>
+                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini (Medium)</option>
+                            <option value="o1-mini">OpenAI o1-mini (Very Hard)</option>
+                        </select>
+
+                        <label class="field-label" for="difficultySelect">Map difficulty</label>
+                        <select id="difficultySelect">
+                            <option value="easy">Easy</option>
+                            <option value="normal" selected>Normal</option>
+                            <option value="hard">Hard</option>
+                        </select>
+                    </div>
+                    <div class="setup-wallet">
+                        <button id="btnConnect" class="action-wallet" type="button">Connect wallet</button>
+                        <p class="wallet-hint" id="walletHint">No wallet: you play a practice match (not reward-eligible).</p>
+                    </div>
+                    <div class="setup-actions">
+                        <button id="btnStart" class="action-start" type="button" data-sfx="none">Start match</button>
+                        <button id="btnSetupClose" class="ghost-btn" type="button">Look at the map</button>
+                    </div>
+                    <p class="setup-tip">Tap a unit to give it orders. Tap a city to choose what it builds. End the turn in the corner.</p>
+                </div>
+            </div>
+
             <div class="overlay" id="resultBanner" role="status" aria-live="polite"><div class="result-plate" id="resultPlate"></div></div>
         </section>
 
-        <aside class="panel-drawer" id="panelDrawer">
+        <aside class="panel-drawer" id="panelDrawer" aria-label="Menu">
             <div class="panel">
+                <div class="drawer-head">
+                    <strong>Menu</strong>
+                    <button id="btnCloseDrawer" class="ghost-btn" type="button">Close</button>
+                </div>
+
                 <details class="menu-group" id="matchGroup" open>
-                    <summary>Match Control</summary>
+                    <summary>Match</summary>
                     <div class="group-body">
-                        <div class="btn-row">
-                            <button id="btnConnect" class="action-wallet" type="button">Connect Wallet</button>
-                            <button id="btnStart" class="action-start" type="button" data-sfx="none">Start Game</button>
-                        </div>
-                        <p class="wallet-hint" id="walletHint">No wallet: Start plays a practice match (walletless, not reward-eligible).</p>
-                        <button id="btnEndTurn" class="action-end" type="button" title="Shortcut: Enter or E" data-sfx="none">End Turn</button>
-                        <div class="btn-row">
-                            <button id="btnFound" class="found-btn action-found" type="button" title="Found a city with the selected Pioneer (shortcut: B)" data-sfx="none">Found City</button>
-                            <button id="btnConquer" class="action-conquer" type="button" title="Claim an adjacent loose tile with the selected unit (never a city or city borders)">Conquer Tile</button>
-                        </div>
-
-                        <span class="field-label">Map view</span>
-                        <div class="zoom-row">
-                            <button id="btnZoomOut" type="button" class="zoom-btn" aria-label="Zoom out" title="Zoom out (-)">-</button>
-                            <button id="btnZoomReset" type="button" class="zoom-btn" aria-label="Zoom to 100%" title="Zoom to 100%">100%</button>
-                            <button id="btnZoomIn" type="button" class="zoom-btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
-                            <button id="btnFit" type="button" class="zoom-btn" title="Fit the island to the view (F)">Fit</button>
-                            <button id="btnCenter" type="button" class="zoom-btn" title="Center on the selected unit or city">Center</button>
-                        </div>
-                        <div class="view-toggle" role="group" aria-label="Map view">
-                            <button id="btnView2d" type="button" class="zoom-btn" aria-pressed="true" title="Show the flat 2D map (V)">2D</button>
-                            <button id="btnView3d" type="button" class="zoom-btn" aria-pressed="false" title="Show the 3D board (V)">3D</button>
-                        </div>
-                        <div class="view3d-row" id="view3dRow" hidden>
-                            <button id="btnRotateLeft" type="button" class="zoom-btn" title="Rotate the 3D view left (Shift + Left or [)">Rotate L</button>
-                            <button id="btnRotateRight" type="button" class="zoom-btn" title="Rotate the 3D view right (Shift + Right or ])">Rotate R</button>
-                            <button id="btnNorth" type="button" class="zoom-btn" title="North up, default tilt (N)">North</button>
-                        </div>
-                        <p class="view-note" id="viewNote" hidden></p>
-
+                        <button id="btnOpenSetup" type="button">Match setup</button>
                         <div class="btn-row">
                             <button id="btnProof" type="button" title="Generate a ZK proof snapshot">ZK Proof</button>
                             <button id="btnExportProofs" type="button" title="Export the proof snapshots as JSON">Export Proofs</button>
@@ -93,77 +180,27 @@
                     </div>
                 </details>
 
-                <details class="menu-group" id="citiesGroup" open>
-                    <summary>Cities</summary>
+                <details class="menu-group" id="providerGroup">
+                    <summary>AI provider (advanced)</summary>
                     <div class="group-body">
-                        <div class="idle-cities" id="idleCities" hidden></div>
-                        <label class="field-label" for="citySelect">City</label>
-                        <select id="citySelect">
-                            <option value="">No cities</option>
-                        </select>
-                        <div class="city-info" id="cityInfo"></div>
-                        <span class="field-label">Production Queue</span>
-                        <ul class="queue-list" id="queueList"></ul>
-                        <label class="field-label" for="produceSelect">Build</label>
-                        <div class="produce-row">
-                            <select id="produceSelect"></select>
-                            <button id="btnProduce" class="action-produce" type="button">Add to Queue</button>
-                        </div>
-                    </div>
-                </details>
-
-                <details class="menu-group" id="setupGroup" open>
-                    <summary>Versus Setup</summary>
-                    <div class="group-body">
-                        <label class="field-label" for="modeSelect">Battle Mode</label>
-                        <select id="modeSelect">
-                            <option value="human-vs-llm" selected>Human vs LLM</option>
-                            <option value="llm-vs-llm">LLM vs LLM</option>
-                        </select>
-
-                        <label class="field-label" for="llmHumanSelect">LLM A (for LLM vs LLM)</label>
-                        <select id="llmHumanSelect">
-                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet (Hard)</option>
-                            <option value="claude-3-opus">Claude 3 Opus (Very Hard)</option>
-                            <option value="clawbot-v2">Clawbot v2 (Medium)</option>
-                            <option value="gpt-4o">OpenAI GPT-4o (Hard)</option>
-                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini (Medium)</option>
-                            <option value="o1-mini">OpenAI o1-mini (Very Hard)</option>
-                        </select>
-
-                        <label class="field-label" for="aiSelect">Opponent LLM</label>
-                        <select id="aiSelect">
-                            <option value="claude-3-5-sonnet" selected>Claude 3.5 Sonnet (Hard)</option>
-                            <option value="claude-3-opus">Claude 3 Opus (Very Hard)</option>
-                            <option value="clawbot-v2">Clawbot v2 (Medium)</option>
-                            <option value="gpt-4o">OpenAI GPT-4o (Hard)</option>
-                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini (Medium)</option>
-                            <option value="o1-mini">OpenAI o1-mini (Very Hard)</option>
-                        </select>
-                        <label class="field-label" for="aiProviderSelect">AI Decision Provider</label>
+                        <label class="field-label" for="aiProviderSelect">AI decision provider</label>
                         <select id="aiProviderSelect">
                             <option value="heuristic" selected>Heuristic (default, no API cost)</option>
                             <option value="proxy">Cloud proxy (bring your own endpoint)</option>
                             <option value="local-openai">Local OpenAI-compatible</option>
                             <option value="mcp">MCP tool</option>
                         </select>
-                        <label class="field-label" for="aiEndpointInput">Proxy / Local Endpoint</label>
+                        <label class="field-label" for="aiEndpointInput">Proxy / local endpoint</label>
                         <input id="aiEndpointInput" type="text" value="/api/ai-opponent/decide" spellcheck="false">
-                        <label class="field-label" for="aiModelInput">Model / MCP Tool</label>
+                        <label class="field-label" for="aiModelInput">Model / MCP tool</label>
                         <input id="aiModelInput" type="text" value="claude-3-5-sonnet" spellcheck="false">
                         <button id="btnTestAiProvider" type="button">Test AI Connection</button>
                         <div class="connection-state" id="aiConnectionState">Heuristic fallback ready</div>
-                        <label class="field-label" for="difficultySelect">Map Difficulty</label>
-                        <select id="difficultySelect">
-                            <option value="easy">Easy</option>
-                            <option value="normal" selected>Normal</option>
-                            <option value="hard">Hard</option>
-                        </select>
                     </div>
                 </details>
 
-                <details class="menu-group" open>
-                    <summary>Match Stats</summary>
+                <details class="menu-group" id="statsGroup">
+                    <summary>Match stats</summary>
                     <div class="group-body">
                         <div class="stats">
                             <div><span>Battle Mode</span><strong id="selectedMode">Human vs LLM</strong></div>
@@ -187,22 +224,18 @@
                     </div>
                 </details>
 
-                <details class="menu-group" open>
-                    <summary>Event Log</summary>
+                <details class="menu-group" id="logGroup">
+                    <summary>Event log</summary>
                     <div class="group-body">
                         <div id="log" class="log"></div>
                     </div>
                 </details>
 
-                <details class="menu-group" open>
-                    <summary>Quickstart Flow</summary>
+                <details class="menu-group" id="helpGroup">
+                    <summary>How to play</summary>
                     <div class="group-body">
-                        <div class="flow">
-                            <div><span>1</span><strong>setup</strong><small id="stepSetup">ready</small></div>
-                            <div><span>2</span><strong>create human-vs-bots</strong><small id="stepCreate">ready</small></div>
-                            <div><span>3</span><strong>dev:game human-vs-bots</strong><small id="stepDev">running</small></div>
-                        </div>
-                        <p class="key-hint">Keys: Enter or E ends the turn, Esc deselects, WASD or arrows pan, B founds a city, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north. Drag to pan, wheel or pinch to zoom; in 3D right drag or two fingers rotate and tilt.</p>
+                        <p class="key-hint">Tap one of your units: a card over it shows its orders, green hexes are moves and red rings are attacks. Tap one of your cities to pick what it builds. End the turn with the button in the corner of the map.</p>
+                        <p class="key-hint">Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north.</p>
                         <div class="contract-box">
                             <span>Testnet Hub Contract</span>
                             <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>
@@ -213,13 +246,6 @@
             </div>
         </aside>
     </main>
-
-    <nav class="action-bar" id="actionBar" aria-label="Quick actions">
-        <button id="btnTogglePanel" class="bar-btn bar-menu" type="button" aria-controls="panelDrawer" aria-expanded="false">Menu</button>
-        <button id="btnBarFit" class="bar-btn" type="button" aria-label="Fit the map">Fit</button>
-        <button id="btnBarFound" class="bar-btn bar-found" type="button" data-sfx="none">Found</button>
-        <button id="btnBarEndTurn" class="bar-btn bar-end" type="button" data-sfx="none">End Turn</button>
-    </nav>
 
     <script type="module" src="./game.js"></script>
 </body>

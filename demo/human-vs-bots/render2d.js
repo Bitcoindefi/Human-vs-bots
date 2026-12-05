@@ -348,6 +348,14 @@ export function createRenderer2D(deps) {
       const s = worldToScreen(hexToPixel(q, r), deps.getCamera(), viewport);
       return { x: rect.left + s.x / viewport.dpr, y: rect.top + s.y / viewport.dpr };
     },
+    // Where the in-map cards hang: a point `lift` hex radii above the hex
+    // centre, in CSS px relative to the canvas, plus the on-screen hex radius.
+    anchorClient(q, r, lift = 0) {
+      const cam = deps.getCamera();
+      const p = hexToPixel(q, r);
+      const s = worldToScreen({ x: p.x, y: p.y - lift * hexSize }, cam, viewport);
+      return { x: s.x / viewport.dpr, y: s.y / viewport.dpr, scale: hexSize * cam.zoom, visible: true };
+    },
     dispose() {},
   };
 }

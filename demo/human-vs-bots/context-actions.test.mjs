@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  nextIdleUnit,
+  placeCard,
+  turnButtonModel,
+  turnsLabel,
+  turnsToBuild,
+  unitCardModel,
+} from './context-actions.js';
+
+const warrior = { name: 'Warrior', kind: 'human', unitType: 'warrior', acted: false, hpPct: 1 };
+const pioneer = { name: 'Pioneer', kind: 'human', unitType: 'settler', acted: false, hpPct: 0.5 };
+const ids = model => model.actions.map(action => action.id);
+
+test('unitCardModel: no unit, no card', () => {
+  assert.equal(unitCardModel({ unit: null, canPlay: true }), null);
+});
+
+test('unitCardModel: a pioneer offers Found city, enabled only where allowed', () => {
+  const ok = unitCardModel({ unit: pioneer, canPlay: true, foundReason: null });
+  assert.deepEqual(ids(ok), ['found', 'wait', 'close']);
+  assert.equal(ok.actions[0].enabled, true);
+  assert.equal(ok.actions[0].primary, true);
+  assert.match(ok.hint, /Found a city here/);
+
+  const blocked = unitCardModel({ unit: pioneer, canPlay: true, foundReason: 'Too close.' });
+  assert.equal(blocked.actions[0].enabled, false);
+  assert.equal(blocked.actions[0].reason, 'Too close.');
+  assert.match(blocked.hint, /Too close\./);
+});
+
+test('unitCardModel: a soldier offers Conquer only with a target, and Cancel while picking', () => {
+  const none = unitCardModel({ unit: warrior, canPlay: true, conquerTargets: 0 });
+  assert.deepEqual(ids(none), ['conquer', 'wait', 'close']);
+  assert.equal(none.actions[0].enabled, false);
+  assert.ok(none.actions[0].reason);
+
+  const some = unitCardModel({ unit: warrior, canPlay: true, conquerTargets: 2 });
+  assert.equal(some.actions[0].enabled, true);
+  assert.equal(some.actions[0].label, 'Conquer tile');
+
+  const picking = unitCardModel({ unit: warrior, canPlay: true, conquerTargets: 0, captureMode: true });
+  assert.equal(picking.actions[0].label, 'Cancel');
+  assert.equal(picking.actions[0].enabled, true);
+  assert.equal(picking.actions[0].active, true);
+  assert.match(picking.hint, /gold outline/);
+});
+
+test('unitCardModel: an acted unit only offers Next unit and Close', () => {
+  const done = unitCardModel({ unit: { ...warrior, acted: true }, canPlay: true, otherIdle: 2 });
+  assert.deepEqual(ids(done), ['next', 'close']);
+  assert.equal(done.actions[0].primary, true);
+  assert.equal(done.status, 'done');
+  assert.match(done.hint, /2 units can still act/);
+
+  const last = unitCardModel({ unit: { ...warrior, acted: true }, canPlay: true, otherIdle: 0 });
+  assert.deepEqual(ids(last), ['close']);
+});
+
+test('unitCardModel: outside the player turn there are no orders', () => {
+  const model = unitCardModel({ unit: warrior, canPlay: false, otherIdle: 3 });
+  assert.deepEqual(ids(model), ['close']);
+  assert.match(model.hint, /Wait for your turn/);
+});
+
+test('unitCardModel: clamps hp', () => {
+  assert.equal(unitCardModel({ unit: { ...warrior, hpPct: 1.7 }, canPlay: true }).hpPct, 1);
+  assert.equal(unitCardModel({ unit: { ...warrior, hpPct: -1 }, canPlay: true }).hpPct, 0);
+});
+
+test('turnButtonModel: before, during and after a match', () => {
+  assert.equal(turnButtonModel({ inMatch: false }).label, 'Start match');
+  assert.equal(turnButtonModel({ inMatch: false }).action, 'start');
+  assert.equal(turnButtonModel({ inMatch: false, matchOver: true }).label, 'New match');
+  assert.equal(turnButtonModel({ inMatch: false, startInFlight: true }).disabled, true);
+
+  const ready = turnButtonModel({ inMatch: true, phase: 'player', idleUnits: 0, idleCities: 0 });
+  assert.equal(ready.label, 'End turn');
+  assert.equal(ready.tone, 'end-ready');
+  assert.equal(ready.disabled, false);
+
+  const pending = turnButtonModel({ inMatch: true, phase: 'player', idleUnits: 1 });
+  assert.equal(pending.tone, 'end');
+  assert.equal(pending.note, '1 unit can still act.');
+  assert.equal(turnButtonModel({ inMatch: true, phase: 'player', idleCities: 2 }).note, '2 cities are not building anything.');
+
+  const bots = turnButtonModel({ inMatch: true, phase: 'bot' });
+  assert.equal(bots.disabled, true);
+  assert.equal(bots.busy, true);
+  assert.equal(bots.action, null);
+  assert.equal(turnButtonModel({ inMatch: true, phase: 'player', roundInFlight: true }).disabled, true);
+});
+
+test('turnButtonModel: LLM vs LLM runs rounds', () => {
+  assert.equal(turnButtonModel({ inMatch: true, manual: false }).label, 'Run round');
+  const running = turnButtonModel({ inMatch: true, manual: false, roundInFlight: true });
+  assert.equal(running.disabled, true);
+  assert.equal(running.label, 'Round running');
+});
+
+test('nextIdleUnit cycles by id and skips dead or acted units', () => {
+  const units = [
+    { id: 7, alive: true, acted: false },
+    { id: 3, alive: true, acted: false },
+    { id: 5, alive: true, acted: true },
+    { id: 9, alive: false, acted: false },
+  ];
+  assert.equal(nextIdleUnit(units).id, 3);
+  assert.equal(nextIdleUnit(units, 3).id, 7);
+  assert.equal(nextIdleUnit(units, 7).id, 3);
+  assert.equal(nextIdleUnit(units, 5).id, 7);
+  assert.equal(nextIdleUnit([{ id: 1, alive: true, acted: true }]), null);
+});
+
+test('turnsToBuild and turnsLabel', () => {
+  assert.equal(turnsToBuild(10, 4, 3), 2);
+  assert.equal(turnsToBuild(10, 10, 3), 0);
+  assert.equal(turnsToBuild(10, 0, 0), null);
+  assert.equal(turnsLabel(null), 'no production');
+  assert.equal(turnsLabel(0), 'next turn');
+  assert.equal(turnsLabel(1), '1 turn');
+  assert.equal(turnsLabel(4), '4 turns');
+});
+
+test('placeCard: above when it fits, below near the top, always inside the box', () => {
+  const above = placeCard({ anchorX: 200, anchorY: 300, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
+  assert.deepEqual(above, { x: 150, y: 230, side: 'above' });
+
+  const below = placeCard({ anchorX: 200, anchorY: 40, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
+  assert.equal(below.side, 'below');
+  assert.equal(below.y, 64);
+
+  const edge = placeCard({ anchorX: 5, anchorY: 300, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
+  assert.equal(edge.x, 8);
+  const right = placeCard({ anchorX: 799, anchorY: 300, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
+  assert.equal(right.x, 692);
+
+  const reserved = placeCard({ anchorX: 200, anchorY: 100, cardW: 100, cardH: 60, boxW: 800, boxH: 600, top: 50 });
+  assert.equal(reserved.side, 'below');
+});
+
+test('placeCard: keeps the avoid area clear, above first', () => {
+  const ring = { top: 240, bottom: 360, left: 340, right: 460 };
+  const p = placeCard({ anchorX: 400, anchorY: 300, avoid: ring, cardW: 200, cardH: 100, boxW: 800, boxH: 600 });
+  assert.deepEqual(p, { x: 300, y: 130, side: 'above' });
+  assert.ok(p.y + 100 <= ring.top);
+});
+
+test('placeCard: a short map puts the card beside the area', () => {
+  const right = placeCard({
+    anchorX: 400, anchorY: 150, avoid: { top: 90, bottom: 210, left: 340, right: 460 },
+    cardW: 200, cardH: 100, boxW: 800, boxH: 300,
+  });
+  assert.deepEqual(right, { x: 470, y: 100, side: 'right' });
+  const left = placeCard({
+    anchorX: 700, anchorY: 150, avoid: { top: 90, bottom: 210, left: 640, right: 760 },
+    cardW: 200, cardH: 100, boxW: 800, boxH: 300,
+  });
+  assert.equal(left.side, 'left');
+  assert.equal(left.x, 430);
+});
+
+test('placeCard: prefer side tries right then left first', () => {
+  const city = { top: 270, bottom: 330, left: 270, right: 330 };
+  const p = placeCard({ anchorX: 300, anchorY: 300, avoid: city, prefer: 'side', cardW: 320, cardH: 400, boxW: 1000, boxH: 700 });
+  assert.deepEqual(p, { x: 340, y: 100, side: 'right' });
+  const nearRight = placeCard({ anchorX: 900, anchorY: 300, avoid: { top: 270, bottom: 330, left: 870, right: 930 }, prefer: 'side', cardW: 320, cardH: 400, boxW: 1000, boxH: 700 });
+  assert.equal(nearRight.side, 'left');
+  assert.equal(nearRight.x, 870 - 10 - 320);
+});
+
+test('placeCard: skips sides that would cover a blocked box', () => {
+  const ring = { top: 240, bottom: 360, left: 140, right: 260 };
+  // Below is free of the ring but the turn button sits there.
+  const dock = { x: 100, y: 380, w: 300, h: 200 };
+  const p = placeCard({ anchorX: 200, anchorY: 300, avoid: ring, blocked: [dock], cardW: 200, cardH: 150, boxW: 800, boxH: 600, top: 120 });
+  assert.equal(p.side, 'right');
+  assert.equal(p.x, 270);
+});
+
+test('placeCard: a free corner when every side is taken', () => {
+  const ring = { top: 200, bottom: 380, left: 60, right: 330 };
+  const dock = { x: 200, y: 420, w: 190, h: 170 };
+  const p = placeCard({ anchorX: 195, anchorY: 290, avoid: ring, blocked: [dock], cardW: 260, cardH: 150, boxW: 390, boxH: 600, top: 40 });
+  assert.equal(p.side, 'corner');
+  assert.ok(!(p.x < 200 + 190 && p.x + 260 > 200 && p.y < 420 + 170 && p.y + 150 > 420), JSON.stringify(p));
+  assert.ok(p.y >= 48 && p.y + 150 <= 592);
+});
+
+test('placeCard: no room anywhere still stays inside the box', () => {
+  const p = placeCard({ anchorX: 150, anchorY: 100, avoid: { top: 40, bottom: 160, left: 60, right: 240 }, cardW: 280, cardH: 180, boxW: 300, boxH: 200 });
+  assert.ok(p.x >= 8 && p.x + 280 <= 300 - 8 + 1);
+  assert.ok(p.y >= 8 && p.y + 180 <= 200);
+  assert.ok(p.side === 'above' || p.side === 'below');
+});

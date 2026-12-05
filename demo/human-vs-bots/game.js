@@ -34,8 +34,17 @@ import {
   boundsOf,
   clampPan,
   fitToView,
+  panBy,
   tapFriendlyFit,
 } from './camera.js';
+import {
+  nextIdleUnit,
+  placeCard,
+  turnButtonModel,
+  turnsLabel,
+  turnsToBuild,
+  unitCardModel,
+} from './context-actions.js';
 import { createFrameScheduler } from './frame-scheduler.js';
 import { createGestureRecognizer } from './gestures.js';
 import { createRenderer2D } from './render2d.js';
@@ -117,18 +126,44 @@ const LLM_MODELS = {
 const ui = {
   panelDrawer: document.getElementById('panelDrawer'),
   btnTogglePanel: document.getElementById('btnTogglePanel'),
+  btnCloseDrawer: document.getElementById('btnCloseDrawer'),
+  btnQuickMute: document.getElementById('btnQuickMute'),
   btnZoomIn: document.getElementById('btnZoomIn'),
   btnZoomOut: document.getElementById('btnZoomOut'),
-  btnZoomReset: document.getElementById('btnZoomReset'),
   btnFit: document.getElementById('btnFit'),
   btnCenter: document.getElementById('btnCenter'),
-  actionBar: document.getElementById('actionBar'),
-  btnBarFit: document.getElementById('btnBarFit'),
-  btnBarFound: document.getElementById('btnBarFound'),
-  btnBarEndTurn: document.getElementById('btnBarEndTurn'),
-  citiesGroup: document.getElementById('citiesGroup'),
-  setupGroup: document.getElementById('setupGroup'),
-  idleCities: document.getElementById('idleCities'),
+  hud: document.getElementById('hud'),
+  hudTurn: document.getElementById('hudTurn'),
+  hudPhase: document.getElementById('hudPhase'),
+  hudHuman: document.getElementById('hudHuman'),
+  hudBot: document.getElementById('hudBot'),
+  hudStatus: document.getElementById('hudStatus'),
+  mapTools: document.getElementById('mapTools'),
+  unitCard: document.getElementById('unitCard'),
+  unitCardDot: document.getElementById('unitCardDot'),
+  unitCardTitle: document.getElementById('unitCardTitle'),
+  unitCardState: document.getElementById('unitCardState'),
+  unitCardHp: document.getElementById('unitCardHp'),
+  unitCardActions: document.getElementById('unitCardActions'),
+  unitCardHint: document.getElementById('unitCardHint'),
+  cityCard: document.getElementById('cityCard'),
+  cityCardDot: document.getElementById('cityCardDot'),
+  cityCardTitle: document.getElementById('cityCardTitle'),
+  cityCardStats: document.getElementById('cityCardStats'),
+  cityCardNow: document.getElementById('cityCardNow'),
+  cityCardQueue: document.getElementById('cityCardQueue'),
+  cityCardBuild: document.getElementById('cityCardBuild'),
+  cityCardHint: document.getElementById('cityCardHint'),
+  btnCityClose: document.getElementById('btnCityClose'),
+  turnDock: document.getElementById('turnDock'),
+  dockChips: document.getElementById('dockChips'),
+  btnTurn: document.getElementById('btnTurn'),
+  turnNote: document.getElementById('turnNote'),
+  toasts: document.getElementById('toasts'),
+  setupCard: document.getElementById('setupCard'),
+  setupOutcome: document.getElementById('setupOutcome'),
+  btnSetupClose: document.getElementById('btnSetupClose'),
+  btnOpenSetup: document.getElementById('btnOpenSetup'),
   walletState: document.getElementById('walletState'),
   humansCount: document.getElementById('humansCount'),
   botsCount: document.getElementById('botsCount'),
@@ -148,10 +183,6 @@ const ui = {
   humanDominion: document.getElementById('humanDominion'),
   botDominion: document.getElementById('botDominion'),
   walletHint: document.getElementById('walletHint'),
-  citySelect: document.getElementById('citySelect'),
-  cityInfo: document.getElementById('cityInfo'),
-  queueList: document.getElementById('queueList'),
-  btnFound: document.getElementById('btnFound'),
   aiSelect: document.getElementById('aiSelect'),
   aiProviderSelect: document.getElementById('aiProviderSelect'),
   aiEndpointInput: document.getElementById('aiEndpointInput'),
@@ -161,7 +192,6 @@ const ui = {
   modeSelect: document.getElementById('modeSelect'),
   llmHumanSelect: document.getElementById('llmHumanSelect'),
   difficultySelect: document.getElementById('difficultySelect'),
-  produceSelect: document.getElementById('produceSelect'),
   resultBanner: document.getElementById('resultBanner'),
   resultPlate: document.getElementById('resultPlate'),
   btnView2d: document.getElementById('btnView2d'),
@@ -179,9 +209,6 @@ const ui = {
   log: document.getElementById('log'),
   btnConnect: document.getElementById('btnConnect'),
   btnStart: document.getElementById('btnStart'),
-  btnEndTurn: document.getElementById('btnEndTurn'),
-  btnProduce: document.getElementById('btnProduce'),
-  btnConquer: document.getElementById('btnConquer'),
   btnProof: document.getElementById('btnProof'),
   btnExportProofs: document.getElementById('btnExportProofs'),
   btnEnd: document.getElementById('btnEnd'),
@@ -223,6 +250,10 @@ const state = {
   selectedUnitId: null,
   selectedCityId: null,
   captureMode: false,
+  // In-map cards (UI only): the city whose card is open, and the match
+  // setup card shown before a match.
+  cityCardId: null,
+  setupOpen: true,
   // World point at the centre of the canvas, and zoom (CSS px per world px).
   camera: { x: 0, y: 0, zoom: 1 },
   cameraLimits: { minZoom: 0.35, maxZoom: 2.5 },
@@ -353,7 +384,7 @@ function landBounds() {
 }
 
 function updateZoomLabel() {
-  if (ui.btnZoomReset) ui.btnZoomReset.textContent = `${Math.round(state.camera.zoom * 100)}%`;
+  ui.btnFit.title = `Fit the island to the view (F). Zoom now ${Math.round(state.camera.zoom * 100)}%`;
 }
 
 // clamp: false is used by the 3D view, which keeps its own limits.
@@ -478,12 +509,29 @@ async function loadAssets() {
   state.assets.uiCrosshair = crosshair;
 }
 
-function log(text, cls = '') {
+function log(text, cls = '', { toast: showToast = !!cls } = {}) {
   const row = document.createElement('div');
   row.className = cls;
   row.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
   ui.log.prepend(row);
   while (ui.log.children.length > 90) ui.log.lastChild.remove();
+  if (showToast) toast(text, cls);
+}
+
+// The last few notable events float over the map for a few seconds; the
+// full list stays in the Event log of the menu.
+const TOAST_LIMIT = 3;
+const TOAST_MS = 4200;
+
+function toast(text, cls = '') {
+  if (!ui.toasts) return;
+  const el = document.createElement('div');
+  el.className = `toast ${cls}`.trim();
+  el.textContent = text;
+  ui.toasts.appendChild(el);
+  while (ui.toasts.children.length > TOAST_LIMIT) ui.toasts.firstChild.remove();
+  setTimeout(() => el.classList.add('out'), TOAST_MS);
+  setTimeout(() => el.remove(), TOAST_MS + 400);
 }
 
 // ---- Game events ---------------------------------------------------------
@@ -1110,18 +1158,6 @@ function checkVictory() {
   return false;
 }
 
-function updateProduceOptions() {
-  const prev = ui.produceSelect.value;
-  ui.produceSelect.innerHTML = '';
-  for (const option of productionOptionsFor('human')) {
-    const node = document.createElement('option');
-    node.value = option.id;
-    node.textContent = `${option.label} (${option.cost})`;
-    ui.produceSelect.appendChild(node);
-  }
-  if ([...ui.produceSelect.options].some(option => option.value === prev)) ui.produceSelect.value = prev;
-}
-
 function getSelectedCity() {
   return state.selectedCityId ? getCityById(state.selectedCityId) : null;
 }
@@ -1130,7 +1166,7 @@ function canManageCity(city) {
   return !!city && city.owner === 'human' && state.matchMode === 'human-vs-llm';
 }
 
-function addToQueue() {
+function addToQueue(itemId) {
   if (state.matchMode !== 'human-vs-llm') {
     log('City queues are run by the AI in LLM vs LLM mode', 'warn');
     return;
@@ -1140,7 +1176,7 @@ function addToQueue() {
     log('Select one of your cities first', 'warn');
     return;
   }
-  const result = queueItem(city, ui.produceSelect.value);
+  const result = queueItem(city, itemId);
   if (!result.ok) {
     log(QUEUE_REASON_TEXT[result.reason] || 'Cannot queue that item.', 'warn');
     return;
@@ -1202,7 +1238,7 @@ function idleHumanCities() {
 function logIdleCities() {
   const idle = idleHumanCities();
   if (!idle.length) return;
-  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Use the suggestion in Cities or Add to Queue.`, 'warn');
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn');
 }
 
 function queueSuggestion(cityId) {
@@ -1268,21 +1304,51 @@ function runCityPhase(side) {
   }
 }
 
+// Selecting a city opens its card over the map (and drops any unit
+// selection, whose card would sit in the same place).
 function selectCity(city) {
   state.selectedCityId = city ? city.id : null;
-  if (city) log(`Selected ${city.name} (${sideLabel(city.owner)})`);
+  state.cityCardId = city ? city.id : null;
+  if (city) {
+    state.humans.forEach(u => { u.selected = false; });
+    state.selectedUnitId = null;
+    state.captureMode = false;
+    log(`Selected ${city.name} (${sideLabel(city.owner)})`);
+  }
   syncUi();
-  if (city) revealCityPanel();
+  if (city) makeRoom('city');
 }
 
-// Clicking a city opens the Cities group and, on the two-column layout,
-// scrolls the side panel just enough to show it.
-function revealCityPanel() {
-  if (!ui.citiesGroup) return;
-  ui.citiesGroup.open = true;
-  if (window.matchMedia('(min-width: 1101px)').matches) {
-    ui.citiesGroup.scrollIntoView({ block: 'nearest' });
-  }
+function closeCityCard() {
+  state.cityCardId = null;
+  syncUi();
+}
+
+function selectUnit(unit, { center = false } = {}) {
+  state.humans.forEach(u => { u.selected = false; });
+  unit.selected = true;
+  state.selectedUnitId = unit.id;
+  state.captureMode = false;
+  state.cityCardId = null;
+  const cityThere = getCityAt(unit.q, unit.r);
+  state.selectedCityId = cityThere ? cityThere.id : null;
+  log(`Selected human ${unitName(unit)}`);
+  emitGameEvent('unit.selected', { side: 'human' });
+  syncUi();
+  if (center) centerIfOffscreen(unit.q, unit.r);
+  makeRoom('unit');
+}
+
+// Brings a hex into view only when it sits near the edge of the map or off
+// it, so cycling units does not jerk the camera around.
+function centerIfOffscreen(q, r) {
+  const r3 = activeRenderer;
+  if (!r3?.anchorClient) return;
+  const a = r3.anchorClient(q, r, 0);
+  const w = arenaWrap.clientWidth;
+  const h = arenaWrap.clientHeight;
+  const inside = a && a.visible && a.x > w * 0.15 && a.x < w * 0.85 && a.y > h * 0.2 && a.y < h * 0.8;
+  if (!inside) r3.camera.centerOnHex(q, r);
 }
 
 function handlePlayerCellClick(cell) {
@@ -1290,6 +1356,7 @@ function handlePlayerCellClick(cell) {
   if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm') {
     // Outside the player's turn a click only inspects cities.
     if (cityOnCell) selectCity(cityOnCell);
+    else if (state.cityCardId != null) closeCityCard();
     return;
   }
 
@@ -1305,23 +1372,18 @@ function handlePlayerCellClick(cell) {
   }
 
   if (humanOnCell) {
-    if (humanOnCell.acted) {
-      log(`Human ${unitName(humanOnCell)} already acted`, 'warn');
-      return;
-    }
-    state.humans.forEach(u => { u.selected = false; });
-    humanOnCell.selected = true;
-    state.selectedUnitId = humanOnCell.id;
-    state.captureMode = false;
-    if (cityOnCell) state.selectedCityId = cityOnCell.id;
-    log(`Selected human ${unitName(humanOnCell)}`);
-    emitGameEvent('unit.selected', { side: 'human' });
-    syncUi();
+    // An acted unit can still be selected: its card says it is done and
+    // offers the next unit.
+    selectUnit(humanOnCell);
     return;
   }
 
   const selected = getSelectedHuman();
-  if (!selected || selected.acted) return;
+  if (!selected || selected.acted) {
+    // A tap on open ground closes whatever card is open.
+    if (selected || state.cityCardId != null) deselectAll();
+    return;
+  }
 
   if (state.captureMode) {
     captureCell(selected, cell);
@@ -1332,7 +1394,8 @@ function handlePlayerCellClick(cell) {
 
   const dist = hexDistance(selected.q, selected.r, cell.q, cell.r);
   if (dist !== 1) {
-    log('Move/attack target must be adjacent', 'warn');
+    // Not a move: treat it as "put this unit down".
+    deselectAll();
     return;
   }
 
@@ -1363,9 +1426,69 @@ function foundCityWithSelected() {
     return;
   }
   if (state.matchMode !== 'human-vs-llm' || !state.inMatch || state.phase !== 'player') return;
-  foundCity(selected);
+  // A new city opens its card right away: the next thing to do is pick
+  // what it builds.
+  if (foundCity(selected)) state.cityCardId = state.selectedCityId;
   checkVictory();
   syncUi();
+}
+
+function conquerTargetsFor(unit) {
+  if (!unit || unit.unitType === 'settler') return 0;
+  let count = 0;
+  for (const n of getNeighbors(unit.q, unit.r)) {
+    const cell = state.mapByKey[key(n.q, n.r)];
+    if (!cell || getCellUnit(n.q, n.r, 'bot')) continue;
+    if (!conquerTileBlocker(cell, 'human')) count += 1;
+  }
+  return count;
+}
+
+function toggleConquer() {
+  const selected = getSelectedHuman();
+  if (!selected || selected.acted) {
+    log('Select a human unit with available action first', 'warn');
+    return;
+  }
+  if (!state.captureMode && !conquerTargetsFor(selected)) {
+    log('No loose tile next to this unit to conquer', 'warn');
+    return;
+  }
+  state.captureMode = !state.captureMode;
+  log(state.captureMode
+    ? 'Conquer: tap a hex with a gold outline'
+    : 'Conquer cancelled');
+  syncUi();
+}
+
+function canGiveOrders() {
+  return state.inMatch && state.phase === 'player' && state.matchMode === 'human-vs-llm' && !roundInFlight;
+}
+
+function idleHumanUnits() {
+  return state.humans.filter(u => u.alive && !u.acted);
+}
+
+function selectNextUnit() {
+  if (!canGiveOrders()) return;
+  const next = nextIdleUnit(state.humans, state.selectedUnitId);
+  if (!next) {
+    log('Every unit has acted this turn');
+    deselectAll();
+    return;
+  }
+  selectUnit(next, { center: true });
+}
+
+// Wait: the unit skips this turn, and the next one that can act is picked.
+function waitSelected() {
+  const selected = getSelectedHuman();
+  if (!selected || selected.acted || !canGiveOrders()) return;
+  selected.acted = true;
+  state.captureMode = false;
+  log(`Human ${unitName(selected)} waits this turn`);
+  if (idleHumanUnits().length) selectNextUnit();
+  else deselectAll();
 }
 
 function currentAntiFarm() {
@@ -1505,6 +1628,8 @@ function finishMatch(result, { winner = null, manual = false } = {}) {
   state.phase = 'finished';
   state.captureMode = false;
   state.selectedUnitId = null;
+  state.cityCardId = null;
+  state.setupOpen = false;
   state.humans.forEach(u => { u.selected = false; });
   showBanner(result, winner);
   syncUi();
@@ -1541,6 +1666,7 @@ const scheduler = createFrameScheduler({
   render: info => {
     if (!activeRenderer) return;
     activeRenderer.render(buildFrame(), info);
+    positionCards();
   },
 });
 
@@ -1658,33 +1784,15 @@ function syncUi() {
   ui.botDominion.textContent = `${Math.round(shares.bot * 100)}% (${state.dominion.bot}/${DOMINION_HOLD_TURNS})`;
   ui.walletHint.textContent = state.connected
     ? 'Wallet connected: matches are recorded on the hub contract.'
-    : 'No wallet: Start plays a practice match (walletless, not reward-eligible).';
+    : 'No wallet: you play a practice match (not reward-eligible).';
 
-  const selected = getSelectedHuman();
-  const manualHuman = state.matchMode === 'human-vs-llm';
-  const canPlayTurn = state.inMatch && state.phase === 'player' && manualHuman;
-  const canAdvance = state.inMatch && !roundInFlight && (manualHuman ? state.phase === 'player' : true);
-  const selectedCity = getSelectedCity();
-
-  ui.btnEndTurn.disabled = !canAdvance;
   ui.btnProof.disabled = !state.inMatch;
   ui.btnEnd.disabled = !state.inMatch || roundInFlight;
-  ui.btnStart.disabled = state.inMatch || roundInFlight;
-  // The wallet hint right below says whether Start is a practice match.
-  ui.btnStart.textContent = state.matchOver ? 'New Game' : 'Start Game';
-  ui.btnProduce.disabled = !canPlayTurn || !canManageCity(selectedCity);
-  ui.btnConquer.disabled = !canPlayTurn || !selected || selected.acted || selected.unitType === 'settler';
-  ui.btnFound.disabled = !canPlayTurn || !selected || selected.acted || selected.unitType !== 'settler'
-    || !!foundCityBlocker(state.mapByKey, state.cities, selected.q, selected.r, 'human');
-  renderCityPanel(canPlayTurn);
-  renderIdleCities(canPlayTurn);
-  ui.btnEndTurn.textContent = manualHuman ? 'End Turn' : 'Run LLM Round';
+  ui.btnStart.disabled = state.inMatch || roundInFlight || startInFlight;
+  ui.btnStart.textContent = state.matchOver ? 'Play again' : 'Start match';
+  ui.btnOpenSetup.disabled = state.inMatch;
 
-  // Phone action bar mirrors the main controls.
-  ui.btnBarEndTurn.textContent = state.inMatch ? ui.btnEndTurn.textContent : (state.matchOver ? 'New Game' : 'Start');
-  ui.btnBarEndTurn.disabled = state.inMatch ? !canAdvance : (roundInFlight || startInFlight);
-  ui.btnBarEndTurn.classList.toggle('active-turn', canAdvance);
-  ui.btnBarFound.disabled = ui.btnFound.disabled;
+  renderHud();
   ui.llmHumanSelect.disabled = state.matchMode !== 'llm-vs-llm' || state.inMatch;
   ui.modeSelect.disabled = state.inMatch;
   ui.aiSelect.disabled = state.inMatch;
@@ -1693,156 +1801,489 @@ function syncUi() {
   ui.aiModelInput.disabled = state.inMatch || state.aiOpponent.provider === 'heuristic';
   ui.btnTestAiProvider.disabled = state.inMatch;
 
-  ui.btnEndTurn.classList.toggle('active-turn', canAdvance);
-  ui.btnConquer.classList.toggle('active-turn', state.captureMode);
   // No reset while a round or a start is running (the click guard stays).
   ui.btnReset.disabled = roundInFlight || startInFlight;
   updateViewControls();
   invalidate();
 }
 
-let citySelectSignature = '';
+// ---- In-map controls -----------------------------------------------------
+// Everything the player does in a match happens over the map: a card over
+// the selected unit with its orders, a card next to a selected city with its
+// production, the turn button in the corner and the status line on top.
+// context-actions.js decides what each one shows; this section draws it.
+// Cards rebuild their buttons only when what they show changes, so hover
+// and focus survive the frequent syncUi calls.
 
-function renderCityPanel(canPlayTurn) {
-  // City picker: rebuilt only when the city list changes, so an open
-  // dropdown is not reset on every refresh.
-  const ordered = [...citiesOf('human'), ...citiesOf('bot')];
-  const signature = ordered.map(city => `${city.id}:${city.owner}:${city.name}`).join('|');
-  if (signature !== citySelectSignature) {
-    citySelectSignature = signature;
-    ui.citySelect.innerHTML = '';
-    const placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = ordered.length ? 'Choose a city' : 'No cities';
-    ui.citySelect.appendChild(placeholder);
-    for (const city of ordered) {
-      const node = document.createElement('option');
-      node.value = String(city.id);
-      ui.citySelect.appendChild(node);
+function el(tag, className = '', text = null) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function renderHud() {
+  renderStatus();
+  renderTurnDock();
+  renderUnitCard();
+  renderCityCard();
+  renderSetupCard();
+}
+
+const PHASE_TEXT = {
+  player: 'Your turn',
+  bot: 'Bots are playing',
+  simulation: 'LLM vs LLM',
+  finished: 'Match over',
+  setup: 'Pick a rival',
+};
+
+function hudPhase() {
+  if (state.inMatch) {
+    if (state.matchMode === 'llm-vs-llm') return 'simulation';
+    return state.phase === 'player' && !roundInFlight ? 'player' : 'bot';
+  }
+  return state.matchOver ? 'finished' : 'setup';
+}
+
+function renderStatus() {
+  const phase = hudPhase();
+  ui.hudTurn.textContent = state.inMatch || state.matchOver ? `Turn ${state.turn}` : 'Setup';
+  ui.hudPhase.textContent = PHASE_TEXT[phase];
+  ui.hudPhase.dataset.phase = phase;
+  const shares = borderShares();
+  for (const side of ['human', 'bot']) {
+    const node = side === 'human' ? ui.hudHuman : ui.hudBot;
+    const cities = citiesOf(side).length;
+    const units = (side === 'human' ? state.humans : state.bots).filter(u => u.alive).length;
+    const streak = state.dominion[side];
+    const text = `${side === 'human' ? 'Humans' : 'Bots'}: ${cities} ${cities === 1 ? 'city' : 'cities'}, `
+      + `${units} ${units === 1 ? 'unit' : 'units'}, ${Math.round(shares[side] * 100)}% land`
+      + (streak ? ` (dominion ${streak}/${DOMINION_HOLD_TURNS})` : '');
+    if (node.textContent !== text) {
+      node.textContent = text;
+      node.title = text;
+      // Phones show only the land share and the dominion streak.
+      node.dataset.short = `${side === 'human' ? 'Humans' : 'Bots'} ${Math.round(shares[side] * 100)}%`
+        + (streak ? ` (${streak}/${DOMINION_HOLD_TURNS})` : '');
     }
-  }
-  // Option labels refresh every sync so the idle marker stays current.
-  for (const node of ui.citySelect.options) {
-    if (!node.value) continue;
-    const c = getCityById(Number(node.value));
-    if (!c) continue;
-    const text = `${c.name} (${sideLabel(c.owner)})${isIdleHumanCity(c) ? ' - IDLE' : ''}`;
-    if (node.textContent !== text) node.textContent = text;
-  }
-  const city = getSelectedCity();
-  ui.citySelect.value = city ? String(city.id) : '';
-
-  ui.cityInfo.innerHTML = '';
-  ui.queueList.innerHTML = '';
-  if (!city) {
-    ui.cityInfo.textContent = 'Click a city on the map or pick one above.';
-    return;
-  }
-
-  const ownCities = citiesOf(city.owner).length;
-  const economy = cityEconomy(city, state.mapByKey, ownCities);
-  const rows = [
-    ['Owner', sideLabel(city.owner) + (city.capital ? ', capital' : '')],
-    ['Pop', String(city.pop)],
-    ['Food', `${city.food}/${economy.foodRequired} (+${economy.totalYields.food})`],
-    ['Prod', `+${economy.totalYields.prod} per turn`],
-    ['Sci', `+${economy.totalYields.sci} per turn`],
-    ['Buildings', city.buildings.length
-      ? city.buildings.map(id => productionOptionsFor(city.owner).find(option => option.id === id)?.label || id).join(', ')
-      : 'none'],
-  ];
-  for (const [label, value] of rows) {
-    const row = document.createElement('div');
-    if (label === 'Owner' || label === 'Buildings') row.className = 'wide';
-    const name = document.createElement('span');
-    name.textContent = label;
-    const val = document.createElement('strong');
-    val.textContent = value;
-    row.append(name, val);
-    ui.cityInfo.appendChild(row);
-  }
-
-  const manageable = canManageCity(city) && canPlayTurn;
-  if (!city.queue.items.length) {
-    const empty = document.createElement('li');
-    empty.className = 'queue-empty';
-    if (isIdleHumanCity(city)) {
-      // The one-click suggestion lives in the idle notice above.
-      empty.classList.add('is-idle');
-      empty.textContent = 'IDLE: queue empty, nothing is being built.';
-    } else {
-      empty.textContent = 'Queue empty.';
-    }
-    ui.queueList.appendChild(empty);
-  }
-  city.queue.items.forEach((item, index) => {
-    const li = document.createElement('li');
-    const text = document.createElement('span');
-    const progress = index === 0 ? `${Math.min(city.queue.progress, item.cost)}/${item.cost}` : `0/${item.cost}`;
-    text.textContent = `${item.label} ${progress}`;
-    li.appendChild(text);
-    if (manageable) {
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'queue-remove';
-      remove.textContent = 'Remove';
-      remove.setAttribute('aria-label', `Remove ${item.label} from the queue`);
-      remove.addEventListener('click', () => removeFromQueue(index));
-      li.appendChild(remove);
-    }
-    ui.queueList.appendChild(li);
-  });
-
-  if (manageable) {
-    const check = canQueueItem(city, ui.produceSelect.value);
-    ui.btnProduce.title = check.ok ? '' : (QUEUE_REASON_TEXT[check.reason] || '');
   }
 }
 
-// Persistent idle notice at the top of the Cities panel: one row per idle
-// human city, with its one-click suggestion. The player decides; nothing
-// is queued automatically for the human side.
-let idleSignature = '';
+let dockSignature = '';
 
-function renderIdleCities(canPlayTurn) {
-  const idle = idleHumanCities();
-  const rows = idle.map(city => ({ city, suggestion: idleSuggestion(city) }));
-  const signature = `${canPlayTurn}|${state.selectedCityId}|` + rows
-    .map(({ city, suggestion }) => `${city.id}:${city.name}:${suggestion?.itemId}:${suggestion?.why}`)
-    .join('|');
-  if (signature === idleSignature) return;
-  idleSignature = signature;
-  ui.idleCities.innerHTML = '';
-  ui.idleCities.hidden = rows.length === 0;
-  if (!rows.length) return;
+function renderTurnDock() {
+  const manual = state.matchMode === 'human-vs-llm';
+  const idleUnits = state.inMatch && manual ? idleHumanUnits().length : 0;
+  const idleCities = state.inMatch && manual ? idleHumanCities() : [];
+  const model = turnButtonModel({
+    inMatch: state.inMatch,
+    matchOver: state.matchOver,
+    phase: state.phase,
+    manual,
+    roundInFlight,
+    startInFlight,
+    idleUnits,
+    idleCities: idleCities.length,
+  });
+  if (ui.btnTurn.textContent !== model.label) ui.btnTurn.textContent = model.label;
+  ui.btnTurn.disabled = model.disabled;
+  ui.btnTurn.dataset.tone = model.tone;
+  ui.btnTurn.dataset.action = model.action || '';
+  ui.btnTurn.classList.toggle('busy', !!model.busy);
+  ui.btnTurn.title = model.action === 'end' ? 'End the turn (Enter or E)' : '';
+  ui.turnNote.textContent = model.note;
+  ui.turnNote.hidden = !model.note;
+  // While the setup card is open, its own Start button is the way in.
+  ui.turnDock.hidden = !state.inMatch && state.setupOpen;
 
-  const title = document.createElement('div');
-  title.className = 'idle-title';
-  title.textContent = rows.length === 1 ? '1 idle city' : `${rows.length} idle cities`;
-  ui.idleCities.appendChild(title);
-  for (const { city, suggestion } of rows) {
-    const row = document.createElement('div');
-    row.className = 'idle-row';
-    const name = document.createElement('button');
-    name.type = 'button';
-    name.className = 'idle-city';
-    name.textContent = city.name;
-    name.setAttribute('aria-label', `Select idle city ${city.name}`);
-    name.addEventListener('click', () => selectCity(city));
-    row.appendChild(name);
-    if (suggestion) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'suggest-btn';
-      btn.textContent = `Queue ${suggestion.label}`;
-      btn.title = suggestion.why === 'repeat last' ? 'Repeat the last item this city finished' : 'The empire recommended build';
-      btn.setAttribute('aria-label', `${city.name}: queue ${suggestion.label} (${suggestion.why})`);
-      btn.disabled = !canPlayTurn;
-      btn.addEventListener('click', () => queueSuggestion(city.id));
-      row.appendChild(btn);
-    }
-    ui.idleCities.appendChild(row);
+  const canPlay = canGiveOrders();
+  const chips = [];
+  // With a unit card open, its own Next unit button does this.
+  if (canPlay && idleUnits > 0 && !getSelectedHuman()) {
+    chips.push({ id: 'next', label: `Next unit (${idleUnits})`, title: 'Select the next unit that can act (Space)' });
   }
+  if (canPlay && idleCities.length) {
+    chips.push({
+      id: `city:${idleCities[0].id}`,
+      label: idleCities.length === 1 ? `${idleCities[0].name}: nothing to build` : `${idleCities.length} cities idle`,
+      title: 'Open the city and pick what it builds',
+      warn: true,
+    });
+  }
+  if (!state.inMatch && !state.setupOpen) {
+    chips.push({ id: 'setup', label: 'Match setup', title: 'Change the rival and the mode' });
+  }
+  const signature = chips.map(chip => `${chip.id}|${chip.label}`).join('/');
+  if (signature === dockSignature) return;
+  dockSignature = signature;
+  ui.dockChips.replaceChildren(...chips.map(chip => {
+    const button = el('button', chip.warn ? 'chip warn' : 'chip', chip.label);
+    button.type = 'button';
+    button.title = chip.title;
+    button.dataset.chip = chip.id;
+    return button;
+  }));
+  ui.dockChips.hidden = chips.length === 0;
+}
+
+let unitCardSignature = '';
+
+function renderUnitCard() {
+  const unit = getSelectedHuman();
+  if (!unit) {
+    ui.unitCard.hidden = true;
+    unitCardSignature = '';
+    return;
+  }
+  const blocker = unit.unitType === 'settler'
+    ? foundCityBlocker(state.mapByKey, state.cities, unit.q, unit.r, 'human')
+    : null;
+  const model = unitCardModel({
+    unit: { name: unitName(unit), kind: unit.kind, unitType: unit.unitType, acted: !!unit.acted, hpPct: unit.hp / unit.hpMax },
+    canPlay: canGiveOrders(),
+    foundReason: blocker ? (FOUND_REASON_TEXT[blocker] || 'Cannot found a city here.') : null,
+    conquerTargets: conquerTargetsFor(unit),
+    captureMode: state.captureMode,
+    otherIdle: idleHumanUnits().filter(u => u.id !== unit.id).length,
+  });
+  // A card that was hidden stays invisible until the next frame places it,
+  // so it never flashes in the corner.
+  if (ui.unitCard.hidden) ui.unitCard.style.visibility = 'hidden';
+  ui.unitCard.hidden = false;
+  ui.unitCard.dataset.side = model.side;
+  ui.unitCard.dataset.status = model.status;
+  ui.unitCardTitle.textContent = model.title;
+  ui.unitCardState.textContent = model.status === 'done' ? 'Done' : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}`;
+  ui.unitCardHp.style.width = `${Math.round(model.hpPct * 100)}%`;
+  ui.unitCardHp.className = model.hpPct > 0.55 ? 'ok' : model.hpPct > 0.3 ? 'mid' : 'low';
+  ui.unitCardHint.textContent = model.hint;
+
+  const signature = JSON.stringify(model.actions);
+  if (signature === unitCardSignature) return;
+  unitCardSignature = signature;
+  ui.unitCardActions.replaceChildren(...model.actions.map(action => {
+    const classes = ['card-btn', `act-${action.id}`];
+    if (action.primary) classes.push('primary');
+    if (action.active) classes.push('active');
+    if (action.icon) classes.push('icon-only');
+    const button = el('button', classes.join(' '));
+    button.type = 'button';
+    button.dataset.action = action.id;
+    button.disabled = !action.enabled;
+    // Founding a city has its own sound.
+    if (action.id === 'found') button.dataset.sfx = 'none';
+    button.appendChild(el('span', action.icon ? 'sr' : 'btn-label', action.label));
+    if (action.key && !action.icon) button.appendChild(el('kbd', '', action.key));
+    button.title = [action.reason, action.key ? `Key: ${action.key}` : ''].filter(Boolean).join(' ');
+    if (!action.enabled && action.reason) button.setAttribute('aria-label', `${action.label}: ${action.reason}`);
+    return button;
+  }));
+}
+
+let cityCardSignature = '';
+
+function renderCityCard() {
+  const city = state.cityCardId != null ? getCityById(state.cityCardId) : null;
+  if (!city) {
+    ui.cityCard.hidden = true;
+    cityCardSignature = '';
+    state.cityCardId = null;
+    return;
+  }
+  const economy = cityEconomy(city, state.mapByKey, citiesOf(city.owner).length);
+  const prod = economy.totalYields.prod;
+  const canPlay = canGiveOrders();
+  const manageable = canManageCity(city) && canPlay;
+  const suggestion = isIdleHumanCity(city) ? idleSuggestion(city) : null;
+  if (ui.cityCard.hidden) ui.cityCard.style.visibility = 'hidden';
+  ui.cityCard.hidden = false;
+  const signature = JSON.stringify([
+    city.id, city.owner, city.name, city.capital, city.pop, city.food, city.buildings,
+    city.queue.items.map(item => item.id), city.queue.progress, economy.totalYields, economy.foodRequired,
+    manageable, canPlay, state.inMatch, state.matchMode, suggestion && suggestion.itemId,
+  ]);
+  if (signature === cityCardSignature) return;
+  cityCardSignature = signature;
+
+  ui.cityCard.dataset.side = city.owner;
+  ui.cityCardTitle.textContent = city.capital ? `${city.name} (capital)` : city.name;
+
+  const stats = [
+    ['Pop', String(city.pop)],
+    ['Food', `${city.food}/${economy.foodRequired} (+${economy.totalYields.food})`],
+    ['Prod', `+${prod}`],
+    ['Sci', `+${economy.totalYields.sci}`],
+  ];
+  const statNodes = stats.map(([label, value]) => {
+    const node = el('div', 'stat');
+    node.append(el('span', '', label), el('strong', '', value));
+    return node;
+  });
+  if (city.buildings.length) {
+    const names = city.buildings
+      .map(id => productionOptionsFor(city.owner).find(option => option.id === id)?.label || id)
+      .join(', ');
+    const node = el('div', 'stat wide');
+    node.append(el('span', '', 'Buildings'), el('strong', '', names));
+    statNodes.push(node);
+  }
+  ui.cityCardStats.replaceChildren(...statNodes);
+
+  const head = city.queue.items[0];
+  ui.cityCardNow.replaceChildren();
+  ui.cityCardNow.classList.toggle('idle', !head && isIdleHumanCity(city));
+  if (head) {
+    const progress = Math.min(city.queue.progress, head.cost);
+    const row = el('div', 'now-row');
+    row.append(el('span', 'now-label', `Building: ${head.label}`), el('span', 'now-eta', turnsLabel(turnsToBuild(head.cost, progress, prod))));
+    if (manageable) row.appendChild(removeButton(0, head.label, 'Cancel (its progress is lost)'));
+    const bar = el('div', 'bar');
+    const fill = el('span');
+    fill.style.width = `${Math.round((progress / head.cost) * 100)}%`;
+    bar.appendChild(fill);
+    ui.cityCardNow.append(row, bar);
+  } else {
+    ui.cityCardNow.appendChild(el('div', 'now-row', isIdleHumanCity(city) ? 'Nothing in production.' : 'Nothing queued.'));
+  }
+
+  const rest = city.queue.items.slice(1);
+  ui.cityCardQueue.replaceChildren(...rest.map((item, i) => {
+    const li = el('li');
+    li.appendChild(el('span', '', `Then: ${item.label}`));
+    if (manageable) li.appendChild(removeButton(i + 1, item.label, `Remove ${item.label}`));
+    return li;
+  }));
+  ui.cityCardQueue.hidden = rest.length === 0;
+
+  ui.cityCardBuild.replaceChildren();
+  ui.cityCardBuild.hidden = !manageable;
+  if (manageable) {
+    ui.cityCardBuild.appendChild(el('div', 'build-title', head ? 'Add to the queue' : 'Pick what to build'));
+    const grid = el('div', 'build-grid');
+    for (const option of city.queue.options) {
+      const check = canQueueItem(city, option.id);
+      const classes = ['build-btn', option.kind === 'building' ? 'is-building' : 'is-unit'];
+      if (suggestion && suggestion.itemId === option.id) classes.push('suggested');
+      const button = el('button', classes.join(' '));
+      button.type = 'button';
+      button.dataset.build = option.id;
+      button.disabled = !check.ok;
+      button.append(
+        el('span', 'build-name', option.label),
+        el('span', 'build-cost', `${option.cost} prod, ${turnsLabel(turnsToBuild(option.cost, 0, prod))}`),
+      );
+      if (!check.ok) button.title = QUEUE_REASON_TEXT[check.reason] || '';
+      grid.appendChild(button);
+    }
+    ui.cityCardBuild.appendChild(grid);
+  }
+
+  let hint = '';
+  if (city.owner !== 'human') hint = 'Rival city. Move a soldier in when it stands empty to capture it.';
+  else if (state.matchMode !== 'human-vs-llm') hint = 'In LLM vs LLM mode the AI runs production.';
+  else if (!state.inMatch) hint = 'Start the match to choose what this city builds.';
+  else if (!canPlay) hint = 'You can change production on your turn.';
+  else if (suggestion) hint = `Suggested: ${suggestion.label}.`;
+  ui.cityCardHint.textContent = hint;
+  ui.cityCardHint.hidden = !hint;
+}
+
+function removeButton(index, label, title) {
+  const button = el('button', 'queue-x');
+  button.type = 'button';
+  button.dataset.remove = String(index);
+  button.title = title;
+  button.appendChild(el('span', 'sr', title || `Remove ${label}`));
+  return button;
+}
+
+function renderSetupCard() {
+  const open = !state.inMatch && state.setupOpen;
+  ui.setupCard.hidden = !open;
+  const outcome = state.matchOver ? state.outcome : '';
+  ui.setupOutcome.textContent = outcome;
+  ui.setupOutcome.hidden = !outcome;
+  ui.setupCard.classList.toggle('llm-mode', ui.modeSelect.value === 'llm-vs-llm');
+}
+
+function openSetup() {
+  if (state.inMatch) return;
+  state.setupOpen = true;
+  // The outcome moves into the setup card.
+  hideBanner();
+  setDrawerOpen(false);
+  syncUi();
+}
+
+function closeSetup() {
+  state.setupOpen = false;
+  syncUi();
+}
+
+// Cards follow the map: after every frame they are moved next to their
+// unit or city. A city card becomes a bottom sheet on narrow maps.
+const CARD_LIFT = { '2d': { unit: 0.7, city: 0.75 }, '3d': { unit: 1.3, city: 1.15 } };
+
+// The screen box a card must keep clear: the hex, and for a unit the six
+// hexes around it (its moves and attacks), padded by about one hex radius.
+// The anchor is the top of the unit or city model. Null when off screen.
+function clearArea(r, q, rr, lift, withRing) {
+  const anchor = r.anchorClient(q, rr, lift);
+  if (!anchor || !anchor.visible || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
+  const pad = Math.max(12, anchor.scale || 30);
+  const hexes = [r.anchorClient(q, rr, 0)];
+  if (withRing) for (const [dq, dr] of HEX_DIRS) hexes.push(r.anchorClient(q + dq, rr + dr, 0));
+  const pts = hexes.filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+  return {
+    anchor,
+    avoid: {
+      top: Math.min(anchor.y - 8, ...pts.map(p => p.y - pad)),
+      bottom: Math.max(anchor.y, ...pts.map(p => p.y + pad)),
+      left: Math.min(anchor.x, ...pts.map(p => p.x - pad)),
+      right: Math.max(anchor.x, ...pts.map(p => p.x + pad)),
+    },
+  };
+}
+
+// A HUD control's box relative to the map, or null when it is not shown.
+function hudBox(node) {
+  if (!node || node.hidden) return null;
+  const a = arenaWrap.getBoundingClientRect();
+  const b = node.getBoundingClientRect();
+  if (!b.width || !b.height) return null;
+  return { x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height };
+}
+
+// What every card placement needs: the map size, the space the status line
+// takes at the top, and the controls a card must never cover (the turn
+// button and each map tool, measured one by one).
+function cardContext(r) {
+  return {
+    boxW: arenaWrap.clientWidth,
+    boxH: arenaWrap.clientHeight,
+    top: ui.hudStatus ? ui.hudStatus.offsetTop + ui.hudStatus.offsetHeight : 0,
+    lift: CARD_LIFT[r.kind] || CARD_LIFT['2d'],
+    blocked: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox)].filter(Boolean),
+  };
+}
+
+function cardTarget(kind) {
+  if (kind === 'unit') return ui.unitCard.hidden ? null : getSelectedHuman();
+  if (ui.cityCard.hidden || state.cityCardId == null) return null;
+  return getCityById(state.cityCardId);
+}
+
+function placementFor(kind, r, ctx) {
+  const target = cardTarget(kind);
+  if (!target) return null;
+  const node = kind === 'unit' ? ui.unitCard : ui.cityCard;
+  const area = kind === 'unit'
+    ? clearArea(r, target.q, target.r, ctx.lift.unit, true)
+    : clearArea(r, target.q, target.r, ctx.lift.city, false);
+  if (!area) return { node, area: null, placed: null };
+  const placed = placeCard({
+    anchorX: area.anchor.x,
+    anchorY: area.anchor.y,
+    avoid: area.avoid,
+    prefer: kind === 'unit' ? 'vertical' : 'side',
+    blocked: ctx.blocked,
+    cardW: node.offsetWidth,
+    cardH: node.offsetHeight,
+    boxW: ctx.boxW,
+    boxH: ctx.boxH,
+    top: ctx.top,
+  });
+  return { node, area, placed };
+}
+
+function applyPlacement({ node, area, placed }) {
+  if (!area || !placed) {
+    node.style.visibility = 'hidden';
+    return;
+  }
+  node.style.visibility = '';
+  node.dataset.placed = placed.side;
+  // The little arrow on the card's edge points at the unit or city.
+  const arrowX = Math.max(16, Math.min(node.offsetWidth - 16, Math.round(area.anchor.x - placed.x)));
+  const arrowY = Math.max(16, Math.min(node.offsetHeight - 16, Math.round(area.anchor.y - placed.y)));
+  node.style.setProperty('--arrow-x', `${arrowX}px`);
+  node.style.setProperty('--arrow-y', `${arrowY}px`);
+  const transform = `translate(${placed.x}px, ${placed.y}px)`;
+  if (node.style.transform !== transform) node.style.transform = transform;
+}
+
+const SHEET_BELOW_PX = 640;
+
+function positionCards() {
+  const r = activeRenderer;
+  if (!r?.anchorClient) return;
+  const ctx = cardContext(r);
+
+  // The unit card keeps the unit's moves clear: above, below or beside them.
+  const unitPlacement = placementFor('unit', r, ctx);
+  if (unitPlacement) applyPlacement(unitPlacement);
+
+  // The city card goes beside its city; on narrow maps it is a bottom sheet.
+  const sheet = ctx.boxW < SHEET_BELOW_PX;
+  ui.cityCard.classList.toggle('sheet', sheet);
+  if (sheet) {
+    if (!ui.cityCard.hidden) {
+      ui.cityCard.style.transform = '';
+      ui.cityCard.style.visibility = '';
+      delete ui.cityCard.dataset.placed;
+    }
+  } else {
+    const cityPlacement = placementFor('city', r, ctx);
+    if (cityPlacement) applyPlacement(cityPlacement);
+  }
+}
+
+// Moves the map by dx, dy CSS px; (x, y) is where the moved point ends up,
+// relative to the map. The 2D camera may go past its usual limits here, so
+// a city at the edge of the island can still be shown above a sheet.
+function panMapBy(dx, dy, x, y) {
+  const r = activeRenderer;
+  if (!r || (!dx && !dy)) return;
+  if (r.kind === '3d') {
+    const box = arenaWrap.getBoundingClientRect();
+    r.camera.pan(dx, dy, box.left + x, box.top + y);
+  } else {
+    setCamera(panBy(state.camera, dx * viewport.dpr, dy * viewport.dpr, viewport), { clamp: false });
+  }
+}
+
+// When a card has no clean spot next to its unit or city (a small screen
+// with the unit in the middle), slide the map so it gets one: the unit goes
+// to the middle, low enough for its card to fit above its moves. On narrow
+// maps the city card is a bottom sheet, so the city goes above the sheet.
+function makeRoom(kind) {
+  const r = activeRenderer;
+  if (!r?.anchorClient) return;
+  const ctx = cardContext(r);
+  if (kind === 'city' && ctx.boxW < SHEET_BELOW_PX) {
+    const city = cardTarget('city');
+    const a = city ? r.anchorClient(city.q, city.r, 0) : null;
+    if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y)) return;
+    const sheetTop = ctx.boxH - Math.min(ctx.boxH * 0.62, 460) - 8;
+    const shown = a.visible && a.y > ctx.top + 30 && a.y < sheetTop - 40 && a.x > 30 && a.x < ctx.boxW - 70;
+    if (shown) return;
+    const target = { x: ctx.boxW / 2, y: Math.max(ctx.top + 50, (ctx.top + sheetTop) / 2) };
+    panMapBy(target.x - a.x, target.y - a.y, target.x, target.y);
+    return;
+  }
+  const p = placementFor(kind, r, ctx);
+  if (!p || !p.area || !p.placed) return;
+  if (p.placed.side !== 'corner' && !p.placed.fallback) return;
+  const { anchor, avoid } = p.area;
+  const cardH = p.node.offsetHeight;
+  const want = {
+    x: ctx.boxW / 2,
+    y: ctx.top + 8 + cardH + 10 + (anchor.y - avoid.top) + 4,
+  };
+  // A map too short for the card above the unit: leave the camera alone.
+  if (want.y + (avoid.bottom - anchor.y) > ctx.boxH - 8) return;
+  panMapBy(want.x - anchor.x, want.y - anchor.y, want.x, want.y);
 }
 
 function syncAiProviderConfigFromUi() {
@@ -1897,7 +2338,8 @@ function resetArena({ quiet = false } = {}) {
   state.proofs = [];
   state.captureMode = false;
   state.selectedUnitId = null;
-  state.selectedCityId = citiesOf('human')[0]?.id ?? null;
+  state.selectedCityId = null;
+  state.cityCardId = null;
   state.matchMode = ui.modeSelect.value;
   state.selectedAI = ui.aiSelect.value;
   state.selectedHumanModel = ui.llmHumanSelect.value;
@@ -1916,7 +2358,6 @@ function resetArena({ quiet = false } = {}) {
     log('Map generation failed after retries', 'err');
   }
 
-  updateProduceOptions();
   fitCamera();
   syncUi();
   emitGameEvent('match.reset');
@@ -1992,6 +2433,8 @@ arenaWrap.addEventListener('pointerup', event => applyIntents(gestures.up(gestur
 arenaWrap.addEventListener('pointercancel', event => applyIntents(gestures.cancel(gestureEvent(event))));
 arenaWrap.addEventListener('lostpointercapture', event => applyIntents(gestures.cancel(gestureEvent(event))));
 arenaWrap.addEventListener('wheel', event => {
+  // Cards and the setup dialog scroll on their own; the map zooms elsewhere.
+  if (event.target instanceof Element && event.target.closest('.hud-card, .setup-card')) return;
   event.preventDefault();
   applyIntents(gestures.wheel({
     x: event.clientX,
@@ -2022,6 +2465,7 @@ function deselectAll() {
   state.humans.forEach(u => { u.selected = false; });
   state.selectedUnitId = null;
   state.captureMode = false;
+  state.cityCardId = null;
   syncUi();
 }
 
@@ -2063,14 +2507,28 @@ document.addEventListener('keydown', event => {
     case 'E':
       if (event.repeat) return;
       event.preventDefault();
-      if (!ui.btnEndTurn.disabled) endPlayerTurn();
+      if (ui.btnTurn.dataset.action === 'end' && !ui.btnTurn.disabled) endPlayerTurn();
+      return;
+    case ' ':
+      event.preventDefault();
+      if (!event.repeat) selectNextUnit();
       return;
     case 'Escape':
-      deselectAll();
+      if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
+      else if (state.captureMode) toggleConquer();
+      else deselectAll();
       return;
     case 'b':
     case 'B':
-      if (!ui.btnFound.disabled) foundCityWithSelected();
+      if (canGiveOrders() && getSelectedHuman()?.unitType === 'settler') foundCityWithSelected();
+      return;
+    case 'c':
+    case 'C':
+      if (canGiveOrders() && getSelectedHuman()) toggleConquer();
+      return;
+    case 'h':
+    case 'H':
+      waitSelected();
       return;
     case '+':
     case '=':
@@ -2164,15 +2622,6 @@ ui.difficultySelect.addEventListener('change', () => {
   log(`Difficulty selected: ${state.selectedDifficulty}`, 'warn');
 });
 
-ui.citySelect.addEventListener('change', () => {
-  const city = getCityById(Number(ui.citySelect.value));
-  selectCity(city);
-});
-
-ui.produceSelect.addEventListener('change', () => syncUi());
-
-ui.btnFound.addEventListener('click', foundCityWithSelected);
-
 ui.btnConnect.addEventListener('click', async () => {
   const acc = await StellarGameService.connectWallet();
   state.connected = true;
@@ -2216,6 +2665,8 @@ async function startGame() {
     }
 
     state.inMatch = true;
+    state.setupOpen = false;
+    state.cityCardId = null;
     state.phase = state.matchMode === 'llm-vs-llm' ? 'simulation' : 'player';
     state.turn = 1;
     state.captureMode = false;
@@ -2239,30 +2690,62 @@ async function startGame() {
 }
 
 ui.btnStart.addEventListener('click', startGame);
+ui.btnSetupClose.addEventListener('click', closeSetup);
+ui.btnOpenSetup.addEventListener('click', openSetup);
 
-ui.btnEndTurn.addEventListener('click', endPlayerTurn);
-
-// Phone action bar: the same actions as the panel buttons.
-ui.btnBarEndTurn.addEventListener('click', () => {
-  if (state.inMatch) endPlayerTurn();
-  else startGame();
+// The corner button: Start, End turn or Run round, as turnButtonModel says.
+ui.btnTurn.addEventListener('click', () => {
+  if (ui.btnTurn.dataset.action === 'start') startGame();
+  else if (ui.btnTurn.dataset.action === 'end') endPlayerTurn();
 });
-ui.btnBarFound.addEventListener('click', foundCityWithSelected);
-ui.btnBarFit.addEventListener('click', fitCamera);
 
-ui.btnProduce.addEventListener('click', addToQueue);
+ui.dockChips.addEventListener('click', event => {
+  const chip = event.target instanceof Element ? event.target.closest('[data-chip]') : null;
+  if (!chip) return;
+  const id = chip.dataset.chip;
+  if (id === 'next') selectNextUnit();
+  else if (id === 'setup') openSetup();
+  else if (id.startsWith('city:')) {
+    const city = getCityById(Number(id.slice(5)));
+    if (city) {
+      centerIfOffscreen(city.q, city.r);
+      selectCity(city);
+    }
+  }
+});
 
-ui.btnConquer.addEventListener('click', () => {
-  const selected = getSelectedHuman();
-  if (!selected || selected.acted) {
-    log('Select a human unit with available action first', 'warn');
+ui.unitCardActions.addEventListener('click', event => {
+  const button = event.target instanceof Element ? event.target.closest('[data-action]') : null;
+  if (!button || button.disabled) return;
+  switch (button.dataset.action) {
+    case 'found': foundCityWithSelected(); break;
+    case 'conquer': toggleConquer(); break;
+    case 'wait': waitSelected(); break;
+    case 'next': selectNextUnit(); break;
+    case 'close': deselectAll(); break;
+    default:
+  }
+});
+
+ui.btnCityClose.addEventListener('click', closeCityCard);
+
+ui.cityCard.addEventListener('click', event => {
+  const target = event.target instanceof Element ? event.target : null;
+  const build = target?.closest('[data-build]');
+  if (build && !build.disabled) {
+    addToQueue(build.dataset.build);
     return;
   }
-  state.captureMode = !state.captureMode;
-  log(state.captureMode
-    ? 'Conquer mode active: click adjacent tile to conquer'
-    : 'Conquer mode cancelled');
-  syncUi();
+  const remove = target?.closest('[data-remove]');
+  if (remove) removeFromQueue(Number(remove.dataset.remove));
+});
+
+// A mouse click on a card or dock button gives the focus back to the page,
+// so the keyboard shortcuts keep working; keyboard presses keep the focus.
+ui.hud.addEventListener('click', event => {
+  if (event.detail === 0) return;
+  const button = event.target instanceof Element ? event.target.closest('button') : null;
+  if (button) button.blur();
 });
 
 ui.btnProof.addEventListener('click', async () => {
@@ -2335,10 +2818,10 @@ function setDrawerOpen(open) {
 ui.btnTogglePanel.addEventListener('click', () => {
   setDrawerOpen(!ui.panelDrawer.classList.contains('open'));
 });
+ui.btnCloseDrawer.addEventListener('click', () => setDrawerOpen(false));
 
 ui.btnZoomIn.addEventListener('click', () => setZoom(state.camera.zoom * 1.2));
 ui.btnZoomOut.addEventListener('click', () => setZoom(state.camera.zoom / 1.2));
-ui.btnZoomReset.addEventListener('click', () => setZoom(1));
 ui.btnFit.addEventListener('click', fitCamera);
 ui.btnCenter.addEventListener('click', centerOnSelection);
 
@@ -2520,6 +3003,8 @@ gameEventListeners.push((type, payload) => {
 function updateSoundControls() {
   ui.btnMute.setAttribute('aria-pressed', String(audioSettings.muted));
   ui.btnMute.textContent = audioSettings.muted ? 'Unmute' : 'Mute';
+  ui.btnQuickMute.setAttribute('aria-pressed', String(audioSettings.muted));
+  ui.btnQuickMute.textContent = audioSettings.muted ? 'Sound off' : 'Sound on';
   const music = Math.round(audioSettings.music * 100);
   const sfx = Math.round(audioSettings.sfx * 100);
   if (Number(ui.musicVolume.value) !== music) ui.musicVolume.value = String(music);
@@ -2536,6 +3021,7 @@ function setAudioSettings(next) {
 }
 
 ui.btnMute.addEventListener('click', () => setAudioSettings({ ...audioSettings, muted: !audioSettings.muted }));
+ui.btnQuickMute.addEventListener('click', () => setAudioSettings({ ...audioSettings, muted: !audioSettings.muted }));
 ui.musicVolume.addEventListener('input', () => setAudioSettings({ ...audioSettings, music: Number(ui.musicVolume.value) / 100 }));
 ui.sfxVolume.addEventListener('input', () => setAudioSettings({ ...audioSettings, sfx: Number(ui.sfxVolume.value) / 100 }));
 
@@ -2547,12 +3033,12 @@ function unlockAudio(event) {
 }
 for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockAudio, true);
 
-// One click sound for panel and action-bar buttons, except the ones that
-// already have their own (data-sfx="none").
+// One click sound for menu, top bar and in-map buttons, except the ones
+// that already have their own (data-sfx="none").
 document.addEventListener('click', event => {
   const button = event.target instanceof Element ? event.target.closest('button') : null;
   if (!button || button.disabled || button.dataset.sfx === 'none') return;
-  if (!button.closest('.panel, .action-bar')) return;
+  if (!button.closest('.panel, .hud, .topbar')) return;
   emitGameEvent('ui.click');
 });
 

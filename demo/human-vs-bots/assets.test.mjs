@@ -125,6 +125,7 @@ const MILESTONE_FILES = [
   'game.js', 'index.html', 'styles.css', 'camera.js', 'empire.js',
   'render2d.js', 'render3d.js', 'models3d.js', 'scene-layout.js', 'camera3d.js', 'pick3d.js',
   'gestures.js', 'frame-scheduler.js', 'model-manifest.js', 'audio-events.js', 'audio.js', 'settings.js',
+  'context-actions.js',
 ];
 
 const EM_DASH = String.fromCharCode(0x2014);

@@ -14,7 +14,8 @@ Turn-based strategy game with a Web3-ready flow on Stellar.
   - **Human vs LLM**
   - **LLM vs LLM** simulation
 - Popular LLM profiles as opponents with visible difficulty labels
-- Side drawer UI, map zoom, and tactical match stats
+- In-map controls: orders on a card over the selected unit, production on a card next to the selected city, and the turn button in the corner of the map
+- A menu drawer for match setup, sound, the AI provider, stats and the event log
 
 ## Run locally (direct game entry)
 
@@ -39,9 +40,13 @@ Alternative prototype route:
 
 - Select mode: **Human vs LLM** or **LLM vs LLM**
 - Choose models and map difficulty
-- Start match, control turns, produce units, and capture land
+- Start the match from the setup card or the corner button, then play every turn on the map:
+  - Tap one of your units: a card over it shows its orders (Found city, Conquer tile, Wait, Next unit). Green hexes are moves, red rings are attacks. The card always keeps those hexes clear.
+  - Tap one of your cities: a card next to it (a sheet along the bottom on phones) shows its stats, what it is building and how many turns are left, and a button for each thing it can build.
+  - The corner button says what comes next: Start match, End turn (with how many units can still act), or Bots are playing. Chips above it jump to the next idle unit or to a city with nothing to build.
+  - Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, H makes a unit wait, Esc closes cards.
 - Win by elimination or territory dominance
-- Map view: a 3D board (three.js, vendored, needs WebGL 2) or the flat 2D map, switched under Match Control or with V; 2D is the automatic fallback. Sound (music and effects, with sliders and mute) starts after the first click or key press.
+- Map view: a 3D board (three.js, vendored, needs WebGL 2) or the flat 2D map, switched with the 2D and 3D buttons on the map or with V; 2D is the automatic fallback. Sound (music and effects, with sliders and mute) starts after the first click or key press; the speaker button in the top bar mutes it.
 
 ## LLM opponents currently available
 
