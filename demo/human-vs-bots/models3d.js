@@ -48,6 +48,22 @@ function merged(parts) {
   return g;
 }
 
+// Largest distance across the ground from (cx, cz) to any vertex, in the
+// object's world space (matrices must be up to date).
+function horizontalReach(object, cx, cz) {
+  const v = new THREE.Vector3();
+  let reach = 0;
+  object.traverse(node => {
+    const position = node.isMesh ? node.geometry?.attributes?.position : null;
+    if (!position) return;
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld);
+      reach = Math.max(reach, Math.hypot(v.x - cx, v.z - cz));
+    }
+  });
+  return reach;
+}
+
 const R90 = Math.PI / 2;
 
 // Placeholder shapes, ground at y = 0, front toward +z. Original shapes.
@@ -197,6 +213,8 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(scene);
       if (box.isEmpty()) throw new Error('empty model');
+      // Props turn freely on their hex: measure their real reach, not the box.
+      const reach = info.kind === 'prop' ? horizontalReach(scene, (box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) : 0;
       const fit = normalizeFit({ min: box.min, max: box.max }, { ...manifest.models[id], scale: info.transform.scale, offset: info.transform.offset, rotationY: info.transform.rotationY });
       const pivot = new THREE.Group();
       scene.scale.setScalar(fit.scale);
@@ -210,8 +228,9 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         }
       });
       collect(pivot);
-      // radius: half the fitted footprint, so props can be kept inside their hex.
-      const radius = (Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * fit.scale) / 2;
+      // radius: how far the fitted model reaches from its centre across the
+      // ground, so props stay inside their hex and clear of units.
+      const radius = (reach || Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2) * fit.scale;
       templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale, radius });
       version += 1;
       onChange(id);

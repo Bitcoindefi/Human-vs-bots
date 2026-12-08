@@ -1,0 +1,25 @@
+3D model credits for Human vs Bots
+
+Units and cities (unit-*.glb, city-*.glb): generated with Tripo AI (tripo3d.ai)
+on a paid API account; see the Tripo terms of service.
+
+Terrain props (prop-forest.glb, prop-hill.glb, prop-desert.glb): built from free
+Polyfork models (https://polyfork.dev), used under the Creative Commons
+Attribution 4.0 International license (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/). Each prop places a few models
+together; they were rotated, scaled, joined into one mesh and quantized, so
+every prop is a modified version of the models below. This game is not
+affiliated with or endorsed by Polyfork.
+
+prop-forest.glb
+- Young Pine by Polyfork (https://polyfork.dev/asset/young-pine-0d7695), CC BY 4.0, modified
+- Pine Tree by Polyfork (https://polyfork.dev/asset/pine-tree-3ea075), CC BY 4.0, modified
+
+prop-hill.glb
+- Large Boulder by Polyfork (https://polyfork.dev/asset/large-boulder-a29b99), CC BY 4.0, modified
+- Medium Rock by Polyfork (https://polyfork.dev/asset/medium-rock-e08405), CC BY 4.0, modified
+- Small Rock by Polyfork (https://polyfork.dev/asset/small-rock-db33a7), CC BY 4.0, modified
+
+prop-desert.glb
+- Sandstone Outcrop by Polyfork (https://polyfork.dev/asset/sandstone-outcrop-75800b), CC BY 4.0, modified
+- Saguaro Cactus by Polyfork (https://polyfork.dev/asset/saguaro-cactus-6b27eb), CC BY 4.0, modified

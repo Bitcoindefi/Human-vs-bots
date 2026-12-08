@@ -17,7 +17,8 @@ test('the shipped manifest parses and lists exactly the 10 ids, all available wi
     assert.equal(entry.file, `${id}.glb`);
     assert.equal(entry.available, true, id);
     assert.equal(entry.kind, id.split('-')[0], id);
-    assert.match(entry.license, /Tripo/, id);
+    // Units and cities come from Tripo; terrain props are built from Polyfork models (CC BY 4.0).
+    assert.match(entry.license, id.startsWith('prop-') ? /Polyfork.*CC BY 4\.0/ : /Tripo/, id);
     // What the manifest says must survive parsing (no silent fallback).
     assert.equal(entry.fit, raw.models[id].fit, id);
     assert.equal(entry.maxHeight, raw.models[id].maxHeight, id);

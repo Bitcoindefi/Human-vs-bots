@@ -130,7 +130,12 @@ source must be set to **GitHub Actions** under **Settings → Pages**.
 
 - Unciv assets inspiration (visual assets used in demo pipeline)
 - Stellar/Game Studio quickstart alignment
-- 3D board models (units, cities, terrain props in `demo/assets/models/`): generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service. Per-model notes are in `demo/assets/models/manifest.json`.
+- 3D units and cities (`demo/assets/models/unit-*.glb`, `city-*.glb`): generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service.
+- 3D terrain props (`demo/assets/models/prop-*.glb`): built from free [Polyfork](https://polyfork.dev) models under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified (placed together, scaled, joined, quantized). Not affiliated with or endorsed by Polyfork. Per-model credits:
+  - `prop-forest.glb`: [Young Pine](https://polyfork.dev/asset/young-pine-0d7695), [Pine Tree](https://polyfork.dev/asset/pine-tree-3ea075), by Polyfork, CC BY 4.0, modified
+  - `prop-hill.glb`: [Large Boulder](https://polyfork.dev/asset/large-boulder-a29b99), [Medium Rock](https://polyfork.dev/asset/medium-rock-e08405), [Small Rock](https://polyfork.dev/asset/small-rock-db33a7), by Polyfork, CC BY 4.0, modified
+  - `prop-desert.glb`: [Sandstone Outcrop](https://polyfork.dev/asset/sandstone-outcrop-75800b), [Saguaro Cactus](https://polyfork.dev/asset/saguaro-cactus-6b27eb), by Polyfork, CC BY 4.0, modified
+  Full credit lines are in `demo/assets/models/CREDITS.txt`; per-model notes are in `demo/assets/models/manifest.json`.
 - three.js (MIT), vendored in `demo/vendor/three/`
 
 License files in repo root:

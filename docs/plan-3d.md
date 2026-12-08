@@ -453,6 +453,23 @@ Props are one GLB patch per cell (the forest file already holds several trees), 
 per mesh (one draw call per prop id), scaled by the cell hash and pulled toward the centre
 when the patch would cross the hex edge.
 
+### 3.5b Polyfork terrain props (2026-12-07, M2.8)
+
+The three terrain props are now built from free Polyfork models (polyfork.dev, CC BY 4.0,
+credited in demo/assets/models/CREDITS.txt, the manifest, the in-game credits and the README):
+forest = Young Pine + two Pine Trees, hill = Large Boulder + Medium Rock + Small Rock, desert =
+Sandstone Outcrop + Saguaro Cactus. Flat-shaded vertex colours, no textures and no ground disc,
+so they match the hex prisms (the Tripo hill was a green mound on the grey hill tile). Built
+with glTF-Transform: merge, flatten, bake node transforms, join into one mesh, weld,
+KHR_mesh_quantization (normals 8 bits). Sources and the build script stay outside the repo.
+
+Placement (glbPropPlacement in scene-layout.js, pure and tested): an empty hex gets the patch
+near its centre; a hex with a unit gets it shrunk into the back corner (north-west, north or
+north-east) farthest from where the unit faces, clear of the unit's disc plus a gap
+(UNIT_CLEARANCE 0.46); a city hides it. render3d.js rebuilds the prop instances when the set of
+occupied hexes changes. The prop radius comes from the vertices (horizontalReach in models3d.js),
+so a patch turned any way stays inside its hex.
+
 ### 3.4 Placeholder geometry per id
 
 Built from Three primitives, merged per model with BufferGeometryUtils.mergeGeometries into

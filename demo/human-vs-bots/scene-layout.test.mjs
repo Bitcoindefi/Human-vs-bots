@@ -8,13 +8,18 @@ import {
   borderQuad,
   cellColor,
   cellPosition3d,
+  BACK_CORNERS_DEG,
   createLayout,
+  glbPropPlacement,
   HEX_INRADIUS,
+  PRISM_SCALE,
+  PROP_EDGE_GAP,
   layoutCells,
   mixColor,
   propsFor,
   PROP_MAX_OFFSET,
   topHeight,
+  UNIT_CLEARANCE,
   unitAnchor,
 } from './scene-layout.js';
 
@@ -119,6 +124,52 @@ test('propsFor is deterministic and stays inside 0.6 of the inradius', () => {
     }
   }
   assert.ok(PROP_MAX_OFFSET <= 0.6 * HEX_INRADIUS + 1e-12);
+});
+
+// Every edge of a pointy-top hex faces 60 i degrees: a patch fits when its
+// centre's distance to each edge line covers its reach.
+function patchInsideHex(p, reach) {
+  const inner = PRISM_SCALE * HEX_INRADIUS - PROP_EDGE_GAP;
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i;
+    if (p.dx * Math.cos(a) + p.dz * Math.sin(a) + reach * p.scale > inner + 1e-9) return false;
+  }
+  return true;
+}
+
+test('a GLB prop stays inside its hex, clears a unit and hides under a city', () => {
+  for (const reach of [0.2, 0.33, 0.39, 0.6]) {
+    for (let q = 0; q < 12; q++) {
+      for (let r = 0; r < 9; r++) {
+        const cell = { q, r };
+        const empty = glbPropPlacement(cell, reach, null);
+        assert.deepEqual(empty, glbPropPlacement(cell, reach, null));
+        assert.ok(patchInsideHex(empty, reach), `empty ${q},${r} reach ${reach}`);
+        assert.ok(empty.scale > 0 && empty.scale <= 1);
+        for (const facing of [null, 0, Math.PI / 4, -Math.PI / 4, Math.PI, Math.PI / 2, (q + r) * 0.7]) {
+          const p = glbPropPlacement(cell, reach, { facing });
+          assert.ok(patchInsideHex(p, reach), `unit ${q},${r} facing ${facing}`);
+          assert.ok(Math.hypot(p.dx, p.dz) - reach * p.scale >= UNIT_CLEARANCE - 1e-9, 'clears the unit');
+          assert.ok(p.dz < 0, 'goes to a back corner (north side)');
+          assert.ok(p.scale > 0 && p.scale <= 1);
+        }
+        assert.equal(glbPropPlacement(cell, reach, 'city'), null);
+      }
+    }
+  }
+});
+
+test('next to a unit the prop takes the back corner farthest from where it faces', () => {
+  const cornerOf = p => Math.round(((Math.atan2(p.dz, p.dx) * 180) / Math.PI + 360) % 360);
+  // Humans spawn facing south-east, bots south-west.
+  assert.equal(cornerOf(glbPropPlacement({ q: 3, r: 4 }, 0.33, { facing: Math.PI / 4 })), 210);
+  assert.equal(cornerOf(glbPropPlacement({ q: 3, r: 4 }, 0.33, { facing: -Math.PI / 4 })), 330);
+  // Facing north-east (toward the 330 corner): the patch goes north-west.
+  assert.equal(cornerOf(glbPropPlacement({ q: 3, r: 4 }, 0.33, { facing: Math.PI * 0.75 })), 210);
+  for (let q = 0; q < 6; q++) {
+    const c = cornerOf(glbPropPlacement({ q, r: 1 }, 0.33, {}));
+    assert.ok(BACK_CORNERS_DEG.includes(c), String(c));
+  }
 });
 
 test('unit anchors sit on the hex top and shift off a city', () => {

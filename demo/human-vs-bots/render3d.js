@@ -32,8 +32,9 @@ import {
   cityAnchor,
   createLayout,
   darken,
-  HEX_INRADIUS,
+  glbPropPlacement,
   propsFor,
+  PROP_MAX_OFFSET,
   PRISM_BOTTOM,
   PRISM_SCALE,
   SIDE_COLORS,
@@ -89,6 +90,7 @@ export function createRenderer3D(deps) {
   let mapVersion = -1;
   let ownerSignature = null;
   let propsVersion = -1;
+  let propSignature = '';
   let landMesh = null;
   let waterMesh = null;
   let landIndex = [];
@@ -336,7 +338,28 @@ export function createRenderer3D(deps) {
     return borderMaterials[owner];
   }
 
-  function buildProps() {
+  // What stands on each hex, for prop placement: 'city', or a unit and the
+  // way it faces (its group yaw, set by reconcileUnits).
+  function propOccupants(frame) {
+    const out = new Map();
+    for (const u of frame.units) {
+      const e = unitObjects.get(u.id);
+      out.set(key(u.q, u.r), { facing: e ? e.group.rotation.y : null });
+    }
+    for (const c of frame.cities) out.set(key(c.q, c.r), 'city');
+    return out;
+  }
+
+  function occupantSignature(occupants) {
+    const parts = [];
+    for (const [k, v] of occupants) parts.push(`${k}:${v === 'city' ? 'c' : Math.round((v.facing ?? 0) * 100)}`);
+    return parts.sort().join(';');
+  }
+
+  // Rebuilt when the board, the loaded models or what stands on the hexes
+  // change: a GLB patch steps into a back corner of a hex with a unit and
+  // hides under a city (glbPropPlacement), so props never cut into models.
+  function buildProps(occupants) {
     for (const mesh of propMeshes) {
       scene.remove(mesh);
       mesh.dispose();
@@ -348,16 +371,22 @@ export function createRenderer3D(deps) {
     for (const cell of layout.cells) {
       const parts = propsFor(cell);
       if (!parts.length) continue;
+      const occupant = occupants.get(key(cell.q, cell.r)) || null;
+      if (occupant === 'city') continue;
       const glbId = cell.terrain === 'forest' ? 'prop-forest' : cell.terrain === 'hill' ? 'prop-hill' : cell.terrain === 'desert' ? 'prop-desert' : null;
       if (glbId && lib.hasTemplate(glbId)) {
+        const place = glbPropPlacement(cell, lib.propTemplate(glbId).radius, occupant);
+        if (!place) continue;
         if (!byGlb.has(glbId)) byGlb.set(glbId, []);
-        // One GLB prop per cell, in the first part's spot.
-        byGlb.get(glbId).push({ cell, p: parts[0] });
+        byGlb.get(glbId).push({ cell, p: place });
         continue;
       }
       for (const p of parts) {
+        // Placeholder parts keep 0.3 from the centre; next to a unit they go to the rim.
+        const d = Math.hypot(p.dx, p.dz);
+        const k = occupant && d > 0 ? PROP_MAX_OFFSET / d : 1;
         if (!byPart.has(p.part)) byPart.set(p.part, []);
-        byPart.get(p.part).push({ cell, p });
+        byPart.get(p.part).push({ cell, p: { ...p, dx: p.dx * k, dz: p.dz * k } });
       }
     }
     const m = new THREE.Matrix4();
@@ -385,13 +414,7 @@ export function createRenderer3D(deps) {
         const mesh = new THREE.InstancedMesh(node.geometry, node.material, list.length);
         list.forEach(({ cell, p }, i) => {
           q.setFromAxisAngle(up, p.yaw);
-          // A GLB prop is a whole patch (several trees, a rock group): pull
-          // it toward the centre when its footprint would cross the hex edge.
-          const reach = (template.radius || 0) * p.scale;
-          const dist = Math.hypot(p.dx, p.dz);
-          const maxDist = Math.max(0, PRISM_SCALE * HEX_INRADIUS - reach - 0.03);
-          const k = dist > maxDist && dist > 0 ? maxDist / dist : 1;
-          m.compose(new THREE.Vector3(cell.x + p.dx * k, cell.top, cell.z + p.dz * k), q, new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(local);
+          m.compose(new THREE.Vector3(cell.x + p.dx, cell.top, cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(local);
           mesh.setMatrixAt(i, m);
         });
         mesh.castShadow = true;
@@ -811,12 +834,17 @@ export function createRenderer3D(deps) {
       tintTerrain(frame);
       ownerSignature = frame.ownerSignature;
     }
-    if (propsVersion !== lib.version) buildProps();
     reconcileCities(frame);
     reconcileUnits(frame);
+    const occupants = propOccupants(frame);
+    const occupied = occupantSignature(occupants);
+    if (propsVersion !== lib.version || occupied !== propSignature) {
+      buildProps(occupants);
+      propSignature = occupied;
+    }
     updateHighlights(frame);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${frame.units.map(u => `${u.id}:${u.q},${u.r}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}`;
+    const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}`;
     if (shadowKey !== shadowSignature && renderer.shadowMap.enabled) {
       renderer.shadowMap.needsUpdate = true;
       shadowSignature = shadowKey;
