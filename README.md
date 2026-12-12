@@ -72,6 +72,14 @@ UI includes:
 
 The flow is aligned with Stellar hackathon architecture and is prepared for deeper contract integration.
 
+## Stellar Game Hub leaderboard
+
+The game is also published on [Stellar Game Hub](https://stellargame.vercel.app/games/human-vs-bots). When it runs inside
+the hub's launcher, `demo/human-vs-bots/hub-bridge.js` reports the score of each finished **Human vs LLM** match and the
+hub adds it to its leaderboard. A win is worth 1000, plus 250 on Normal or 500 on Hard, plus up to 600 for winning in
+few turns and 50 per city held. A loss or a draw scores the cities held and the turns survived. LLM vs LLM simulations
+and matches closed with End Game do not count. Opened on its own domain the bridge does nothing.
+
 ## Screenshots
 
 

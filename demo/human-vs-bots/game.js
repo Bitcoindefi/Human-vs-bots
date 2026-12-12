@@ -5,6 +5,7 @@ import {
   createProxyProvider,
   getAntiFarmMetadata,
 } from './ai-opponent.js';
+import { connectHub } from './hub-bridge.js';
 import {
   advanceCity,
   bordersShare,
@@ -2998,6 +2999,19 @@ const audio = createAudioEngine({ baseUrl: '../assets/audio/', settings: audioSe
 
 gameEventListeners.push((type, payload) => {
   audio.handleEvent(type, payload, { mode: state.matchMode, aiPhase: state.phase !== 'player' });
+});
+
+// ---- Stellar Game Hub ----------------------------------------------------
+// Inside the hub's launcher, finished matches are reported to its
+// leaderboard (see hub-bridge.js). On its own domain this is a no-op.
+connectHub({
+  onGameEvent: listener => gameEventListeners.push(listener),
+  snapshot: () => ({
+    mode: state.matchMode,
+    turn: state.turn,
+    difficulty: state.selectedDifficulty,
+    humanCities: state.cities.filter(city => city.owner === 'human').length,
+  }),
 });
 
 function updateSoundControls() {
