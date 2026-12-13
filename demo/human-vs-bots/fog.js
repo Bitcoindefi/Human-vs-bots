@@ -1,0 +1,100 @@
+// Fog of war. Pure: no DOM, no randomness, no clock.
+//
+// Each side sees what its living units and its cities see right now
+// (visible), and remembers every hex it has ever seen (seen). Terrain on a
+// seen hex stays known; enemy units and cities show only while visible.
+// fogView builds the state a side's AI is allowed to read, in the same shape
+// ai-opponent.js expects from the full game state.
+
+import { hexesInRadius, key } from './hex.js';
+
+export const BASE_SIGHT = 2;
+export const CITY_SIGHT = 2;
+
+// Sight radius of one unit: 2, plus 1 for a car, plus 1 standing on a hill.
+export function sightRadius(unit, mapByKey) {
+  let sight = BASE_SIGHT;
+  if (unit.unitType === 'car') sight += 1;
+  if (mapByKey?.[key(unit.q, unit.r)]?.terrain === 'hill') sight += 1;
+  return sight;
+}
+
+function addCircle(out, mapByKey, q, r, radius) {
+  for (const hex of hexesInRadius(q, r, radius)) {
+    const k = key(hex.q, hex.r);
+    if (mapByKey[k]) out.add(k);
+  }
+}
+
+// Keys of every map hex that `side` sees this moment.
+export function computeVisible(state, side) {
+  const out = new Set();
+  const mapByKey = state.mapByKey || {};
+  const roster = side === 'human' ? state.humans : state.bots;
+  for (const unit of roster || []) {
+    if (unit.alive) addCircle(out, mapByKey, unit.q, unit.r, sightRadius(unit, mapByKey));
+  }
+  for (const city of state.cities || []) {
+    if (city.owner === side) addCircle(out, mapByKey, city.q, city.r, CITY_SIGHT);
+  }
+  return out;
+}
+
+// Seen hexes never go back to unknown.
+export function mergeSeen(seen, visible) {
+  const out = new Set(seen || []);
+  for (const k of visible || []) out.add(k);
+  return out;
+}
+
+// 'visible', 'seen' or 'unknown' for one hex.
+export function fogStatus(fog, q, r) {
+  if (!fog) return 'visible';
+  const k = key(q, r);
+  if (fog.visible.has(k)) return 'visible';
+  return fog.seen.has(k) ? 'seen' : 'unknown';
+}
+
+// One character per map cell (v, s or u), in map order: a cheap signature
+// renderers compare to know when to redraw the fog.
+export function fogSignature(fog, mapCells) {
+  if (!fog) return '';
+  let out = '';
+  for (const cell of mapCells || []) out += fogStatus(fog, cell.q, cell.r)[0];
+  return out;
+}
+
+// What `side` may know of the board. fog is { visible, seen } for that
+// side; it is computed from state when omitted.
+export function fogView(state, side, fog = null) {
+  const visible = fog?.visible || computeVisible(state, side);
+  const seen = mergeSeen(fog?.seen, visible);
+  const enemy = side === 'human' ? 'bot' : 'human';
+  const mapCells = (state.mapCells || []).filter(cell => seen.has(key(cell.q, cell.r)));
+  const mapByKey = {};
+  for (const cell of mapCells) mapByKey[key(cell.q, cell.r)] = cell;
+  const shows = (owner, q, r) => owner !== enemy || visible.has(key(q, r));
+  const humans = (state.humans || []).filter(u => shows(u.kind, u.q, u.r));
+  const bots = (state.bots || []).filter(u => shows(u.kind, u.q, u.r));
+  const byPos = list => {
+    const out = {};
+    for (const u of list) if (u.alive) out[key(u.q, u.r)] = u.id;
+    return out;
+  };
+  const cities = (state.cities || []).filter(city => shows(city.owner, city.q, city.r));
+  const cityByPos = {};
+  for (const city of cities) cityByPos[key(city.q, city.r)] = city.id;
+  return {
+    turn: state.turn,
+    matchMode: state.matchMode,
+    viewer: side,
+    mapCells,
+    mapByKey,
+    humans,
+    bots,
+    humansByPos: byPos(humans),
+    botsByPos: byPos(bots),
+    cities,
+    cityByPos,
+  };
+}

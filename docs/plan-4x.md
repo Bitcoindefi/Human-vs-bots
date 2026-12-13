@@ -224,6 +224,14 @@ Guard test:
 
 ### M3: Seeded bigger map, fog of war, fog-fair AI, deterministic proof
 
+**Status:** done (2026-12-13). What shipped differs from the steps below in these ways:
+
+- The game now has two renderers (render3d.js, the default, and render2d.js) and in-map controls (M2.7), so fog is drawn in both renderers from the FrameModel that game.js builds: frame.fog and frame.fogSignature, with enemy units and cities outside vision left out of the frame. In 2D an unknown hex is opaque dark parchment with a faint hatch; in 3D it is a flat dark prism at one height for every terrain (so hills do not show), and props are not placed on it. Seen hexes are dimmed by half. When a match ends the whole map is revealed.
+- The board is an axial rectangle (row r starts at q = -floor(r / 2)) instead of a parallelogram, so bigger maps still read as a rectangle. Standard (26 x 18) is the default size.
+- Seed and Map size are in the setup card; a new seed or size redraws the map at once. ?seed=42&size=large prefills them. The View select for LLM vs LLM is in the menu drawer.
+- An enemy city shows (to the board and to the AI) only while it is in vision, the same rule as enemy units.
+- buildProofSnapshot moved to proof.js unchanged in its legacy fields; it adds seed, mapSize, rulesVersion '0.3' and stateHash. hub-bridge.js still reads mode, turn, difficulty and humanCities from the game state.
+
 **Goal:** Make exploration matter on a larger random island where both sides, and both LLMs, see only what their units see. Make proofs reproducible.
 
 **Files:** `demo/human-vs-bots/rng.js`, `demo/human-vs-bots/mapgen.js`, `demo/human-vs-bots/mapgen.test.mjs`, `demo/human-vs-bots/fog.js`, `demo/human-vs-bots/fog.test.mjs`, `demo/human-vs-bots/proof.js`, `demo/human-vs-bots/proof.test.mjs`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/index.html`
@@ -239,11 +247,11 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] mapgen.test.mjs: the same seed gives a deep-equal map and different seeds differ; the ocean ring is present; only the five terrain strings appear; capitals are at least 8 apart with a BFS land path; every size validates within 8 retries across 50 seeds.
-- [ ] fog.test.mjs: visibility follows hex radius; seen persists after the unit leaves; fogView omits an enemy 4 hexes away; serializeGameStateForAI(fogView) omits it; getLegalUnitActions under fogView is identical for adjacent targets.
-- [ ] proof.test.mjs: stateHash is stable across key order, changes when any unit's hp changes, and the snapshot contains antiFarm from getAntiFarmMetadata.
-- [ ] Full suite green.
-- [ ] Playwright: two Starts with seed 42 produce identical first-turn screenshots of the map region; the enemy capital is hidden at turn 1; unknown fog is clearly a different colour from water; LLM vs LLM runs 20 rounds with no console errors.
+- [x] mapgen.test.mjs: the same seed gives a deep-equal map and different seeds differ; the ocean ring is present; only the five terrain strings appear; capitals are at least 8 apart with a BFS land path; every size validates within 8 retries across 50 seeds.
+- [x] fog.test.mjs: visibility follows hex radius; seen persists after the unit leaves; fogView omits an enemy 4 hexes away; serializeGameStateForAI(fogView) omits it; getLegalUnitActions under fogView is identical for adjacent targets.
+- [x] proof.test.mjs: stateHash is stable across key order, changes when any unit's hp changes, and the snapshot contains antiFarm from getAntiFarmMetadata.
+- [x] Full suite green.
+- [x] Playwright: two Starts with seed 42 produce identical first-turn screenshots of the map region; the enemy capital is hidden at turn 1; unknown fog is clearly a different colour from water; LLM vs LLM runs 20 rounds with no console errors.
 
 **Playable after:** Explore a larger seeded island under fog. Bots and LLMs play under the same fog, and each proof carries a seed and a reproducible stateHash.
 

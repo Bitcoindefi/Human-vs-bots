@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { getAntiFarmMetadata } from './ai-opponent.js';
+import { buildProofSnapshot, canonicalJson, fnv1a, hashInput, RULES_VERSION, stateHash } from './proof.js';
+
+const here = new URL('./', import.meta.url);
+
+function sampleState() {
+  return {
+    turn: 4,
+    seed: 42,
+    mapSize: 'standard',
+    selectedAI: 'gpt-4o',
+    selectedDifficulty: 'normal',
+    walletless: true,
+    aiOpponent: { provider: 'heuristic' },
+    mapCells: [
+      { q: 0, r: 0, x: 1, y: 2, terrain: 'water', owner: 'neutral' },
+      { q: 1, r: 0, x: 3, y: 2, terrain: 'plains', owner: 'human', cityId: 1 },
+      { q: 2, r: 0, x: 5, y: 2, terrain: 'forest', owner: 'bot', cityId: 2 },
+      { q: 1, r: 1, x: 4, y: 4, terrain: 'hill', owner: 'human' },
+    ],
+    humans: [
+      { id: 3, kind: 'human', unitType: 'warrior', q: 1, r: 1, hp: 50, hpMax: 50, alive: true, acted: true, selected: true },
+      { id: 5, kind: 'human', unitType: 'car', q: 0, r: 1, hp: 0, hpMax: 60, alive: false },
+    ],
+    bots: [{ id: 4, kind: 'bot', unitType: 'robot', q: 2, r: 1, hp: 41, hpMax: 55, alive: true }],
+    cities: [
+      { id: 1, owner: 'human', name: 'Harbor', q: 1, r: 0, pop: 3, buildings: ['granary', 'walls'], queue: { items: [] } },
+      { id: 2, owner: 'bot', name: 'Node', q: 2, r: 0, pop: 1, buildings: [] },
+    ],
+  };
+}
+
+test('canonicalJson sorts keys at every level and keeps array order', () => {
+  assert.equal(canonicalJson({ b: 1, a: { d: [3, { y: 1, x: 2 }], c: null } }), '{"a":{"c":null,"d":[3,{"x":2,"y":1}]},"b":1}');
+  assert.equal(canonicalJson({ a: undefined, b: 2 }), '{"b":2}');
+  assert.equal(canonicalJson('x'), '"x"');
+});
+
+test('fnv1a matches the reference values', () => {
+  assert.equal(fnv1a(''), '811c9dc5');
+  assert.equal(fnv1a('a'), 'e40c292c');
+  assert.equal(fnv1a('foobar'), 'bf9cf968');
+});
+
+test('stateHash is stable across key order and storage order', () => {
+  const state = sampleState();
+  const shuffled = {
+    cities: [...state.cities].reverse().map(city => Object.fromEntries(Object.entries(city).reverse())),
+    bots: state.bots,
+    humans: [...state.humans].reverse().map(u => Object.fromEntries(Object.entries(u).reverse())),
+    mapCells: [...state.mapCells].reverse(),
+    turn: state.turn,
+  };
+  assert.equal(stateHash(shuffled), stateHash(state));
+  assert.match(stateHash(state), /^[0-9a-f]{8}$/);
+  // UI-only fields do not count.
+  state.humans[0].selected = false;
+  state.mapCells[0].x = 99;
+  assert.equal(stateHash(state), stateHash(sampleState()));
+});
+
+test('stateHash changes when any unit hp, an owner, a city or the turn changes', () => {
+  const base = stateHash(sampleState());
+  for (const change of [
+    s => { s.humans[0].hp -= 1; },
+    s => { s.bots[0].hp -= 1; },
+    s => { s.mapCells[3].owner = 'bot'; },
+    s => { s.cities[1].pop += 1; },
+    s => { s.humans[0].q = 0; },
+    s => { s.turn += 1; },
+    s => { s.cities[0].buildings.push('library'); },
+  ]) {
+    const state = sampleState();
+    change(state);
+    assert.notEqual(stateHash(state), base);
+  }
+  // A dead unit is not part of the board.
+  const state = sampleState();
+  state.humans[1].hp = 7;
+  assert.equal(stateHash(state), base);
+  assert.equal(hashInput(sampleState()).units.length, 2);
+});
+
+test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules version and stateHash', () => {
+  const state = sampleState();
+  const antiFarm = getAntiFarmMetadata({ matchMode: 'human-vs-llm', aiControlsHumanSide: false, opponentProvider: 'heuristic', walletless: true });
+  const snap = buildProofSnapshot(state, { tag: 'turn', antiFarm, timestamp: '2026-12-13T00:00:00.000Z' });
+  assert.deepEqual(snap.antiFarm, antiFarm);
+  assert.equal(snap.antiFarm.rewardEligible, false);
+  assert.equal(snap.seed, 42);
+  assert.equal(snap.mapSize, 'standard');
+  assert.equal(snap.rulesVersion, RULES_VERSION);
+  assert.equal(RULES_VERSION, '0.3');
+  assert.equal(snap.stateHash, stateHash(state));
+  assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
+  assert.equal(snap.humansAlive, 1);
+  assert.equal(snap.botsAlive, 1);
+  assert.equal(snap.humanTerritory, 2);
+  assert.equal(snap.botTerritory, 1);
+  assert.equal(snap.humanCities, 1);
+  assert.equal(snap.botCities, 1);
+  assert.equal(snap.humanPop, 3);
+  assert.equal(snap.botPop, 1);
+  assert.equal(snap.proofInputHash, Buffer.from('4|2|1|gpt-4o').toString('base64'));
+  assert.deepEqual(buildProofSnapshot(state, { antiFarm, timestamp: 't' }), { ...snap, timestamp: 't' });
+});
+
+test('the pure rules modules never read Math.random or Date.now', () => {
+  for (const file of ['hex.js', 'empire.js', 'mapgen.js', 'fog.js', 'proof.js', 'rng.js']) {
+    const src = readFileSync(new URL(file, here), 'utf8');
+    assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
+    assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);
+  }
+});

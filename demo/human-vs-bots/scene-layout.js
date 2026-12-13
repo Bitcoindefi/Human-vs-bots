@@ -92,6 +92,21 @@ export function cellColor(cell) {
   return base;
 }
 
+// Fog of war on the 3D board. An unknown hex is a flat, dark parchment
+// prism at one height for every terrain (so hills do not give the land
+// away), clearly not water. A seen hex keeps its terrain at half brightness.
+export const FOG_UNKNOWN_COLOR = '#4a3b26';
+export const FOG_TOP = 0.3;
+export const FOG_SEEN_DIM = 0.5;
+
+// Colour and top height of a cell for a fog status ('visible', 'seen' or
+// 'unknown').
+export function fogCellLook(cell, status = 'visible') {
+  if (status === 'unknown') return { color: FOG_UNKNOWN_COLOR, top: FOG_TOP };
+  const color = cellColor(cell);
+  return { color: status === 'seen' ? darken(color, FOG_SEEN_DIM) : color, top: topHeight(cell.terrain) };
+}
+
 // One entry per map cell, in the same order as `cells`, so an instance id
 // maps straight back to q, r.
 export function layoutCells(cells) {

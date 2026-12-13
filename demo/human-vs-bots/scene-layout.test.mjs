@@ -10,6 +10,10 @@ import {
   cellPosition3d,
   BACK_CORNERS_DEG,
   createLayout,
+  FOG_SEEN_DIM,
+  FOG_TOP,
+  FOG_UNKNOWN_COLOR,
+  fogCellLook,
   glbPropPlacement,
   HEX_INRADIUS,
   PRISM_SCALE,
@@ -189,4 +193,23 @@ test('scene-layout.js uses no Math.random or Date.now', () => {
   const src = readFileSync(new URL('./scene-layout.js', import.meta.url), 'utf8');
   assert.ok(!src.includes('Math.random'));
   assert.ok(!src.includes('Date.now'));
+});
+
+test('fog: unknown hexes are one flat dark colour far from water, seen hexes are dimmed', () => {
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const gap = (a, b) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
+  for (const terrain of ['water', 'plains', 'forest', 'hill', 'desert']) {
+    const look = fogCellLook({ terrain, owner: 'neutral' }, 'unknown');
+    assert.deepEqual(look, { color: FOG_UNKNOWN_COLOR, top: FOG_TOP });
+  }
+  // Clearly not ocean: far from the water prism, the ocean plane and the sky.
+  for (const water of [cellColor({ terrain: 'water' }), '#1d4f78', '#0b2a47']) assert.ok(gap(FOG_UNKNOWN_COLOR, water) > 60, water);
+  const lum = hex => rgb(hex).reduce((a, b) => a + b, 0);
+  const visible = fogCellLook({ terrain: 'plains', owner: 'human' }, 'visible');
+  const seen = fogCellLook({ terrain: 'plains', owner: 'human' }, 'seen');
+  assert.equal(visible.color, cellColor({ terrain: 'plains', owner: 'human' }));
+  assert.equal(visible.top, topHeight('plains'));
+  assert.equal(seen.top, topHeight('plains'));
+  assert.ok(Math.abs(lum(seen.color) - lum(visible.color) * (1 - FOG_SEEN_DIM)) <= 3);
+  assert.deepEqual(fogCellLook({ terrain: 'hill' }), { color: cellColor({ terrain: 'hill' }), top: topHeight('hill') });
 });

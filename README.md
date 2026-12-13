@@ -8,8 +8,8 @@ Turn-based strategy game with a Web3-ready flow on Stellar.
 
 `Human-vs-bots` is a browser game with:
 
-- Hex map battles (movement, attack, territory capture)
-- Building-based production (human buildings vs bot tech core)
+- Hex map battles on a seeded random island (small, standard or large), played under fog of war
+- Cities that grow and run production queues (units and buildings)
 - Two battle modes:
   - **Human vs LLM**
   - **LLM vs LLM** simulation
@@ -39,13 +39,14 @@ Alternative prototype route:
 ## Gameplay overview
 
 - Select mode: **Human vs LLM** or **LLM vs LLM**
-- Choose models and map difficulty
+- Choose models, map difficulty, map size and an optional map seed (the same seed and size always give the same island; blank picks a random one; `?seed=42&size=large` in the URL prefills both)
 - Start the match from the setup card or the corner button, then play every turn on the map:
   - Tap one of your units: a card over it shows its orders (Found city, Conquer tile, Wait, Next unit). Green hexes are moves, red rings are attacks. The card always keeps those hexes clear.
   - Tap one of your cities: a card next to it (a sheet along the bottom on phones) shows its stats, what it is building and how many turns are left, and a button for each thing it can build.
   - The corner button says what comes next: Start match, End turn (with how many units can still act), or Bots are playing. Chips above it jump to the next idle unit or to a city with nothing to build.
   - Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, H makes a unit wait, Esc closes cards.
-- Win by elimination or territory dominance
+- Fog of war: each side sees 2 hexes around its units and cities (3 for cars and for units on hills) and remembers what it has seen. Unknown hexes are dark parchment, seen ones are dimmed, and enemy units and cities show only while in sight. The AI, heuristic or LLM, gets the same fogged view; with no enemy in sight the heuristic scouts toward the nearest unseen hex. In LLM vs LLM the View select in the menu picks whose fog the board shows.
+- Win by conquest or by Dominion (60% of the land inside your city borders for 3 turns)
 - Map view: a 3D board (three.js, vendored, needs WebGL 2) or the flat 2D map, switched with the 2D and 3D buttons on the map or with V; 2D is the automatic fallback. Sound (music and effects, with sliders and mute) starts after the first click or key press; the speaker button in the top bar mutes it.
 
 ## LLM opponents currently available
@@ -68,7 +69,7 @@ UI includes:
 
 - Wallet connection
 - Match lifecycle (`start_game`, turn progression, `end_game`)
-- Proof snapshot generation and export (`JSON`)
+- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, units and cities), so a match state can be reproduced and checked
 
 The flow is aligned with Stellar hackathon architecture and is prepared for deeper contract integration.
 

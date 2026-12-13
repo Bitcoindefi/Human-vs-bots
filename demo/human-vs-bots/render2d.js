@@ -10,7 +10,9 @@ import {
   worldToScreen,
   zoomAt,
 } from './camera.js';
+import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
+import { FOG_SEEN_DIM, FOG_UNKNOWN_COLOR } from './scene-layout.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S' };
 
@@ -45,8 +47,36 @@ export function createRenderer2D(deps) {
     c.closePath();
   }
 
-  function drawHexCell(c, cell, assets) {
+  // An unknown hex: opaque dark parchment with a faint hatch, so it never
+  // reads as water and gives no terrain away.
+  function drawUnknownCell(c, x, y) {
+    c.save();
+    hexPath(c, x, y);
+    c.clip();
+    c.fillStyle = FOG_UNKNOWN_COLOR;
+    c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
+    c.strokeStyle = 'rgba(214, 190, 140, 0.1)';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    for (let d = -hexSize * 2; d <= hexSize * 2; d += 9) {
+      c.moveTo(x + d - hexSize, y - hexSize);
+      c.lineTo(x + d + hexSize, y + hexSize);
+    }
+    c.stroke();
+    c.restore();
+    c.strokeStyle = 'rgba(214, 190, 140, 0.12)';
+    c.lineWidth = 1;
+    hexPath(c, x, y);
+    c.stroke();
+  }
+
+  function drawHexCell(c, cell, assets, fog = null) {
     const { x, y, terrain } = cell;
+    const status = fogStatus(fog, cell.q, cell.r);
+    if (status === 'unknown') {
+      drawUnknownCell(c, x, y);
+      return;
+    }
     const sprite = assets.terrains[terrain];
     c.save();
     hexPath(c, x, y);
@@ -75,6 +105,10 @@ export function createRenderer2D(deps) {
       c.fillStyle = 'rgba(248, 113, 113, 0.18)';
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
     }
+    if (status === 'seen') {
+      c.fillStyle = `rgba(6, 8, 14, ${FOG_SEEN_DIM})`;
+      c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
+    }
     c.restore();
     c.strokeStyle = 'rgba(255,255,255,0.14)';
     c.lineWidth = 1;
@@ -98,13 +132,13 @@ export function createRenderer2D(deps) {
     layerCtx.setTransform(1, 0, 0, 1, 0, 0);
     layerCtx.clearRect(0, 0, layer.width, layer.height);
     layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
-    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets);
+    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog);
     Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
   }
 
   function drawTerrainLayer(frame, camera, assets) {
     const loaded = Object.values(assets.terrains).filter(Boolean).length;
-    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}`;
+    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}`;
     if (signature !== terrainCache.signature || !terrainCache.canvas) rebuildTerrainCache(frame, signature, assets);
     const { canvas: layer, bounds } = terrainCache;
     // Zoomed in past the cache's density: draw only the visible hexes
@@ -115,7 +149,7 @@ export function createRenderer2D(deps) {
       for (const cell of frame.cells) {
         if (cell.x < topLeft.x - hexSize || cell.x > bottomRight.x + hexSize) continue;
         if (cell.y < topLeft.y - hexSize || cell.y > bottomRight.y + hexSize) continue;
-        drawHexCell(ctx, cell, assets);
+        drawHexCell(ctx, cell, assets, frame.fog);
       }
       return;
     }

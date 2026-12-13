@@ -21,17 +21,18 @@ import {
   tiltRig,
   zoomRigAt,
 } from './camera3d.js';
+import { fogStatus } from './fog.js';
 import { key } from './hex.js';
 import { createModelLibrary, PROP_PART_IDS } from './models3d.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
 import {
   borderEdges,
   borderQuad,
-  cellColor,
   cellPosition3d,
   cityAnchor,
   createLayout,
   darken,
+  fogCellLook,
   glbPropPlacement,
   propsFor,
   PROP_MAX_OFFSET,
@@ -89,11 +90,13 @@ export function createRenderer3D(deps) {
   // Board state.
   let mapVersion = -1;
   let ownerSignature = null;
+  let fogSig = null;
   let propsVersion = -1;
   let propSignature = '';
   let landMesh = null;
   let waterMesh = null;
   let landIndex = [];
+  let waterIndex = [];
   let borderMeshes = [];
   let propMeshes = [];
   let ocean = null;
@@ -258,6 +261,7 @@ export function createRenderer3D(deps) {
     place(landMesh, land);
     place(waterMesh, water);
     landIndex = land;
+    waterIndex = water;
     scene.add(landMesh);
     scene.add(waterMesh);
 
@@ -284,22 +288,41 @@ export function createRenderer3D(deps) {
     propsVersion = -1;
   }
 
+  function statusOf(frame, q, r) {
+    return frame.fog ? fogStatus(frame.fog, q, r) : 'visible';
+  }
+
+  // Colours (owner tint, fog) and prism heights: an unknown hex is a flat
+  // dark prism, a seen one is dimmed.
   function tintTerrain(frame) {
     if (!landMesh) return;
     const c = new THREE.Color();
-    landIndex.forEach((cell, i) => {
-      const src = frame.mapByKey?.[key(cell.q, cell.r)];
-      c.set(cellColor({ terrain: cell.terrain, owner: src?.owner }));
-      landMesh.setColorAt(i, c);
-    });
-    if (landMesh.instanceColor) landMesh.instanceColor.needsUpdate = true;
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const rot = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const paint = (mesh, list) => {
+      list.forEach((cell, i) => {
+        const src = frame.mapByKey?.[key(cell.q, cell.r)];
+        const look = fogCellLook({ terrain: cell.terrain, owner: src?.owner }, statusOf(frame, cell.q, cell.r));
+        c.set(look.color);
+        mesh.setColorAt(i, c);
+        const h = look.top - PRISM_BOTTOM;
+        m.compose(pos.set(cell.x, PRISM_BOTTOM + h / 2, cell.z), rot, scale.set(PRISM_SCALE, h, PRISM_SCALE));
+        mesh.setMatrixAt(i, m);
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+    paint(landMesh, landIndex);
+    if (waterMesh) paint(waterMesh, waterIndex);
 
     for (const mesh of borderMeshes) {
       scene.remove(mesh);
       mesh.geometry.dispose();
     }
     borderMeshes = [];
-    const edges = borderEdges(frame.cells, frame.mapByKey || {});
+    const edges = borderEdges(frame.cells, frame.mapByKey || {}).filter(e => statusOf(frame, e.q, e.r) !== 'unknown');
     for (const owner of ['human', 'bot']) {
       const mine = edges.filter(e => e.owner === owner);
       if (!mine.length) continue;
@@ -359,7 +382,7 @@ export function createRenderer3D(deps) {
   // Rebuilt when the board, the loaded models or what stands on the hexes
   // change: a GLB patch steps into a back corner of a hex with a unit and
   // hides under a city (glbPropPlacement), so props never cut into models.
-  function buildProps(occupants) {
+  function buildProps(occupants, frame) {
     for (const mesh of propMeshes) {
       scene.remove(mesh);
       mesh.dispose();
@@ -371,6 +394,7 @@ export function createRenderer3D(deps) {
     for (const cell of layout.cells) {
       const parts = propsFor(cell);
       if (!parts.length) continue;
+      if (frame && statusOf(frame, cell.q, cell.r) === 'unknown') continue;
       const occupant = occupants.get(key(cell.q, cell.r)) || null;
       if (occupant === 'city') continue;
       const glbId = cell.terrain === 'forest' ? 'prop-forest' : cell.terrain === 'hill' ? 'prop-hill' : cell.terrain === 'desert' ? 'prop-desert' : null;
@@ -830,16 +854,19 @@ export function createRenderer3D(deps) {
       buildTerrain(frame);
       mapVersion = frame.mapVersion;
     }
-    if (frame.ownerSignature !== ownerSignature) {
+    const nextFog = frame.fogSignature || '';
+    if (frame.ownerSignature !== ownerSignature || nextFog !== fogSig) {
       tintTerrain(frame);
       ownerSignature = frame.ownerSignature;
+      fogSig = nextFog;
     }
     reconcileCities(frame);
     reconcileUnits(frame);
     const occupants = propOccupants(frame);
-    const occupied = occupantSignature(occupants);
+    // Props follow what is known (not what is visible this turn).
+    const occupied = `${occupantSignature(occupants)}|${nextFog.replace(/s/g, 'v')}`;
     if (propsVersion !== lib.version || occupied !== propSignature) {
-      buildProps(occupants);
+      buildProps(occupants, frame);
       propSignature = occupied;
     }
     updateHighlights(frame);

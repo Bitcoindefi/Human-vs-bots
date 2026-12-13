@@ -31,6 +31,9 @@ import {
   updateDominionStreaks,
 } from './empire.js';
 import { hexToPixelRaw } from './hex.js';
+import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } from './mapgen.js';
+import { computeVisible, fogSignature, fogView, mergeSeen } from './fog.js';
+import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
 import {
   boundsOf,
   clampPan,
@@ -193,6 +196,9 @@ const ui = {
   modeSelect: document.getElementById('modeSelect'),
   llmHumanSelect: document.getElementById('llmHumanSelect'),
   difficultySelect: document.getElementById('difficultySelect'),
+  mapSizeSelect: document.getElementById('mapSizeSelect'),
+  seedInput: document.getElementById('seedInput'),
+  fogViewSelect: document.getElementById('fogViewSelect'),
   resultBanner: document.getElementById('resultBanner'),
   resultPlate: document.getElementById('resultPlate'),
   btnView2d: document.getElementById('btnView2d'),
@@ -239,6 +245,15 @@ const state = {
   },
   mapCells: [],
   mapByKey: {},
+  // The seed and size that built the current map, plus its capitals and
+  // centre (from mapgen.js).
+  seed: null,
+  mapSize: 'standard',
+  mapInfo: null,
+  // Fog of war per side: { visible, seen } sets of hex keys (fog.js).
+  fog: null,
+  // Whose eyes the board uses in LLM vs LLM: 'human', 'bot' or 'all'.
+  fogViewSide: 'human',
   humansByPos: {},
   botsByPos: {},
   humans: [],
@@ -337,11 +352,6 @@ function hexDistance(aq, ar, bq, br) {
 // World position of a hex centre. The camera maps it to the screen.
 function hexToPixel(q, r) {
   return hexToPixelRaw(q, r, HEX_SIZE);
-}
-
-function noise(x, y) {
-  const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-  return s - Math.floor(s);
 }
 
 function getNeighbors(q, r) {
@@ -557,69 +567,40 @@ function emitGameEvent(type, payload = {}) {
   invalidate();
 }
 
+// The map comes from mapgen.js: the seed field (blank picks a random seed)
+// and the size select in the setup card.
+function randomSeed() {
+  const value = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(value);
+  return value[0] % 1000000;
+}
+
 function buildMap() {
+  const seed = normalizeSeed(ui.seedInput.value) ?? randomSeed();
+  const size = normalizeMapSize(ui.mapSizeSelect.value);
+  const map = generateMap(seed, size);
   state.mapCells = [];
   state.mapByKey = {};
-  const rows = 13;
-  const cols = 18;
-  const centerQ = (cols - 1) / 2;
-  const centerR = (rows - 1) / 2;
-  const qRadius = 7.1;
-  const rRadius = 5.4;
-
-  for (let r = 0; r < rows; r++) {
-    for (let q = 0; q < cols; q++) {
-      // World position only; the camera decides what is on screen.
-      const { x, y } = hexToPixel(q, r);
-
-      const normQ = (q - centerQ) / qRadius;
-      const normR = (r - centerR) / rRadius;
-      const radial = Math.sqrt(normQ * normQ + normR * normR);
-      const shorelineNoise = (noise(q * 0.83 + 10, r * 0.91 + 15) - 0.5) * 0.18;
-      const islandShape = radial + shorelineNoise;
-      const forceWaterRing = q <= 1 || q >= cols - 2 || r <= 0 || r >= rows - 1;
-
-      let terrain;
-      if (forceWaterRing || islandShape > 0.92) {
-        terrain = 'water';
-      } else {
-        const n = noise(q + 31, r + 17);
-        const elevation = 1 - islandShape;
-        if (elevation > 0.44 && n > 0.82) terrain = 'hill';
-        else if (n < 0.5) terrain = 'plains';
-        else if (n < 0.82) terrain = 'forest';
-        else terrain = 'desert';
-      }
-
-      // Land starts neutral: ownership now comes from city borders.
-      const cell = { q, r, x, y, terrain, owner: 'neutral' };
-      state.mapCells.push(cell);
-      state.mapByKey[key(q, r)] = cell;
-    }
+  for (const { q, r, terrain } of map.cells) {
+    // World position only; the camera decides what is on screen. Land
+    // starts neutral: ownership comes from city borders.
+    const { x, y } = hexToPixel(q, r);
+    const cell = { q, r, x, y, terrain, owner: 'neutral' };
+    state.mapCells.push(cell);
+    state.mapByKey[key(q, r)] = cell;
   }
+  const land = state.mapCells.filter(cell => cell.terrain !== 'water');
+  const avg = pick => land.reduce((sum, cell) => sum + pick(cell), 0) / Math.max(1, land.length);
+  state.seed = map.usedSeed;
+  state.mapSize = map.size;
+  state.mapInfo = {
+    cols: map.cols,
+    rows: map.rows,
+    capitals: map.capitals,
+    centre: { q: Math.round(avg(c => c.q)), r: Math.round(avg(c => c.r)) },
+  };
+  state.fog = null;
   state.mapVersion += 1;
-}
-
-function nearestPassable(q, r, minQ, maxQ) {
-  const candidatesInBand = state.mapCells
-    .filter(c => c.q >= minQ && c.q <= maxQ && c.terrain !== 'water')
-    .sort((a, b) => hexDistance(q, r, a.q, a.r) - hexDistance(q, r, b.q, b.r));
-  if (candidatesInBand[0]) return candidatesInBand[0];
-
-  const fallback = state.mapCells
-    .filter(c => c.terrain !== 'water')
-    .sort((a, b) => hexDistance(q, r, a.q, a.r) - hexDistance(q, r, b.q, b.r));
-  return fallback[0] || null;
-}
-
-// Capital site near the former HQ / tech-core anchor: plains within 2 hexes
-// when there is one (so the capital can grow), otherwise the nearest land.
-function pickCapitalSite(q, r, minQ, maxQ) {
-  const land = state.mapCells
-    .filter(c => c.q >= minQ && c.q <= maxQ && c.terrain !== 'water')
-    .sort((a, b) => hexDistance(q, r, a.q, a.r) - hexDistance(q, r, b.q, b.r));
-  const plains = land.find(c => c.terrain === 'plains' && hexDistance(q, r, c.q, c.r) <= 2);
-  return plains || land[0] || nearestPassable(q, r, minQ, maxQ);
 }
 
 function sideLabel(side) {
@@ -656,28 +637,71 @@ function addCity(owner, q, r, { capital = false, foundedTurn = state.turn } = {}
   return city;
 }
 
-// Each side starts with a capital on the former HQ / tech-core site.
+// Each side starts with a capital on the site mapgen.js chose (at least 8
+// hexes apart, joined by land).
 function placeCapitals() {
   state.cities = [];
   state.cityByPos = {};
-  const humanSite = pickCapitalSite(2, 6, 0, 5);
-  const botSite = pickCapitalSite(14, 6, 11, 17);
+  const humanSite = state.mapInfo?.capitals?.human;
+  const botSite = state.mapInfo?.capitals?.bot;
   if (!humanSite || !botSite) return false;
   addCity('human', humanSite.q, humanSite.r, { capital: true, foundedTurn: 0 });
   addCity('bot', botSite.q, botSite.r, { capital: true, foundedTurn: 0 });
   return true;
 }
 
-function initializeArenaWithRetries(maxAttempts = 8) {
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    // Ids restart with every arena (Reset Arena and New Game).
-    state.nextId = 1;
+// mapgen.js already retries (8 tries per seed, then seed + 1), so one
+// build is enough; this only reports a map that still cannot be used.
+function initializeArena() {
+  // Ids restart with every arena (Reset Arena and New Game).
+  state.nextId = 1;
+  try {
     buildMap();
-    if (!placeCapitals()) continue;
-    addInitialUnits();
-    return true;
+  } catch (error) {
+    console.warn(error);
+    return false;
   }
-  return false;
+  if (!placeCapitals()) return false;
+  addInitialUnits();
+  refreshFog();
+  return true;
+}
+
+// Recomputes what each side sees now and adds it to what it has seen.
+// Called after every move, founding, capture, spawn and death.
+function refreshFog() {
+  if (!state.mapCells.length) return;
+  const next = {};
+  for (const side of ['human', 'bot']) {
+    const visible = computeVisible(state, side);
+    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible) };
+  }
+  state.fog = next;
+}
+
+// Whose fog the board shows, or null for the whole map: the human player,
+// the side picked in the View select in LLM vs LLM, everyone once a match
+// is over.
+function fogViewer() {
+  if (!state.fog || state.matchOver) return null;
+  if (state.matchMode === 'llm-vs-llm') return state.fogViewSide === 'all' ? null : state.fogViewSide;
+  return 'human';
+}
+
+function seenBy(viewer, owner, q, r) {
+  return !viewer || owner === viewer || state.fog[viewer].visible.has(key(q, r));
+}
+
+// A city the viewer cannot see now is not there for a tap.
+function knownCityAt(q, r) {
+  const city = getCityAt(q, r);
+  return city && seenBy(fogViewer(), city.owner, q, r) ? city : null;
+}
+
+// The state a side's AI may read: its own units and cities, every hex it
+// has seen, and only the enemies it sees now.
+function aiView(teamKind) {
+  return fogView(state, teamKind, state.fog?.[teamKind] || null);
 }
 
 function placeUnit(unit, q, r) {
@@ -706,6 +730,7 @@ function getUnitById(id) {
 function removeUnit(unit) {
   unit.alive = false;
   clearUnitPos(unit);
+  refreshFog();
 }
 
 function createUnit(kind, unitType) {
@@ -761,8 +786,7 @@ function availableSpawnHex(city) {
 // The starting settler stands 2 hexes from its capital, on the side with the
 // most room to found, so one step puts it on a legal city site.
 function settlerStartHex(city) {
-  const mapCenterQ = 8.5;
-  const mapCenterR = 6;
+  const centre = state.mapInfo?.centre || { q: 8, r: 6 };
   const candidates = state.mapCells
     .filter(c => c.terrain !== 'water' && !isOccupied(c.q, c.r))
     .filter(c => hexDistance(city.q, city.r, c.q, c.r) === 2)
@@ -771,7 +795,7 @@ function settlerStartHex(city) {
         .filter(n => isPassable(n.q, n.r))
         .filter(n => state.cities.every(other => hexDistance(other.q, other.r, n.q, n.r) >= 3))
         .length;
-      return { c, room, centre: hexDistance(c.q, c.r, Math.round(mapCenterQ), mapCenterR) };
+      return { c, room, centre: hexDistance(c.q, c.r, centre.q, centre.r) };
     })
     .sort((a, b) => (b.room - a.room) || (a.centre - b.centre));
   return candidates[0]?.c || availableSpawnHex(city);
@@ -874,6 +898,7 @@ function enterCell(unit, q, r) {
   moveUnit(unit, q, r);
   emitGameEvent('unit.moved', { side: unit.kind });
   if (city && city.owner !== unit.kind) captureCityWith(unit, city);
+  refreshFog();
   return true;
 }
 
@@ -892,6 +917,7 @@ function foundCity(unit) {
   removeUnit(unit);
   if (state.selectedUnitId === unit.id) state.selectedUnitId = null;
   const city = addCity(unit.kind, unit.q, unit.r, { foundedTurn: state.turn });
+  refreshFog();
   if (unit.kind === 'human') state.selectedCityId = city.id;
   log(`${sideLabel(unit.kind)} founded ${city.name} at ${city.q},${city.r}`, unit.kind === 'human' ? 'ok' : 'warn');
   emitGameEvent('city.founded', { side: unit.kind });
@@ -945,7 +971,7 @@ function nearestEnemy(unit, enemies) {
 
 // Settler heuristic: found a city when legal; otherwise step away from
 // existing cities toward a legal site, keeping clear of enemy units.
-function chooseSettlerAction(unit, teamKind, legalActions) {
+function chooseSettlerAction(unit, teamKind, legalActions, view = state) {
   const found = legalActions.find(action => action.type === 'found_city');
   if (found) return found;
   const wait = legalActions.find(action => action.type === 'wait') || null;
@@ -953,14 +979,15 @@ function chooseSettlerAction(unit, teamKind, legalActions) {
   if (!moves.length) return wait;
 
   const enemyKind = teamKind === 'human' ? 'bot' : 'human';
-  const enemies = (enemyKind === 'human' ? state.humans : state.bots).filter(u => u.alive && u.unitType !== 'settler');
-  const ownCities = citiesOf(teamKind);
+  const enemies = (enemyKind === 'human' ? view.humans : view.bots).filter(u => u.alive && u.unitType !== 'settler');
+  const knownCities = view.cities || [];
+  const ownCities = knownCities.filter(city => city.owner === teamKind);
 
   const score = (q, r) => {
-    const nearestCity = state.cities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
+    const nearestCity = knownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
     const nearestOwn = ownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
     const threat = enemies.filter(enemy => hexDistance(enemy.q, enemy.r, q, r) <= 1).length;
-    const legalSite = !foundCityBlocker(state.mapByKey, state.cities, q, r, teamKind);
+    const legalSite = !foundCityBlocker(view.mapByKey, knownCities, q, r, teamKind);
     let value = Math.min(nearestCity, 3) * 10 - threat * 25;
     if (legalSite) value += 40;
     if (Number.isFinite(nearestOwn)) value += nearestOwn <= 5 ? nearestOwn : 5 - (nearestOwn - 5) * 2;
@@ -973,13 +1000,40 @@ function chooseSettlerAction(unit, teamKind, legalActions) {
   return ranked[0].move;
 }
 
-function chooseHeuristicAction(unit, teamKind, legalActions) {
-  if (unit.unitType === 'settler') return chooseSettlerAction(unit, teamKind, legalActions);
+// The nearest hex this side has never seen (ties in map order), for
+// scouting when no enemy is known.
+function nearestUnseen(unit, teamKind) {
+  const seen = state.fog?.[teamKind]?.seen;
+  if (!seen) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const cell of state.mapCells) {
+    if (seen.has(key(cell.q, cell.r))) continue;
+    const d = hexDistance(unit.q, unit.r, cell.q, cell.r);
+    if (d < bestDist) {
+      best = cell;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+// Heuristic orders, reading only what the side sees (view is its fogView).
+function chooseHeuristicAction(unit, teamKind, legalActions, view = state) {
+  if (unit.unitType === 'settler') return chooseSettlerAction(unit, teamKind, legalActions, view);
 
   const enemyKind = teamKind === 'human' ? 'bot' : 'human';
-  const enemies = (enemyKind === 'human' ? state.humans : state.bots).filter(u => u.alive);
-  const enemyCities = citiesOf(enemyKind);
-  if (!enemies.length && !enemyCities.length) return legalActions.find(action => action.type === 'wait') || null;
+  const enemies = (enemyKind === 'human' ? view.humans : view.bots).filter(u => u.alive);
+  const enemyCities = (view.cities || []).filter(city => city.owner === enemyKind);
+  if (!enemies.length && !enemyCities.length) {
+    // No enemy in sight: walk toward the nearest hex nobody on this side
+    // has seen yet.
+    const goal = nearestUnseen(unit, teamKind);
+    const moves = legalActions.filter(action => action.type === 'move');
+    if (!goal || !moves.length) return legalActions.find(action => action.type === 'wait') || null;
+    moves.sort((a, b) => hexDistance(a.q, a.r, goal.q, goal.r) - hexDistance(b.q, b.r, goal.q, goal.r));
+    return moves[0];
+  }
 
   const profile = teamKind === 'bot' ? getOpponentProfile() : (getHumanSideProfile() || getModelProfile('clawbot-v2'));
   const style = profile.style;
@@ -988,7 +1042,7 @@ function chooseHeuristicAction(unit, teamKind, legalActions) {
   if (attackAction) return attackAction;
 
   // Walking into an empty enemy city captures it.
-  const captureMove = legalActions.find(action => action.type === 'move' && getCityAt(action.q, action.r)?.owner === enemyKind);
+  const captureMove = legalActions.find(action => action.type === 'move' && enemyCities.some(city => city.q === action.q && city.r === action.r));
   if (captureMove) return captureMove;
 
   const shouldConquer = style === 'defensive' ? Math.random() < 0.7 : style === 'swarm' ? Math.random() < 0.55 : Math.random() < 0.4;
@@ -1022,7 +1076,7 @@ function getMcpClient(toolName) {
   return null;
 }
 
-function createConfiguredAiProvider(unit, teamKind) {
+function createConfiguredAiProvider(unit, teamKind, view) {
   const provider = state.aiOpponent.provider;
   if (provider === 'proxy') {
     return createProxyProvider({
@@ -1044,7 +1098,7 @@ function createConfiguredAiProvider(unit, teamKind) {
   }
   return {
     id: 'heuristic',
-    decideTurn: async ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions),
+    decideTurn: async ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
   };
 }
 
@@ -1090,14 +1144,17 @@ function applyAiAction(action, teamKind) {
   return false;
 }
 
+// Every AI, the heuristic and the LLM providers alike, plays under the
+// same fog as a human would: it gets aiView(teamKind), never the full state.
 async function chooseAiAction(unit, teamKind) {
-  const provider = createConfiguredAiProvider(unit, teamKind);
+  const view = aiView(teamKind);
+  const provider = createConfiguredAiProvider(unit, teamKind, view);
   const controller = createAIOpponentController({
     provider,
-    fallbackDecider: ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions),
+    fallbackDecider: ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
   });
 
-  const decision = await controller.decideUnitAction({ gameState: state, unit, teamKind });
+  const decision = await controller.decideUnitAction({ gameState: view, unit, teamKind });
   if (decision.source === 'fallback' && provider.id !== 'heuristic') {
     if (decision.reason === 'timeout') {
       log(`${aiProviderLabel(provider.id)} timed out; heuristic fallback used`, 'warn');
@@ -1272,6 +1329,7 @@ function spawnFromCity(city, item) {
   const unit = createUnit(city.owner, item.unitType);
   placeUnit(unit, spawn.q, spawn.r);
   (city.owner === 'human' ? state.humans : state.bots).push(unit);
+  refreshFog();
   log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn');
   emitGameEvent('production.unit', { side: city.owner });
 }
@@ -1355,7 +1413,7 @@ function centerIfOffscreen(q, r) {
 }
 
 function handlePlayerCellClick(cell) {
-  const cityOnCell = getCityAt(cell.q, cell.r);
+  const cityOnCell = knownCityAt(cell.q, cell.r);
   if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm') {
     // Outside the player's turn a click only inspects cities.
     if (cityOnCell) selectCity(cityOnCell);
@@ -1503,31 +1561,10 @@ function currentAntiFarm() {
   });
 }
 
-function totalPop(side) {
-  return citiesOf(side).reduce((sum, city) => sum + city.pop, 0);
-}
-
+// Proof snapshots live in proof.js; the game adds the clock and the
+// anti-farm metadata.
 function buildProofSnapshot(tag = 'turn') {
-  const antiFarm = currentAntiFarm();
-  const payload = {
-    tag,
-    turn: state.turn,
-    ai: state.selectedAI,
-    aiOpponentProvider: state.aiOpponent.provider,
-    difficulty: state.selectedDifficulty,
-    walletless: state.walletless,
-    antiFarm,
-    humansAlive: state.humans.filter(u => u.alive).length,
-    botsAlive: state.bots.filter(u => u.alive).length,
-    humanTerritory: countTerritory('human'),
-    botTerritory: countTerritory('bot'),
-    humanCities: citiesOf('human').length,
-    botCities: citiesOf('bot').length,
-    humanPop: totalPop('human'),
-    botPop: totalPop('bot'),
-    timestamp: new Date().toISOString(),
-    proofInputHash: btoa(`${state.turn}|${countTerritory('human')}|${countTerritory('bot')}|${state.selectedAI}`),
-  };
+  const payload = buildProofPayload(state, { tag, antiFarm: currentAntiFarm(), timestamp: new Date().toISOString() });
   state.proofs.push(payload);
   return payload;
 }
@@ -1719,9 +1756,13 @@ function computeHighlights() {
 }
 
 function buildFrame() {
+  const viewer = fogViewer();
+  const fog = viewer ? state.fog[viewer] : null;
   const units = [];
   for (const unit of [...state.humans, ...state.bots]) {
     if (!unit.alive) continue;
+    // Enemies outside the viewer's sight are not drawn.
+    if (!seenBy(viewer, unit.kind, unit.q, unit.r)) continue;
     units.push({
       id: unit.id,
       q: unit.q,
@@ -1742,7 +1783,9 @@ function buildFrame() {
     ownerSignature: ownerSignature(),
     cells: state.mapCells,
     mapByKey: state.mapByKey,
-    cities: state.cities.map(city => ({
+    fog,
+    fogSignature: fog ? `${viewer}:${fogSignature(fog, state.mapCells)}` : '',
+    cities: state.cities.filter(city => seenBy(viewer, city.owner, city.q, city.r)).map(city => ({
       id: city.id,
       q: city.q,
       r: city.r,
@@ -1801,6 +1844,10 @@ function syncUi() {
   positionCards();
   ui.llmHumanSelect.disabled = state.matchMode !== 'llm-vs-llm' || state.inMatch;
   ui.modeSelect.disabled = state.inMatch;
+  ui.mapSizeSelect.disabled = state.inMatch;
+  ui.seedInput.disabled = state.inMatch;
+  ui.seedInput.placeholder = state.seed == null ? 'Random' : `Random (this map: ${state.seed})`;
+  ui.fogViewSelect.disabled = state.matchMode !== 'llm-vs-llm';
   ui.aiSelect.disabled = state.inMatch;
   ui.aiProviderSelect.disabled = state.inMatch;
   ui.aiEndpointInput.disabled = state.inMatch || state.aiOpponent.provider === 'heuristic' || state.aiOpponent.provider === 'mcp';
@@ -2331,7 +2378,7 @@ async function testAiProviderConnection() {
 }
 
 function resetArena({ quiet = false } = {}) {
-  const ok = initializeArenaWithRetries();
+  const ok = initializeArena();
 
   state.turn = 0;
   state.phase = 'player';
@@ -2368,6 +2415,7 @@ function resetArena({ quiet = false } = {}) {
   syncUi();
   emitGameEvent('match.reset');
   if (ok && !quiet) log(`Arena reset: each side has a capital, a ${unitDisplayName('human', 'settler')} or ${unitDisplayName('bot', 'settler')}, and a small army.`, 'warn');
+  if (ok) log(`Map: ${MAP_SIZES[state.mapSize].label} island, seed ${state.seed}`, '', { toast: false });
 }
 
 // ---- Pointer input -------------------------------------------------------
@@ -2628,12 +2676,36 @@ ui.difficultySelect.addEventListener('change', () => {
   log(`Difficulty selected: ${state.selectedDifficulty}`, 'warn');
 });
 
+ui.mapSizeSelect.addEventListener('change', onMapSettingChange);
+ui.seedInput.addEventListener('change', onMapSettingChange);
+ui.seedInput.addEventListener('keydown', event => {
+  if (event.key === 'Enter') onMapSettingChange();
+});
+
+ui.fogViewSelect.addEventListener('change', () => {
+  state.fogViewSide = ['human', 'bot', 'all'].includes(ui.fogViewSelect.value) ? ui.fogViewSelect.value : 'human';
+  syncUi();
+});
+
 ui.btnConnect.addEventListener('click', async () => {
   const acc = await StellarGameService.connectWallet();
   state.connected = true;
   syncUi();
   log(`Wallet connected: ${acc.address}`, 'ok');
 });
+
+// The setup card asks for a seed or a size other than the map on screen.
+function mapIsStale() {
+  const seed = normalizeSeed(ui.seedInput.value);
+  return (seed != null && seed !== state.seed) || normalizeMapSize(ui.mapSizeSelect.value) !== state.mapSize;
+}
+
+// A new seed or size redraws the map right away, before the match starts.
+function onMapSettingChange() {
+  if (state.inMatch || startInFlight || roundInFlight) return;
+  if (!mapIsStale() && !state.matchOver && !state.arenaUsed) return;
+  resetArena({ quiet: true });
+}
 
 async function startGame() {
   if (state.inMatch || startInFlight || roundInFlight) return;
@@ -2645,6 +2717,8 @@ async function startGame() {
     if (state.arenaUsed || state.matchOver) {
       resetArena({ quiet: true });
       log('New match: arena reset (map, cities, units, proofs and victory state).', 'warn');
+    } else if (mapIsStale()) {
+      resetArena({ quiet: true });
     }
     state.arenaUsed = true;
     // Without a wallet the match is a practice game: proofs are tagged
@@ -2665,6 +2739,9 @@ async function startGame() {
         aiOpponentProvider: state.aiOpponent.provider,
         antiFarm: currentAntiFarm(),
         difficulty: state.selectedDifficulty,
+        seed: state.seed,
+        mapSize: state.mapSize,
+        rulesVersion: RULES_VERSION,
         contract: 'CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG',
       });
       startNote = `start_game sent: ${tx.txHash} | ${matchup}`;
@@ -3089,6 +3166,16 @@ globalThis.HumanVsBotsDebug = {
   getAudioState: () => ({ unlocked: audio.unlocked, context: audio.hasContext, buffers: audio.loadedCount(), settings: audio.settings }),
   getEventLog: () => gameEventLog.map(entry => ({ ...entry })),
   pick: (clientX, clientY) => activeRenderer?.pickClient(clientX, clientY) || null,
+  getFog: side => (state.fog?.[side] ? { visible: [...state.fog[side].visible], seen: [...state.fog[side].seen] } : null),
+  getFrameSummary: () => {
+    const frame = buildFrame();
+    return {
+      fogSignature: frame.fogSignature,
+      units: frame.units.map(u => ({ id: u.id, kind: u.kind, q: u.q, r: u.r })),
+      cities: frame.cities.map(c => ({ id: c.id, owner: c.owner, q: c.q, r: c.r })),
+    };
+  },
+  stateHash: () => stateHash(state),
 };
 
 // ---- Boot ----------------------------------------------------------------
@@ -3112,6 +3199,12 @@ if (typeof ResizeObserver === 'function') {
 }
 window.addEventListener('resize', measureViewport);
 measureViewport();
+// ?seed=42&size=large prefill the setup card (handy for sharing a map).
+{
+  const params = new URLSearchParams(location.search);
+  if (params.has('seed')) ui.seedInput.value = params.get('seed').slice(0, 24);
+  if (params.has('size')) ui.mapSizeSelect.value = normalizeMapSize(params.get('size'));
+}
 resetArena();
 updateSoundControls();
 

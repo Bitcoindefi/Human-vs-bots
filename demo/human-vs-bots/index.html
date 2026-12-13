@@ -125,6 +125,16 @@
                             <option value="normal" selected>Normal</option>
                             <option value="hard">Hard</option>
                         </select>
+
+                        <label class="field-label" for="mapSizeSelect">Map size</label>
+                        <select id="mapSizeSelect">
+                            <option value="small">Small (18 x 13)</option>
+                            <option value="standard" selected>Standard (26 x 18)</option>
+                            <option value="large">Large (32 x 20)</option>
+                        </select>
+
+                        <label class="field-label" for="seedInput">Map seed</label>
+                        <input id="seedInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Random" title="The same seed and size always give the same island. Leave blank for a random one.">
                     </div>
                     <div class="setup-wallet">
                         <button id="btnConnect" class="action-wallet" type="button">Connect wallet</button>
@@ -152,6 +162,12 @@
                     <summary>Match</summary>
                     <div class="group-body">
                         <button id="btnOpenSetup" type="button">Match setup</button>
+                        <label class="field-label" for="fogViewSelect">View (LLM vs LLM)</label>
+                        <select id="fogViewSelect" title="Whose fog of war the board shows while two LLMs play">
+                            <option value="human" selected>What LLM A sees</option>
+                            <option value="bot">What the opponent LLM sees</option>
+                            <option value="all">Whole map</option>
+                        </select>
                         <div class="btn-row">
                             <button id="btnProof" type="button" title="Generate a ZK proof snapshot">ZK Proof</button>
                             <button id="btnExportProofs" type="button" title="Export the proof snapshots as JSON">Export Proofs</button>
