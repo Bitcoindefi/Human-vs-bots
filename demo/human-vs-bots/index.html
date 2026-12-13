@@ -43,7 +43,7 @@
                 <div class="map-tools" id="mapTools" role="toolbar" aria-label="Map view">
                     <button id="btnZoomIn" type="button" class="tool-btn tool-zoom-in" aria-label="Zoom in" title="Zoom in (+)"><span class="sr">Zoom in</span></button>
                     <button id="btnZoomOut" type="button" class="tool-btn tool-zoom-out" aria-label="Zoom out" title="Zoom out (-)"><span class="sr">Zoom out</span></button>
-                    <button id="btnFit" type="button" class="tool-btn tool-fit" aria-label="Fit the map" title="Fit the island to the view (F)"><span class="sr">Fit</span></button>
+                    <button id="btnFit" type="button" class="tool-btn tool-fit" aria-label="Fit the map" title="Fit what you have explored to the view (F)"><span class="sr">Fit</span></button>
                     <button id="btnCenter" type="button" class="tool-btn tool-center" aria-label="Center on the selection" title="Center on the selected unit or city"><span class="sr">Center</span></button>
                     <div class="view-toggle" role="group" aria-label="2D or 3D">
                         <button id="btnView2d" type="button" class="tool-btn tool-text" aria-pressed="true" title="Show the flat 2D map (V)">2D</button>
@@ -75,6 +75,7 @@
                         <button id="btnCityClose" class="card-close" type="button" aria-label="Close the city card" title="Close (Esc)"><span class="sr">Close</span></button>
                     </div>
                     <div class="city-stats" id="cityCardStats"></div>
+                    <div class="city-research" id="cityCardResearch" hidden></div>
                     <div class="city-now" id="cityCardNow"></div>
                     <ol class="city-queue" id="cityCardQueue"></ol>
                     <div class="city-build" id="cityCardBuild"></div>
@@ -179,6 +180,18 @@
                     </div>
                 </details>
 
+                <details class="menu-group" id="researchGroup" open>
+                    <summary>Research</summary>
+                    <div class="group-body">
+                        <p class="era-state" id="eraState">Frontier era</p>
+                        <label class="field-label" for="researchSelect">Researching</label>
+                        <select id="researchSelect" title="Pick the next technology. Switching keeps the progress you have."></select>
+                        <div class="research-bar" id="researchBarWrap" role="progressbar" aria-label="Research progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="researchBar"></span></div>
+                        <p class="research-note" id="researchNote"></p>
+                        <p class="research-done" id="researchDone"></p>
+                    </div>
+                </details>
+
                 <details class="menu-group" id="soundGroup" open>
                     <summary>Sound</summary>
                     <div class="group-body">
@@ -227,6 +240,8 @@
                             <div><span>Humans</span><strong id="humansCount">0</strong></div>
                             <div><span>Bots</span><strong id="botsCount">0</strong></div>
                             <div><span>Turn</span><strong id="turnCount">0</strong></div>
+                            <div><span>Era</span><strong id="humanEra">Frontier</strong></div>
+                            <div><span>Beacon</span><strong id="beaconState">None</strong></div>
                             <div><span>Phase</span><strong id="phaseState">player</strong></div>
                             <div><span>Human Cities</span><strong id="humanCities">0</strong></div>
                             <div><span>Bot Cities</span><strong id="botCities">0</strong></div>
@@ -251,6 +266,7 @@
                     <summary>How to play</summary>
                     <div class="group-body">
                         <p class="key-hint">Tap one of your units: a card over it shows its orders, green hexes are moves and red rings are attacks. Tap one of your cities to pick what it builds. End the turn with the button in the corner of the map.</p>
+                        <p class="key-hint">Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.</p>
                         <p class="key-hint">Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north.</p>
                         <div class="contract-box">
                             <span>Testnet Hub Contract</span>

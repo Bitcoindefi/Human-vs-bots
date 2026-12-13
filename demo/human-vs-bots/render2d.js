@@ -214,10 +214,12 @@ export function createRenderer2D(deps) {
       ctx.stroke();
       ctx.lineWidth = 1;
     }
-    if (assets.city) {
+    // The city art follows its owner's era (Frontier .. Orbital).
+    const sprite = assets.cityEras?.[city.era || 0] || assets.city;
+    if (sprite) {
       ctx.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(assets.city, pos.x - size / 2, pos.y - size / 2, size, size);
+      ctx.drawImage(sprite, pos.x - size / 2, pos.y - size / 2, size, size);
     } else {
       ctx.fillStyle = sideColorOf(city.owner);
       ctx.fillRect(pos.x - 14, pos.y - 14, 28, 28);
@@ -286,10 +288,21 @@ export function createRenderer2D(deps) {
       ctx.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(image, pos.x - 18, pos.y - 18, 36, 36);
-      if (unit.unitType === 'robot') {
+      if (unit.kind === 'bot' && unit.unitType !== 'settler') {
         ctx.fillStyle = 'rgba(248, 113, 113, 0.35)';
         ctx.fillRect(pos.x - 18, pos.y - 18, 36, 36);
       }
+      // Stronger units (tier 2 and 3) carry one or two gold pips.
+      for (let i = 1; i < (unit.tier || 1); i++) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(pos.x + 14 - (i - 1) * 7, pos.y - 14, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.lineWidth = 1;
     } else {
       ctx.fillStyle = '#e5e7eb';
       ctx.font = '12px system-ui';

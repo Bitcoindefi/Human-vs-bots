@@ -1408,3 +1408,63 @@ input[type="text"] {
   .setup-wallet button { flex: 0 0 auto; width: auto; margin: 0; }
   .setup-wallet .wallet-hint { margin: 0; }
 }
+
+/* ---- Research (M4) ---------------------------------------------------- */
+.era-state {
+  margin: 0 0 8px;
+  font-weight: 700;
+  color: var(--gold);
+}
+.research-bar,
+.city-research .bar {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, .1);
+  overflow: hidden;
+}
+.research-bar span,
+.city-research .bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #5b8bd6, #93c5fd);
+}
+.research-note,
+.research-done {
+  margin: 6px 0 0;
+  font-size: .74rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.city-research {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgba(147, 197, 253, .25);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .2);
+  font-size: .76rem;
+}
+.city-research .research-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.city-research .research-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.city-research .research-change {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: .72rem;
+}
+.city-research.beacon {
+  border-color: rgba(251, 191, 36, .6);
+  color: #fde68a;
+}
+.city-research .bar { margin: 4px 0 0; height: 4px; }

@@ -2,7 +2,9 @@
 // the timestamp and the anti-farm metadata, so the same match state always
 // gives the same stateHash.
 
-export const RULES_VERSION = '0.3';
+import { eraIndex } from './tech-tree.js';
+
+export const RULES_VERSION = '0.4';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -24,9 +26,21 @@ export function fnv1a(text) {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+function researchOf(state, side) {
+  const research = state.research?.[side];
+  const techs = [...(research?.researched || [])].sort();
+  return { techs, current: research?.current ?? null, progress: research?.progress ?? 0, era: eraIndex(techs) };
+}
+
+function beaconOf(state, side) {
+  const beacon = state.beacons?.[side];
+  return beacon ? { cityId: beacon.cityId, turnsLeft: beacon.turnsLeft } : null;
+}
+
 // The part of the match a hash commits to: the turn, who owns each hex,
-// every living unit and every city. Lists are sorted so the order the game
-// happened to store them in never changes the hash.
+// every living unit, every city, each side's research and era, and any
+// transmitting Beacon. Lists are sorted so the order the game happened to
+// store them in never changes the hash.
 export function hashInput(state) {
   const cells = (state.mapCells || [])
     .map(cell => ({ q: cell.q, r: cell.r, owner: cell.owner || 'neutral', cityId: cell.cityId ?? null }))
@@ -46,7 +60,9 @@ export function hashInput(state) {
       buildings: [...(city.buildings || [])].sort(),
     }))
     .sort((a, b) => a.id - b.id);
-  return { turn: state.turn, cells, units, cities };
+  const research = { human: researchOf(state, 'human'), bot: researchOf(state, 'bot') };
+  const beacons = { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') };
+  return { turn: state.turn, cells, units, cities, research, beacons };
 }
 
 export function stateHash(state) {
@@ -91,6 +107,10 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
     botPop: botCities.reduce((sum, city) => sum + city.pop, 0),
     seed: state.seed ?? null,
     mapSize: state.mapSize ?? null,
+    techs: { human: researchOf(state, 'human').techs, bot: researchOf(state, 'bot').techs },
+    era: { human: researchOf(state, 'human').era, bot: researchOf(state, 'bot').era },
+    beacons: { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') },
+    testFlags: state.testFlags?.length ? [...state.testFlags] : undefined,
     rulesVersion: RULES_VERSION,
     stateHash: stateHash(state),
     timestamp,

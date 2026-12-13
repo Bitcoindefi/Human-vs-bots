@@ -101,6 +101,7 @@ export function modelIdFor(entity = {}) {
   switch (entity.unitType) {
     case 'warrior': return bot ? 'unit-robot' : 'unit-warrior';
     case 'car': return bot ? 'unit-robot' : 'unit-car';
+    case 'tank': return bot ? 'unit-robot' : 'unit-car';
     case 'robot': return bot ? 'unit-robot' : 'unit-warrior';
     case 'settler': return bot ? 'unit-seeder' : 'unit-pioneer';
     default: return bot ? 'unit-robot' : 'unit-warrior';

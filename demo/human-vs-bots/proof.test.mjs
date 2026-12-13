@@ -94,7 +94,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.3');
+  assert.equal(RULES_VERSION, '0.4');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);
@@ -115,4 +115,26 @@ test('the pure rules modules never read Math.random or Date.now', () => {
     assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
     assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);
   }
+});
+
+test('research, era and a transmitting Beacon are in the hash and the snapshot', () => {
+  const base = stateHash(sampleState());
+  const withTech = sampleState();
+  withTech.research = { human: { researched: ['tally_marks'], current: 'ledgerkeeping', progress: 3 }, bot: { researched: [], current: null, progress: 0 } };
+  assert.notEqual(stateHash(withTech), base);
+  const reordered = sampleState();
+  reordered.research = { human: { researched: ['tally_marks'], current: 'ledgerkeeping', progress: 3 }, bot: { researched: [], current: null, progress: 0 } };
+  assert.equal(stateHash(reordered), stateHash(withTech));
+  const beacon = sampleState();
+  beacon.beacons = { human: { cityId: 1, turnsLeft: 4 }, bot: null };
+  assert.notEqual(stateHash(beacon), base);
+  withTech.research.human.researched = ['ledgerkeeping', 'tally_marks'];
+  withTech.beacons = { human: { cityId: 1, turnsLeft: 4 }, bot: null };
+  const snap = buildProofSnapshot(withTech, { timestamp: null });
+  assert.deepEqual(snap.techs, { human: ['ledgerkeeping', 'tally_marks'], bot: [] });
+  assert.deepEqual(snap.era, { human: 1, bot: 0 });
+  assert.deepEqual(snap.beacons, { human: { cityId: 1, turnsLeft: 4 }, bot: null });
+  assert.equal(snap.testFlags, undefined);
+  withTech.testFlags = ['fastsci'];
+  assert.deepEqual(buildProofSnapshot(withTech).testFlags, ['fastsci']);
 });

@@ -49,7 +49,6 @@ export const TECH_TREE = [
   },
 ];
 
-const TECH_BY_ID = new Map(TECH_TREE.map((tech) => [tech.id, tech]));
 const EMPTY_UNLOCKS = { units: [], buildings: [], improvements: [] };
 
 export function createResearchState(seed = {}) {
@@ -60,98 +59,128 @@ export function createResearchState(seed = {}) {
   };
 }
 
-export function getTech(id) {
-  const tech = TECH_BY_ID.get(id);
-  if (!tech) throw new Error(`Unknown technology: ${id}`);
-  return tech;
-}
+// A tech model bound to any tree. prefs:
+//   baseUnlocks:   what is unlocked with no research ({ units: [...], ... })
+//   researchOrder: { [personality]: [techId, ...] } for chooseBotResearch
+//   keepProgress:  when true, picking a new tech keeps the stored progress
+//                  (so overflow and switching never throw science away)
+export function createTechModel(tree, prefs = {}) {
+  const byId = new Map(tree.map(tech => [tech.id, tech]));
+  const base = prefs.baseUnlocks || { units: [], buildings: [], improvements: [] };
+  const orders = prefs.researchOrder || {};
+  const keepProgress = !!prefs.keepProgress;
 
-export function isResearched(state, techId) {
-  return state.researched.includes(techId);
-}
-
-export function getTechStatus(state, techId) {
-  const tech = getTech(techId);
-  if (isResearched(state, tech.id)) return 'researched';
-  if (state.current === tech.id) return 'in-progress';
-  const unlocked = tech.prereqs.every((id) => isResearched(state, id));
-  return unlocked ? 'available' : 'blocked';
-}
-
-export function getAvailableTechs(state) {
-  return TECH_TREE.filter((tech) => getTechStatus(state, tech.id) === 'available');
-}
-
-export function selectResearch(state, techId) {
-  const status = getTechStatus(state, techId);
-  if (status !== 'available' && status !== 'in-progress') {
-    throw new Error(`Cannot research ${techId}: ${status}`);
-  }
-  return {
-    ...state,
-    current: techId,
-    progress: state.current === techId ? state.progress : 0,
-  };
-}
-
-export function advanceResearch(state, sciencePerTurn) {
-  if (!state.current) {
-    return { state: createResearchState(state), completed: [] };
+  function getTech(id) {
+    const tech = byId.get(id);
+    if (!tech) throw new Error(`Unknown technology: ${id}`);
+    return tech;
   }
 
-  const tech = getTech(state.current);
-  const total = state.progress + Math.max(0, Number(sciencePerTurn || 0));
-  if (total < tech.cost) {
+  function isResearched(state, techId) {
+    return state.researched.includes(techId);
+  }
+
+  function getTechStatus(state, techId) {
+    const tech = getTech(techId);
+    if (isResearched(state, tech.id)) return 'researched';
+    if (state.current === tech.id) return 'in-progress';
+    const unlocked = tech.prereqs.every(id => isResearched(state, id));
+    return unlocked ? 'available' : 'blocked';
+  }
+
+  function getAvailableTechs(state) {
+    return tree.filter(tech => getTechStatus(state, tech.id) === 'available');
+  }
+
+  function selectResearch(state, techId) {
+    const status = getTechStatus(state, techId);
+    if (status !== 'available' && status !== 'in-progress') {
+      throw new Error(`Cannot research ${techId}: ${status}`);
+    }
     return {
-      state: { ...state, progress: total },
-      completed: [],
+      ...state,
+      current: techId,
+      progress: keepProgress || state.current === techId ? state.progress : 0,
     };
   }
 
-  const researched = Array.from(new Set([...state.researched, tech.id]));
-  return {
-    state: {
-      researched,
-      current: null,
-      progress: total - tech.cost,
-    },
-    completed: [tech.id],
-  };
-}
-
-export function getUnlockedContent(state) {
-  const unlocks = {
-    units: ['warrior'],
-    buildings: [],
-    improvements: [],
-  };
-
-  for (const techId of state.researched) {
-    const tech = getTech(techId);
-    mergeUnlocks(unlocks, tech.unlocks || EMPTY_UNLOCKS);
+  function advanceResearch(state, sciencePerTurn) {
+    if (!state.current) {
+      return { state: createResearchState(state), completed: [] };
+    }
+    const tech = getTech(state.current);
+    const total = state.progress + Math.max(0, Number(sciencePerTurn || 0));
+    if (total < tech.cost) {
+      return { state: { ...state, progress: total }, completed: [] };
+    }
+    const researched = Array.from(new Set([...state.researched, tech.id]));
+    return {
+      state: { researched, current: null, progress: total - tech.cost },
+      completed: [tech.id],
+    };
   }
 
-  return unlocks;
+  function getUnlockedContent(state) {
+    const unlocks = {};
+    for (const [kind, ids] of Object.entries(base)) unlocks[kind] = [...ids];
+    for (const techId of state.researched) mergeUnlocks(unlocks, getTech(techId).unlocks || EMPTY_UNLOCKS);
+    return unlocks;
+  }
+
+  function chooseBotResearch(state, personality = 'balanced') {
+    const available = getAvailableTechs(state);
+    if (available.length === 0) return null;
+    const order = orders[personality] || orders.balanced || [];
+    const rank = tech => {
+      const index = order.indexOf(tech.id);
+      return index === -1 ? order.length + tree.indexOf(tech) : index;
+    };
+    return [...available].sort((a, b) => rank(a) - rank(b))[0].id;
+  }
+
+  return {
+    tree,
+    createResearchState,
+    getTech,
+    isResearched,
+    getTechStatus,
+    getAvailableTechs,
+    selectResearch,
+    advanceResearch,
+    getUnlockedContent,
+    chooseBotResearch,
+  };
 }
 
-export function chooseBotResearch(state, personality = 'balanced') {
-  const available = getAvailableTechs(state);
-  if (available.length === 0) return null;
+function mergeUnlocks(target, incoming) {
+  for (const [kind, values] of Object.entries(incoming)) {
+    if (!Array.isArray(values)) continue;
+    if (!target[kind]) target[kind] = [];
+    for (const value of values) {
+      if (!target[kind].includes(value)) target[kind].push(value);
+    }
+  }
+}
 
-  const preferences = {
+// The named exports below are the classic civ-lite tree bound through
+// createTechModel; their behaviour is unchanged.
+const DEFAULT_MODEL = createTechModel(TECH_TREE, {
+  baseUnlocks: { units: ['warrior'], buildings: [], improvements: [] },
+  researchOrder: {
     military: ['archery', 'bronze_working', 'horseback_riding', 'engineering', 'mining', 'writing'],
     science: ['writing', 'mining', 'engineering', 'archery', 'bronze_working', 'horseback_riding'],
     expansion: ['mining', 'horseback_riding', 'writing', 'archery', 'bronze_working', 'engineering'],
     balanced: ['mining', 'writing', 'archery', 'bronze_working', 'horseback_riding', 'engineering'],
-  };
-  const order = preferences[personality] || preferences.balanced;
-  return [...available].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))[0].id;
-}
+  },
+});
 
-function mergeUnlocks(target, incoming) {
-  for (const key of Object.keys(target)) {
-    for (const value of incoming[key] || []) {
-      if (!target[key].includes(value)) target[key].push(value);
-    }
-  }
-}
+export const {
+  getTech,
+  isResearched,
+  getTechStatus,
+  getAvailableTechs,
+  selectResearch,
+  advanceResearch,
+  getUnlockedContent,
+  chooseBotResearch,
+} = DEFAULT_MODEL;

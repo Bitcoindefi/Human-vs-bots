@@ -532,6 +532,8 @@ export function createRenderer3D(deps) {
       }
       const a = cityAnchor(c.q, c.r, cellAt(c.q, c.r)?.terrain || 'plains');
       entry.group.position.set(a.x, a.y, a.z);
+      // Each era makes the city a little larger.
+      entry.group.scale.setScalar(1 + 0.08 * (c.era || 0));
       entry.anchor = a;
     }
     for (const id of [...cityObjects.keys()]) if (!seen.has(id)) removeEntry(cityObjects, id);
@@ -737,8 +739,13 @@ export function createRenderer3D(deps) {
     north() {
       commit({ ...currentRig(), yaw: 0, pitch: DEFAULT_PITCH });
     },
-    fit(fit2d, { wide = true } = {}) {
-      let rig = fitRig(fit2d, deps.getView3d(), viewport, hexSize, { bounds: wide ? layout?.landBounds : null, margin: 16 });
+    // frame: 2D world bounds to keep in view (the explored area); without
+    // it a wide fit frames the whole island.
+    fit(fit2d, { wide = true, frame = null } = {}) {
+      const framed = frame
+        ? { minX: frame.minX / hexSize, maxX: frame.maxX / hexSize, minZ: frame.minY / hexSize, maxZ: frame.maxY / hexSize }
+        : layout?.landBounds;
+      let rig = fitRig(fit2d, deps.getView3d(), viewport, hexSize, { bounds: wide ? framed : null, margin: 16 });
       // Phones: a touch closer than the 2D fit so tilted hexes stay tappable.
       if (!wide) rig = { ...rig, distance: rig.distance / 1.1 };
       commit(rig, { touched: false });

@@ -46,7 +46,8 @@ Alternative prototype route:
   - The corner button says what comes next: Start match, End turn (with how many units can still act), or Bots are playing. Chips above it jump to the next idle unit or to a city with nothing to build.
   - Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, H makes a unit wait, Esc closes cards.
 - Fog of war: each side sees 2 hexes around its units and cities (3 for cars and for units on hills) and remembers what it has seen. Unknown hexes are dark parchment, seen ones are dimmed, and enemy units and cities show only while in sight. The AI, heuristic or LLM, gets the same fogged view; with no enemy in sight the heuristic scouts toward the nearest unseen hex. In LLM vs LLM the View select in the menu picks whose fog the board shows.
-- Win by conquest or by Dominion (60% of the land inside your city borders for 3 turns)
+- Research: your cities make science (the capital +1, Archives and Datahalls more). Pick a tech in the Research panel of the menu, or with Change on a city card; if you pick nothing, the game picks one and says so in the log. Twelve original techs in four eras (Frontier, Foundry, Circuit, Orbital) unlock walls, granaries, Archives, markets, Workshops, Datahalls, stronger units (Car and Tank for humans, Robot Mk2 and Sentinel for bots), +1 sight, and finally the Beacon. Cities change look with each era.
+- Win by conquest, by Dominion (60% of the land inside your city borders for 3 turns) or by Science: research Deep Signal, build the Beacon (120 production, one per side) and keep it transmitting for 5 turns. Capturing the Beacon's city cancels it.
 - Map view: a 3D board (three.js, vendored, needs WebGL 2) or the flat 2D map, switched with the 2D and 3D buttons on the map or with V; 2D is the automatic fallback. Sound (music and effects, with sliders and mute) starts after the first click or key press; the speaker button in the top bar mutes it.
 
 ## LLM opponents currently available
@@ -69,7 +70,8 @@ UI includes:
 
 - Wallet connection
 - Match lifecycle (`start_game`, turn progression, `end_game`)
-- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, units and cities), so a match state can be reproduced and checked
+- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` (`0.4`), each side's techs, era and Beacon, and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, units, cities, research and Beacons), so a match state can be reproduced and checked
+- `?fastsci=1` multiplies science by 10 for local testing; those matches are tagged `fastsci` in the proof and never reported to the hub
 
 The flow is aligned with Stellar hackathon architecture and is prepared for deeper contract integration.
 

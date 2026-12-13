@@ -257,6 +257,19 @@ Guard test:
 
 ### M4: Original tech tree, eras and the Beacon science victory
 
+**Status:** done (2026-12-13). What shipped differs from the steps below in these ways:
+
+- Production is gated by tech ids through unlockedItemIds in tech-tree.js, and productionOptionsFor(side, researched) also filters by an IMPLEMENTED set, so the worker stays reserved until M6. With researched = null (legacy callers and old tests) every implemented item is offered.
+- Workshop (+2 prod, cost 24) and datahall (+3 sci, cost 36) live in empire.js EXTRA_BUILDINGS beside the civ-lite CITY_BUILDINGS, which stay untouched. Capitals make +1 science, so research moves before the first Archive (library).
+- The tech model is built with keepProgress: switching research keeps the points already put into each tech, and overflow carries into the next one.
+- Lenscraft's +1 sight is state.sightBonus[side], read by fog.computeVisible for units and cities. The tank sees +1, like the car.
+- Tier units: human Tank and bot Robot Mk2 and Sentinel. In 2D they use the Unciv Tank, Musketman and Cavalry sprites with gold tier pips (bot units keep the red tint); in 3D they reuse the car and robot models. A city's era shows as the City_center-*_era.png sprite in 2D and as a slightly larger city model in 3D.
+- There is no produceSelect any more: the unlocked item appears in the city card's build grid (M2.7). The city card also shows a Research line with a Change button that opens the Research panel in the menu drawer.
+- The Beacon is a project in the city queue (one per side, refused while one is queued or transmitting). The bot's auto-build queues it in its capital once Deep Signal is in. If both Beacons finish on the same turn the match is a Draw by Science.
+- ?fastsci=1 tags the proof with testFlags ['fastsci'] and such matches are never reported to the hub.
+- Fog follow-ups from M3: the first fit frames the explored area around the human capital (at least 15 x 10 hexes) in 2D and 3D; the Fit button does the same, or shows the whole island when fog is off. The status pills and drawer stats show the rival only as "in sight", and the log no longer reports the rival's production, growth or research.
+- proof.js hashes and snapshots research (sorted techs, current tech, progress, era) and both Beacons; rulesVersion is '0.4'. hub-bridge.js is unchanged.
+
 **Goal:** Add the research pillar and the second victory path: race through four original eras to keep a Beacon transmitting.
 
 **Files:** `demo/civ-lite/tech-model.js`, `demo/human-vs-bots/tech-tree.js`, `demo/human-vs-bots/tech-tree.test.mjs`, `demo/human-vs-bots/empire.js`, `demo/human-vs-bots/empire.test.mjs`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/index.html`, `demo/human-vs-bots/proof.js`
@@ -271,12 +284,12 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] tech-model.test.mjs unchanged and green.
-- [ ] tech-tree.test.mjs: every prerequisite exists; no cycles (topological sort); every era is non-empty; exactly 3 techs are available at start; deep_signal is reachable; every unlock id exists in the unit, building or project catalogs; no tech name matches CIV1_TECH_DENYLIST (case-insensitive) and no unit display label matches CIV1_UNIT_DENYLIST.
-- [ ] empire.test.mjs: car is not offered before Smeltery; library adds sci through CITY_BUILDINGS.
-- [ ] Victory tests: the Beacon countdown completes after 5 turns; capturing the city cancels it.
-- [ ] Full suite green.
-- [ ] Playwright: research a tech in about 5 turns; the newly unlocked item appears in produceSelect; the era label changes. With ?fastsci=1, a Science victory banner appears within 40 turns against the easy heuristic, with no console errors.
+- [x] tech-model.test.mjs unchanged and green.
+- [x] tech-tree.test.mjs: every prerequisite exists; no cycles (topological sort); every era is non-empty; exactly 3 techs are available at start; deep_signal is reachable; every unlock id exists in the unit, building or project catalogs; no tech name matches CIV1_TECH_DENYLIST (case-insensitive) and no unit display label matches CIV1_UNIT_DENYLIST.
+- [x] empire.test.mjs: car is not offered before Smeltery; library adds sci through CITY_BUILDINGS.
+- [x] Victory tests: the Beacon countdown completes after 5 turns; capturing the city cancels it.
+- [x] Full suite green.
+- [x] Playwright: research a tech in about 5 turns; the newly unlocked item appears in the city card's build grid; the era label changes. With ?fastsci=1, a Science victory banner appears within 40 turns against the easy heuristic, with no console errors.
 
 **Playable after:** Two real victory paths, conquest or racing four eras to the Beacon, with units, buildings and city art progressing by era.
 

@@ -6,6 +6,7 @@
 import { CITY_BUILDINGS, calculateCityEconomy, progressCityTurn } from '../civ-lite/city-model.js';
 import { createProductionQueue, enqueueProduction, progressProductionQueue } from '../civ-lite/production-model.js';
 import { hexDistance, hexesInRadius, key, neighbors } from './hex.js';
+import { unlockedItemIds } from './tech-tree.js';
 
 export const TERRAIN_YIELD = {
   plains: { food: 2, prod: 1, sci: 1 },
@@ -31,28 +32,69 @@ const BUILDING_LABELS = {
   walls: 'Ramparts',
   library: 'Archive',
   market: 'Exchange',
+  workshop: 'Workshop',
+  datahall: 'Datahall',
+};
+
+// Buildings added by the tech tree on top of civ-lite's CITY_BUILDINGS.
+// Their yields are added in cityEconomy.
+export const EXTRA_BUILDINGS = {
+  workshop: { name: 'Workshop', cost: 24, yields: { food: 0, prod: 2, sci: 0 } },
+  datahall: { name: 'Datahall', cost: 36, yields: { food: 0, prod: 0, sci: 3 } },
+};
+
+// One-off projects. The Beacon is the Science victory: one per side.
+export const PROJECTS = {
+  beacon: { label: 'Beacon', cost: 120 },
 };
 
 const UNIT_OPTIONS = {
   human: [
     { id: 'warrior', label: 'Warrior', cost: 10, kind: 'unit', unitType: 'warrior' },
     { id: 'car', label: 'Car', cost: 18, kind: 'unit', unitType: 'car' },
+    { id: 'tank', label: 'Tank', cost: 30, kind: 'unit', unitType: 'tank' },
     { id: 'settler', label: 'Pioneer', cost: 20, kind: 'unit', unitType: 'settler' },
+    { id: 'worker', label: 'Worker', cost: 16, kind: 'unit', unitType: 'worker' },
   ],
   bot: [
     { id: 'robot', label: 'Robot', cost: 14, kind: 'unit', unitType: 'robot' },
+    { id: 'robot_mk2', label: 'Robot Mk2', cost: 20, kind: 'unit', unitType: 'robot_mk2' },
+    { id: 'sentinel', label: 'Sentinel', cost: 30, kind: 'unit', unitType: 'sentinel' },
     { id: 'settler', label: 'Seeder', cost: 20, kind: 'unit', unitType: 'settler' },
+    { id: 'worker', label: 'Worker', cost: 16, kind: 'unit', unitType: 'worker' },
   ],
 };
 
+// Items the game can actually build today. 'worker' is in the catalog (the
+// tech tree reserves it) but stays out until workers exist (M6).
+export const IMPLEMENTED = new Set([
+  'warrior', 'car', 'tank', 'robot', 'robot_mk2', 'sentinel', 'settler',
+  'granary', 'walls', 'library', 'market', 'workshop', 'datahall', 'beacon',
+]);
+
 export const MILITARY_UNIT = { human: 'warrior', bot: 'robot' };
+
+// Strongest military unit first, per side.
+const MILITARY_TIERS = { human: ['tank', 'car', 'warrior'], bot: ['sentinel', 'robot_mk2', 'robot'] };
+
+// The strongest military unit a side may build from `available` ids.
+export function bestMilitaryUnit(side, available = null) {
+  const tiers = MILITARY_TIERS[side] || [];
+  if (!available) return MILITARY_UNIT[side];
+  const set = new Set(available);
+  return tiers.find(id => set.has(id)) || MILITARY_UNIT[side];
+}
 
 // Player-facing unit names. Internal ids stay 'settler'; each side calls
 // its settler by its own name.
 const UNIT_DISPLAY_NAMES = {
   warrior: 'Warrior',
   car: 'Car',
+  tank: 'Tank',
   robot: 'Robot',
+  robot_mk2: 'Robot Mk2',
+  sentinel: 'Sentinel',
+  worker: 'Worker',
 };
 
 export function unitDisplayName(kind, unitType) {
@@ -66,21 +108,50 @@ export function otherSide(side) {
   return side === 'human' ? 'bot' : 'human';
 }
 
-// Production menu for a side. `unlocks` is reserved for the tech tree (M4):
-// when given, only ids in it (plus the base list) are offered.
-export function productionOptionsFor(side, unlocks = null) {
+function allBuildings() {
+  return [...Object.entries(CITY_BUILDINGS), ...Object.entries(EXTRA_BUILDINGS)];
+}
+
+// Production menu for a side: only implemented items, and with
+// `researched` (a list of tech ids) only what those techs unlock plus the
+// base items. Without it, every implemented item (used for labels).
+export function productionOptionsFor(side, researched = null) {
   const units = (UNIT_OPTIONS[side] || []).map(option => ({ ...option }));
-  const buildings = Object.entries(CITY_BUILDINGS).map(([id, def]) => ({
+  const buildings = allBuildings().map(([id, def]) => ({
     id,
     label: BUILDING_LABELS[id] || def.name,
     cost: def.cost,
     kind: 'building',
     buildingId: id,
   }));
-  const all = [...units, ...buildings];
-  if (!unlocks) return all;
-  const allowed = new Set(unlocks);
+  const projects = Object.entries(PROJECTS).map(([id, def]) => ({
+    id,
+    label: def.label,
+    cost: def.cost,
+    kind: 'project',
+    projectId: id,
+  }));
+  const all = [...units, ...buildings, ...projects].filter(option => IMPLEMENTED.has(option.id));
+  if (!researched) return all;
+  const allowed = unlockedItemIds(researched);
   return all.filter(option => allowed.has(option.id));
+}
+
+// Every id the tech tree may unlock, by kind (implemented or reserved).
+export function catalogIds() {
+  return {
+    units: new Set([...UNIT_OPTIONS.human, ...UNIT_OPTIONS.bot].map(option => option.id)),
+    buildings: new Set(allBuildings().map(([id]) => id)),
+    projects: new Set(Object.keys(PROJECTS)),
+  };
+}
+
+export function itemLabel(itemId, side = 'human') {
+  const option = [...(UNIT_OPTIONS[side] || []), ...UNIT_OPTIONS.human, ...UNIT_OPTIONS.bot].find(o => o.id === itemId);
+  if (option) return option.label;
+  if (BUILDING_LABELS[itemId]) return BUILDING_LABELS[itemId];
+  if (PROJECTS[itemId]) return PROJECTS[itemId].label;
+  return itemId;
 }
 
 // Sparse {[r]: {[q]: terrain}} with the centre and its 6 axial neighbours.
@@ -98,7 +169,7 @@ export function hexCityMap(mapByKey, q, r) {
   return map;
 }
 
-export function createHexCity({ id, owner, name, q, r, pop = 1, capital = false, foundedTurn = 0, buildings = [] }) {
+export function createHexCity({ id, owner, name, q, r, pop = 1, capital = false, foundedTurn = 0, buildings = [], researched = null }) {
   return {
     id,
     owner,
@@ -111,14 +182,34 @@ export function createHexCity({ id, owner, name, q, r, pop = 1, capital = false,
     food: 0,
     prod: 0,
     buildings: [...buildings],
-    queue: createProductionQueue(productionOptionsFor(owner)),
+    queue: createProductionQueue(productionOptionsFor(owner, researched)),
     capital,
     foundedTurn,
   };
 }
 
+// The production menu after research: new options, the queue untouched.
+export function refreshQueueOptions(city, researched) {
+  return { ...city, queue: { ...cloneQueue(city.queue), options: productionOptionsFor(city.owner, researched) } };
+}
+
+// civ-lite's economy, plus the tech-tree buildings and +1 science in a
+// capital (its school starts the research).
+export const CAPITAL_SCIENCE = 1;
+
 export function cityEconomy(city, mapByKey, empireCityCount = 1) {
-  return calculateCityEconomy(city, hexCityMap(mapByKey, city.q, city.r), TERRAIN_YIELD, empireCityCount);
+  const economy = calculateCityEconomy(city, hexCityMap(mapByKey, city.q, city.r), TERRAIN_YIELD, empireCityCount);
+  const extra = { food: 0, prod: 0, sci: city.capital ? CAPITAL_SCIENCE : 0 };
+  for (const id of city.buildings || []) {
+    const yields = EXTRA_BUILDINGS[id]?.yields;
+    if (!yields) continue;
+    extra.food += yields.food;
+    extra.prod += yields.prod;
+    extra.sci += yields.sci;
+  }
+  if (!extra.food && !extra.prod && !extra.sci) return economy;
+  const add = y => ({ food: y.food + extra.food, prod: y.prod + extra.prod, sci: y.sci + extra.sci });
+  return { ...economy, buildingYields: add(economy.buildingYields), totalYields: add(economy.totalYields) };
 }
 
 function cloneQueue(queue) {
@@ -168,9 +259,14 @@ export function advanceCity(city, mapByKey, { empireCityCount = 1, prodMultiplie
   return { city: next, completed: done, blocked, economy, grew };
 }
 
-export function canQueueItem(city, itemId) {
+// ctx.beaconTaken: the side already has a Beacon transmitting or queued.
+export function canQueueItem(city, itemId, { beaconTaken = false } = {}) {
   const option = city.queue.options.find(candidate => candidate.id === itemId);
   if (!option) return { ok: false, reason: 'unknown-item' };
+  if (option.kind === 'project') {
+    if (city.queue.items.some(item => item.id === option.id)) return { ok: false, reason: 'already-queued' };
+    if (beaconTaken) return { ok: false, reason: 'beacon-taken' };
+  }
   if (option.unitType === 'settler' && city.pop < SETTLER_MIN_POP) {
     return { ok: false, reason: 'settler-needs-pop-2' };
   }
@@ -181,8 +277,8 @@ export function canQueueItem(city, itemId) {
   return { ok: true, reason: null };
 }
 
-export function queueItem(city, itemId) {
-  const check = canQueueItem(city, itemId);
+export function queueItem(city, itemId, ctx = {}) {
+  const check = canQueueItem(city, itemId, ctx);
   if (!check.ok) return { ...check, city };
   const queue = enqueueProduction(cloneQueue(city.queue), itemId);
   return { ok: true, reason: null, city: { ...city, queue } };
@@ -262,7 +358,7 @@ export function releaseCityTerritory(mapCells, cityId) {
 
 // A non-settler entering an empty enemy city: the city loses 1 pop and
 // flips, or is razed at 0 pop.
-export function captureCity(city, newOwner) {
+export function captureCity(city, newOwner, researched = null) {
   const pop = city.pop - 1;
   if (pop <= 0) return { razed: true, city: { ...city, pop: 0 } };
   return {
@@ -274,7 +370,7 @@ export function captureCity(city, newOwner) {
       food: 0,
       prod: 0,
       capital: false,
-      queue: createProductionQueue(productionOptionsFor(newOwner)),
+      queue: createProductionQueue(productionOptionsFor(newOwner, researched)),
     },
   };
 }
@@ -290,16 +386,24 @@ export function nextCityName(side, cities) {
 }
 
 // Automatic build order used by the bot side (and the AI-run human side):
-// a settler while the side has fewer than 3 cities (counting settlers
-// already out or queued) and pop >= 2; otherwise military until there are
-// 2 per city; otherwise a Grain Store, then Ramparts, Archive, Exchange.
-export function chooseAutoBuild({ side, city, cityCount, settlersPending = 0, militaryCount = 0 }) {
+// the Beacon first in the city picked for it (beaconCity); a settler while
+// the side has fewer than 3 cities (counting settlers already out or
+// queued) and pop >= 2; otherwise military until there are 2 per city;
+// otherwise a Grain Store, then Ramparts, Archive, Exchange (with
+// `available`, also the Workshop and Datahall, and only what is open).
+const LEGACY_BUILD_ORDER = ['granary', 'walls', 'library', 'market'];
+const BUILD_ORDER = ['granary', 'workshop', 'walls', 'library', 'datahall', 'market'];
+
+export function chooseAutoBuild({ side, city, cityCount, settlersPending = 0, militaryCount = 0, available = null, beaconCity = false }) {
+  const open = available ? new Set(available) : null;
+  if (beaconCity && open?.has('beacon')) return 'beacon';
+  const military = bestMilitaryUnit(side, available);
   if (cityCount + settlersPending < 3 && city.pop >= SETTLER_MIN_POP) return 'settler';
-  if (militaryCount < 2 * Math.max(1, cityCount)) return MILITARY_UNIT[side];
-  for (const id of ['granary', 'walls', 'library', 'market']) {
+  if (militaryCount < 2 * Math.max(1, cityCount)) return military;
+  for (const id of open ? BUILD_ORDER.filter(b => open.has(b)) : LEGACY_BUILD_ORDER) {
     if (!city.buildings.includes(id) && !city.queue.items.some(item => item.id === id)) return id;
   }
-  return MILITARY_UNIT[side];
+  return military;
 }
 
 export function landTileCount(mapCells) {
@@ -332,4 +436,55 @@ export function isSideEliminated(side, cities, units) {
   const hasCity = (cities || []).some(city => city.owner === side);
   const hasSettler = (units || []).some(unit => unit.alive && unit.kind === side && unit.unitType === 'settler');
   return !hasCity && !hasSettler;
+}
+
+// ---- Beacon (Science victory) -------------------------------------------
+// beacons: { human: { cityId, turnsLeft } | null, bot: ... }. A finished
+// Beacon transmits for BEACON_TURNS completed turns; the side wins when the
+// countdown ends while it still owns the city. Losing the city cancels it.
+
+export const BEACON_TURNS = 5;
+
+export function startBeacon(beacons, side, cityId) {
+  return { ...beacons, [side]: { cityId, turnsLeft: BEACON_TURNS } };
+}
+
+// Sides whose Beacon stood in `cityId` lose it (capture or razing).
+export function cancelBeaconsInCity(beacons, cityId) {
+  const next = { ...beacons };
+  const cancelled = [];
+  for (const side of SIDES) {
+    if (next[side] && next[side].cityId === cityId) {
+      next[side] = null;
+      cancelled.push(side);
+    }
+  }
+  return { beacons: next, cancelled };
+}
+
+// One completed turn: every transmitting Beacon counts down.
+export function advanceBeacons(beacons, cities) {
+  const next = { ...beacons };
+  const winners = [];
+  const cancelled = [];
+  for (const side of SIDES) {
+    const beacon = next[side];
+    if (!beacon) continue;
+    const city = (cities || []).find(candidate => candidate.id === beacon.cityId);
+    if (!city || city.owner !== side) {
+      next[side] = null;
+      cancelled.push(side);
+      continue;
+    }
+    const turnsLeft = Math.max(0, beacon.turnsLeft - 1);
+    next[side] = { ...beacon, turnsLeft };
+    if (turnsLeft === 0) winners.push(side);
+  }
+  return { beacons: next, winners, cancelled };
+}
+
+// True when the side already has a Beacon transmitting or in any queue.
+export function beaconTaken(beacons, cities, side) {
+  if (beacons?.[side]) return true;
+  return (cities || []).some(city => city.owner === side && city.queue.items.some(item => item.id === 'beacon'));
 }

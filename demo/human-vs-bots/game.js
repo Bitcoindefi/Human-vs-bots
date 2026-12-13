@@ -7,8 +7,12 @@ import {
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
 import {
+  advanceBeacons,
   advanceCity,
+  BEACON_TURNS,
+  beaconTaken,
   bordersShare,
+  cancelBeaconsInCity,
   canQueueItem,
   captureCity,
   chooseAutoBuild,
@@ -21,15 +25,32 @@ import {
   dominionWinner,
   foundCityBlocker,
   isSideEliminated,
+  itemLabel,
   nextCityName,
   productionOptionsFor,
   queueItem,
+  refreshQueueOptions,
   releaseCityTerritory,
   removeQueueItem,
+  startBeacon,
   transferCityTerritory,
   unitDisplayName,
   updateDominionStreaks,
 } from './empire.js';
+import {
+  advanceResearch,
+  chooseBotResearch,
+  createResearchState,
+  ERAS,
+  eraIndex,
+  eraName,
+  findTech,
+  getAvailableTechs,
+  selectResearch,
+  sightBonus,
+  STYLE_PERSONALITY,
+  turnsToResearch,
+} from './tech-tree.js';
 import { hexToPixelRaw } from './hex.js';
 import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { computeVisible, fogSignature, fogView, mergeSeen } from './fog.js';
@@ -87,12 +108,28 @@ const TERRAIN_FILES = {
   desert: 'Desert.png',
 };
 
+// tier: 1 basic, 2 from Smeltery, 3 from Automata (2D draws gold pips).
 const UNIT_DEFS = {
-  warrior: { hp: 95, atk: 16, sprite: 'Warrior.png', label: 'W' },
-  car: { hp: 130, atk: 23, sprite: 'Tank.png', label: 'C' },
-  robot: { hp: 120, atk: 20, sprite: 'Infantry.png', label: 'R' },
-  settler: { hp: 40, atk: 0, sprite: 'Settler.png', label: 'S', canAttack: false },
+  warrior: { hp: 95, atk: 16, sprite: 'Warrior.png', label: 'W', tier: 1 },
+  car: { hp: 130, atk: 23, sprite: 'Tank.png', label: 'C', tier: 2 },
+  tank: { hp: 170, atk: 31, sprite: 'Tank.png', label: 'T', tier: 3 },
+  robot: { hp: 120, atk: 20, sprite: 'Infantry.png', label: 'R', tier: 1 },
+  robot_mk2: { hp: 135, atk: 24, sprite: 'Musketman.png', label: 'M', tier: 2 },
+  sentinel: { hp: 165, atk: 30, sprite: 'Cavalry.png', label: 'S', tier: 3 },
+  settler: { hp: 40, atk: 0, sprite: 'Settler.png', label: 'S', canAttack: false, tier: 1 },
 };
+
+// City art by era (Frontier, Foundry, Circuit, Orbital).
+const CITY_ERA_FILES = [
+  'City_center-Ancient_era.png',
+  'City_center-Medieval_era.png',
+  'City_center-Industrial_era.png',
+  'City_center-Modern_era.png',
+];
+
+// ?fastsci=1 multiplies science by 10. For local verification only: such
+// matches are tagged in their proofs and never reported to the hub.
+const FAST_SCIENCE = new URLSearchParams(globalThis.location?.search || '').get('fastsci') === '1' ? 10 : 1;
 
 // Difficulty scales the bot side's city production.
 const DIFFICULTY_PROD = { easy: 0.85, normal: 1, hard: 1.15 };
@@ -100,7 +137,8 @@ const DIFFICULTY_PROD = { easy: 0.85, normal: 1, hard: 1.15 };
 const QUEUE_REASON_TEXT = {
   'settler-needs-pop-2': 'A Pioneer needs the city at pop 2 or more (it costs 1 pop).',
   'already-built': 'That building already stands in this city.',
-  'already-queued': 'That building is already in the queue.',
+  'already-queued': 'That is already in the queue.',
+  'beacon-taken': 'One Beacon per side: yours is already queued or transmitting.',
   'unknown-item': 'Unknown production item.',
 };
 
@@ -154,6 +192,16 @@ const ui = {
   cityCardDot: document.getElementById('cityCardDot'),
   cityCardTitle: document.getElementById('cityCardTitle'),
   cityCardStats: document.getElementById('cityCardStats'),
+  cityCardResearch: document.getElementById('cityCardResearch'),
+  researchGroup: document.getElementById('researchGroup'),
+  researchSelect: document.getElementById('researchSelect'),
+  researchBar: document.getElementById('researchBar'),
+  researchBarWrap: document.getElementById('researchBarWrap'),
+  researchNote: document.getElementById('researchNote'),
+  researchDone: document.getElementById('researchDone'),
+  eraState: document.getElementById('eraState'),
+  humanEra: document.getElementById('humanEra'),
+  beaconState: document.getElementById('beaconState'),
   cityCardNow: document.getElementById('cityCardNow'),
   cityCardQueue: document.getElementById('cityCardQueue'),
   cityCardBuild: document.getElementById('cityCardBuild'),
@@ -261,6 +309,13 @@ const state = {
   cities: [],
   cityByPos: {},
   dominion: { human: 0, bot: 0 },
+  // Research per side (tech-tree.js), extra sight from research, the
+  // transmitting Beacons, and the Science winner once a countdown ends.
+  research: { human: createResearchState(), bot: createResearchState() },
+  sightBonus: { human: 0, bot: 0 },
+  beacons: { human: null, bot: null },
+  scienceWinner: null,
+  testFlags: FAST_SCIENCE > 1 ? ['fastsci'] : [],
   proofs: [],
   nextId: 1,
   selectedUnitId: null,
@@ -280,13 +335,9 @@ const state = {
   mapVersion: 0,
   assets: {
     terrains: {},
-    units: {
-      warrior: null,
-      car: null,
-      robot: null,
-      settler: null,
-    },
+    units: {},
     city: null,
+    cityEras: [],
     uiCrosshair: null,
   },
 };
@@ -388,14 +439,39 @@ function mapBounds() {
   return boundsOf(state.mapCells, HEX_SIZE);
 }
 
-// Fit frames the island (land hexes) rather than the whole ocean ring.
+// The island (land hexes) rather than the whole ocean ring.
 function landBounds() {
   const land = state.mapCells.filter(cell => cell.terrain !== 'water');
   return boundsOf(land.length ? land : state.mapCells, HEX_SIZE);
 }
 
+// Smallest window Fit frames, in hexes: on turn 1 the explored patch is
+// tiny, and this keeps some unexplored ground in view around it.
+const FRAME_MIN_COLS = 15;
+const FRAME_MIN_ROWS = 10;
+
+// What Fit frames: the hexes the viewer has explored, grown evenly to at
+// least FRAME_MIN_COLS x FRAME_MIN_ROWS so the explored patch sits in the
+// middle with some unknown ground around it. With the fog off (match over,
+// or "Whole map" in LLM vs LLM) the whole island.
+function frameBounds() {
+  const land = landBounds();
+  const viewer = fogViewer();
+  const seen = viewer ? state.fog?.[viewer]?.seen : null;
+  const cells = seen ? state.mapCells.filter(cell => seen.has(key(cell.q, cell.r))) : [];
+  if (!cells.length) return land;
+  const known = boundsOf(cells, HEX_SIZE);
+  const grow = (lo, hi, min) => {
+    const extra = Math.max(0, min - (hi - lo)) / 2;
+    return [lo - extra, hi + extra];
+  };
+  const [minX, maxX] = grow(known.minX, known.maxX, FRAME_MIN_COLS * Math.sqrt(3) * HEX_SIZE);
+  const [minY, maxY] = grow(known.minY, known.maxY, FRAME_MIN_ROWS * 1.5 * HEX_SIZE);
+  return { minX, minY, maxX, maxY };
+}
+
 function updateZoomLabel() {
-  ui.btnFit.title = `Fit the island to the view (F). Zoom now ${Math.round(state.camera.zoom * 100)}%`;
+  ui.btnFit.title = `Fit what you have explored to the view (F). Zoom now ${Math.round(state.camera.zoom * 100)}%`;
 }
 
 // clamp: false is used by the 3D view, which keeps its own limits.
@@ -420,13 +496,16 @@ function humanCapital() {
   return own.find(city => city.capital) || own[0] || null;
 }
 
-// The 2D fit, with the phone rule: on narrow screens hexes are at least
-// 44 CSS px wide and the view centres on the human capital.
+// The 2D fit of the explored area (frameBounds), with the phone rule: on
+// narrow screens hexes are at least 44 CSS px wide and the view centres on
+// the human capital.
 function computeFit() {
   const land = landBounds();
-  const fit = fitToView(land, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
-  // Let the player zoom back out to the whole island on small screens.
-  state.cameraLimits = { minZoom: Math.min(0.35, fit.zoom * 0.9), maxZoom: 2.5 };
+  const landFit = fitToView(land, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
+  // The player can always zoom back out to the whole island.
+  state.cameraLimits = { minZoom: Math.min(0.35, landFit.zoom * 0.9), maxZoom: 2.5 };
+  const frame = frameBounds();
+  const fit = fitToView(frame, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
   const capital = humanCapital();
   const camera = tapFriendlyFit(fit, viewport, {
     // 44 CSS px touch targets, plus a pixel of headroom for rounding.
@@ -437,12 +516,12 @@ function computeFit() {
     bounds: land,
     limits: state.cameraLimits,
   });
-  return { camera, wide: camera === fit };
+  return { camera, wide: camera === fit, frame };
 }
 
 function fitCamera() {
-  const { camera, wide } = computeFit();
-  if (activeRenderer) activeRenderer.camera.fit(camera, { wide });
+  const { camera, wide, frame } = computeFit();
+  if (activeRenderer) activeRenderer.camera.fit(camera, { wide, frame });
   else setCamera(camera, { touched: false });
   state.cameraTouched = false;
 }
@@ -504,21 +583,18 @@ async function loadAssets() {
     state.assets.terrains[type] = await loadImage(ASSET_BASE + file);
   });
 
-  const [warrior, car, robot, settler, city, crosshair] = await Promise.all([
-    loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.warrior.sprite),
-    loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.car.sprite),
-    loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.robot.sprite),
-    loadImage(ASSET_BASE + 'units/' + UNIT_DEFS.settler.sprite),
-    loadImage(ASSET_BASE + 'City_center-Ancient_era.png'),
+  const unitPromises = Object.entries(UNIT_DEFS).map(async ([type, def]) => {
+    state.assets.units[type] = await loadImage(ASSET_BASE + 'units/' + def.sprite);
+  });
+  const [cityEras, crosshair] = await Promise.all([
+    Promise.all(CITY_ERA_FILES.map(file => loadImage(ASSET_BASE + file))),
     loadImage(ASSET_BASE + 'Crosshair.png'),
+    ...unitPromises,
     ...terrainPromises,
   ]);
 
-  state.assets.units.warrior = warrior;
-  state.assets.units.car = car;
-  state.assets.units.robot = robot;
-  state.assets.units.settler = settler;
-  state.assets.city = city;
+  state.assets.cityEras = cityEras;
+  state.assets.city = cityEras[0];
   state.assets.uiCrosshair = crosshair;
 }
 
@@ -630,6 +706,7 @@ function addCity(owner, q, r, { capital = false, foundedTurn = state.turn } = {}
     r,
     capital,
     foundedTurn,
+    researched: state.research[owner].researched,
   });
   state.cities.push(city);
   state.cityByPos[key(q, r)] = city.id;
@@ -655,6 +732,10 @@ function placeCapitals() {
 function initializeArena() {
   // Ids restart with every arena (Reset Arena and New Game).
   state.nextId = 1;
+  state.research = { human: createResearchState(), bot: createResearchState() };
+  state.sightBonus = { human: 0, bot: 0 };
+  state.beacons = { human: null, bot: null };
+  state.scienceWinner = null;
   try {
     buildMap();
   } catch (error) {
@@ -700,6 +781,12 @@ function knownCityAt(q, r) {
 
 // The state a side's AI may read: its own units and cities, every hex it
 // has seen, and only the enemies it sees now.
+// News from a city (grew, trained, built) reaches the event log only when
+// the viewer may know it: its own cities, or a rival city in sight.
+function cityNewsVisible(city) {
+  return seenBy(fogViewer(), city.owner, city.q, city.r);
+}
+
 function aiView(teamKind) {
   return fogView(state, teamKind, state.fog?.[teamKind] || null);
 }
@@ -874,7 +961,11 @@ function attack(attacker, defender) {
 // razes it when that leaves 0 pop.
 function captureCityWith(unit, city) {
   const previousOwner = city.owner;
-  const result = captureCity(city, unit.kind);
+  // A Beacon goes dark when its city falls.
+  const dark = cancelBeaconsInCity(state.beacons, city.id);
+  state.beacons = dark.beacons;
+  for (const side of dark.cancelled) log(`${sideLabel(side)} lost the Beacon in ${city.name}: it went dark`, side === 'human' ? 'warn' : 'ok');
+  const result = captureCity(city, unit.kind, state.research[unit.kind].researched);
   if (result.razed) {
     releaseCityTerritory(state.mapCells, city.id);
     state.cities = state.cities.filter(candidate => candidate.id !== city.id);
@@ -1208,6 +1299,13 @@ function checkVictory() {
     return true;
   }
 
+  // Science: a Beacon kept transmitting for 5 completed turns.
+  if (state.scienceWinner) {
+    if (state.scienceWinner === 'draw') finishMatch('Draw by Science', { winner: null });
+    else finishMatch(`${state.scienceWinner === 'human' ? humanWinLabel : botWinLabel} by Science`, { winner: state.scienceWinner });
+    return true;
+  }
+
   // Dominion: 60% of land inside own city borders, held for 3 turns.
   const dominion = dominionWinner(state.dominion, DOMINION_HOLD_TURNS);
   if (dominion) {
@@ -1236,7 +1334,7 @@ function addToQueue(itemId) {
     log('Select one of your cities first', 'warn');
     return;
   }
-  const result = queueItem(city, itemId);
+  const result = queueItem(city, itemId, queueCtx(city.owner));
   if (!result.ok) {
     log(QUEUE_REASON_TEXT[result.reason] || 'Cannot queue that item.', 'warn');
     return;
@@ -1256,7 +1354,13 @@ function removeFromQueue(index) {
   syncUi();
 }
 
-// The empire-wide recommended build for a city (the bot build order).
+// What canQueueItem needs to know beyond the city: one Beacon per side.
+function queueCtx(side) {
+  return { beaconTaken: beaconTaken(state.beacons, state.cities, side) };
+}
+
+// The empire-wide recommended build for a city (the bot build order). The
+// capital builds the Beacon as soon as Deep Signal opens it.
 function recommendedBuild(city, side) {
   const roster = side === 'human' ? state.humans : state.bots;
   const own = citiesOf(side);
@@ -1264,11 +1368,14 @@ function recommendedBuild(city, side) {
   const queuedMilitary = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.kind === 'unit' && item.unitType !== 'settler').length, 0);
   const settlersPending = roster.filter(u => u.alive && u.unitType === 'settler').length + queuedSettlers;
   const militaryCount = roster.filter(u => u.alive && u.unitType !== 'settler').length + queuedMilitary;
-  return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount });
+  const beaconHome = own.find(c => c.capital) || own[0] || null;
+  const beaconCity = !!beaconHome && beaconHome.id === city.id && !queueCtx(side).beaconTaken;
+  const available = city.queue.options.map(option => option.id);
+  return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount, available, beaconCity });
 }
 
 function autoQueue(city, side) {
-  const result = queueItem(city, recommendedBuild(city, side));
+  const result = queueItem(city, recommendedBuild(city, side), queueCtx(side));
   if (result.ok) city.queue = result.city.queue;
 }
 
@@ -1276,13 +1383,19 @@ function autoQueue(city, side) {
 // item when it can be queued again, otherwise the recommended build.
 function idleSuggestion(city) {
   const options = city.queue.options;
-  if (city.lastBuiltId && canQueueItem(city, city.lastBuiltId).ok) {
+  const ctx = queueCtx(city.owner);
+  const recommended = recommendedBuild(city, city.owner);
+  // A newly opened Beacon beats repeating the last item.
+  if (recommended === 'beacon' && canQueueItem(city, 'beacon', ctx).ok) {
+    return { itemId: 'beacon', label: itemLabel('beacon'), why: 'recommended' };
+  }
+  if (city.lastBuiltId && canQueueItem(city, city.lastBuiltId, ctx).ok) {
     const option = options.find(candidate => candidate.id === city.lastBuiltId);
     if (option) return { itemId: option.id, label: option.label, why: 'repeat last' };
   }
-  for (const itemId of [recommendedBuild(city, city.owner), 'warrior', 'robot']) {
+  for (const itemId of [recommended, 'warrior', 'robot']) {
     const option = options.find(candidate => candidate.id === itemId);
-    if (option && canQueueItem(city, itemId).ok) return { itemId, label: option.label, why: 'recommended' };
+    if (option && canQueueItem(city, itemId, ctx).ok) return { itemId, label: option.label, why: 'recommended' };
   }
   return null;
 }
@@ -1306,7 +1419,7 @@ function queueSuggestion(cityId) {
   if (!canManageCity(city) || !state.inMatch || state.phase !== 'player') return;
   const suggestion = idleSuggestion(city);
   if (!suggestion) return;
-  const result = queueItem(city, suggestion.itemId);
+  const result = queueItem(city, suggestion.itemId, queueCtx(city.owner));
   if (!result.ok) {
     log(QUEUE_REASON_TEXT[result.reason] || 'Cannot queue that item.', 'warn');
     return;
@@ -1323,30 +1436,140 @@ function spawnFromCity(city, item) {
     // Nowhere to stand: keep the finished unit at the head of the queue.
     city.queue.items.unshift({ ...item });
     city.queue.progress = item.cost;
-    log(`${city.name}: ${item.label} is ready but every adjacent hex is blocked`, 'warn');
+    if (cityNewsVisible(city)) log(`${city.name}: ${item.label} is ready but every adjacent hex is blocked`, 'warn');
     return;
   }
   const unit = createUnit(city.owner, item.unitType);
   placeUnit(unit, spawn.q, spawn.r);
   (city.owner === 'human' ? state.humans : state.bots).push(unit);
   refreshFog();
-  log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn');
+  if (cityNewsVisible(city)) log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn');
   emitGameEvent('production.unit', { side: city.owner });
 }
 
+// ---- Research ------------------------------------------------------------
+// Each side's cities make science every turn; it goes into the tech the
+// side is studying (tech-tree.js), and overflow carries into the next one.
+// AI-run sides pick by personality; the human player picks in the Research
+// menu, and when nothing is picked the game picks for them and says so.
+
+function researchPersonality(side) {
+  if (side === 'human' && state.matchMode === 'human-vs-llm') return 'balanced';
+  const profile = side === 'bot' ? getOpponentProfile() : getHumanSideProfile();
+  return STYLE_PERSONALITY[profile?.style] || 'balanced';
+}
+
+function playerPicksResearch(side) {
+  return side === 'human' && state.matchMode === 'human-vs-llm';
+}
+
+function ensureResearch(side, { announce = true } = {}) {
+  const research = state.research[side];
+  if (research.current) return;
+  const pick = chooseBotResearch(research, researchPersonality(side));
+  if (!pick) return;
+  state.research[side] = selectResearch(research, pick);
+  if (announce && playerPicksResearch(side) && state.inMatch) {
+    log(`Research: now studying ${findTech(pick).name}. Change it in the menu under Research.`, '', { toast: false });
+  }
+}
+
+// Science a side makes per turn (what the city cards show, summed).
+function scienceIncome(side) {
+  const own = citiesOf(side);
+  return own.reduce((sum, city) => sum + cityEconomy(city, state.mapByKey, own.length).totalYields.sci, 0);
+}
+
+// Names of what a tech opens for this side (units of the other side left out).
+function unlockText(side, techId) {
+  const tech = findTech(techId);
+  if (!tech) return [];
+  const sideIds = new Set(productionOptionsFor(side).map(option => option.id));
+  const parts = [];
+  for (const ids of Object.values(tech.unlocks)) {
+    for (const id of ids) {
+      if (sideIds.has(id)) parts.push(itemLabel(id, side));
+      else if (id === 'worker') parts.push('Worker (coming in a later update)');
+    }
+  }
+  if (tech.effects?.sight) parts.push(`+${tech.effects.sight} sight for units and cities`);
+  return parts;
+}
+
+function runResearch(side, science) {
+  ensureResearch(side);
+  const eraBefore = eraIndex(state.research[side].researched);
+  const done = [];
+  let step = advanceResearch(state.research[side], science * FAST_SCIENCE);
+  state.research[side] = step.state;
+  done.push(...step.completed);
+  // Overflow can finish the next tech too (only with large science).
+  for (let guard = 0; guard < 20 && step.completed.length; guard++) {
+    ensureResearch(side, { announce: false });
+    step = advanceResearch(state.research[side], 0);
+    state.research[side] = step.state;
+    done.push(...step.completed);
+  }
+  if (done.length) onResearched(side, done, eraBefore);
+  ensureResearch(side, { announce: false });
+}
+
+function onResearched(side, techIds, eraBefore) {
+  const researched = state.research[side].researched;
+  // Rival research stays hidden while you play; spectators see both sides.
+  const visible = side === 'human' || state.matchMode === 'llm-vs-llm';
+  for (const id of techIds) {
+    const unlocks = unlockText(side, id);
+    if (visible) log(`${sideLabel(side)} researched ${findTech(id).name}${unlocks.length ? `: ${unlocks.join(', ')}` : ''}`, side === 'human' ? 'ok' : '');
+  }
+  for (const city of citiesOf(side)) Object.assign(city, refreshQueueOptions(city, researched));
+  const bonus = sightBonus(researched);
+  if (bonus !== state.sightBonus[side]) {
+    state.sightBonus = { ...state.sightBonus, [side]: bonus };
+    refreshFog();
+  }
+  const era = eraIndex(researched);
+  // A new era shows on the city art, so both sides hear of it.
+  if (era > eraBefore) log(`${sideLabel(side)} entered the ${ERAS[era].name} era`, side === 'human' ? 'ok' : 'warn');
+  if (visible && playerPicksResearch(side) && state.research[side].current) {
+    log(`Next research: ${findTech(state.research[side].current).name} (change it under Research)`, '', { toast: false });
+  }
+  emitGameEvent('research.done', { side });
+}
+
+// One completed turn: transmitting Beacons count down.
+function updateBeacons() {
+  const step = advanceBeacons(state.beacons, state.cities);
+  state.beacons = step.beacons;
+  for (const side of step.cancelled) log(`${sideLabel(side)} lost their Beacon`, side === 'human' ? 'warn' : 'ok');
+  if (step.winners.length) {
+    state.scienceWinner = step.winners.length > 1 ? 'draw' : step.winners[0];
+    return;
+  }
+  for (const side of ['human', 'bot']) {
+    const beacon = state.beacons[side];
+    if (!beacon) continue;
+    const city = getCityById(beacon.cityId);
+    log(`${sideLabel(side)} Beacon in ${city?.name || 'a city'}: ${beacon.turnsLeft} ${beacon.turnsLeft === 1 ? 'turn' : 'turns'} to a Science win`, side === 'human' ? 'ok' : 'warn');
+  }
+}
+
 // City phase for one side: grow, run each production queue, spawn finished
-// units, add finished buildings and refresh borders.
+// units, add finished buildings, light a finished Beacon, refresh borders,
+// then put the science into research.
 function runCityPhase(side) {
   const own = citiesOf(side);
   const autoBuild = side === 'bot' || state.matchMode === 'llm-vs-llm';
   const prodMultiplier = side === 'bot' ? (DIFFICULTY_PROD[state.selectedDifficulty] ?? 1) : 1;
+  let science = 0;
 
   for (const city of own) {
     if (autoBuild && city.queue.items.length === 0) autoQueue(city, side);
     const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length, prodMultiplier });
+    science += result.economy.totalYields.sci;
     Object.assign(city, result.city);
     if (result.grew) {
-      log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '');
+      if (cityNewsVisible(city)) log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '');
       emitGameEvent('city.grew', { side });
     }
     claimCityTerritory(state.mapByKey, city);
@@ -1354,8 +1577,13 @@ function runCityPhase(side) {
     for (const item of result.completed) {
       city.lastBuiltId = item.id;
       if (item.kind === 'unit') spawnFromCity(city, item);
-      else {
-        log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
+      else if (item.kind === 'project' && item.id === 'beacon') {
+        state.beacons = startBeacon(state.beacons, side, city.id);
+        city.lastBuiltId = null;
+        log(`${city.name} lit its Beacon: ${sideLabel(side)} win by Science in ${BEACON_TURNS} turns unless the city falls`, side === 'human' ? 'ok' : 'warn');
+        emitGameEvent('production.building', { side });
+      } else {
+        if (cityNewsVisible(city)) log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
         emitGameEvent('production.building', { side });
       }
     }
@@ -1363,6 +1591,7 @@ function runCityPhase(side) {
       log(`${city.name}: ${unitDisplayName(side, 'settler')} ready, waiting for pop 2`, 'warn');
     }
   }
+  runResearch(side, science);
 }
 
 // Selecting a city opens its card over the map (and drops any unit
@@ -1582,6 +1811,7 @@ function completeTurnCycle(message) {
   resetTurnActors();
   state.turn += 1;
   updateDominion();
+  updateBeacons();
   const proof = buildProofSnapshot('turn');
   log(message(proof), 'ok');
   // Once per turn: name every human city whose production sits idle.
@@ -1771,6 +2001,7 @@ function buildFrame() {
       unitType: unit.unitType,
       modelId: modelIdFor(unit),
       label: unitName(unit),
+      tier: UNIT_DEFS[unit.unitType]?.tier || 1,
       hpPct: Math.max(0, unit.hp) / unit.hpMax,
       damaged: unit.hp < unit.hpMax,
       selected: unit.id === state.selectedUnitId && unit.kind === 'human',
@@ -1793,6 +2024,7 @@ function buildFrame() {
       name: city.name,
       capital: !!city.capital,
       pop: city.pop,
+      era: eraIndex(state.research[city.owner]?.researched || []),
       idle: isIdleHumanCity(city),
       selected: state.selectedCityId === city.id,
     })),
@@ -1803,12 +2035,29 @@ function buildFrame() {
   };
 }
 
-function syncUi() {
-  const humansAlive = state.humans.filter(u => u.alive).length;
-  const botsAlive = state.bots.filter(u => u.alive).length;
+// What the viewer knows about a side: everything for its own side (or with
+// the fog off), otherwise only the cities and units it sees right now.
+function sideIntel(side, viewer = fogViewer()) {
+  const roster = (side === 'human' ? state.humans : state.bots).filter(u => u.alive);
+  const cities = citiesOf(side);
+  if (!viewer || viewer === side) return { full: true, cities: cities.length, units: roster.length };
+  const visible = state.fog?.[viewer]?.visible;
+  const inSight = (q, r) => !!visible?.has(key(q, r));
+  return {
+    full: false,
+    cities: cities.filter(city => inSight(city.q, city.r)).length,
+    units: roster.filter(unit => inSight(unit.q, unit.r)).length,
+  };
+}
 
-  ui.humansCount.textContent = String(humansAlive);
-  ui.botsCount.textContent = String(botsAlive);
+function syncUi() {
+  const viewer = fogViewer();
+  const shares = borderShares();
+  const intel = { human: sideIntel('human', viewer), bot: sideIntel('bot', viewer) };
+  const count = (side, n) => (intel[side].full ? String(n) : `${n} in sight`);
+
+  ui.humansCount.textContent = count('human', intel.human.units);
+  ui.botsCount.textContent = count('bot', intel.bot.units);
   ui.turnCount.textContent = String(state.turn);
   ui.phaseState.textContent = state.phase;
   ui.proofCount.textContent = String(state.proofs.length);
@@ -1821,13 +2070,18 @@ function syncUi() {
   ui.matchState.textContent = state.inMatch ? 'Running' : state.matchOver ? 'Finished' : 'Idle';
   ui.matchState.title = state.matchOver ? state.outcome : '';
   ui.walletState.textContent = state.connected ? 'Wallet: Connected' : 'Wallet: Disconnected';
-  ui.humanTerritory.textContent = String(countTerritory('human'));
-  ui.botTerritory.textContent = String(countTerritory('bot'));
-  ui.humanCities.textContent = String(citiesOf('human').length);
-  ui.botCities.textContent = String(citiesOf('bot').length);
-  const shares = borderShares();
-  ui.humanDominion.textContent = `${Math.round(shares.human * 100)}% (${state.dominion.human}/${DOMINION_HOLD_TURNS})`;
-  ui.botDominion.textContent = `${Math.round(shares.bot * 100)}% (${state.dominion.bot}/${DOMINION_HOLD_TURNS})`;
+  // Rival land and city counts stay behind the fog; dominion streaks are
+  // public (they are a victory warning).
+  ui.humanTerritory.textContent = intel.human.full ? String(countTerritory('human')) : 'Hidden';
+  ui.botTerritory.textContent = intel.bot.full ? String(countTerritory('bot')) : 'Hidden';
+  ui.humanCities.textContent = count('human', intel.human.cities);
+  ui.botCities.textContent = count('bot', intel.bot.cities);
+  const dominionText = side => (intel[side].full ? `${Math.round(shares[side] * 100)}% ` : 'Hidden ')
+    + `(${state.dominion[side]}/${DOMINION_HOLD_TURNS})`;
+  ui.humanDominion.textContent = dominionText('human');
+  ui.botDominion.textContent = dominionText('bot');
+  ui.humanEra.textContent = eraName(state.research.human.researched);
+  ui.beaconState.textContent = beaconSummary() || 'None';
   ui.walletHint.textContent = state.connected
     ? 'Wallet connected: matches are recorded on the hub contract.'
     : 'No wallet: you play a practice match (not reward-eligible).';
@@ -1839,6 +2093,7 @@ function syncUi() {
   ui.btnOpenSetup.disabled = state.inMatch;
 
   renderHud();
+  renderResearchPanel();
   // Place a card that just opened now, not on the next frame: a slow GPU
   // frame would otherwise leave it invisible for a moment.
   positionCards();
@@ -1899,28 +2154,136 @@ function hudPhase() {
   return state.matchOver ? 'finished' : 'setup';
 }
 
+// Every transmitting Beacon, for the stats and the status line.
+function beaconSummary() {
+  return ['human', 'bot']
+    .filter(side => state.beacons?.[side])
+    .map(side => `${sideLabel(side)}: ${state.beacons[side].turnsLeft} ${state.beacons[side].turnsLeft === 1 ? 'turn' : 'turns'} left`)
+    .join(', ');
+}
+
+// The status pills. A side the viewer plays (or every side with the fog
+// off) shows cities, units, land and era; the other side shows only what is
+// in sight. Dominion streaks and Beacon countdowns are public warnings.
 function renderStatus() {
   const phase = hudPhase();
   ui.hudTurn.textContent = state.inMatch || state.matchOver ? `Turn ${state.turn}` : 'Setup';
   ui.hudPhase.textContent = PHASE_TEXT[phase];
   ui.hudPhase.dataset.phase = phase;
   const shares = borderShares();
+  const viewer = fogViewer();
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   for (const side of ['human', 'bot']) {
     const node = side === 'human' ? ui.hudHuman : ui.hudBot;
-    const cities = citiesOf(side).length;
-    const units = (side === 'human' ? state.humans : state.bots).filter(u => u.alive).length;
+    const name = side === 'human' ? 'Humans' : 'Bots';
+    const intel = sideIntel(side, viewer);
     const streak = state.dominion[side];
-    const text = `${side === 'human' ? 'Humans' : 'Bots'}: ${cities} ${cities === 1 ? 'city' : 'cities'}, `
-      + `${units} ${units === 1 ? 'unit' : 'units'}, ${Math.round(shares[side] * 100)}% land`
-      + (streak ? ` (dominion ${streak}/${DOMINION_HOLD_TURNS})` : '');
+    const beacon = state.beacons?.[side];
+    const warnings = [];
+    const shortWarnings = [];
+    if (streak) {
+      warnings.push(`dominion ${streak}/${DOMINION_HOLD_TURNS}`);
+      shortWarnings.push(`${streak}/${DOMINION_HOLD_TURNS}`);
+    }
+    if (beacon) {
+      warnings.push(`Beacon ${beacon.turnsLeft}`);
+      shortWarnings.push(`Beacon ${beacon.turnsLeft}`);
+    }
+    const tail = warnings.length ? ` (${warnings.join(', ')})` : '';
+    const shortTail = shortWarnings.length ? ` (${shortWarnings.join(', ')})` : '';
+    let text;
+    let short;
+    if (intel.full) {
+      const land = Math.round(shares[side] * 100);
+      text = `${name}: ${plural(intel.cities, 'city', 'cities')}, ${plural(intel.units, 'unit', 'units')}, ${land}% land, `
+        + `${eraName(state.research[side].researched)} era${tail}`;
+      short = `${name} ${land}%${shortTail}`;
+    } else {
+      text = intel.cities || intel.units
+        ? `${name} in sight: ${plural(intel.cities, 'city', 'cities')}, ${plural(intel.units, 'unit', 'units')}${tail}`
+        : `${name}: none in sight${tail}`;
+      short = `${name}: ${intel.cities + intel.units} in sight${shortTail}`;
+    }
     if (node.textContent !== text) {
       node.textContent = text;
       node.title = text;
-      // Phones show only the land share and the dominion streak.
-      node.dataset.short = `${side === 'human' ? 'Humans' : 'Bots'} ${Math.round(shares[side] * 100)}%`
-        + (streak ? ` (${streak}/${DOMINION_HOLD_TURNS})` : '');
+      // Phones show the short form.
+      node.dataset.short = short;
     }
   }
+}
+
+// ---- Research panel ------------------------------------------------------
+// The Research group in the menu: the era, the tech being studied with its
+// bar, what it opens, and the techs already known. In LLM vs LLM it shows
+// the side the board is showing (LLM A for "Whole map") and is read-only.
+
+function researchViewSide() {
+  if (state.matchMode === 'llm-vs-llm' && state.fogViewSide === 'bot') return 'bot';
+  return 'human';
+}
+
+function canPickResearch() {
+  return playerPicksResearch('human') && !state.matchOver;
+}
+
+let researchSignature = '';
+
+function renderResearchPanel() {
+  const side = researchViewSide();
+  const research = state.research[side];
+  const science = scienceIncome(side) * FAST_SCIENCE;
+  const era = eraIndex(research.researched);
+  const current = research.current ? findTech(research.current) : null;
+  const available = getAvailableTechs(research);
+  const options = current && !available.some(t => t.id === current.id) ? [current, ...available] : available;
+  const pickable = canPickResearch();
+
+  ui.eraState.textContent = `${sideLabel(side)}: ${ERAS[era].name} era (${era + 1} of ${ERAS.length})`;
+  const signature = JSON.stringify([side, options.map(t => t.id), research.current, pickable]);
+  if (signature !== researchSignature) {
+    researchSignature = signature;
+    const nodes = options.map(tech => {
+      const option = document.createElement('option');
+      option.value = tech.id;
+      option.textContent = `${tech.name} (${ERAS[tech.era].name}, ${tech.cost})`;
+      return option;
+    });
+    if (!current) {
+      const none = document.createElement('option');
+      none.value = '';
+      none.textContent = options.length ? 'Pick a technology' : 'Everything is researched';
+      nodes.unshift(none);
+    }
+    ui.researchSelect.replaceChildren(...nodes);
+    ui.researchSelect.value = current ? current.id : '';
+  }
+  ui.researchSelect.disabled = !pickable || options.length === 0;
+
+  const pct = current ? Math.min(100, Math.round((research.progress / current.cost) * 100)) : 0;
+  ui.researchBar.style.width = `${pct}%`;
+  ui.researchBarWrap.setAttribute('aria-valuenow', String(pct));
+  if (current) {
+    const turns = turnsToResearch(current.id, research.progress, science);
+    const eta = turns == null ? 'no science yet' : turns <= 1 ? 'next turn' : `about ${turns} turns`;
+    const opens = unlockText(side, current.id);
+    ui.researchNote.textContent = `${current.name}: ${Math.min(research.progress, current.cost)}/${current.cost} at +${science} a turn, ${eta}. `
+      + `${current.flavor}${opens.length ? ` Opens: ${opens.join(', ')}.` : ''}`;
+  } else {
+    ui.researchNote.textContent = research.researched.length >= 12
+      ? 'Every technology is known. Build the Beacon to win by Science.'
+      : `Science: +${science} a turn.`;
+  }
+  ui.researchDone.textContent = research.researched.length
+    ? `Known: ${research.researched.map(id => findTech(id)?.name || id).join(', ')}`
+    : 'Known: none yet.';
+}
+
+function openResearchMenu() {
+  ui.researchGroup.open = true;
+  setDrawerOpen(true);
+  ui.researchSelect.focus({ preventScroll: true });
+  ui.researchGroup.scrollIntoView({ block: 'nearest' });
 }
 
 let dockSignature = '';
@@ -2055,6 +2418,7 @@ function renderCityCard() {
     city.id, city.owner, city.name, city.capital, city.pop, city.food, city.buildings,
     city.queue.items.map(item => item.id), city.queue.progress, economy.totalYields, economy.foodRequired,
     manageable, canPlay, state.inMatch, state.matchMode, suggestion && suggestion.itemId,
+    city.queue.options.length, state.research.human, state.beacons,
   ]);
   if (signature === cityCardSignature) return;
   cityCardSignature = signature;
@@ -2082,6 +2446,7 @@ function renderCityCard() {
     statNodes.push(node);
   }
   ui.cityCardStats.replaceChildren(...statNodes);
+  renderCityResearch(city);
 
   const head = city.queue.items[0];
   ui.cityCardNow.replaceChildren();
@@ -2114,8 +2479,9 @@ function renderCityCard() {
   if (manageable) {
     ui.cityCardBuild.appendChild(el('div', 'build-title', head ? 'Add to the queue' : 'Pick what to build'));
     const grid = el('div', 'build-grid');
+    const ctx = queueCtx(city.owner);
     for (const option of city.queue.options) {
-      const check = canQueueItem(city, option.id);
+      const check = canQueueItem(city, option.id, ctx);
       const classes = ['build-btn', option.kind === 'building' ? 'is-building' : 'is-unit'];
       if (suggestion && suggestion.itemId === option.id) classes.push('suggested');
       const button = el('button', classes.join(' '));
@@ -2140,6 +2506,49 @@ function renderCityCard() {
   else if (suggestion) hint = `Suggested: ${suggestion.label}.`;
   ui.cityCardHint.textContent = hint;
   ui.cityCardHint.hidden = !hint;
+}
+
+// One line in your city card: the tech being studied (with a Change button
+// that opens the Research menu), or this city's Beacon countdown.
+function renderCityResearch(city) {
+  const node = ui.cityCardResearch;
+  const beacon = ['human', 'bot'].find(side => state.beacons?.[side]?.cityId === city.id);
+  node.classList.remove('beacon');
+  if (beacon) {
+    const left = state.beacons[beacon].turnsLeft;
+    node.classList.add('beacon');
+    node.replaceChildren(el('div', 'research-row', `Beacon transmitting: ${left} ${left === 1 ? 'turn' : 'turns'} to a Science win`));
+    node.hidden = false;
+    return;
+  }
+  if (city.owner !== 'human' || !playerPicksResearch('human')) {
+    node.hidden = true;
+    node.replaceChildren();
+    return;
+  }
+  const research = state.research.human;
+  const current = research.current ? findTech(research.current) : null;
+  const science = scienceIncome('human') * FAST_SCIENCE;
+  const row = el('div', 'research-row');
+  let label = 'Research: nothing picked';
+  if (current) {
+    const turns = turnsToResearch(current.id, research.progress, science);
+    label = `Research: ${current.name}, ${turns == null ? 'no science' : turnsLabel(turns)}`;
+  }
+  row.appendChild(el('span', 'research-label', label));
+  if (canPickResearch()) {
+    const button = el('button', 'card-btn research-change', 'Change');
+    button.type = 'button';
+    button.dataset.research = 'open';
+    button.title = 'Pick what your empire researches';
+    row.appendChild(button);
+  }
+  const bar = el('div', 'bar');
+  const fill = el('span');
+  fill.style.width = current ? `${Math.min(100, Math.round((research.progress / current.cost) * 100))}%` : '0%';
+  bar.appendChild(fill);
+  node.replaceChildren(row, bar);
+  node.hidden = false;
 }
 
 function removeButton(index, label, title) {
@@ -2334,8 +2743,16 @@ function makeRoom(kind) {
     x: ctx.boxW / 2,
     y: ctx.top + 8 + cardH + 10 + (anchor.y - avoid.top) + 4,
   };
-  // A map too short for the card above the unit: leave the camera alone.
-  if (want.y + (avoid.bottom - anchor.y) > ctx.boxH - 8) return;
+  // A map too short for the card above the unit (a phone held sideways):
+  // when the card had to cover something, slide the map sideways instead so
+  // the card fits to the left of the unit or city. Otherwise leave it alone.
+  if (want.y + (avoid.bottom - anchor.y) > ctx.boxH - 8) {
+    if (!p.placed.fallback) return;
+    const wantX = 8 + p.node.offsetWidth + 10 + (anchor.x - avoid.left) + 4;
+    if (wantX + (avoid.right - anchor.x) > ctx.boxW - 8) return;
+    panMapBy(wantX - anchor.x, 0, wantX, anchor.y);
+    return;
+  }
   panMapBy(want.x - anchor.x, want.y - anchor.y, want.x, want.y);
 }
 
@@ -2764,6 +3181,8 @@ async function startGame() {
     hideBanner();
     fitCamera();
     log(startNote, state.walletless ? 'warn' : 'ok');
+    ensureResearch('human');
+    ensureResearch('bot', { announce: false });
     logIdleCities();
     emitGameEvent('match.started');
   } finally {
@@ -2820,7 +3239,24 @@ ui.cityCard.addEventListener('click', event => {
     return;
   }
   const remove = target?.closest('[data-remove]');
-  if (remove) removeFromQueue(Number(remove.dataset.remove));
+  if (remove) {
+    removeFromQueue(Number(remove.dataset.remove));
+    return;
+  }
+  if (target?.closest('[data-research]')) openResearchMenu();
+});
+
+ui.researchSelect.addEventListener('change', () => {
+  const id = ui.researchSelect.value;
+  if (!id || !canPickResearch()) return;
+  try {
+    state.research.human = selectResearch(state.research.human, id);
+  } catch (error) {
+    log(String(error.message || error), 'warn');
+    return;
+  }
+  log(`Research: now studying ${findTech(id).name}`, '', { toast: false });
+  syncUi();
 });
 
 // A mouse click on a card or dock button gives the focus back to the page,
@@ -3087,7 +3523,11 @@ gameEventListeners.push((type, payload) => {
 // Inside the hub's launcher, finished matches are reported to its
 // leaderboard (see hub-bridge.js). On its own domain this is a no-op.
 connectHub({
-  onGameEvent: listener => gameEventListeners.push(listener),
+  // ?fastsci=1 test matches never reach the hub leaderboard.
+  onGameEvent: listener => gameEventListeners.push((type, payload) => {
+    if (FAST_SCIENCE > 1 && type === 'match.finished') return;
+    listener(type, payload);
+  }),
   snapshot: () => ({
     mode: state.matchMode,
     turn: state.turn,
@@ -3176,6 +3616,9 @@ globalThis.HumanVsBotsDebug = {
     };
   },
   stateHash: () => stateHash(state),
+  getResearch: side => ({ ...state.research[side], researched: [...state.research[side].researched], era: eraIndex(state.research[side].researched) }),
+  getStatusText: () => ({ human: ui.hudHuman.textContent, bot: ui.hudBot.textContent }),
+  fastScience: FAST_SCIENCE,
 };
 
 // ---- Boot ----------------------------------------------------------------
@@ -3226,4 +3669,5 @@ loadAssets()
   })
   .catch(() => log('Sprite loading failed, using fallback visuals.', 'warn'));
 
-log('Ready: found cities, grow them, queue units and buildings, and take every rival city.', 'ok');
+log('Ready: found cities, grow them, research four eras, and win by Conquest, Dominion or the Beacon.', 'ok');
+if (FAST_SCIENCE > 1) log('Test mode: science x10 (fastsci). Matches are tagged and not reported to the hub.', 'warn');

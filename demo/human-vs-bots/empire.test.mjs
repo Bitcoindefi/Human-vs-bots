@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  advanceBeacons,
   advanceCity,
+  BEACON_TURNS,
+  beaconTaken,
+  bestMilitaryUnit,
   bordersShare,
+  cancelBeaconsInCity,
   canFoundCity,
   canQueueItem,
   captureCity,
@@ -20,7 +25,9 @@ import {
   productionOptionsFor,
   queueItem,
   releaseCityTerritory,
+  refreshQueueOptions,
   removeQueueItem,
+  startBeacon,
   TERRAIN_YIELD,
   transferCityTerritory,
   unitDisplayName,
@@ -197,15 +204,92 @@ test('removeQueueItem drops an item and resets progress only for the head', () =
   assert.equal(headRemoved.queue.progress, 0);
 });
 
-test('productionOptionsFor lists side units with the spec costs and the four buildings', () => {
+test('productionOptionsFor lists every implemented item with the spec costs', () => {
   const human = productionOptionsFor('human');
   const bot = productionOptionsFor('bot');
   const costs = options => Object.fromEntries(options.map(option => [option.id, option.cost]));
-  assert.deepEqual(costs(human), { warrior: 10, car: 18, settler: 20, granary: 12, library: 16, walls: 14, market: 14 });
-  assert.deepEqual(costs(bot), { robot: 14, settler: 20, granary: 12, library: 16, walls: 14, market: 14 });
+  const buildings = { granary: 12, library: 16, walls: 14, market: 14, workshop: 24, datahall: 36, beacon: 120 };
+  assert.deepEqual(costs(human), { warrior: 10, car: 18, tank: 30, settler: 20, ...buildings });
+  assert.deepEqual(costs(bot), { robot: 14, robot_mk2: 20, sentinel: 30, settler: 20, ...buildings });
   const labels = Object.fromEntries(human.filter(o => o.kind === 'building').map(o => [o.id, o.label]));
-  assert.deepEqual(labels, { granary: 'Grain Store', walls: 'Ramparts', library: 'Archive', market: 'Exchange' });
-  assert.deepEqual(productionOptionsFor('human', ['warrior']).map(o => o.id), ['warrior']);
+  assert.deepEqual(labels, { granary: 'Grain Store', walls: 'Ramparts', library: 'Archive', market: 'Exchange', workshop: 'Workshop', datahall: 'Datahall' });
+  // Workers are reserved by the tech tree but not built until M6.
+  assert.ok(!human.some(o => o.id === 'worker'));
+  assert.ok(!productionOptionsFor('human', ['seed_saving', 'surveying']).some(o => o.id === 'worker'));
+});
+
+test('research gates the menu: car is not offered before Smeltery', () => {
+  const ids = researched => productionOptionsFor('human', researched).map(o => o.id);
+  assert.deepEqual(ids([]), ['warrior', 'settler']);
+  assert.deepEqual(productionOptionsFor('bot', []).map(o => o.id), ['robot', 'settler']);
+  assert.ok(!ids(['stoneshaping']).includes('car'));
+  assert.ok(ids(['stoneshaping']).includes('walls'));
+  assert.ok(ids(['stoneshaping', 'smeltery']).includes('car'));
+  assert.ok(productionOptionsFor('bot', ['stoneshaping', 'smeltery']).some(o => o.id === 'robot_mk2'));
+  assert.ok(!productionOptionsFor('bot', ['stoneshaping', 'smeltery']).some(o => o.id === 'car'));
+  assert.ok(ids(['deep_signal']).includes('beacon'));
+  let city = createHexCity({ id: 1, owner: 'human', name: 'A', q: 2, r: 2, researched: [] });
+  assert.equal(canQueueItem(city, 'car').reason, 'unknown-item');
+  city = refreshQueueOptions(city, ['stoneshaping', 'smeltery']);
+  assert.equal(canQueueItem(city, 'car').ok, true);
+  assert.deepEqual(captureCity({ ...city, pop: 3 }, 'bot', []).city.queue.options.map(o => o.id), ['robot', 'settler']);
+});
+
+test('the library adds science through CITY_BUILDINGS, the Workshop and Datahall through EXTRA_BUILDINGS', () => {
+  const { mapByKey } = sevenHexFixture();
+  const base = createHexCity({ id: 1, owner: 'human', name: 'A', q: 2, r: 2, pop: 2 });
+  assert.equal(cityEconomy(base, mapByKey).totalYields.sci, 2);
+  assert.equal(cityEconomy({ ...base, buildings: ['library'] }, mapByKey).totalYields.sci, 4);
+  assert.deepEqual(cityEconomy({ ...base, buildings: ['workshop', 'datahall'] }, mapByKey).totalYields, { food: 3, prod: 7, sci: 5 });
+  // A capital adds 1 science.
+  assert.equal(cityEconomy({ ...base, capital: true }, mapByKey).totalYields.sci, 3);
+});
+
+test('the Beacon: one per side, counts down 5 turns, and capture cancels it', () => {
+  let city = createHexCity({ id: 7, owner: 'human', name: 'A', q: 2, r: 2, pop: 3 });
+  const other = createHexCity({ id: 8, owner: 'human', name: 'B', q: 6, r: 2, pop: 3 });
+  city = queueItem(city, 'beacon').city;
+  assert.equal(beaconTaken({ human: null, bot: null }, [city], 'human'), true);
+  assert.equal(canQueueItem(other, 'beacon', { beaconTaken: true }).reason, 'beacon-taken');
+  assert.equal(canQueueItem(city, 'beacon').reason, 'already-queued');
+  city.queue.progress = 119;
+  const done = advanceCity(city, sevenHexFixture().mapByKey);
+  assert.deepEqual(done.completed.map(item => item.id), ['beacon']);
+  assert.ok(!done.city.buildings.includes('beacon'));
+
+  let beacons = startBeacon({ human: null, bot: null }, 'human', 7);
+  assert.equal(beacons.human.turnsLeft, BEACON_TURNS);
+  let winners = [];
+  for (let turn = 1; turn <= BEACON_TURNS; turn++) {
+    const step = advanceBeacons(beacons, [city]);
+    beacons = step.beacons;
+    winners = step.winners;
+    if (turn < BEACON_TURNS) assert.deepEqual(winners, [], 'turn ' + turn);
+  }
+  assert.deepEqual(winners, ['human']);
+
+  beacons = startBeacon({ human: null, bot: null }, 'human', 7);
+  beacons = advanceBeacons(beacons, [city]).beacons;
+  const captured = advanceBeacons(beacons, [{ ...city, owner: 'bot' }]);
+  assert.equal(captured.beacons.human, null);
+  assert.deepEqual(captured.cancelled, ['human']);
+  assert.deepEqual(captured.winners, []);
+  const cancelled = cancelBeaconsInCity(startBeacon({ human: null, bot: null }, 'human', 7), 7);
+  assert.deepEqual(cancelled.cancelled, ['human']);
+  assert.equal(cancelled.beacons.human, null);
+});
+
+test('chooseAutoBuild with research: best unit, new buildings, Beacon first in its city', () => {
+  const city = createHexCity({ id: 1, owner: 'bot', name: 'B', q: 2, r: 2, pop: 1 });
+  const available = ['robot', 'robot_mk2', 'settler', 'granary', 'workshop', 'beacon'];
+  assert.equal(bestMilitaryUnit('bot', available), 'robot_mk2');
+  assert.equal(bestMilitaryUnit('human', ['warrior', 'car', 'tank']), 'tank');
+  assert.equal(chooseAutoBuild({ side: 'bot', city, cityCount: 3, militaryCount: 1, available }), 'robot_mk2');
+  assert.equal(chooseAutoBuild({ side: 'bot', city, cityCount: 3, militaryCount: 9, available }), 'granary');
+  assert.equal(chooseAutoBuild({ side: 'bot', city: { ...city, buildings: ['granary'] }, cityCount: 3, militaryCount: 9, available }), 'workshop');
+  assert.equal(chooseAutoBuild({ side: 'bot', city, cityCount: 3, militaryCount: 9, available: ['robot', 'settler'] }), 'robot');
+  assert.equal(chooseAutoBuild({ side: 'bot', city, cityCount: 1, militaryCount: 0, available, beaconCity: true }), 'beacon');
+  assert.equal(chooseAutoBuild({ side: 'bot', city, cityCount: 1, militaryCount: 0, available: ['robot'], beaconCity: true }), 'robot');
 });
 
 test('canFoundCity rejects water, tiles within distance 2 of a city, and enemy tiles', () => {
@@ -344,7 +428,7 @@ test('unitDisplayName names each side and never says Settler', () => {
   assert.equal(unitDisplayName('human', 'car'), 'Car');
   assert.equal(unitDisplayName('bot', 'robot'), 'Robot');
   for (const kind of ['human', 'bot']) {
-    for (const unitType of ['settler', 'warrior', 'car', 'robot']) {
+    for (const unitType of ['settler', 'warrior', 'car', 'robot', 'tank', 'robot_mk2', 'sentinel']) {
       assert.ok(!/settler/i.test(unitDisplayName(kind, unitType)));
     }
   }

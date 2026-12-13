@@ -148,3 +148,14 @@ test('legal actions under fogView are identical for adjacent targets', () => {
   assert.deepEqual(botFogged, botFull);
   assert.ok(botFull.some(a => a.type === 'attack' && a.targetId === 1));
 });
+
+test('a research sight bonus widens units and cities of that side only; a tank sees like a car', () => {
+  const state = gameState({ humans: [unit(1, 'human', 'warrior', 5, 4)], bots: [unit(2, 'bot', 'robot', 9, 4)] });
+  assert.equal(computeVisible(state, 'human').size, 19);
+  const boosted = { ...state, sightBonus: { human: 1, bot: 0 } };
+  assert.equal(computeVisible(boosted, 'human').size, 37);
+  assert.equal(computeVisible(boosted, 'bot').size, computeVisible(state, 'bot').size);
+  const withCity = { ...boosted, humans: [], cities: [{ id: 9, owner: 'human', q: 5, r: 4 }] };
+  assert.equal(computeVisible(withCity, 'human').size, 37);
+  assert.equal(sightRadius(unit(3, 'human', 'tank', 5, 4), state.mapByKey), 3);
+});

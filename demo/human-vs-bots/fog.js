@@ -11,10 +11,11 @@ import { hexesInRadius, key } from './hex.js';
 export const BASE_SIGHT = 2;
 export const CITY_SIGHT = 2;
 
-// Sight radius of one unit: 2, plus 1 for a car, plus 1 standing on a hill.
+// Sight radius of one unit: 2, plus 1 for a car or tank, plus 1 standing
+// on a hill.
 export function sightRadius(unit, mapByKey) {
   let sight = BASE_SIGHT;
-  if (unit.unitType === 'car') sight += 1;
+  if (unit.unitType === 'car' || unit.unitType === 'tank') sight += 1;
   if (mapByKey?.[key(unit.q, unit.r)]?.terrain === 'hill') sight += 1;
   return sight;
 }
@@ -26,16 +27,18 @@ function addCircle(out, mapByKey, q, r, radius) {
   }
 }
 
-// Keys of every map hex that `side` sees this moment.
+// Keys of every map hex that `side` sees this moment. state.sightBonus
+// (optional, per side) adds research sight (Lenscraft) to every unit and city.
 export function computeVisible(state, side) {
   const out = new Set();
   const mapByKey = state.mapByKey || {};
+  const bonus = state.sightBonus?.[side] || 0;
   const roster = side === 'human' ? state.humans : state.bots;
   for (const unit of roster || []) {
-    if (unit.alive) addCircle(out, mapByKey, unit.q, unit.r, sightRadius(unit, mapByKey));
+    if (unit.alive) addCircle(out, mapByKey, unit.q, unit.r, sightRadius(unit, mapByKey) + bonus);
   }
   for (const city of state.cities || []) {
-    if (city.owner === side) addCircle(out, mapByKey, city.q, city.r, CITY_SIGHT);
+    if (city.owner === side) addCircle(out, mapByKey, city.q, city.r, CITY_SIGHT + bonus);
   }
   return out;
 }
