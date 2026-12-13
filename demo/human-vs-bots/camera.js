@@ -112,11 +112,16 @@ export function panBy(camera, dx, dy, viewport) {
 // and centre on `focus` (the player's capital) instead of the island
 // centre. Wide viewports get the fit unchanged. minZoom still lets the
 // player pinch out to the whole island.
+// With `bounds` (the land bounds) the centre is then pulled toward the
+// island so a capital on the coast does not leave half the screen as open
+// sea: the view stays inside the land on each axis where the land is
+// larger than the view, which still keeps the capital on screen.
 export function tapFriendlyFit(fit, viewport, {
   minHexCss = 44,
   hexWidthWorld = Math.sqrt(3) * 34,
   narrowMaxWidth = 700,
   focus = null,
+  bounds = null,
   limits = DEFAULT_LIMITS,
 } = {}) {
   if (!(viewport?.width <= narrowMaxWidth)) return fit;
@@ -124,7 +129,13 @@ export function tapFriendlyFit(fit, viewport, {
   if (fit.zoom >= minZoom) return fit;
   const zoom = Math.min(limits?.maxZoom ?? DEFAULT_LIMITS.maxZoom, minZoom);
   const centre = focus && Number.isFinite(focus.x) && Number.isFinite(focus.y) ? focus : { x: fit.x, y: fit.y };
-  return { x: centre.x, y: centre.y, zoom };
+  if (!bounds) return { x: centre.x, y: centre.y, zoom };
+  const pull = (value, min, max, half) => (max - min <= 2 * half ? (min + max) / 2 : Math.min(max - half, Math.max(min + half, value)));
+  return {
+    x: pull(centre.x, bounds.minX, bounds.maxX, viewport.width / (2 * zoom)),
+    y: pull(centre.y, bounds.minY, bounds.maxY, viewport.height / (2 * zoom)),
+    zoom,
+  };
 }
 
 export function centerOn(camera, point) {

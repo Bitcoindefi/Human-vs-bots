@@ -124,10 +124,28 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     }
   }
 
-  // Must run inside a user gesture (pointerdown, keydown or touchend).
+  // A one-sample silent buffer started inside a gesture is what finally
+  // wakes the context on some phones (older iOS Safari in particular).
+  function kickSilent() {
+    try {
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch { /* nothing to wake */ }
+  }
+
+  // Must run inside a user gesture (pointerdown, keydown or touchend). The
+  // host keeps calling it on every gesture until needsGesture is false.
   function unlock() {
     if (unlocked) {
-      if (ctx && ctx.state === 'suspended' && !hidden) ctx.resume().catch(() => {});
+      if (ctx && ctx.state !== 'running' && !hidden) {
+        ctx.resume().catch(() => {});
+        kickSilent();
+        if (musicEl?.paused) playMedia(musicEl, MUSIC_ID);
+        if (ambientWanted && ambientEl?.paused) playMedia(ambientEl, AMBIENT_ID);
+      }
       return;
     }
     unlocked = true;
@@ -157,7 +175,8 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     master.gain.value = current.muted ? 0 : 1;
     musicBus.gain.value = current.music;
     sfxBus.gain.value = current.sfx;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    kickSilent();
     document.addEventListener('visibilitychange', onVisibility);
     hidden = document.visibilityState === 'hidden';
     musicEl = mediaLoop(MUSIC_ID, musicBus);
@@ -244,6 +263,9 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     get settings() { return { ...current }; },
     get unlocked() { return unlocked; },
     get hasContext() { return !!ctx; },
+    // True while another user gesture could still help: never unlocked, or
+    // the context exists but the browser has not let it run yet.
+    get needsGesture() { return !unlocked || (!!ctx && ctx.state !== 'running'); },
     getLog: () => log.map(entry => ({ ...entry })),
     loadedCount: () => buffers.size,
   };

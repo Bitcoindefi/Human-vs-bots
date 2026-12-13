@@ -118,11 +118,22 @@ function under(layout, ray, t) {
 // is marched down through the prism layer; the first sample below the top of
 // the hex under it is the hit, which also catches hill side faces. A short
 // bisection then pins the exact crossing.
+// How much of an occupant's tap cylinder counts for this ray. Looking
+// straight down the full radius applies; at a grazing angle (low camera
+// tilt) a wide cylinder would swallow taps meant for the hexes behind the
+// model, so it shrinks down to OCCUPANT_MIN_SCALE.
+export const OCCUPANT_MIN_SCALE = 0.55;
+export function occupantRadiusScale(ray) {
+  const steep = Math.min(1, Math.abs(ray?.dir?.y ?? 1));
+  return OCCUPANT_MIN_SCALE + (1 - OCCUPANT_MIN_SCALE) * steep;
+}
+
 export function pickHex(ray, layout, occupants = [], { step = 0.05 } = {}) {
   let bestT = Infinity;
   let bestOcc = null;
+  const k = occupantRadiusScale(ray);
   for (const occ of occupants || []) {
-    const t = rayCylinder(ray, occ);
+    const t = rayCylinder(ray, { ...occ, radius: occ.radius * k });
     if (t !== null && t < bestT) {
       bestT = t;
       bestOcc = occ;

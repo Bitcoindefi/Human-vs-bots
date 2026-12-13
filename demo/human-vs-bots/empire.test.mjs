@@ -349,3 +349,11 @@ test('unitDisplayName names each side and never says Settler', () => {
     }
   }
 });
+
+test('production menu labels never say settler', () => {
+  for (const side of ['human', 'bot']) {
+    const labels = productionOptionsFor(side).map(option => option.label);
+    assert.ok(labels.includes(side === 'human' ? 'Pioneer' : 'Seeder'));
+    for (const label of labels) assert.ok(!/settler/i.test(label), label);
+  }
+});

@@ -413,7 +413,8 @@ function humanCapital() {
 // The 2D fit, with the phone rule: on narrow screens hexes are at least
 // 44 CSS px wide and the view centres on the human capital.
 function computeFit() {
-  const fit = fitToView(landBounds(), viewport, CAMERA_MARGIN_PX, state.cameraLimits);
+  const land = landBounds();
+  const fit = fitToView(land, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
   // Let the player zoom back out to the whole island on small screens.
   state.cameraLimits = { minZoom: Math.min(0.35, fit.zoom * 0.9), maxZoom: 2.5 };
   const capital = humanCapital();
@@ -423,6 +424,7 @@ function computeFit() {
     hexWidthWorld: Math.sqrt(3) * HEX_SIZE,
     narrowMaxWidth: 700,
     focus: capital ? hexToPixel(capital.q, capital.r) : null,
+    bounds: land,
     limits: state.cameraLimits,
   });
   return { camera, wide: camera === fit };
@@ -1794,6 +1796,9 @@ function syncUi() {
   ui.btnOpenSetup.disabled = state.inMatch;
 
   renderHud();
+  // Place a card that just opened now, not on the next frame: a slow GPU
+  // frame would otherwise leave it invisible for a moment.
+  positionCards();
   ui.llmHumanSelect.disabled = state.matchMode !== 'llm-vs-llm' || state.inMatch;
   ui.modeSelect.disabled = state.inMatch;
   ui.aiSelect.disabled = state.inMatch;
@@ -3042,8 +3047,12 @@ ui.sfxVolume.addEventListener('input', () => setAudioSettings({ ...audioSettings
 const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchend'];
 function unlockAudio(event) {
   if (event.type === 'keydown' && (event.ctrlKey || event.metaKey || event.altKey)) return;
-  for (const type of UNLOCK_EVENTS) document.removeEventListener(type, unlockAudio, true);
   audio.unlock();
+  // Some phones keep the context suspended after the first gesture; keep
+  // listening and retry on every gesture until it actually runs.
+  if (!audio.needsGesture) {
+    for (const type of UNLOCK_EVENTS) document.removeEventListener(type, unlockAudio, true);
+  }
 }
 for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockAudio, true);
 

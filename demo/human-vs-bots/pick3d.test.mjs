@@ -94,6 +94,26 @@ test('a ray through a unit cylinder returns the unit hex, not the hex behind', (
   assert.deepEqual(pickHex(ray, layout, [occupant]), { q: 2, r: 3, via: 'occupant' });
 });
 
+test('at low tilt a ray brushing the edge of a unit cylinder picks the hex behind', () => {
+  const cells = [];
+  for (let r = 0; r < 6; r++) for (let q = 0; q < 6; q++) cells.push({ q, r, terrain: 'plains', owner: 'neutral' });
+  const layout = createLayout(cells);
+  const unitCell = cellPosition3d(2, 3);
+  const behind = cellPosition3d(2, 2);
+  const top = topHeight('plains');
+  const occupant = { q: 2, r: 3, x: unitCell.x, z: unitCell.z, radius: 0.45, y0: top, y1: top + 0.9 };
+  // Grazing ray (about 17 degrees) passing 0.35 to the side of the unit axis.
+  const ground = { x: behind.x + 0.35, y: top, z: behind.z };
+  const dir0 = { x: 0, y: -0.3, z: -1 };
+  const len = Math.hypot(dir0.x, dir0.y, dir0.z);
+  const dir = { x: dir0.x / len, y: dir0.y / len, z: dir0.z / len };
+  const origin = { x: ground.x - dir.x * 12, y: ground.y - dir.y * 12, z: ground.z - dir.z * 12 };
+  assert.deepEqual(pickHex({ origin, dir }, layout, [occupant]).via, 'terrain');
+  // Straight down at the same offset the unit still wins.
+  const down = { origin: { x: unitCell.x + 0.35, y: 10, z: unitCell.z }, dir: { x: 0, y: -1, z: 0 } };
+  assert.deepEqual(pickHex(down, layout, [occupant]), { q: 2, r: 3, via: 'occupant' });
+});
+
 test('rays that miss return null', () => {
   const layout = island();
   const up = { origin: { x: 5, y: 3, z: 5 }, dir: { x: 0, y: 1, z: 0 } };

@@ -150,8 +150,14 @@ export function createGestureRecognizer(options = {}) {
     if (g.lock === null) {
       const da = { x: a.x - g.starts[0].x, y: a.y - g.starts[0].y };
       const db = { x: b.x - g.starts[1].x, y: b.y - g.starts[1].y };
-      const travel = Math.max(Math.hypot(da.x, da.y), Math.hypot(db.x, db.y));
+      const ta = Math.hypot(da.x, da.y);
+      const tb = Math.hypot(db.x, db.y);
+      const travel = Math.max(ta, tb);
       if (travel < opts.tiltDecidePx) return;
+      // Pointer events arrive one finger at a time, so a fast swipe can move
+      // one finger past the threshold before the other reports anything.
+      // Wait for the second finger unless the first has clearly gone alone.
+      if (Math.min(ta, tb) < opts.tiltDecidePx / 3 && travel < 3 * opts.tiltDecidePx) return;
       const vertical = Math.abs(da.y) > 2 * Math.abs(da.x) && Math.abs(db.y) > 2 * Math.abs(db.x);
       const sameDir = Math.sign(da.y) === Math.sign(db.y) && da.y !== 0;
       const steady = Math.abs(dist / g.startDist - 1) < 0.1;

@@ -154,3 +154,18 @@ test('tapFriendlyFit gives hexes of at least 44 CSS px at 390x664 and centres on
   const near = { x: 1, y: 2, zoom: 0.9 };
   assert.deepEqual(tapFriendlyFit(near, { width: 390, height: 664 }, { focus: { x: 5, y: 5 }, hexWidthWorld }), near);
 });
+
+test('tapFriendlyFit with land bounds pulls a coastal capital toward the island, keeping it on screen', () => {
+  const hexWidthWorld = Math.sqrt(3) * 34;
+  const viewport = { width: 390, height: 664, dpr: 3 };
+  const bounds = { minX: 0, minY: 0, maxX: 1000, maxY: 600 };
+  const focus = { x: 40, y: 300 };
+  const out = tapFriendlyFit({ x: 500, y: 300, zoom: 0.3 }, viewport, { focus, bounds, hexWidthWorld });
+  const halfW = viewport.width / (2 * out.zoom);
+  // The view's left edge sits on the land edge instead of out at sea.
+  close(out.x - halfW, bounds.minX);
+  assert.ok(out.x > focus.x);
+  assert.ok(Math.abs(focus.x - out.x) <= halfW);
+  // On the short axis the island is smaller than the view: centred.
+  assert.ok(Math.abs(out.y - 300) < 1e-9 || bounds.maxY - bounds.minY > viewport.height / out.zoom);
+});

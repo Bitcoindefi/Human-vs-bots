@@ -112,6 +112,26 @@ test('two fingers moving vertically together lock to tilt in 3D and pan in 2D', 
   assert.ok(!types(out2).includes('tilt'));
 });
 
+test('tilt still locks when one finger jumps more than 10 px before the other moves', () => {
+  const g = threeD();
+  g.down(touch(1, 100, 300));
+  g.down(touch(2, 200, 300));
+  const out = [];
+  for (let y = 284; y >= 236; y -= 16) out.push(...g.move(touch(1, 100, y)), ...g.move(touch(2, 200, y)));
+  assert.ok(types(out).includes('tilt'));
+  assert.ok(!types(out).includes('pan'));
+  assert.ok(!types(out).includes('zoom'));
+});
+
+test('a pinch with one finger still is not held back for long', () => {
+  const g = threeD();
+  g.down(touch(1, 100, 300));
+  g.down(touch(2, 200, 300));
+  const out = [];
+  for (let x = 210; x <= 260; x += 10) out.push(...g.move(touch(2, x, 300)));
+  assert.ok(types(out).includes('zoom'));
+});
+
 test('one finger left after a pinch pans and never taps', () => {
   const g = createGestureRecognizer();
   g.down(touch(1, 100, 100));

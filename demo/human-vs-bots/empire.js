@@ -37,11 +37,11 @@ const UNIT_OPTIONS = {
   human: [
     { id: 'warrior', label: 'Warrior', cost: 10, kind: 'unit', unitType: 'warrior' },
     { id: 'car', label: 'Car', cost: 18, kind: 'unit', unitType: 'car' },
-    { id: 'settler', label: 'Pioneer (settler)', cost: 20, kind: 'unit', unitType: 'settler' },
+    { id: 'settler', label: 'Pioneer', cost: 20, kind: 'unit', unitType: 'settler' },
   ],
   bot: [
     { id: 'robot', label: 'Robot', cost: 14, kind: 'unit', unitType: 'robot' },
-    { id: 'settler', label: 'Seeder (settler)', cost: 20, kind: 'unit', unitType: 'settler' },
+    { id: 'settler', label: 'Seeder', cost: 20, kind: 'unit', unitType: 'settler' },
   ],
 };
 
