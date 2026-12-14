@@ -41,7 +41,8 @@ Alternative prototype route:
 - Select mode: **Human vs LLM** or **LLM vs LLM**
 - Choose models, map difficulty, map size and an optional map seed (the same seed and size always give the same island; blank picks a random one; `?seed=42&size=large` in the URL prefills both)
 - Start the match from the setup card or the corner button, then play every turn on the map:
-  - Tap one of your units: a card over it shows its orders (Found city, Conquer tile, Wait, Next unit). Green hexes are moves, red rings are attacks. The card always keeps those hexes clear.
+  - Tap one of your units: a card over it shows its orders (Found city, Conquer tile, Wait, Next unit) and its moves left. Green hexes are every hex it can still reach this turn, red rings are attacks. The card always keeps those hexes clear.
+  - Movement: plains and desert cost 1 move, forest and hills 2, water is closed. Warriors, robots and settlers have 1 move; the Car, Tank, Robot Mk2 and Sentinel have 2, so they can cross two plains hexes in a turn or keep moving after a short step. A unit with all its moves can always step one hex, even into a forest. Entering an enemy city captures it and ends the move. With a mouse, hovering a green hex shows what the move costs.
   - Tap one of your cities: a card next to it (a sheet along the bottom on phones) shows its stats, what it is building and how many turns are left, and a button for each thing it can build.
   - The corner button says what comes next: Start match, End turn (with how many units can still act), or Bots are playing. Chips above it jump to the next idle unit or to a city with nothing to build.
   - Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, H makes a unit wait, Esc closes cards.
@@ -70,7 +71,7 @@ UI includes:
 
 - Wallet connection
 - Match lifecycle (`start_game`, turn progression, `end_game`)
-- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` (`0.4`), each side's techs, era and Beacon, and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, units, cities, research and Beacons), so a match state can be reproduced and checked
+- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` (`0.5`), each side's techs, era and Beacon, and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, units, cities, research and Beacons), so a match state can be reproduced and checked
 - `?fastsci=1` multiplies science by 10 for local testing; those matches are tagged `fastsci` in the proof and never reported to the hub
 
 The flow is aligned with Stellar hackathon architecture and is prepared for deeper contract integration.
@@ -91,6 +92,7 @@ and matches closed with End Game do not count. Opened on its own domain the brid
 
 ## Useful scripts
 
+- `node --test demo/*/*.test.mjs` runs every unit test, including `sim.test.mjs`, a headless heuristic-vs-heuristic simulation of 5 seeded matches of 80 turns each over the same rules engine (`rules.js`) that the human taps and every AI use
 - `scripts/serve-demos.sh`
 - `scripts/serve-human-vs-bots.sh`
 - `scripts/serve-civ-lite.sh`

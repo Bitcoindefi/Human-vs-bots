@@ -295,6 +295,19 @@ Guard test:
 
 ### M5: Movement points and the pure rules engine, with a headless sim
 
+**Status:** done (2026-12-13). What shipped differs from the steps below in these ways:
+
+- Fast units (2 moves) are the Car, Tank, Robot Mk2 and Sentinel; warriors, robots and settlers keep 1 move. The human side already starts with a Car, so it now has one 2-move scout from turn 1; this is a balance note to watch, not a rule change in M5.
+- A third pure module, headless.js, runs whole matches (fog, research, city phase, units) without the DOM. sim.test.mjs and rules.test.mjs use it. game.js keeps its own city phase and turn loop until M10; both call the same rules.applyAction, ai-heuristic.chooseHeuristicAction and chooseCityBuild.
+- legalActionsFor also takes goals: the heuristic passes the nearest unseen hex, so the "best step toward the nearest unseen hex" is computed from the side's own fog memory. A unit never plans into a hex missing from its fogView.
+- The human movement ring is planned on the human fogView, so a hidden bot unit does not shape it. If the move then runs into something hidden, the log says "Something blocks the way there" and nothing moves.
+- runTeamAiTurns asks the provider at most 3 times per unit, then uses the heuristic, and stops a unit after 8 actions in a turn. An action that fails to apply ends that unit's turn with wait.
+- The heuristic and the bot build choice draw from a seeded rng (createSeededRng(seed + ":play")), so a seeded match is reproducible in the sim; in the browser the human's choices still make each match differ.
+- The path cost shows as a small tip next to the pointer on hover (mouse only, for example "2 moves of 2 moves, ends its move"); on touch the unit card shows "moves a/b". The unit card keeps the whole movement ring clear, not just the 6 neighbours.
+- sim.test.mjs keeps playing all 80 turns after a victory (keepPlaying), so the invariants are checked over every turn. "Founds at least 2 cities by turn 20" counts cities founded by settlers; the starting capital is not counted.
+- rulesVersion is '0.5': multi-hex moves change which games are legal. hub-bridge.js is unchanged.
+- M4 follow-up: the Beacon pill reads "Beacon: N turns left" (short form "Beacon N left") and "Beacon: transmission complete" ("Beacon done") on the winning turn, so it never shows "Beacon 0".
+
 **Goal:** Make fast units fast and give humans, the AI and tests one shared pure legal-action generator, guarded by a headless simulation.
 
 **Files:** `demo/human-vs-bots/rules.js`, `demo/human-vs-bots/rules.test.mjs`, `demo/human-vs-bots/ai-heuristic.js`, `demo/human-vs-bots/sim.test.mjs`, `demo/human-vs-bots/ai-opponent.js`, `demo/human-vs-bots/ai-opponent.test.mjs`, `demo/human-vs-bots/game.js`
@@ -309,11 +322,11 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] rules.test.mjs: a car on plains reaches 2 hexes; forest costs 6; a full-move unit can always step once; water is never offered; occupied hexes are never offered; every generated action applies with ok:true; the click path and the AI path give the same resulting state.
-- [ ] ai-opponent.test.mjs: an injected getLegalActions is honoured; the 9 original tests are unchanged.
-- [ ] sim.test.mjs: no throws; humansByPos/botsByPos agree with the unit lists; no two units share a hex; no two cities within 2; units only on land; the same seed run twice gives the same final stateHash; each side founds at least 2 cities by turn 20 on at least 4 of 5 seeds.
-- [ ] Full suite green.
-- [ ] Playwright: a car moves 2 plains hexes in one turn; the reachable highlight is visible; an LLM vs LLM round with the heuristic provider finishes in under 3 seconds.
+- [x] rules.test.mjs: a car on plains reaches 2 hexes; forest costs 6; a full-move unit can always step once; water is never offered; occupied hexes are never offered; every generated action applies with ok:true; the click path and the AI path give the same resulting state.
+- [x] ai-opponent.test.mjs: an injected getLegalActions is honoured; the 9 original tests are unchanged.
+- [x] sim.test.mjs: no throws; humansByPos/botsByPos agree with the unit lists; no two units share a hex; no two cities within 2; units only on land; the same seed run twice gives the same final stateHash; each side founds at least 2 cities by turn 20 on at least 4 of 5 seeds.
+- [x] Full suite green.
+- [x] Playwright: a car moves 2 plains hexes in one turn; the reachable highlight is visible; an LLM vs LLM round with the heuristic provider finishes in under 3 seconds.
 
 **Playable after:** The same game, with multi-hex movement, path previews and a test-guarded rules engine shared by humans, LLMs and the simulator.
 

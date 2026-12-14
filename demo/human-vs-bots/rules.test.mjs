@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  applyAction,
+  legalActionsFor,
+  movePoints,
+  movesLeftOf,
+  MOVE_CAP,
+  reachable,
+  refreshMoves,
+  THIRDS,
+} from './rules.js';
+import { getLegalUnitActions } from './ai-opponent.js';
+import { createHexCity } from './empire.js';
+import { fogView } from './fog.js';
+import { createMatch, playRound } from './headless.js';
+import { key } from './hex.js';
+import { stateHash } from './proof.js';
+
+// A small board: rows of terrain strings, one letter per hex (p plains,
+// d desert, f forest, h hill, w water), q from 0 along each row.
+function board(rows) {
+  const letters = { p: 'plains', d: 'desert', f: 'forest', h: 'hill', w: 'water' };
+  const mapCells = [];
+  rows.forEach((row, r) => [...row].forEach((ch, q) => mapCells.push({ q, r, terrain: letters[ch], owner: 'neutral' })));
+  const mapByKey = {};
+  for (const cell of mapCells) mapByKey[key(cell.q, cell.r)] = cell;
+  return {
+    turn: 1, mapCells, mapByKey,
+    humans: [], bots: [], humansByPos: {}, botsByPos: {},
+    cities: [], cityByPos: {},
+    research: { human: { researched: [] }, bot: { researched: [] } },
+    beacons: { human: null, bot: null },
+    nextId: 100,
+  };
+}
+
+function put(state, kind, unitType, q, r, extra = {}) {
+  const unit = {
+    id: state.nextId++, kind, unitType, q, r, hp: 100, hpMax: 100, atk: unitType === 'settler' ? 0 : 20,
+    mpMax: movePoints(unitType), movesLeft: movePoints(unitType), acted: false, alive: true, ...extra,
+  };
+  (kind === 'human' ? state.humans : state.bots).push(unit);
+  (kind === 'human' ? state.humansByPos : state.botsByPos)[key(q, r)] = unit.id;
+  return unit;
+}
+
+function city(state, owner, q, r, pop = 3) {
+  const c = createHexCity({ id: state.nextId++, owner, name: `${owner}-${q}-${r}`, q, r, pop });
+  state.cities.push(c);
+  state.cityByPos[key(q, r)] = c.id;
+  return c;
+}
+
+const moveKeys = actions => actions.filter(a => a.type === 'move').map(a => key(a.q, a.r)).sort();
+
+test('a car on plains reaches 2 hexes, a warrior 1', () => {
+  const s = board(['ppppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  const warrior = put(s, 'human', 'warrior', 4, 0);
+  const carReach = reachable(s, car);
+  assert.equal(carReach.get('2,0')?.cost, 6);
+  assert.equal(carReach.get('1,0')?.cost, 3);
+  assert.equal(carReach.has('3,0'), false);
+  const warriorReach = reachable(s, warrior);
+  assert.deepEqual([...warriorReach.keys()].sort(), ['3,0']);
+});
+
+test('forest and hill cost 6; desert costs 3', () => {
+  const s = board(['pfp', 'php', 'pdp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  const reach = reachable(s, car);
+  assert.equal(reach.get('1,0').cost, 6);
+  // Beyond the forest would cost 9: out of reach this turn.
+  assert.equal(reach.has('2,0'), false);
+  const s2 = board(['pdp']);
+  const car2 = put(s2, 'human', 'car', 0, 0);
+  assert.equal(reachable(s2, car2).get('2,0').cost, 6);
+  const s3 = board(['php']);
+  const car3 = put(s3, 'human', 'car', 0, 0);
+  assert.equal(reachable(s3, car3).get('1,0').cost, 6);
+  assert.equal(reachable(s3, car3).has('2,0'), false);
+});
+
+test('a unit with all its moves can always step once, and only then', () => {
+  const s = board(['pfp']);
+  const warrior = put(s, 'human', 'warrior', 0, 0);
+  const reach = reachable(s, warrior);
+  assert.equal(reach.get('1,0').cost, THIRDS, 'the step spends every move');
+  const done = applyAction(s, { type: 'move', unitId: warrior.id, q: 1, r: 0 }, 'human');
+  assert.equal(done.ok, true);
+  assert.equal(warrior.movesLeft, 0);
+  assert.equal(warrior.acted, true);
+  // A car that already spent half its moves cannot enter forest.
+  const s2 = board(['ppf']);
+  const car = put(s2, 'human', 'car', 0, 0);
+  assert.equal(applyAction(s2, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human').ok, true);
+  assert.equal(car.movesLeft, 3);
+  assert.equal(car.acted, false, 'a car with moves left keeps acting');
+  assert.equal(reachable(s2, car).has('2,0'), false);
+  assert.equal(applyAction(s2, { type: 'move', unitId: car.id, q: 2, r: 0 }, 'human').ok, false);
+});
+
+test('water is never offered and never entered', () => {
+  const s = board(['pwp', 'ppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  const moves = moveKeys(legalActionsFor(s, car, 'human'));
+  assert.ok(!moves.includes('1,0'));
+  for (const k of moves) assert.notEqual(s.mapByKey[k].terrain, 'water');
+  assert.equal(applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human').ok, false);
+});
+
+test('occupied hexes are never offered, and units never pass through them', () => {
+  const s = board(['pppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  put(s, 'human', 'warrior', 1, 0);
+  const moves = moveKeys(legalActionsFor(s, car, 'human'));
+  assert.ok(!moves.includes('1,0'));
+  assert.ok(!moves.includes('2,0'), 'the only way to 2,0 runs through a unit');
+  const s2 = board(['ppp', 'ppp']);
+  const car2 = put(s2, 'human', 'car', 0, 0);
+  const bot = put(s2, 'bot', 'robot', 1, 0);
+  const actions = legalActionsFor(s2, car2, 'human');
+  assert.ok(!moveKeys(actions).includes('1,0'));
+  assert.ok(actions.some(a => a.type === 'attack' && a.targetId === bot.id));
+});
+
+test('entering a rival city captures it and ends the move; settlers never enter', () => {
+  const s = board(['pppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  const target = city(s, 'bot', 1, 0, 3);
+  const reach = reachable(s, car);
+  assert.equal(reach.get('1,0').capture, true);
+  assert.equal(reach.has('2,0'), false, 'no passing through a rival city');
+  const result = applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human');
+  assert.equal(result.ok, true);
+  assert.equal(target.owner, 'human');
+  assert.equal(target.pop, 2);
+  assert.equal(car.acted, true);
+  assert.ok(result.events.some(e => e.type === 'captured'));
+  const s2 = board(['pp']);
+  const settler = put(s2, 'human', 'settler', 0, 0);
+  city(s2, 'bot', 1, 0);
+  assert.equal(reachable(s2, settler).size, 0);
+});
+
+test('capture of a pop-1 city razes it; a Beacon there goes dark', () => {
+  const s = board(['ppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  const target = city(s, 'bot', 1, 0, 1);
+  s.beacons = { human: null, bot: { cityId: target.id, turnsLeft: 3 } };
+  const result = applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human');
+  assert.equal(result.ok, true);
+  assert.equal(s.cities.length, 0);
+  assert.equal(s.beacons.bot, null);
+  assert.deepEqual(result.events.map(e => e.type), ['moved', 'beacon_lost', 'razed']);
+});
+
+test('attack, conquer, found and wait end the turn', () => {
+  const s = board(['ppp', 'ppp', 'ppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  const bot = put(s, 'bot', 'robot', 1, 0);
+  assert.equal(applyAction(s, { type: 'attack', unitId: car.id, targetId: bot.id }, 'human').ok, true);
+  assert.equal(car.acted, true);
+  assert.equal(bot.hp, 80);
+  const w = put(s, 'human', 'warrior', 0, 2);
+  assert.equal(applyAction(s, { type: 'conquer', unitId: w.id, q: 1, r: 2 }, 'human').ok, true);
+  assert.equal(s.mapByKey['1,2'].owner, 'human');
+  assert.equal(w.acted, true);
+  const settler = put(s, 'human', 'settler', 2, 1);
+  const founded = applyAction(s, { type: 'found_city', unitId: settler.id }, 'human');
+  assert.equal(founded.ok, true);
+  assert.equal(settler.alive, false);
+  assert.equal(s.cities.length, 1);
+  assert.equal(s.humansByPos['2,1'], undefined);
+  const w2 = put(s, 'human', 'warrior', 0, 1);
+  assert.equal(applyAction(s, { type: 'wait', unitId: w2.id }, 'human').ok, true);
+  assert.equal(w2.acted, true);
+  assert.equal(applyAction(s, { type: 'wait', unitId: w2.id }, 'human').ok, false, 'an acted unit gets no second order');
+  refreshMoves(w2);
+  assert.equal(movesLeftOf(w2), 3);
+});
+
+test('a fogView never offers a move onto an unseen hex', () => {
+  const match = createMatch(7);
+  const { state } = match;
+  for (const side of ['human', 'bot']) {
+    const view = fogView(state, side, state.fog[side]);
+    for (const unit of (side === 'human' ? state.humans : state.bots)) {
+      for (const action of legalActionsFor(view, unit, side)) {
+        if (action.type === 'move') assert.ok(state.fog[side].seen.has(key(action.q, action.r)));
+      }
+    }
+  }
+});
+
+function matchStates() {
+  const out = [];
+  for (const seed of [3, 11, 29]) {
+    const match = createMatch(seed);
+    out.push(structuredClone(match.state));
+    for (let t = 0; t < 12 && !match.over; t++) playRound(match);
+    out.push(structuredClone(match.state));
+  }
+  return out;
+}
+
+test('every generated action applies with ok:true (full state and fogView)', () => {
+  let checked = 0;
+  for (const base of matchStates()) {
+    for (const side of ['human', 'bot']) {
+      for (const unit of (side === 'human' ? base.humans : base.bots).filter(u => u.alive)) {
+        for (const viewOf of [s => s, s => fogView(s, side, s.fog[side])]) {
+          const actions = legalActionsFor(viewOf(base), unit, side);
+          assert.ok(actions.filter(a => a.type === 'move').length <= MOVE_CAP + 2);
+          for (const action of actions) {
+            const copy = structuredClone(base);
+            const result = applyAction(copy, action, side);
+            assert.equal(result.ok, true, `${JSON.stringify(action)} failed: ${result.reason}`);
+            checked += 1;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 200, `checked ${checked} actions`);
+});
+
+test('legalActionsFor is a superset of getLegalUnitActions for a unit with all its moves', () => {
+  const same = (a, b) => a.type === b.type && a.unitId === b.unitId && a.q === b.q && a.r === b.r && a.targetId === b.targetId;
+  for (const base of matchStates()) {
+    for (const side of ['human', 'bot']) {
+      for (const unit of (side === 'human' ? base.humans : base.bots).filter(u => u.alive)) {
+        const old = getLegalUnitActions({ gameState: base, unit, teamKind: side });
+        const next = legalActionsFor(base, unit, side);
+        for (const action of old) assert.ok(next.some(n => same(n, action)), `missing ${JSON.stringify(action)}`);
+      }
+    }
+  }
+});
+
+test('the click path and the AI path give the same resulting state', () => {
+  const base = createMatch(5).state;
+  const car = base.humans.find(u => u.unitType === 'car');
+  // Click path: the farthest hex in the movement ring, as a tap would pick.
+  const ring = [...reachable(fogView(base, 'human', base.fog.human), car).values()].sort((a, b) => b.cost - a.cost);
+  const tap = ring[0];
+  const clicked = structuredClone(base);
+  assert.equal(applyAction(clicked, { type: 'move', unitId: car.id, q: tap.q, r: tap.r }, 'human').ok, true);
+  // AI path: the same destination picked from the legal action list.
+  const aiState = structuredClone(base);
+  const legal = legalActionsFor(fogView(aiState, 'human', aiState.fog.human), aiState.humans.find(u => u.id === car.id), 'human', { goals: [tap] });
+  const action = legal.find(a => a.type === 'move' && a.q === tap.q && a.r === tap.r);
+  assert.ok(action, 'the legal list offers the tapped hex');
+  assert.equal(applyAction(aiState, action, 'human').ok, true);
+  assert.equal(stateHash(aiState), stateHash(clicked));
+  assert.deepEqual(aiState.humans, clicked.humans);
+});

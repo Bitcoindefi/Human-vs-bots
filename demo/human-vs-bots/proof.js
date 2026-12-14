@@ -4,7 +4,8 @@
 
 import { eraIndex } from './tech-tree.js';
 
-export const RULES_VERSION = '0.4';
+// 0.5 (M5): movement points and multi-hex moves change which games are legal.
+export const RULES_VERSION = '0.5';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {

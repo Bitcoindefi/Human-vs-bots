@@ -40,7 +40,7 @@ function getNeighbors(gameState, q, r) {
 }
 
 function compactUnit(unit) {
-  return {
+  const out = {
     id: unit.id,
     kind: unit.kind,
     unitType: unit.unitType,
@@ -49,6 +49,10 @@ function compactUnit(unit) {
     hp: unit.hp,
     hpMax: unit.hpMax,
   };
+  // Movement points (thirds of a hex of open ground), when the game has them.
+  if (Number.isFinite(unit.movesLeft)) out.movesLeft = unit.movesLeft;
+  if (Number.isFinite(unit.mpMax)) out.mpMax = unit.mpMax;
+  return out;
 }
 
 // Cities closer than this (in hexes) block founding: no city within distance 2.
@@ -159,6 +163,7 @@ function providerPrompt() {
     'Choose exactly one legal action from the supplied legalActions array.',
     'Return JSON only, with no markdown or prose.',
     'A settler can use found_city to found a new city on its current tile; moving a military unit into an empty enemy city captures it.',
+    'Fast units can move several hexes; a unit with moves left is asked again after it moves.',
     'You may add a short "reason" string (max 120 characters) next to the action fields.',
   ].join(' ');
 }
@@ -345,13 +350,21 @@ async function callWithTimeout(task, timeoutMs) {
   }
 }
 
-export function createAIOpponentController({ provider, fallbackDecider, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+// getLegalActions({ gameState, unit, teamKind }) lists the unit's legal
+// actions; the game passes the rules engine's generator (rules.js), which
+// knows movement points. It defaults to getLegalUnitActions (one hex).
+export function createAIOpponentController({
+  provider,
+  fallbackDecider,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  getLegalActions = getLegalUnitActions,
+}) {
   const safeProvider = provider || { id: 'heuristic', decideTurn: async () => null };
   const safeFallback = fallbackDecider || (({ legalActions }) => legalActions.at(-1) || null);
 
   return {
     async decideUnitAction({ gameState, unit, teamKind }) {
-      const legalActions = getLegalUnitActions({ gameState, unit, teamKind });
+      const legalActions = getLegalActions({ gameState, unit, teamKind }) || [];
       const fallback = (reason) => {
         const fallbackAction = normalizeAction(safeFallback({ gameState, unit, teamKind, legalActions }));
         const action = isLegalAction(fallbackAction, legalActions)

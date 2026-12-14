@@ -12,28 +12,21 @@ import {
   BEACON_TURNS,
   beaconTaken,
   bordersShare,
-  cancelBeaconsInCity,
   canQueueItem,
-  captureCity,
-  chooseAutoBuild,
   cityEconomy,
   claimCityTerritory,
   conquerTileBlocker,
-  createHexCity,
   DOMINION_HOLD_TURNS,
   DOMINION_SHARE,
   dominionWinner,
   foundCityBlocker,
   isSideEliminated,
   itemLabel,
-  nextCityName,
   productionOptionsFor,
   queueItem,
   refreshQueueOptions,
-  releaseCityTerritory,
   removeQueueItem,
   startBeacon,
-  transferCityTerritory,
   unitDisplayName,
   updateDominionStreaks,
 } from './empire.js';
@@ -52,6 +45,18 @@ import {
   turnsToResearch,
 } from './tech-tree.js';
 import { hexToPixelRaw } from './hex.js';
+import {
+  addCity as addRulesCity,
+  applyAction,
+  legalActionsFor,
+  movePoints,
+  movesLeftOf,
+  reachable,
+  refreshMoves,
+  THIRDS,
+} from './rules.js';
+import { chooseCityBuild, chooseHeuristicAction as chooseHeuristicOrders, nearestUnseenHex } from './ai-heuristic.js';
+import { createSeededRng } from './rng.js';
 import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { computeVisible, fogSignature, fogView, mergeSeen } from './fog.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
@@ -363,6 +368,9 @@ const StellarGameService = {
 
 function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function key(q, r) { return `${q},${r}`; }
+
+// Seeded per arena from the map seed (initializeArena).
+let matchRng = Math.random;
 
 function getModelProfile(modelId) {
   return LLM_MODELS[modelId] || LLM_MODELS['claude-3-5-sonnet'];
@@ -698,20 +706,7 @@ function citiesOf(side) {
 }
 
 function addCity(owner, q, r, { capital = false, foundedTurn = state.turn } = {}) {
-  const city = createHexCity({
-    id: state.nextId++,
-    owner,
-    name: nextCityName(owner, state.cities),
-    q,
-    r,
-    capital,
-    foundedTurn,
-    researched: state.research[owner].researched,
-  });
-  state.cities.push(city);
-  state.cityByPos[key(q, r)] = city.id;
-  claimCityTerritory(state.mapByKey, city);
-  return city;
+  return addRulesCity(state, owner, q, r, { capital, foundedTurn });
 }
 
 // Each side starts with a capital on the site mapgen.js chose (at least 8
@@ -738,6 +733,9 @@ function initializeArena() {
   state.scienceWinner = null;
   try {
     buildMap();
+    // The heuristic's coin flips come from the map seed: the same seed
+    // plays the same AI game.
+    matchRng = createSeededRng(`${state.seed}:play`);
   } catch (error) {
     console.warn(error);
     return false;
@@ -798,26 +796,8 @@ function placeUnit(unit, q, r) {
   else state.botsByPos[key(q, r)] = unit.id;
 }
 
-function clearUnitPos(unit) {
-  const pos = key(unit.q, unit.r);
-  if (unit.kind === 'human') delete state.humansByPos[pos];
-  else delete state.botsByPos[pos];
-}
-
-function moveUnit(unit, q, r) {
-  clearUnitPos(unit);
-  placeUnit(unit, q, r);
-  unit.acted = true;
-}
-
 function getUnitById(id) {
   return state.humans.find(u => u.id === id) || state.bots.find(u => u.id === id);
-}
-
-function removeUnit(unit) {
-  unit.alive = false;
-  clearUnitPos(unit);
-  refreshFog();
 }
 
 function createUnit(kind, unitType) {
@@ -850,6 +830,9 @@ function createUnit(kind, unitType) {
     hpMax: Math.round(def.hp * difficultyMul * modelHpMul),
     // Settlers never fight, so they skip the minimum attack floor.
     atk: def.canAttack === false ? 0 : Math.max(6, Math.round(def.atk * difficultyMul * modelAtkMul)),
+    // Movement points in thirds (rules.js): 3 per hex of open ground.
+    mpMax: movePoints(unitType),
+    movesLeft: movePoints(unitType),
     acted: false,
     selected: false,
     alive: true,
@@ -937,60 +920,82 @@ function unitName(unit) {
   return unitDisplayName(unit.kind, unit.unitType);
 }
 
-function attack(attacker, defender) {
-  if (!canUnitAttack(attacker)) {
-    log(`${unitDisplayName(attacker.kind, 'settler')}s cannot attack`, 'warn');
-    return false;
-  }
-  const cell = state.mapByKey[key(defender.q, defender.r)];
-  const terrainDef = cell?.terrain === 'forest' ? 1.14 : cell?.terrain === 'hill' ? 1.22 : 1;
-  const dmg = Math.max(6, Math.round(attacker.atk / terrainDef));
-  defender.hp -= dmg;
-  attacker.acted = true;
-  log(`${attacker.kind.toUpperCase()} ${unitName(attacker)} hits ${defender.kind.toUpperCase()} ${unitName(defender)} for ${dmg}`);
-  emitGameEvent('unit.attacked', { side: attacker.kind });
-  if (defender.hp <= 0) {
-    removeUnit(defender);
-    log(`${defender.kind.toUpperCase()} ${unitName(defender)} destroyed`, 'ok');
-    emitGameEvent('unit.destroyed', { side: defender.kind });
-  }
-  return true;
+// ---- Actions ---------------------------------------------------------------
+// Every move, attack, capture, founding and conquest, from a tap or from any
+// AI, goes through rules.applyAction (rules.js); the game reports the events
+// it returns (log, sounds, selection) and refreshes the fog.
+
+function kindLabel(side) {
+  return String(side).toUpperCase();
 }
 
-// Moving a non-settler into an empty enemy city captures it (-1 pop) or
-// razes it when that leaves 0 pop.
-function captureCityWith(unit, city) {
-  const previousOwner = city.owner;
-  // A Beacon goes dark when its city falls.
-  const dark = cancelBeaconsInCity(state.beacons, city.id);
-  state.beacons = dark.beacons;
-  for (const side of dark.cancelled) log(`${sideLabel(side)} lost the Beacon in ${city.name}: it went dark`, side === 'human' ? 'warn' : 'ok');
-  const result = captureCity(city, unit.kind, state.research[unit.kind].researched);
-  if (result.razed) {
-    releaseCityTerritory(state.mapCells, city.id);
-    state.cities = state.cities.filter(candidate => candidate.id !== city.id);
-    delete state.cityByPos[key(city.q, city.r)];
-    if (state.selectedCityId === city.id) state.selectedCityId = null;
-    log(`${sideLabel(unit.kind)} razed ${city.name} (${sideLabel(previousOwner)})`, unit.kind === 'human' ? 'ok' : 'warn');
-    emitGameEvent('city.razed', { side: unit.kind });
-    return;
+function reportEvents(events, source) {
+  for (const ev of events) {
+    const unit = getUnitById(ev.unitId);
+    switch (ev.type) {
+      case 'moved':
+        emitGameEvent('unit.moved', { side: ev.side });
+        log(source === 'player' ? `Human ${unitName(unit)} moved` : `${kindLabel(ev.side)} ${unitName(unit)} moved`);
+        break;
+      case 'attacked': {
+        const target = getUnitById(ev.targetId);
+        log(`${kindLabel(unit.kind)} ${unitName(unit)} hits ${kindLabel(target.kind)} ${unitName(target)} for ${ev.dmg}`);
+        emitGameEvent('unit.attacked', { side: unit.kind });
+        break;
+      }
+      case 'destroyed':
+        if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
+        log(`${kindLabel(unit.kind)} ${unitName(unit)} destroyed`, 'ok');
+        emitGameEvent('unit.destroyed', { side: unit.kind });
+        break;
+      case 'beacon_lost':
+        log(`${sideLabel(ev.side)} lost the Beacon in ${ev.cityName}: it went dark`, ev.side === 'human' ? 'warn' : 'ok');
+        break;
+      case 'razed':
+        if (state.selectedCityId === ev.cityId) state.selectedCityId = null;
+        if (state.cityCardId === ev.cityId) state.cityCardId = null;
+        log(`${sideLabel(ev.by)} razed ${ev.cityName} (${sideLabel(ev.from)})`, ev.by === 'human' ? 'ok' : 'warn');
+        emitGameEvent('city.razed', { side: ev.by });
+        break;
+      case 'captured':
+        log(`${sideLabel(ev.by)} captured ${ev.cityName} from ${sideLabel(ev.from)} (pop ${ev.pop})`, ev.by === 'human' ? 'ok' : 'warn');
+        emitGameEvent('city.captured', { side: ev.by });
+        break;
+      case 'founded':
+        if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
+        if (ev.side === 'human') state.selectedCityId = ev.cityId;
+        log(`${sideLabel(ev.side)} founded ${ev.cityName} at ${ev.q},${ev.r}`, ev.side === 'human' ? 'ok' : 'warn');
+        emitGameEvent('city.founded', { side: ev.side });
+        break;
+      case 'conquered':
+        if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok');
+        else log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok');
+        break;
+      default:
+    }
   }
-  Object.assign(city, result.city);
-  transferCityTerritory(state.mapCells, city);
-  claimCityTerritory(state.mapByKey, city);
-  log(`${sideLabel(unit.kind)} captured ${city.name} from ${sideLabel(previousOwner)} (pop ${city.pop})`, unit.kind === 'human' ? 'ok' : 'warn');
-  emitGameEvent('city.captured', { side: unit.kind });
 }
 
-// Every unit move goes through here: no tile painting, only city capture.
-function enterCell(unit, q, r) {
-  const city = getCityAt(q, r);
-  if (unit.unitType === 'settler' && city && city.owner !== unit.kind) return false;
-  moveUnit(unit, q, r);
-  emitGameEvent('unit.moved', { side: unit.kind });
-  if (city && city.owner !== unit.kind) captureCityWith(unit, city);
+// Applies one action through the rules engine. source is 'player' for the
+// human's taps and 'ai' for every AI (it only changes the log wording).
+function playAction(action, side, source = 'ai') {
+  const result = applyAction(state, action, side);
+  if (!result.ok) return result;
+  reportEvents(result.events, source);
   refreshFog();
-  return true;
+  return result;
+}
+
+// Where a human unit can go: rules.reachable over what the human side knows
+// (its fogView), so an enemy hidden in the fog never shapes the ring.
+function humanReach(unit) {
+  if (!unit || unit.acted) return new Map();
+  return reachable(aiView('human'), unit);
+}
+
+function movesText(thirds) {
+  const n = Math.round((thirds / THIRDS) * 10) / 10;
+  return `${n} ${n === 1 ? 'move' : 'moves'}`;
 }
 
 function foundCity(unit) {
@@ -1004,15 +1009,7 @@ function foundCity(unit) {
     log(FOUND_REASON_TEXT[blocker] || 'Cannot found a city here.', 'warn');
     return false;
   }
-  unit.acted = true;
-  removeUnit(unit);
-  if (state.selectedUnitId === unit.id) state.selectedUnitId = null;
-  const city = addCity(unit.kind, unit.q, unit.r, { foundedTurn: state.turn });
-  refreshFog();
-  if (unit.kind === 'human') state.selectedCityId = city.id;
-  log(`${sideLabel(unit.kind)} founded ${city.name} at ${city.q},${city.r}`, unit.kind === 'human' ? 'ok' : 'warn');
-  emitGameEvent('city.founded', { side: unit.kind });
-  return true;
+  return playAction({ type: 'found_city', unitId: unit.id }, unit.kind, 'player').ok;
 }
 
 function captureCell(unit, cell) {
@@ -1038,124 +1035,47 @@ function captureCell(unit, cell) {
     log(CONQUER_REASON_TEXT[blocker] || 'Cannot conquer that tile.', 'warn');
     return false;
   }
-
-  cell.owner = 'human';
-  unit.acted = true;
+  const result = playAction({ type: 'conquer', unitId: unit.id, q: cell.q, r: cell.r }, 'human', 'player');
+  if (!result.ok) {
+    log('Cannot conquer that tile.', 'warn');
+    return false;
+  }
   state.captureMode = false;
-  log(`Tile ${cell.q},${cell.r} conquered by a human ${unitName(unit)}`, 'ok');
   return true;
 }
 
-function nearestEnemy(unit, enemies) {
-  let best = null;
-  let bestDist = Infinity;
-  for (const enemy of enemies) {
-    if (!enemy.alive) continue;
-    const d = hexDistance(unit.q, unit.r, enemy.q, enemy.r);
-    if (d < bestDist) {
-      best = enemy;
-      bestDist = d;
-    }
-  }
-  return { target: best, dist: bestDist };
+// ---- Heuristic AI (ai-heuristic.js) ----------------------------------------
+
+function sideStyle(teamKind) {
+  const profile = teamKind === 'bot' ? getOpponentProfile() : (getHumanSideProfile() || getModelProfile('clawbot-v2'));
+  return profile.style;
 }
 
-// Settler heuristic: found a city when legal; otherwise step away from
-// existing cities toward a legal site, keeping clear of enemy units.
-function chooseSettlerAction(unit, teamKind, legalActions, view = state) {
-  const found = legalActions.find(action => action.type === 'found_city');
-  if (found) return found;
-  const wait = legalActions.find(action => action.type === 'wait') || null;
-  const moves = legalActions.filter(action => action.type === 'move');
-  if (!moves.length) return wait;
-
-  const enemyKind = teamKind === 'human' ? 'bot' : 'human';
-  const enemies = (enemyKind === 'human' ? view.humans : view.bots).filter(u => u.alive && u.unitType !== 'settler');
-  const knownCities = view.cities || [];
-  const ownCities = knownCities.filter(city => city.owner === teamKind);
-
-  const score = (q, r) => {
-    const nearestCity = knownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
-    const nearestOwn = ownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
-    const threat = enemies.filter(enemy => hexDistance(enemy.q, enemy.r, q, r) <= 1).length;
-    const legalSite = !foundCityBlocker(view.mapByKey, knownCities, q, r, teamKind);
-    let value = Math.min(nearestCity, 3) * 10 - threat * 25;
-    if (legalSite) value += 40;
-    if (Number.isFinite(nearestOwn)) value += nearestOwn <= 5 ? nearestOwn : 5 - (nearestOwn - 5) * 2;
-    return value;
-  };
-
-  const ranked = moves
-    .map(move => ({ move, value: score(move.q, move.r) }))
-    .sort((a, b) => b.value - a.value);
-  return ranked[0].move;
+// The nearest hex this side has never seen, for scouting when no enemy is
+// known (the map's extent is public; its contents are not).
+function exploreGoal(unit, teamKind) {
+  return nearestUnseenHex(unit, state.mapCells, state.fog?.[teamKind]?.seen);
 }
 
-// The nearest hex this side has never seen (ties in map order), for
-// scouting when no enemy is known.
-function nearestUnseen(unit, teamKind) {
-  const seen = state.fog?.[teamKind]?.seen;
-  if (!seen) return null;
-  let best = null;
-  let bestDist = Infinity;
-  for (const cell of state.mapCells) {
-    if (seen.has(key(cell.q, cell.r))) continue;
-    const d = hexDistance(unit.q, unit.r, cell.q, cell.r);
-    if (d < bestDist) {
-      best = cell;
-      bestDist = d;
-    }
-  }
-  return best;
+function legalActionsForAi(unit, teamKind, view) {
+  const goal = exploreGoal(unit, teamKind);
+  return legalActionsFor(view, unit, teamKind, { goals: goal ? [goal] : [] });
 }
 
 // Heuristic orders, reading only what the side sees (view is its fogView).
 function chooseHeuristicAction(unit, teamKind, legalActions, view = state) {
-  if (unit.unitType === 'settler') return chooseSettlerAction(unit, teamKind, legalActions, view);
-
-  const enemyKind = teamKind === 'human' ? 'bot' : 'human';
-  const enemies = (enemyKind === 'human' ? view.humans : view.bots).filter(u => u.alive);
-  const enemyCities = (view.cities || []).filter(city => city.owner === enemyKind);
-  if (!enemies.length && !enemyCities.length) {
-    // No enemy in sight: walk toward the nearest hex nobody on this side
-    // has seen yet.
-    const goal = nearestUnseen(unit, teamKind);
-    const moves = legalActions.filter(action => action.type === 'move');
-    if (!goal || !moves.length) return legalActions.find(action => action.type === 'wait') || null;
-    moves.sort((a, b) => hexDistance(a.q, a.r, goal.q, goal.r) - hexDistance(b.q, b.r, goal.q, goal.r));
-    return moves[0];
-  }
-
-  const profile = teamKind === 'bot' ? getOpponentProfile() : (getHumanSideProfile() || getModelProfile('clawbot-v2'));
-  const style = profile.style;
-
-  const attackAction = legalActions.find(action => action.type === 'attack');
-  if (attackAction) return attackAction;
-
-  // Walking into an empty enemy city captures it.
-  const captureMove = legalActions.find(action => action.type === 'move' && enemyCities.some(city => city.q === action.q && city.r === action.r));
-  if (captureMove) return captureMove;
-
-  const shouldConquer = style === 'defensive' ? Math.random() < 0.7 : style === 'swarm' ? Math.random() < 0.55 : Math.random() < 0.4;
-  const conquerAction = legalActions.find(action => action.type === 'conquer');
-  if (conquerAction && shouldConquer) return conquerAction;
-
-  const { target: unitTarget, dist: unitDist } = nearestEnemy(unit, enemies);
-  const { target: cityTarget, dist: cityDist } = nearestEnemy(unit, enemyCities.map(city => ({ ...city, alive: true })));
-  const target = cityTarget && cityDist <= unitDist ? cityTarget : unitTarget || cityTarget;
-  if (!target) return legalActions.find(action => action.type === 'wait') || null;
-
-  const moveActions = legalActions.filter(action => action.type === 'move');
-  if (!moveActions.length) return legalActions.find(action => action.type === 'wait') || null;
-
-  moveActions.sort((a, b) => {
-    const da = hexDistance(a.q, a.r, target.q, target.r);
-    const db = hexDistance(b.q, b.r, target.q, target.r);
-    if (style === 'defensive') return db - da;
-    return da - db;
+  return chooseHeuristicOrders(unit, teamKind, legalActions, view, {
+    style: sideStyle(teamKind),
+    rng: matchRng,
+    explore: exploreGoal(unit, teamKind),
   });
+}
 
-  return moveActions[0];
+function heuristicProvider(unit, teamKind, view) {
+  return {
+    id: 'heuristic',
+    decideTurn: async ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
+  };
 }
 
 function getMcpClient(toolName) {
@@ -1187,62 +1107,27 @@ function createConfiguredAiProvider(unit, teamKind, view) {
       mcpClient: getMcpClient(state.aiOpponent.model || 'decideTurn'),
     });
   }
-  return {
-    id: 'heuristic',
-    decideTurn: async ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
-  };
+  return heuristicProvider(unit, teamKind, view);
 }
 
 function applyAiAction(action, teamKind) {
   if (!action) return false;
   const unit = getUnitById(action.unitId);
   if (!unit?.alive || unit.acted || unit.kind !== teamKind) return false;
-
-  if (action.type === 'attack') {
-    const target = getUnitById(action.targetId);
-    if (!target?.alive || !canUnitAttack(unit)) return false;
-    return attack(unit, target);
-  }
-
-  if (action.type === 'found_city') {
-    return foundCity(unit);
-  }
-
-  if (action.type === 'conquer') {
-    const cell = state.mapByKey[key(action.q, action.r)];
-    if (unit.unitType === 'settler') return false;
-    if (!cell || isOccupied(action.q, action.r)) return false;
-    if (hexDistance(unit.q, unit.r, action.q, action.r) !== 1) return false;
-    // Same rule as the human path: never a city tile or city borders.
-    if (conquerTileBlocker(cell, teamKind)) return false;
-    cell.owner = teamKind;
-    unit.acted = true;
-    log(`${teamKind.toUpperCase()} ${unitName(unit)} conquered ${action.q},${action.r}`, teamKind === 'bot' ? 'warn' : 'ok');
-    return true;
-  }
-
-  if (action.type === 'move') {
-    if (!isPassable(action.q, action.r) || isOccupied(action.q, action.r)) return false;
-    if (!enterCell(unit, action.q, action.r)) return false;
-    log(`${teamKind.toUpperCase()} ${unitName(unit)} moved`);
-    return true;
-  }
-
-  if (action.type === 'wait') {
-    unit.acted = true;
-    return true;
-  }
-  return false;
+  return playAction(action, teamKind, 'ai').ok;
 }
 
 // Every AI, the heuristic and the LLM providers alike, plays under the
-// same fog as a human would: it gets aiView(teamKind), never the full state.
-async function chooseAiAction(unit, teamKind) {
+// same fog as a human would: it gets aiView(teamKind), never the full state,
+// and picks from the rules engine's legal actions. Returns true when an
+// action was applied. heuristicOnly skips the configured provider.
+async function chooseAiAction(unit, teamKind, { heuristicOnly = false } = {}) {
   const view = aiView(teamKind);
-  const provider = createConfiguredAiProvider(unit, teamKind, view);
+  const provider = heuristicOnly ? heuristicProvider(unit, teamKind, view) : createConfiguredAiProvider(unit, teamKind, view);
   const controller = createAIOpponentController({
     provider,
     fallbackDecider: ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
+    getLegalActions: ({ gameState, unit: actor, teamKind: side }) => legalActionsForAi(actor, side, gameState),
   });
 
   const decision = await controller.decideUnitAction({ gameState: view, unit, teamKind });
@@ -1256,9 +1141,10 @@ async function chooseAiAction(unit, teamKind) {
   if (decision.rationale && provider.id !== 'heuristic') {
     log(`${sideLabel(teamKind)} ${unitName(unit)}: ${decision.rationale}`);
   }
-  applyAiAction(decision.action, teamKind);
+  const applied = applyAiAction(decision.action, teamKind);
   // AI moves happen outside syncUi: redraw the board after each one.
   invalidate();
+  return applied;
 }
 
 function countTerritory(owner) {
@@ -1362,16 +1248,13 @@ function queueCtx(side) {
 // The empire-wide recommended build for a city (the bot build order). The
 // capital builds the Beacon as soon as Deep Signal opens it.
 function recommendedBuild(city, side) {
-  const roster = side === 'human' ? state.humans : state.bots;
-  const own = citiesOf(side);
-  const queuedSettlers = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.unitType === 'settler').length, 0);
-  const queuedMilitary = own.reduce((sum, c) => sum + c.queue.items.filter(item => item.kind === 'unit' && item.unitType !== 'settler').length, 0);
-  const settlersPending = roster.filter(u => u.alive && u.unitType === 'settler').length + queuedSettlers;
-  const militaryCount = roster.filter(u => u.alive && u.unitType !== 'settler').length + queuedMilitary;
-  const beaconHome = own.find(c => c.capital) || own[0] || null;
-  const beaconCity = !!beaconHome && beaconHome.id === city.id && !queueCtx(side).beaconTaken;
-  const available = city.queue.options.map(option => option.id);
-  return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount, available, beaconCity });
+  return chooseCityBuild({
+    city,
+    side,
+    cities: state.cities,
+    units: side === 'human' ? state.humans : state.bots,
+    beacons: state.beacons,
+  });
 }
 
 function autoQueue(city, side) {
@@ -1653,8 +1536,9 @@ function handlePlayerCellClick(cell) {
   const humanOnCell = getCellUnit(cell.q, cell.r, 'human');
   const botOnCell = getCellUnit(cell.q, cell.r, 'bot');
   const selectedBefore = getSelectedHuman();
-  const movingIntoCity = cityOnCell && !humanOnCell && selectedBefore && !selectedBefore.acted
-    && hexDistance(selectedBefore.q, selectedBefore.r, cell.q, cell.r) === 1;
+  const reach = humanReach(selectedBefore);
+  const target = reach.get(key(cell.q, cell.r)) || null;
+  const movingIntoCity = cityOnCell && !humanOnCell && !!target;
 
   if (cityOnCell && !movingIntoCity && !state.captureMode && (!humanOnCell || humanOnCell.acted)) {
     selectCity(cityOnCell);
@@ -1683,26 +1567,27 @@ function handlePlayerCellClick(cell) {
   }
 
   const dist = hexDistance(selected.q, selected.r, cell.q, cell.r);
-  if (dist !== 1) {
-    // Not a move: treat it as "put this unit down".
-    deselectAll();
-    return;
-  }
+  const botSeen = botOnCell && (!state.fog || state.fog.human.visible.has(key(cell.q, cell.r))) ? botOnCell : null;
 
-  if (botOnCell) {
+  if (botSeen && dist === 1) {
     if (!canUnitAttack(selected)) {
       log(`${unitName(selected)}s cannot attack`, 'warn');
       return;
     }
-    attack(selected, botOnCell);
-  } else if (!isOccupied(cell.q, cell.r) && isPassable(cell.q, cell.r)) {
-    if (selected.unitType === 'settler' && cityOnCell && cityOnCell.owner !== 'human') {
+    playAction({ type: 'attack', unitId: selected.id, targetId: botSeen.id }, 'human', 'player');
+  } else if (target) {
+    // Any hex in the movement ring, several hexes away for fast units. The
+    // unit stays selected while it has moves left.
+    const result = playAction({ type: 'move', unitId: selected.id, q: cell.q, r: cell.r }, 'human', 'player');
+    if (!result.ok) log('Something blocks the way there', 'warn');
+  } else {
+    if (selected.unitType === 'settler' && cityOnCell && cityOnCell.owner !== 'human' && dist === 1) {
       log(`${unitName(selected)}s cannot capture cities`, 'warn');
       return;
     }
-    // Moving no longer paints tiles: borders come from cities.
-    enterCell(selected, cell.q, cell.r);
-    log(`Human ${unitName(selected)} moved`);
+    // Not a move: treat it as "put this unit down".
+    deselectAll();
+    return;
   }
 
   checkVictory();
@@ -1774,7 +1659,7 @@ function selectNextUnit() {
 function waitSelected() {
   const selected = getSelectedHuman();
   if (!selected || selected.acted || !canGiveOrders()) return;
-  selected.acted = true;
+  playAction({ type: 'wait', unitId: selected.id }, 'human', 'player');
   state.captureMode = false;
   log(`Human ${unitName(selected)} waits this turn`);
   if (idleHumanUnits().length) selectNextUnit();
@@ -1800,10 +1685,10 @@ function buildProofSnapshot(tag = 'turn') {
 
 function resetTurnActors() {
   for (const unit of state.humans) {
-    unit.acted = false;
+    refreshMoves(unit);
     unit.selected = false;
   }
-  for (const unit of state.bots) unit.acted = false;
+  for (const unit of state.bots) refreshMoves(unit);
   state.selectedUnitId = null;
 }
 
@@ -1821,11 +1706,22 @@ function completeTurnCycle(message) {
 
 // Returns true when the match is over (a victory, or End Game pressed
 // while the AI was thinking), so the caller stops the round.
+// A unit with moves left after an action is asked again: up to
+// AI_PROVIDER_CALLS times by the configured provider, then by the
+// heuristic, never more than AI_STEPS_PER_UNIT decisions in all. A
+// decision that applies nothing ends the unit's turn.
+const AI_PROVIDER_CALLS = 3;
+const AI_STEPS_PER_UNIT = 8;
+
 async function runTeamAiTurns(units, teamKind) {
   for (const unit of units.filter(u => u.alive)) {
-    if (!state.inMatch) return true;
-    await chooseAiAction(unit, teamKind);
-    if (!state.inMatch || checkVictory()) return true;
+    for (let step = 0; step < AI_STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
+      if (!state.inMatch) return true;
+      const applied = await chooseAiAction(unit, teamKind, { heuristicOnly: step >= AI_PROVIDER_CALLS });
+      if (!state.inMatch || checkVictory()) return true;
+      if (!applied) break;
+    }
+    if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, teamKind);
   }
   return !state.inMatch;
 }
@@ -1965,22 +1861,22 @@ function computeHighlights() {
   if (!sel) return h;
   h.selected = { q: sel.q, r: sel.r };
   if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm' || sel.acted) return h;
+  const visible = state.fog?.human?.visible;
   for (const n of getNeighbors(sel.q, sel.r)) {
     const cell = state.mapByKey[key(n.q, n.r)];
     const botThere = getCellUnit(n.q, n.r, 'bot');
+    const botSeen = botThere && (!visible || visible.has(key(n.q, n.r)));
     if (state.captureMode) {
       if (sel.unitType === 'settler' || botThere) continue;
       if (!conquerTileBlocker(cell, 'human')) h.conquer.push({ q: n.q, r: n.r });
       continue;
     }
-    if (botThere) {
-      if (canUnitAttack(sel)) h.attack.push({ q: n.q, r: n.r });
-      continue;
-    }
-    if (isOccupied(n.q, n.r) || !isPassable(n.q, n.r)) continue;
-    const city = getCityAt(n.q, n.r);
-    if (sel.unitType === 'settler' && city && city.owner !== 'human') continue;
-    h.move.push({ q: n.q, r: n.r, capture: !!city && city.owner !== 'human' });
+    if (botSeen && canUnitAttack(sel)) h.attack.push({ q: n.q, r: n.r });
+  }
+  if (state.captureMode) return h;
+  // The movement ring: every hex rules.reachable allows, with its cost.
+  for (const hex of humanReach(sel).values()) {
+    h.move.push({ q: hex.q, r: hex.r, capture: hex.capture, cost: hex.cost });
   }
   return h;
 }
@@ -2158,7 +2054,10 @@ function hudPhase() {
 function beaconSummary() {
   return ['human', 'bot']
     .filter(side => state.beacons?.[side])
-    .map(side => `${sideLabel(side)}: ${state.beacons[side].turnsLeft} ${state.beacons[side].turnsLeft === 1 ? 'turn' : 'turns'} left`)
+    .map(side => {
+      const n = state.beacons[side].turnsLeft;
+      return `${sideLabel(side)}: ${n > 0 ? `${n} ${n === 1 ? 'turn' : 'turns'} left` : 'transmission complete'}`;
+    })
     .join(', ');
 }
 
@@ -2186,8 +2085,10 @@ function renderStatus() {
       shortWarnings.push(`${streak}/${DOMINION_HOLD_TURNS}`);
     }
     if (beacon) {
-      warnings.push(`Beacon ${beacon.turnsLeft}`);
-      shortWarnings.push(`Beacon ${beacon.turnsLeft}`);
+      // turnsLeft counts down to a Science win; 0 means it already won.
+      const n = beacon.turnsLeft;
+      warnings.push(n > 0 ? `Beacon: ${n} ${n === 1 ? 'turn' : 'turns'} left` : 'Beacon: transmission complete');
+      shortWarnings.push(n > 0 ? `Beacon ${n} left` : 'Beacon done');
     }
     const tail = warnings.length ? ` (${warnings.join(', ')})` : '';
     const shortTail = shortWarnings.length ? ` (${shortWarnings.join(', ')})` : '';
@@ -2370,7 +2271,9 @@ function renderUnitCard() {
   ui.unitCard.dataset.side = model.side;
   ui.unitCard.dataset.status = model.status;
   ui.unitCardTitle.textContent = model.title;
-  ui.unitCardState.textContent = model.status === 'done' ? 'Done' : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}`;
+  ui.unitCardState.textContent = model.status === 'done'
+    ? 'Done'
+    : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesLeftOf(unit) / THIRDS}/${unit.mpMax / THIRDS}`;
   ui.unitCardHp.style.width = `${Math.round(model.hpPct * 100)}%`;
   ui.unitCardHp.className = model.hpPct > 0.55 ? 'ok' : model.hpPct > 0.3 ? 'mid' : 'low';
   ui.unitCardHint.textContent = model.hint;
@@ -2590,12 +2493,14 @@ const CARD_LIFT = { '2d': { unit: 0.7, city: 0.75 }, '3d': { unit: 1.3, city: 1.
 // The screen box a card must keep clear: the hex, and for a unit the six
 // hexes around it (its moves and attacks), padded by about one hex radius.
 // The anchor is the top of the unit or city model. Null when off screen.
-function clearArea(r, q, rr, lift, withRing) {
+// extra: more hexes the card must keep clear (a unit's neighbours and its
+// whole movement ring, which reaches 2 hexes for fast units).
+function clearArea(r, q, rr, lift, extra = []) {
   const anchor = r.anchorClient(q, rr, lift);
   if (!anchor || !anchor.visible || !Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return null;
   const pad = Math.max(12, anchor.scale || 30);
   const hexes = [r.anchorClient(q, rr, 0)];
-  if (withRing) for (const [dq, dr] of HEX_DIRS) hexes.push(r.anchorClient(q + dq, rr + dr, 0));
+  for (const hex of extra) hexes.push(r.anchorClient(hex.q, hex.r, 0));
   const pts = hexes.filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
   return {
     anchor,
@@ -2630,6 +2535,14 @@ function cardContext(r) {
   };
 }
 
+// The six neighbours (attack and conquer targets) plus every hex of the
+// unit's movement ring.
+function unitClearHexes(unit) {
+  const out = HEX_DIRS.map(([dq, dr]) => ({ q: unit.q + dq, r: unit.r + dr }));
+  if (canGiveOrders()) for (const hex of humanReach(unit).values()) out.push(hex);
+  return out;
+}
+
 function cardTarget(kind) {
   if (kind === 'unit') return ui.unitCard.hidden ? null : getSelectedHuman();
   if (ui.cityCard.hidden || state.cityCardId == null) return null;
@@ -2641,8 +2554,8 @@ function placementFor(kind, r, ctx) {
   if (!target) return null;
   const node = kind === 'unit' ? ui.unitCard : ui.cityCard;
   const area = kind === 'unit'
-    ? clearArea(r, target.q, target.r, ctx.lift.unit, true)
-    : clearArea(r, target.q, target.r, ctx.lift.city, false);
+    ? clearArea(r, target.q, target.r, ctx.lift.unit, unitClearHexes(target))
+    : clearArea(r, target.q, target.r, ctx.lift.city);
   if (!area) return { node, area: null, placed: null };
   const placed = placeCard({
     anchorX: area.anchor.x,
@@ -2899,7 +2812,54 @@ arenaWrap.addEventListener('pointerdown', event => {
   try { arenaWrap.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
   applyIntents(gestures.down(gestureEvent(event)));
 });
-arenaWrap.addEventListener('pointermove', event => applyIntents(gestures.move(gestureEvent(event))));
+arenaWrap.addEventListener('pointermove', event => {
+  applyIntents(gestures.move(gestureEvent(event)));
+  updatePathTip(event);
+});
+arenaWrap.addEventListener('pointerleave', () => hidePathTip());
+
+// Desktop hover: the cost of moving the selected unit to the hex under the
+// mouse, or "Attack" over an enemy in reach. Touch has no hover.
+const pathTip = document.getElementById('pathTip');
+
+function hidePathTip() {
+  if (pathTip && !pathTip.hidden) pathTip.hidden = true;
+}
+
+function pathTipText(q, r) {
+  const sel = getSelectedHuman();
+  if (!sel || sel.acted || !canGiveOrders() || state.captureMode) return '';
+  const hex = humanReach(sel).get(key(q, r));
+  if (hex) {
+    const left = movesLeftOf(sel);
+    const ends = hex.cost >= left ? ', ends its move' : '';
+    return `${movesText(hex.cost)} of ${movesText(left)}${hex.capture ? ', captures the city' : ends}`;
+  }
+  const bot = getCellUnit(q, r, 'bot');
+  const seen = bot && state.fog?.human?.visible.has(key(q, r));
+  if (seen && canUnitAttack(sel) && hexDistance(sel.q, sel.r, q, r) === 1) return `Attack ${unitName(bot)}`;
+  return '';
+}
+
+function updatePathTip(event) {
+  if (!pathTip) return;
+  if (event.pointerType !== 'mouse' || event.buttons || !activeRenderer || !isMapSurface(event)) {
+    hidePathTip();
+    return;
+  }
+  const hex = activeRenderer.pickClient(event.clientX, event.clientY);
+  const text = hex ? pathTipText(hex.q, hex.r) : '';
+  if (!text) {
+    hidePathTip();
+    return;
+  }
+  const box = arenaWrap.getBoundingClientRect();
+  pathTip.textContent = text;
+  pathTip.hidden = false;
+  const x = Math.min(event.clientX - box.left + 14, box.width - pathTip.offsetWidth - 4);
+  const y = Math.max(4, event.clientY - box.top - 30);
+  pathTip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
 arenaWrap.addEventListener('pointerup', event => applyIntents(gestures.up(gestureEvent(event))));
 arenaWrap.addEventListener('pointercancel', event => applyIntents(gestures.cancel(gestureEvent(event))));
 arenaWrap.addEventListener('lostpointercapture', event => applyIntents(gestures.cancel(gestureEvent(event))));
@@ -3173,8 +3133,8 @@ async function startGame() {
     state.selectedUnitId = null;
     state.proofs = [];
     state.dominion = { human: 0, bot: 0 };
-    state.humans.forEach(u => { u.acted = false; u.selected = false; });
-    state.bots.forEach(u => { u.acted = false; u.selected = false; });
+    state.humans.forEach(u => { refreshMoves(u); u.selected = false; });
+    state.bots.forEach(u => { refreshMoves(u); u.selected = false; });
 
     state.matchOver = false;
     state.outcome = '';
@@ -3607,6 +3567,14 @@ globalThis.HumanVsBotsDebug = {
   getEventLog: () => gameEventLog.map(entry => ({ ...entry })),
   pick: (clientX, clientY) => activeRenderer?.pickClient(clientX, clientY) || null,
   getFog: side => (state.fog?.[side] ? { visible: [...state.fog[side].visible], seen: [...state.fog[side].seen] } : null),
+  // The rules engine's movement ring for a unit, over its side's fogView.
+  reachable: unitId => {
+    const unit = getUnitById(unitId);
+    if (!unit) return [];
+    return [...reachable(aiView(unit.kind), unit).values()].map(h => ({ ...h }));
+  },
+  getHighlights: () => computeHighlights(),
+  getPathTip: () => (pathTip && !pathTip.hidden ? pathTip.textContent : ''),
   getFrameSummary: () => {
     const frame = buildFrame();
     return {

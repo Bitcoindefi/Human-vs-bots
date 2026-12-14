@@ -1,0 +1,302 @@
+// A headless heuristic-vs-heuristic match over the pure modules: mapgen,
+// rules, empire, fog, tech-tree and ai-heuristic. No DOM and no clock; the
+// only randomness is a generator seeded from the map seed, so the same seed
+// always plays the same game. sim.test.mjs runs it to guard the rules
+// engine; it follows the browser game's turn order (each side: cities, then
+// units; then the turn closes and Beacons count down).
+
+import { generate } from './mapgen.js';
+import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { addCity, applyAction, legalActionsFor, movePoints, refreshMoves } from './rules.js';
+import {
+  advanceBeacons,
+  advanceCity,
+  beaconTaken,
+  claimCityTerritory,
+  FOUND_MIN_DISTANCE,
+  isSideEliminated,
+  queueItem,
+  refreshQueueOptions,
+  startBeacon,
+} from './empire.js';
+import { advanceResearch, chooseBotResearch, createResearchState, selectResearch, sightBonus } from './tech-tree.js';
+import { computeVisible, fogView, mergeSeen } from './fog.js';
+import { chooseCityBuild, chooseHeuristicAction, nearestUnseenHex } from './ai-heuristic.js';
+import { createSeededRng } from './rng.js';
+
+export const SIDES = ['human', 'bot'];
+
+// Base unit stats (the browser game adds difficulty and model multipliers).
+export const UNIT_STATS = Object.freeze({
+  warrior: { hp: 95, atk: 16 },
+  car: { hp: 130, atk: 23 },
+  tank: { hp: 170, atk: 31 },
+  robot: { hp: 120, atk: 20 },
+  robot_mk2: { hp: 135, atk: 24 },
+  sentinel: { hp: 165, atk: 30 },
+  settler: { hp: 40, atk: 0 },
+});
+
+const START_UNITS = { human: ['warrior', 'warrior', 'car'], bot: ['robot', 'robot', 'robot'] };
+const STEPS_PER_UNIT = 8;
+
+function rosterOf(state, side) {
+  return side === 'human' ? state.humans : state.bots;
+}
+
+function occupied(state, q, r) {
+  return state.humansByPos[key(q, r)] != null || state.botsByPos[key(q, r)] != null;
+}
+
+export function refreshFog(state) {
+  const next = {};
+  for (const side of SIDES) {
+    const visible = computeVisible(state, side);
+    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible) };
+  }
+  state.fog = next;
+}
+
+export function spawnUnit(state, side, unitType, q, r) {
+  const stats = UNIT_STATS[unitType];
+  const unit = {
+    id: state.nextId++,
+    kind: side,
+    unitType,
+    q,
+    r,
+    hp: stats.hp,
+    hpMax: stats.hp,
+    atk: stats.atk,
+    mpMax: movePoints(unitType),
+    movesLeft: movePoints(unitType),
+    acted: false,
+    alive: true,
+  };
+  rosterOf(state, side).push(unit);
+  (side === 'human' ? state.humansByPos : state.botsByPos)[key(q, r)] = unit.id;
+  return unit;
+}
+
+// A free land hex next to the city (never inside a rival city), else the
+// city tile itself when empty (the game's availableSpawnHex).
+function spawnHex(state, city) {
+  for (const [dq, dr] of HEX_DIRS) {
+    const q = city.q + dq;
+    const r = city.r + dr;
+    const cell = state.mapByKey[key(q, r)];
+    if (!cell || cell.terrain === 'water' || occupied(state, q, r)) continue;
+    const other = state.cities.find(c => c.q === q && c.r === r);
+    if (other && other.owner !== city.owner) continue;
+    return { q, r };
+  }
+  return occupied(state, city.q, city.r) ? null : { q: city.q, r: city.r };
+}
+
+// The starting settler: 2 hexes from its capital, where the most room is.
+function settlerHex(state, city, centre) {
+  const candidates = state.mapCells
+    .filter(c => c.terrain !== 'water' && !occupied(state, c.q, c.r) && hexDistance(city.q, city.r, c.q, c.r) === 2)
+    .map(c => {
+      const room = HEX_DIRS
+        .map(([dq, dr]) => state.mapByKey[key(c.q + dq, c.r + dr)])
+        .filter(n => n && n.terrain !== 'water')
+        .filter(n => state.cities.every(other => hexDistance(other.q, other.r, n.q, n.r) >= FOUND_MIN_DISTANCE))
+        .length;
+      return { c, room, centre: hexDistance(c.q, c.r, centre.q, centre.r) };
+    })
+    .sort((a, b) => (b.room - a.room) || (a.centre - b.centre));
+  return candidates[0]?.c || spawnHex(state, city);
+}
+
+// A fresh match: { state, rng, founded, foundedBy } where founded counts
+// cities founded by settlers per side and foundedBy[turn] snapshots it.
+export function createMatch(seed, size = 'standard') {
+  const map = generate(seed, size);
+  const mapCells = map.cells.map(({ q, r, terrain }) => ({ q, r, terrain, owner: 'neutral' }));
+  const mapByKey = {};
+  for (const cell of mapCells) mapByKey[key(cell.q, cell.r)] = cell;
+  const state = {
+    seed: map.usedSeed,
+    mapSize: map.size,
+    turn: 1,
+    mapCells,
+    mapByKey,
+    humans: [],
+    bots: [],
+    humansByPos: {},
+    botsByPos: {},
+    cities: [],
+    cityByPos: {},
+    research: { human: createResearchState(), bot: createResearchState() },
+    sightBonus: { human: 0, bot: 0 },
+    beacons: { human: null, bot: null },
+    nextId: 1,
+    fog: null,
+  };
+  for (const side of SIDES) addCity(state, side, map.capitals[side].q, map.capitals[side].r, { capital: true, foundedTurn: 0 });
+  const land = mapCells.filter(c => c.terrain !== 'water');
+  const centre = {
+    q: Math.round(land.reduce((s, c) => s + c.q, 0) / land.length),
+    r: Math.round(land.reduce((s, c) => s + c.r, 0) / land.length),
+  };
+  for (const side of SIDES) {
+    const capital = state.cities.find(c => c.owner === side);
+    const spot = settlerHex(state, capital, centre);
+    if (spot) spawnUnit(state, side, 'settler', spot.q, spot.r);
+    for (const unitType of START_UNITS[side]) {
+      const at = spawnHex(state, capital);
+      if (at) spawnUnit(state, side, unitType, at.q, at.r);
+    }
+  }
+  refreshFog(state);
+  return { state, rng: createSeededRng(`${state.seed}:play`), founded: { human: 0, bot: 0 }, foundedBy: {}, winner: null, over: false };
+}
+
+function runResearch(state, side, science) {
+  const ensure = () => {
+    const research = state.research[side];
+    if (research.current) return;
+    const pick = chooseBotResearch(research, 'balanced');
+    if (pick) state.research[side] = selectResearch(research, pick);
+  };
+  ensure();
+  let step = advanceResearch(state.research[side], science);
+  state.research[side] = step.state;
+  let done = step.completed.length;
+  for (let guard = 0; guard < 20 && step.completed.length; guard++) {
+    ensure();
+    step = advanceResearch(state.research[side], 0);
+    state.research[side] = step.state;
+    done += step.completed.length;
+  }
+  ensure();
+  if (!done) return;
+  const researched = state.research[side].researched;
+  for (const city of state.cities.filter(c => c.owner === side)) Object.assign(city, refreshQueueOptions(city, researched));
+  state.sightBonus = { ...state.sightBonus, [side]: sightBonus(researched) };
+  refreshFog(state);
+}
+
+// One side's cities: queue the AI build when idle, grow, produce, spawn
+// units, light a Beacon, then research.
+export function runCityPhase(match, side) {
+  const { state } = match;
+  const own = state.cities.filter(c => c.owner === side);
+  let science = 0;
+  for (const city of own) {
+    if (city.queue.items.length === 0) {
+      const pick = chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons });
+      const queued = queueItem(city, pick, { beaconTaken: beaconTaken(state.beacons, state.cities, side) });
+      if (queued.ok) city.queue = queued.city.queue;
+    }
+    const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length });
+    science += result.economy.totalYields.sci;
+    Object.assign(city, result.city);
+    claimCityTerritory(state.mapByKey, city);
+    for (const item of result.completed) {
+      if (item.kind === 'unit') {
+        const at = spawnHex(state, city);
+        if (at) spawnUnit(state, side, item.unitType, at.q, at.r);
+        else {
+          city.queue.items.unshift({ ...item });
+          city.queue.progress = item.cost;
+        }
+      } else if (item.kind === 'project' && item.id === 'beacon') {
+        state.beacons = startBeacon(state.beacons, side, city.id);
+      }
+    }
+  }
+  refreshFog(state);
+  runResearch(state, side, science);
+}
+
+// One side's units, each asked until it has acted (STEPS_PER_UNIT at most),
+// every decision read from the side's fogView and applied by rules.js.
+export function runUnits(match, side) {
+  const { state, rng } = match;
+  for (const unit of rosterOf(state, side).filter(u => u.alive)) {
+    for (let step = 0; step < STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
+      const view = fogView(state, side, state.fog[side]);
+      const explore = nearestUnseenHex(unit, state.mapCells, state.fog[side].seen);
+      const legal = legalActionsFor(view, unit, side, { goals: explore ? [explore] : [] });
+      const action = chooseHeuristicAction(unit, side, legal, view, { style: 'balanced', rng, explore });
+      if (!action) break;
+      const result = applyAction(state, action, side);
+      if (!result.ok) break;
+      for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
+      refreshFog(state);
+    }
+    if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, side);
+  }
+}
+
+function eliminated(state) {
+  const units = [...state.humans, ...state.bots];
+  const out = SIDES.filter(side => isSideEliminated(side, state.cities, units));
+  if (out.length === 2) return 'draw';
+  if (out.length === 1) return out[0] === 'human' ? 'bot' : 'human';
+  return null;
+}
+
+// One full round. Returns the winner ('human', 'bot', 'draw') or null.
+// keepPlaying: record the first win (match.winner, match.winnerTurn) but
+// play the whole round anyway, so a simulation can run past a victory.
+export function playRound(match, { keepPlaying = false } = {}) {
+  const { state } = match;
+  for (const side of SIDES) {
+    runCityPhase(match, side);
+    runUnits(match, side);
+    const winner = eliminated(state);
+    if (winner && finish(match, winner) && !keepPlaying) return winner;
+  }
+  for (const unit of [...state.humans, ...state.bots]) if (unit.alive) refreshMoves(unit);
+  match.foundedBy[state.turn] = { ...match.founded };
+  state.turn += 1;
+  const beacons = advanceBeacons(state.beacons, state.cities);
+  state.beacons = beacons.beacons;
+  if (beacons.winners.length) finish(match, beacons.winners.length > 1 ? 'draw' : beacons.winners[0]);
+  return match.over ? match.winner : null;
+}
+
+function finish(match, winner) {
+  if (!match.over) {
+    match.winner = winner;
+    match.winnerTurn = match.state.turn;
+    match.over = true;
+  }
+  return true;
+}
+
+export function runMatch(seed, turns, size = 'standard') {
+  const match = createMatch(seed, size);
+  for (let t = 0; t < turns && !match.over; t++) playRound(match);
+  return match;
+}
+
+// Problems with the board, as strings (empty when everything holds).
+export function boardProblems(state) {
+  const problems = [];
+  const seen = new Map();
+  for (const side of SIDES) {
+    const byPos = side === 'human' ? state.humansByPos : state.botsByPos;
+    const alive = rosterOf(state, side).filter(u => u.alive);
+    if (Object.keys(byPos).length !== alive.length) problems.push(`${side} byPos has ${Object.keys(byPos).length} entries for ${alive.length} units`);
+    for (const unit of alive) {
+      const k = key(unit.q, unit.r);
+      if (byPos[k] !== unit.id) problems.push(`${side} unit ${unit.id} at ${k} missing from byPos`);
+      if (seen.has(k)) problems.push(`units ${seen.get(k)} and ${unit.id} share ${k}`);
+      seen.set(k, unit.id);
+      const cell = state.mapByKey[k];
+      if (!cell || cell.terrain === 'water') problems.push(`unit ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
+    }
+  }
+  for (let i = 0; i < state.cities.length; i++) {
+    for (let j = i + 1; j < state.cities.length; j++) {
+      const a = state.cities[i];
+      const b = state.cities[j];
+      if (hexDistance(a.q, a.r, b.q, b.r) < FOUND_MIN_DISTANCE) problems.push(`cities ${a.id} and ${b.id} are within 2`);
+    }
+  }
+  return problems;
+}

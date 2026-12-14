@@ -176,6 +176,24 @@ html, body { overflow-x: clip; }
   pointer-events: none;
   z-index: 1;
 }
+/* Path cost under the mouse while a unit is selected (desktop hover). */
+.path-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(200, 184, 147, 0.6);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f1e9d2;
+  font: 600 12px/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.path-tip[hidden] {
+  display: none;
+}
 .map-label,
 .map-hp {
   position: absolute;

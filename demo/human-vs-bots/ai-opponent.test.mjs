@@ -417,3 +417,50 @@ test('walletless anti-farm metadata is never reward eligible', () => {
   });
   assert.equal('walletless' in getAntiFarmMetadata({ matchMode: 'human-vs-llm', walletless: false }), false);
 });
+
+test('an injected getLegalActions is honoured for the legal list, the provider and the fallback', async () => {
+  const gameState = makeFixture();
+  const unit = gameState.bots[0];
+  const custom = [
+    { type: 'move', unitId: 3, q: 5, r: 5 },
+    { type: 'wait', unitId: 3 },
+  ];
+  const seen = [];
+  const controller = createAIOpponentController({
+    provider: {
+      id: 'test',
+      decideTurn: async ({ legalActions }) => {
+        seen.push(legalActions);
+        return { type: 'move', unitId: 3, q: 5, r: 5 };
+      },
+    },
+    getLegalActions: ({ unit: actor, teamKind }) => {
+      assert.equal(actor.id, 3);
+      assert.equal(teamKind, 'bot');
+      return custom;
+    },
+  });
+  const decision = await controller.decideUnitAction({ gameState, unit, teamKind: 'bot' });
+  assert.deepEqual(decision.legalActions, custom);
+  assert.deepEqual(seen[0], custom);
+  assert.deepEqual(decision.action, { type: 'move', unitId: 3, q: 5, r: 5 });
+
+  // An action the default generator would allow is illegal under the custom list.
+  const strict = createAIOpponentController({
+    provider: { id: 'test', decideTurn: async () => ({ type: 'move', unitId: 3, q: 1, r: 0 }) },
+    getLegalActions: () => custom,
+  });
+  const fallback = await strict.decideUnitAction({ gameState, unit, teamKind: 'bot' });
+  assert.equal(fallback.source, 'fallback');
+  assert.deepEqual(fallback.action, { type: 'wait', unitId: 3 });
+});
+
+test('serializeGameStateForAI passes movement points when units have them', () => {
+  const gameState = makeFixture();
+  gameState.bots[0].movesLeft = 3;
+  gameState.bots[0].mpMax = 6;
+  const serialized = serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions: [] });
+  assert.equal(serialized.activeUnit.movesLeft, 3);
+  assert.equal(serialized.activeUnit.mpMax, 6);
+  assert.equal('movesLeft' in serialized.units[0], false);
+});
