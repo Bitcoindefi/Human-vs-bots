@@ -2,11 +2,14 @@
 //
 // Each side sees what its living units and its cities see right now
 // (visible), and remembers every hex it has ever seen (seen). Terrain on a
-// seen hex stays known; enemy units and cities show only while visible.
+// seen hex stays known; enemy units and cities show only while visible. Roads,
+// farms and mines are remembered as they were when last seen (rememberWorks):
+// what a rival builds in the fog shows only once someone looks again.
 // fogView builds the state a side's AI is allowed to read, in the same shape
 // ai-opponent.js expects from the full game state.
 
 import { hexesInRadius, key } from './hex.js';
+import { decodeWork, workCode } from './terrain-work.js';
 
 export const BASE_SIGHT = 2;
 export const CITY_SIGHT = 2;
@@ -50,6 +53,26 @@ export function mergeSeen(seen, visible) {
   return out;
 }
 
+// { hexKey: workCode } of every improved hex the side has seen, as it stood
+// the last time the side saw it. prev is the side's last memory.
+export function rememberWorks(prev, visible, mapByKey) {
+  const out = { ...(prev || {}) };
+  for (const k of visible || []) {
+    const code = workCode(mapByKey[k]);
+    if (code) out[k] = code;
+    else delete out[k];
+  }
+  return out;
+}
+
+// The cell as the side knows it: the cell itself while in sight, else (only
+// when the memory differs) a copy with the remembered road and improvement.
+function knownCell(cell, k, visible, works) {
+  if (visible.has(k)) return cell;
+  const code = works?.[k] || '';
+  return workCode(cell) === code ? cell : { ...cell, ...decodeWork(code) };
+}
+
 // 'visible', 'seen' or 'unknown' for one hex.
 export function fogStatus(fog, q, r) {
   if (!fog) return 'visible';
@@ -67,13 +90,16 @@ export function fogSignature(fog, mapCells) {
   return out;
 }
 
-// What `side` may know of the board. fog is { visible, seen } for that
-// side; it is computed from state when omitted.
+// What `side` may know of the board. fog is { visible, seen, works } for
+// that side; it is computed from state when omitted. With workers on
+// (state.rules) the view also carries the rules and the side's own research.
 export function fogView(state, side, fog = null) {
   const visible = fog?.visible || computeVisible(state, side);
   const seen = mergeSeen(fog?.seen, visible);
   const enemy = side === 'human' ? 'bot' : 'human';
-  const mapCells = (state.mapCells || []).filter(cell => seen.has(key(cell.q, cell.r)));
+  const mapCells = (state.mapCells || [])
+    .filter(cell => seen.has(key(cell.q, cell.r)))
+    .map(cell => knownCell(cell, key(cell.q, cell.r), visible, fog?.works));
   const mapByKey = {};
   for (const cell of mapCells) mapByKey[key(cell.q, cell.r)] = cell;
   const shows = (owner, q, r) => owner !== enemy || visible.has(key(q, r));
@@ -99,5 +125,6 @@ export function fogView(state, side, fog = null) {
     botsByPos: byPos(bots),
     cities,
     cityByPos,
+    ...(state.rules ? { rules: state.rules, research: { [side]: state.research?.[side] } } : {}),
   };
 }

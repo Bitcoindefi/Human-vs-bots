@@ -73,6 +73,7 @@ export function soundForEvent(type, payload = {}, context = {}) {
     case 'city.founded': id = 'city_founded'; break;
     case 'city.grew': id = economyAudible(side, mode) ? 'city_grow' : null; break;
     case 'production.unit': id = economyAudible(side, mode) ? 'production_done' : null; break;
+    case 'work.done':
     case 'production.building': id = economyAudible(side, mode) ? 'building_done' : null; break;
     case 'city.captured':
     case 'city.razed': id = 'city_captured'; break;

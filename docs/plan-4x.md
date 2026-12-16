@@ -359,6 +359,8 @@ Guard test:
 
 ### M6: Workers, roads and improvements
 
+**Status:** done (2026-12-16). rulesVersion is 0.6: the proof hash now covers roads, improvements and worker tasks.
+
 **Goal:** Add the exploit layer: develop land, connect cities with roads, and see the yields in the city panel.
 
 **Files:** `demo/human-vs-bots/terrain-work.js`, `demo/human-vs-bots/terrain-work.test.mjs`, `demo/human-vs-bots/empire.js`, `demo/human-vs-bots/rules.js`, `demo/human-vs-bots/ai-opponent.js`, `demo/human-vs-bots/ai-opponent.test.mjs`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/index.html`
@@ -372,13 +374,34 @@ Guard test:
 5. game.js: worker tasks tick down in runCityPhase. Draw roads and improvements (Road.png, Mine.png, *_Farm.png) into the terrain cache. Add btnImprove with a select, and a heuristic worker that farms or mines the best tile near its city and builds roads between its own cities.
 6. Extend sim.test so the heuristic builds at least one improvement per side by turn 30.
 
+**What shipped:**
+
+- terrain-work.js (pure, tested): the three improvements, move costs with the road rule, composite yield keys, the yield table, task start, tick and completion, fog codes for works, and roadLinks (which neighbours a road drawing joins).
+- Worker unit (Surveying, 16 production, 40 hp, cannot attack or conquer). Its card on the map has Road, Farm and Mine buttons with the turns and the yield, greyed with a reason when not allowed; keys I (farm or mine) and R (road). A working worker keeps its job across turns, shows "Working: Farm, 2 turns" on its card, is skipped by Next unit and by the End turn badge, and drops the job if it moves.
+- Cities count as road hexes, so a road next to a city connects to it. Roads help every side that walks on them.
+- City card: an "Improved land" line counts farms, mines and roads on the 6 hexes around the city; food and production include the improvements.
+- 2D: packed-earth roads with ruts that join neighbours, farms as three plots with a barn in the owner's colour, mines as a spoil heap, tunnel and timber frame; a dashed side-coloured outline with a "FARM 3" plate and a progress bar on a site under work.
+- 3D (works3d.js, procedural and instanced): bevelled road segments with kerbs that ramp up to hills, farm field sectors with furrows, a barn with a side-coloured roof, a turning wind wheel and a haystack, mines with a rock massif, a timber portal, a headframe with a turning wheel and an ore cart; a staked site with side-coloured ribbons while work is under way; each finished work grows in. Procedural worker models (a figure with a pickaxe for humans, a tracked digger with a drill for bots) walk with a stride and swing, raise dust and chips while working.
+- Bots: workers farm or mine the best tile near their city and build roads between their own cities (chooseWorkerAction); research puts Seed Saving and Surveying early; the LLM gets improve actions in its legal list.
+- Fog: each side remembers the works it has seen; the other side's works under fog are not shown or sent to an AI.
+
+**Deviations and test hooks:**
+
+- Improvements are orders on the worker card (buttons plus I and R) instead of btnImprove with a select, to keep controls on the map.
+- Art is vector (2D) and procedural geometry (3D) instead of the Road, Mine and Farm sprites, which keeps the look original and consistent with M5.5.
+- The worker models are procedural and live outside the GLB manifest (no Tripo credits spent).
+- roadLinks prunes, for drawing only, a link between two road hexes that share a neighbouring city, so roads around a city do not draw triangles. Movement is unaffected.
+- closerOrWait: a worker heading to a job waits instead of stepping away when no step brings it closer.
+- Balance: with farms, mines and roads the bots grow faster (on the M4 science seed their Beacon lights 2 turns earlier and Sentinels arrive by turn 21), so a human who never moves loses the capital on the default map before either Beacon finishes. The M4 science check with a passive human now runs on a large map; the LLM vs LLM science run is unchanged.
+- The Playwright check injects the worker, the car and the road chain into the state through the debug hooks, so it does not need 30 played turns. 3D checks use ?perf=off so the software renderer in CI is not swapped for 2D by the frame-time watchdog.
+
 **Acceptance:**
 
-- [ ] terrain-work.test.mjs: a mine is allowed only on hills; a farm is not allowed on forest; turns count down and the improvement applies; road-to-road costs 1.
-- [ ] empire.test.mjs: a mined hill adds +1 prod to a city working it.
-- [ ] ai-opponent.test.mjs: improve is legal only for a worker on an allowed tile; the old robot fixture still yields exactly the original actions.
-- [ ] sim.test green with the new assertion; full suite green.
-- [ ] Playwright: a worker builds a farm and the city's food in cityInfo rises; a car on a road chain moves farther than 2 hexes.
+- [x] terrain-work.test.mjs: a mine is allowed only on hills; a farm is not allowed on forest; turns count down and the improvement applies; road-to-road costs 1.
+- [x] empire.test.mjs: a mined hill adds +1 prod to a city working it.
+- [x] ai-opponent.test.mjs: improve is legal only for a worker on an allowed tile; the old robot fixture still yields exactly the original actions.
+- [x] sim.test green with the new assertion; full suite green.
+- [x] Playwright (m6-accept.mjs, desktop 2D and 3D, iPhone 13 3D): a worker builds a farm and the city's food in cityInfo rises; a car on a road chain moves farther than 2 hexes.
 
 **Playable after:** Explore, expand and now exploit: improve land, connect cities by road, and grow faster economies.
 

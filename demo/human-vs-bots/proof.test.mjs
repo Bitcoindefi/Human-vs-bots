@@ -63,7 +63,7 @@ test('stateHash is stable across key order and storage order', () => {
   assert.equal(stateHash(state), stateHash(sampleState()));
 });
 
-test('stateHash changes when any unit hp, an owner, a city or the turn changes', () => {
+test('stateHash changes when any unit hp, an owner, a city, the turn, a road, a farm or a job changes', () => {
   const base = stateHash(sampleState());
   for (const change of [
     s => { s.humans[0].hp -= 1; },
@@ -73,6 +73,9 @@ test('stateHash changes when any unit hp, an owner, a city or the turn changes',
     s => { s.humans[0].q = 0; },
     s => { s.turn += 1; },
     s => { s.cities[0].buildings.push('library'); },
+    s => { s.mapCells[1].road = true; },
+    s => { s.mapCells[3].improvement = 'mine'; },
+    s => { s.humans[0].task = { improvement: 'road', turnsLeft: 2 }; },
   ]) {
     const state = sampleState();
     change(state);
@@ -94,7 +97,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.5');
+  assert.equal(RULES_VERSION, '0.6');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);
@@ -107,6 +110,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.botPop, 1);
   assert.equal(snap.proofInputHash, Buffer.from('4|2|1|gpt-4o').toString('base64'));
   assert.deepEqual(buildProofSnapshot(state, { antiFarm, timestamp: 't' }), { ...snap, timestamp: 't' });
+  assert.deepEqual(snap.works, { human: { roads: 0, farms: 0, mines: 0 }, bot: { roads: 0, farms: 0, mines: 0 } });
 });
 
 test('the pure rules modules never read Math.random or Date.now', () => {

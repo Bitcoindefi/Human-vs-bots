@@ -52,7 +52,25 @@ function compactUnit(unit) {
   // Movement points (thirds of a hex of open ground), when the game has them.
   if (Number.isFinite(unit.movesLeft)) out.movesLeft = unit.movesLeft;
   if (Number.isFinite(unit.mpMax)) out.mpMax = unit.mpMax;
+  // A worker's job in progress, when it has one.
+  if (unit.task) out.task = { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft };
   return out;
+}
+
+// Units that never attack, conquer or capture (empire.CIVILIAN_UNITS).
+const CIVILIANS = ['settler', 'worker'];
+
+// Why this worker may not build improvement `id` where it stands, or null.
+// Kept dependency-free here; a shared test pins it to terrain-work.js. Only
+// states that carry rules.improvements know about workers at all.
+function improveBlocked(gameState, unit, id, teamKind) {
+  const def = gameState.rules?.improvements?.[id];
+  if (!def || unit.unitType !== 'worker') return true;
+  const cell = getMapCell(gameState, unit.q, unit.r);
+  if (!cell || cell.terrain === 'water' || getCityAt(gameState, unit.q, unit.r)) return true;
+  if (!def.terrains.includes(cell.terrain) || cell[def.field]) return true;
+  if ((cell.owner === 'human' || cell.owner === 'bot') && cell.owner !== teamKind) return true;
+  return !!def.tech && !(gameState.research?.[teamKind]?.researched || []).includes(def.tech);
 }
 
 // Cities closer than this (in hexes) block founding: no city within distance 2.
@@ -88,12 +106,22 @@ function canFoundCityHere(gameState, unit, teamKind) {
   return cell.owner !== enemyKind;
 }
 
+// The fields each action type carries after type and unitId, in order.
+// normalizeAction keeps exactly these and actionsEqual compares exactly these.
+const ACTION_FIELDS = {
+  move: ['q', 'r'],
+  conquer: ['q', 'r'],
+  attack: ['targetId'],
+  found_city: [],
+  wait: [],
+  improve: ['improvement'],
+};
+const TEXT_FIELDS = new Set(['improvement']);
+
 function actionsEqual(a, b) {
   if (!a || !b || a.type !== b.type || a.unitId !== b.unitId) return false;
-  if (a.type === 'move' || a.type === 'conquer') return a.q === b.q && a.r === b.r;
-  if (a.type === 'attack') return a.targetId === b.targetId;
-  if (a.type === 'found_city') return true;
-  return a.type === 'wait';
+  const fields = ACTION_FIELDS[a.type];
+  return !!fields && fields.every(field => a[field] === b[field]);
 }
 
 function stripJsonFences(text) {
@@ -128,19 +156,13 @@ export function normalizeAction(rawAction) {
   if (!type || !Number.isFinite(unitId)) return null;
   const reason = readReason(rawAction);
 
-  if (type === 'move' || type === 'conquer') {
-    return withReason({ type, unitId, q: Number(rawAction.q), r: Number(rawAction.r) }, reason);
+  const fields = ACTION_FIELDS[type];
+  if (!fields) return null;
+  const action = { type, unitId };
+  for (const field of fields) {
+    action[field] = TEXT_FIELDS.has(field) ? String(rawAction[field] ?? '').toLowerCase() : Number(rawAction[field]);
   }
-  if (type === 'attack') {
-    return withReason({ type, unitId, targetId: Number(rawAction.targetId) }, reason);
-  }
-  if (type === 'found_city') {
-    return withReason({ type, unitId }, reason);
-  }
-  if (type === 'wait') {
-    return withReason({ type, unitId }, reason);
-  }
-  return null;
+  return withReason(action, reason);
 }
 
 export function trimTrailingSlashes(value) {
@@ -164,6 +186,7 @@ function providerPrompt() {
     'Return JSON only, with no markdown or prose.',
     'A settler can use found_city to found a new city on its current tile; moving a military unit into an empty enemy city captures it.',
     'Fast units can move several hexes; a unit with moves left is asked again after it moves.',
+    'A worker can improve its own tile: road (units move fast between road hexes), farm (+1 food) or mine (+1 production); it works for several turns.',
     'You may add a short "reason" string (max 120 characters) next to the action fields.',
   ].join(' ');
 }
@@ -261,19 +284,19 @@ export function getAntiFarmMetadata({ matchMode, aiControlsHumanSide, opponentPr
 export function getLegalUnitActions({ gameState, unit, teamKind }) {
   if (!unit?.alive || unit.acted) return [];
   const enemyKind = teamKind === 'human' ? 'bot' : 'human';
-  const isSettler = unit.unitType === 'settler';
+  const isSettler = CIVILIANS.includes(unit.unitType);
   const actions = [];
 
   for (const pos of getNeighbors(gameState, unit.q, unit.r)) {
     const enemy = getCellUnit(gameState, pos.q, pos.r, enemyKind);
     if (enemy?.alive) {
-      // Settlers never attack.
+      // Settlers and workers never attack.
       if (!isSettler) actions.push({ type: 'attack', unitId: unit.id, targetId: enemy.id });
       continue;
     }
 
     if (!isPassable(gameState, pos.q, pos.r) || isOccupied(gameState, pos.q, pos.r)) continue;
-    // Settlers cannot capture, so they cannot enter an enemy city either.
+    // Civilians cannot capture, so they cannot enter an enemy city either.
     if (isSettler && getCityAt(gameState, pos.q, pos.r)?.owner === enemyKind) continue;
     actions.push({ type: 'move', unitId: unit.id, q: pos.q, r: pos.r });
 
@@ -285,8 +308,14 @@ export function getLegalUnitActions({ gameState, unit, teamKind }) {
     }
   }
 
-  if (isSettler && canFoundCityHere(gameState, unit, teamKind)) {
+  if (unit.unitType === 'settler' && canFoundCityHere(gameState, unit, teamKind)) {
     actions.push({ type: 'found_city', unitId: unit.id });
+  }
+
+  if (unit.unitType === 'worker' && gameState.rules?.improvements) {
+    for (const id of Object.keys(gameState.rules.improvements)) {
+      if (!improveBlocked(gameState, unit, id, teamKind)) actions.push({ type: 'improve', unitId: unit.id, improvement: id });
+    }
   }
 
   actions.push({ type: 'wait', unitId: unit.id });
@@ -302,12 +331,13 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
     units: [...(gameState.humans || []), ...(gameState.bots || [])]
       .filter(candidate => candidate.alive)
       .map(compactUnit),
-    cells: (gameState.mapCells || []).map(cell => ({
-      q: cell.q,
-      r: cell.r,
-      terrain: cell.terrain,
-      owner: cell.owner,
-    })),
+    cells: (gameState.mapCells || []).map(cell => {
+      const out = { q: cell.q, r: cell.r, terrain: cell.terrain, owner: cell.owner };
+      // Roads and improvements, only where there are some.
+      if (cell.road) out.road = true;
+      if (cell.improvement) out.improvement = cell.improvement;
+      return out;
+    }),
     legalActions,
   };
   const cities = getCities(gameState);

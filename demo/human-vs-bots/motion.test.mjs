@@ -24,6 +24,13 @@ import {
   walkDuration,
   STALL_MS,
   stallShift,
+  buildGrow,
+  strideSwing,
+  WORK_DOWN,
+  WORK_UP,
+  workDust,
+  workPhase,
+  workSwing,
 } from './motion.js';
 import { reachable } from './rules.js';
 import { hexDistance, key } from './hex.js';
@@ -210,4 +217,49 @@ test('a long gap between frames advances a move by at most STALL_MS', () => {
   assert.equal(stallShift(STALL_MS), 0);
   assert.equal(stallShift(5000), 5000 - STALL_MS);
   assert.equal(stallShift(NaN), 0);
+});
+
+test('work swing: lifts the tool, brings it down fast, rests; dust only after the blow', () => {
+  assert.equal(workSwing(0), WORK_DOWN);
+  assert.ok(Math.abs(workSwing(0.5) - WORK_UP) < 1e-9, 'top of the lift');
+  assert.ok(workSwing(0.58) > WORK_UP && workSwing(0.58) < WORK_DOWN, 'coming down');
+  assert.equal(workSwing(0.8), WORK_DOWN);
+  assert.equal(workDust(0.3), null);
+  assert.equal(workDust(0.66), 0);
+  assert.ok(workDust(0.99) > 0.9);
+  const a = workPhase(1, 0);
+  const b = workPhase(2, 0);
+  assert.notEqual(a, b, 'workers do not swing in step');
+  assert.ok(workPhase(1, 12345) >= 0 && workPhase(1, 12345) < 1);
+  assert.equal(strideSwing(0, 4), 0);
+  assert.ok(Math.abs(strideSwing(1 / 16, 4)) > 0.5);
+});
+
+test('buildGrow: grows with a small overshoot and ends at 1; instant with motion off', () => {
+  assert.deepEqual(buildGrow('off', 0), { k: 1, done: true });
+  assert.ok(buildGrow('full', 0).k < 0.05);
+  const mid = buildGrow('full', 450);
+  assert.equal(mid.done, false);
+  assert.ok(mid.k > 0.5);
+  let peak = 0;
+  for (let t = 0; t < 900; t += 30) peak = Math.max(peak, buildGrow('full', t).k);
+  assert.ok(peak > 1, 'overshoots');
+  assert.deepEqual(buildGrow('full', 900), { k: 1, done: true });
+  assert.ok(buildGrow('fast', 420).done);
+});
+
+test('pathBetween follows a road: three road steps cost one move', () => {
+  const rows = {};
+  for (let q = 0; q < 6; q++) rows[`${q},0`] = 'plains';
+  const mapByKey = board(rows);
+  for (let q = 0; q < 4; q++) mapByKey[`${q},0`].road = true;
+  const mapCells = Object.values(mapByKey);
+  const car = { id: 1, kind: 'human', unitType: 'car', q: 0, r: 0, alive: true, acted: false, movesLeft: 6 };
+  const state = { mapCells, mapByKey, humans: [car], bots: [], humansByPos: { '0,0': 1 }, botsByPos: {}, cities: [], cityByPos: {} };
+  const reach = reachable(state, car);
+  assert.equal(reach.get('3,0').cost, 3);
+  assert.equal(reach.get('4,0').cost, 6, 'one move left: one plains step off the road');
+  assert.ok(!reach.has('5,0'));
+  const path = pathBetween(state, car, { q: 4, r: 0 });
+  assert.deepEqual(path.map(h => h.q), [0, 1, 2, 3, 4]);
 });

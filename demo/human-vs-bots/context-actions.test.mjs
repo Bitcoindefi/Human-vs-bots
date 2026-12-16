@@ -194,3 +194,33 @@ test('placeCard: no room anywhere still stays inside the box', () => {
   assert.ok(p.y >= 8 && p.y + 180 <= 200);
   assert.ok(p.side === 'above' || p.side === 'below');
 });
+
+const workerUnit = { name: 'Worker', kind: 'human', unitType: 'worker', acted: false, hpPct: 1 };
+const offers = [
+  { id: 'farm', label: 'Farm', turns: 3, reason: null, effect: '+1 food for the city working this hex' },
+  { id: 'road', label: 'Road', turns: 2, reason: null, effect: 'units move fast between road hexes' },
+];
+
+test('unitCardModel: a worker offers Road and the farm or mine this hex takes', () => {
+  const model = unitCardModel({ unit: workerUnit, canPlay: true, improvements: offers });
+  assert.deepEqual(ids(model), ['improve:road', 'improve:farm', 'wait', 'close']);
+  const [road, farm] = model.actions;
+  assert.equal(farm.primary, true);
+  assert.equal(farm.key, 'I');
+  assert.equal(road.key, 'R');
+  assert.equal(farm.detail, '3 turns');
+  assert.match(model.hint, /Farm here: \+1 food/);
+  const blocked = unitCardModel({ unit: workerUnit, canPlay: true, improvements: [{ ...offers[0], reason: 'A farm needs plains or desert.' }, { ...offers[1], reason: 'This hex already has a road.' }] });
+  assert.ok(blocked.actions.filter(a => a.id.startsWith('improve:')).every(a => !a.enabled && a.reason));
+  assert.match(blocked.hint, /A farm needs plains or desert\./);
+});
+
+test('unitCardModel: a working worker shows its job and offers no orders', () => {
+  const task = { label: 'Farm', turnsLeft: 2 };
+  const fresh = unitCardModel({ unit: workerUnit, canPlay: true, improvements: offers, task, otherIdle: 1 });
+  assert.equal(fresh.status, 'working');
+  assert.deepEqual(ids(fresh), ['next', 'close']);
+  assert.match(fresh.hint, /Building a farm: 2 turns left\. Moving away stops the work\./);
+  const today = unitCardModel({ unit: { ...workerUnit, acted: true }, canPlay: true, task: { label: 'Road', turnsLeft: 1 } });
+  assert.match(today.hint, /Building a road: 1 turn left\./);
+});

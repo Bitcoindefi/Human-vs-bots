@@ -3,9 +3,12 @@
 // gives the same stateHash.
 
 import { eraIndex } from './tech-tree.js';
+import { countWorks } from './terrain-work.js';
 
 // 0.5 (M5): movement points and multi-hex moves change which games are legal.
-export const RULES_VERSION = '0.5';
+// 0.6 (M6): workers, roads (road to road costs 1 third), farms and mines; the
+// hash commits to every improvement and every job in progress.
+export const RULES_VERSION = '0.6';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -38,17 +41,17 @@ function beaconOf(state, side) {
   return beacon ? { cityId: beacon.cityId, turnsLeft: beacon.turnsLeft } : null;
 }
 
-// The part of the match a hash commits to: the turn, who owns each hex,
-// every living unit, every city, each side's research and era, and any
+// The part of the match a hash commits to: the turn, who owns each hex and
+// what was built on it, every living unit and its job, every city, each side's research and era, and any
 // transmitting Beacon. Lists are sorted so the order the game happened to
 // store them in never changes the hash.
 export function hashInput(state) {
   const cells = (state.mapCells || [])
-    .map(cell => ({ q: cell.q, r: cell.r, owner: cell.owner || 'neutral', cityId: cell.cityId ?? null }))
+    .map(cell => ({ q: cell.q, r: cell.r, owner: cell.owner || 'neutral', cityId: cell.cityId ?? null, road: !!cell.road, improvement: cell.improvement ?? null }))
     .sort((a, b) => a.r - b.r || a.q - b.q);
   const units = [...(state.humans || []), ...(state.bots || [])]
     .filter(unit => unit.alive)
-    .map(unit => ({ id: unit.id, kind: unit.kind, unitType: unit.unitType, q: unit.q, r: unit.r, hp: unit.hp, hpMax: unit.hpMax }))
+    .map(unit => ({ id: unit.id, kind: unit.kind, unitType: unit.unitType, q: unit.q, r: unit.r, hp: unit.hp, hpMax: unit.hpMax, task: unit.task ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft } : null }))
     .sort((a, b) => a.id - b.id);
   const cities = (state.cities || [])
     .map(city => ({
@@ -111,6 +114,7 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
     techs: { human: researchOf(state, 'human').techs, bot: researchOf(state, 'bot').techs },
     era: { human: researchOf(state, 'human').era, bot: researchOf(state, 'bot').era },
     beacons: { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') },
+    works: { human: countWorks(state.mapCells, 'human'), bot: countWorks(state.mapCells, 'bot') },
     testFlags: state.testFlags?.length ? [...state.testFlags] : undefined,
     rulesVersion: RULES_VERSION,
     stateHash: stateHash(state),

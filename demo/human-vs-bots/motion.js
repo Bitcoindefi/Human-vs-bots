@@ -5,7 +5,7 @@
 // before it is animated.
 
 import { HEX_DIRS, key } from './hex.js';
-import { moveCost } from './rules.js';
+import { stepCost } from './rules.js';
 
 // ---- Motion setting ----------------------------------------------------------
 // full: units walk hex by hex, bot turns play out move by move with the camera
@@ -65,13 +65,14 @@ export function pathBetween(state, unit, to) {
     const curKey = key(cur.q, cur.r);
     if (curKey === goal) break;
     if (cur.cost > best.get(curKey)) continue;
+    const here = state.mapByKey?.[curKey];
     for (const [dq, dr] of HEX_DIRS) {
       const q = cur.q + dq;
       const r = cur.r + dr;
       const k = key(q, r);
       const cell = state.mapByKey?.[k];
       if (!cell) continue;
-      const step = moveCost(cell.terrain);
+      const step = stepCost(here, cell);
       if (!Number.isFinite(step)) continue;
       if (blocked.has(k) && k !== goal) continue;
       const cost = cur.cost + step;
@@ -117,9 +118,9 @@ export function easeOutBack(t, s = 1.6) {
 // ---- Timings -----------------------------------------------------------------
 
 export const TIMING = Object.freeze({
-  full: Object.freeze({ step: 260, lunge: 440, hit: 380, die: 760, pulse: 900, puff: 520 }),
-  fast: Object.freeze({ step: 110, lunge: 220, hit: 220, die: 360, pulse: 500, puff: 320 }),
-  off: Object.freeze({ step: 0, lunge: 0, hit: 0, die: 0, pulse: 0, puff: 0 }),
+  full: Object.freeze({ step: 260, lunge: 440, hit: 380, die: 760, pulse: 900, puff: 520, build: 900 }),
+  fast: Object.freeze({ step: 110, lunge: 220, hit: 220, die: 360, pulse: 500, puff: 320, build: 420 }),
+  off: Object.freeze({ step: 0, lunge: 0, hit: 0, die: 0, pulse: 0, puff: 0, build: 0 }),
 });
 
 export function timingFor(mode) {
@@ -211,6 +212,46 @@ export function idleBob(id, t, { hover = false } = {}) {
   const period = hover ? 2400 : 1900;
   const amp = hover ? 0.035 : 0.012;
   return Math.sin(((t / period) + idPhase(id)) * Math.PI * 2) * amp;
+}
+
+// A worker swinging its tool: the arm angle in radians (WORK_DOWN = the tool
+// on the ground in front, WORK_UP = raised over the shoulder) for a phase in
+// [0, 1): slow lift, quick blow, a short rest on the ground.
+export const WORK_DOWN = 0.35;
+export const WORK_UP = -1.25;
+export const WORK_PERIOD_MS = 1150;
+export function workPhase(id, t) {
+  const x = t / WORK_PERIOD_MS + idPhase(id);
+  return x - Math.floor(x);
+}
+export function workSwing(phase) {
+  const span = WORK_DOWN - WORK_UP;
+  if (phase < 0.5) return WORK_DOWN - span * easeInOutCubic(phase / 0.5);
+  if (phase < 0.66) return WORK_UP + span * easeInQuad((phase - 0.5) / 0.16);
+  return WORK_DOWN;
+}
+function easeInQuad(t) {
+  const x = clamp01(t);
+  return x * x;
+}
+
+// The puff of dust each blow raises: 0 to 1 over the rest of the cycle, or
+// null while the tool is up.
+export function workDust(phase) {
+  return phase < 0.66 ? null : (phase - 0.66) / 0.34;
+}
+
+// Legs of a walking figure without a rig: swing angle along the walk.
+export function strideSwing(progress, steps) {
+  return Math.sin(progress * steps * Math.PI * 2) * 0.55;
+}
+
+// A new road, farm or mine: how far it has grown (0 to 1, with a little
+// overshoot) `elapsed` ms after it was finished.
+export function buildGrow(mode, elapsed) {
+  const total = timingFor(mode).build;
+  if (total <= 0 || elapsed >= total) return { k: 1, done: true };
+  return { k: Math.max(0.001, easeOutBack(elapsed / total, 1.2)), done: false };
 }
 
 // The pulsing selection ring: scale factor at time t.

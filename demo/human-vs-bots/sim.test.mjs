@@ -50,3 +50,11 @@ test('each side founds at least 2 cities by turn 20 on at least 4 of 5 seeds', (
   const detail = SEEDS.map(seed => `${seed}: ${JSON.stringify(run(seed).match.foundedBy[20] || run(seed).match.founded)}`).join('; ');
   assert.ok(good.length >= 4, detail);
 });
+
+test('the heuristic finishes at least one road, farm or mine per side by turn 30 on every seed', () => {
+  const detail = SEEDS.map(seed => `${seed}: ${JSON.stringify(run(seed).match.improvedBy[30])}`).join('; ');
+  for (const seed of SEEDS) {
+    const by30 = run(seed).match.improvedBy[30];
+    assert.ok(by30.human >= 1 && by30.bot >= 1, detail);
+  }
+});

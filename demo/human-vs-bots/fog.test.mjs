@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { getLegalUnitActions, serializeGameStateForAI } from './ai-opponent.js';
-import { computeVisible, fogSignature, fogStatus, fogView, mergeSeen, sightRadius } from './fog.js';
+import { computeVisible, fogSignature, fogStatus, fogView, mergeSeen, rememberWorks, sightRadius } from './fog.js';
 import { hexDistance, key } from './hex.js';
 
 // A 15 x 9 plains board (axial rectangle) with optional hills.
@@ -158,4 +158,34 @@ test('a research sight bonus widens units and cities of that side only; a tank s
   const withCity = { ...boosted, humans: [], cities: [{ id: 9, owner: 'human', q: 5, r: 4 }] };
   assert.equal(computeVisible(withCity, 'human').size, 37);
   assert.equal(sightRadius(unit(3, 'human', 'tank', 5, 4), state.mapByKey), 3);
+});
+
+test('works are remembered as last seen: a rival road built in the fog stays hidden until looked at', () => {
+  const state = gameState({ humans: [unit(1, 'human', 'warrior', 2, 4)] });
+  state.mapByKey[key(3, 4)].road = true;
+  state.mapByKey[key(12, 4)].improvement = 'farm';
+  const visible = computeVisible(state, 'human');
+  const seen = mergeSeen(null, visible);
+  seen.add(key(12, 4));
+  let works = rememberWorks(null, visible, state.mapByKey);
+  assert.equal(works[key(3, 4)], 'r');
+  assert.equal(works[key(12, 4)], undefined, 'never in sight');
+  let view = fogView(state, 'human', { visible, seen, works });
+  assert.equal(view.mapByKey[key(3, 4)].road, true);
+  assert.equal(view.mapByKey[key(12, 4)].improvement, null, 'a farm seen nowhere is not known');
+  // The unit walks away; the road is removed in the fog... and a farm appears.
+  state.humans[0].q = 9;
+  state.humansByPos = { [key(9, 4)]: 1 };
+  state.mapByKey[key(3, 4)].road = false;
+  state.mapByKey[key(2, 4)].improvement = 'farm';
+  const later = computeVisible(state, 'human');
+  works = rememberWorks(works, later, state.mapByKey);
+  view = fogView(state, 'human', { visible: later, seen: mergeSeen(seen, later), works });
+  assert.equal(view.mapByKey[key(3, 4)].road, true, 'still remembered');
+  assert.ok(!view.mapByKey[key(2, 4)].improvement, 'built out of sight');
+  assert.equal(state.mapByKey[key(3, 4)].road, false, 'the real map is untouched');
+  // In sight again: the memory catches up.
+  works = rememberWorks(works, new Set([key(3, 4), key(2, 4)]), state.mapByKey);
+  assert.equal(works[key(3, 4)], undefined);
+  assert.equal(works[key(2, 4)], 'f');
 });

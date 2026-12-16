@@ -3,7 +3,7 @@
 // and no game state here; game.js passes plain values in and renders what
 // comes back, so node tests cover the decisions.
 
-export const UNIT_ACTION_IDS = Object.freeze(['found', 'conquer', 'wait', 'next', 'close']);
+export const UNIT_ACTION_IDS = Object.freeze(['found', 'improve', 'conquer', 'wait', 'next', 'close']);
 
 function plural(n, one, many) {
   return n === 1 ? one : many;
@@ -16,20 +16,34 @@ function plural(n, one, many) {
 // conquerTargets: adjacent tiles this unit could conquer
 // captureMode: the conquer picker is on
 // otherIdle: other units that can still act this turn
-export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, otherIdle = 0 }) {
+// improvements (workers): [{ id, label, turns, reason, effect }] for this
+// hex, reason null when it can be built here
+// task (workers): the job in progress { label, turnsLeft }
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, otherIdle = 0, improvements = [], task = null }) {
   if (!unit) return null;
   const settler = unit.unitType === 'settler';
+  const worker = unit.unitType === 'worker';
   const actions = [];
   let hint;
+  const buildable = improvements.filter(item => !item.reason);
 
   if (!canPlay) {
     hint = 'Wait for your turn to give orders.';
+  } else if (task && unit.acted) {
+    hint = `Building a ${task.label.toLowerCase()}: ${task.turnsLeft} ${plural(task.turnsLeft, 'turn', 'turns')} left.`;
+  } else if (task) {
+    hint = `Building a ${task.label.toLowerCase()}: ${task.turnsLeft} ${plural(task.turnsLeft, 'turn', 'turns')} left. Moving away stops the work.`;
   } else if (unit.acted) {
     hint = otherIdle > 0
       ? `Done for this turn. ${otherIdle} ${plural(otherIdle, 'unit', 'units')} can still act.`
       : 'Done for this turn.';
   } else if (captureMode) {
     hint = 'Tap a hex with a gold outline to claim it.';
+  } else if (worker) {
+    const best = buildable.find(item => item.id !== 'road') || buildable[0];
+    hint = best
+      ? `${best.label} here: ${best.effect}. Or tap a green hex to move.`
+      : `${improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.'} Tap a green hex to move.`;
   } else if (settler) {
     hint = foundReason
       ? `Tap a green hex to move. ${foundReason}`
@@ -38,8 +52,24 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     hint = 'Tap a green hex to move or a red ring to attack.';
   }
 
-  if (canPlay && !unit.acted) {
-    if (settler) {
+  if (canPlay && !unit.acted && !task) {
+    if (worker) {
+      // Road first, then the farm or mine this terrain takes. Only one of
+      // farm and mine ever fits a hex, so both use the key I.
+      const order = ['road', 'farm', 'mine'];
+      const shown = [...improvements].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      for (const item of shown) {
+        actions.push({
+          id: `improve:${item.id}`,
+          label: item.label,
+          detail: `${item.turns} ${plural(item.turns, 'turn', 'turns')}`,
+          enabled: !item.reason,
+          primary: !item.reason && item.id !== 'road',
+          reason: item.reason || item.effect,
+          key: item.id === 'road' ? 'R' : 'I',
+        });
+      }
+    } else if (settler) {
       actions.push({ id: 'found', label: 'Found city', enabled: !foundReason, primary: !foundReason, reason: foundReason || '', key: 'B' });
     } else {
       actions.push({
@@ -62,9 +92,10 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     title: unit.name,
     side: unit.kind,
     hpPct: Math.max(0, Math.min(1, Number(unit.hpPct) || 0)),
-    status: unit.acted ? 'done' : 'ready',
+    status: task ? 'working' : unit.acted ? 'done' : 'ready',
     hint,
     actions,
+    task,
   };
 }
 
@@ -118,7 +149,8 @@ export function turnButtonModel({
 // The next unit that can still act, after `currentId` in id order, wrapping
 // around. Returns null when none can.
 export function nextIdleUnit(units, currentId = null) {
-  const idle = units.filter(unit => unit && unit.alive && !unit.acted).sort((a, b) => a.id - b.id);
+  // A worker on a job (unit.task) keeps working on its own: not idle.
+  const idle = units.filter(unit => unit && unit.alive && !unit.acted && !unit.task).sort((a, b) => a.id - b.id);
   if (!idle.length) return null;
   if (currentId == null) return idle[0];
   return idle.find(unit => unit.id > currentId) || idle[0];

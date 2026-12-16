@@ -31,8 +31,11 @@ Supported action types:
 - `attack`: `{ "type": "attack", "unitId": 3, "targetId": 7 }`
 - `found_city`: `{ "type": "found_city", "unitId": 3 }`. Only a settler gets it, on its own tile, when the tile is land, no city stands within 2 hexes, and the tile is not enemy-owned. The same rule lives in `empire.canFoundCity`, and a shared test keeps the two in step.
 - `wait`: `{ "type": "wait", "unitId": 3 }`
+- `improve`: `{ "type": "improve", "unitId": 3, "improvement": "farm" }`. Only a worker gets it, for `road`, `farm` or `mine` on its own tile when the terrain allows it, the tile has no such work yet, is neither a city tile nor owned by the other side, and the side knows any required tech (Smeltery for a mine). It is offered only when the game state carries `rules.improvements`, so older states and fixtures get exactly the actions they had before.
 
-Settlers never get `attack` or `conquer` entries and cannot move into an enemy city.
+Settlers and workers never get `attack` or `conquer` entries and cannot move into an enemy city.
+
+Replies are normalized per type: each action keeps `type`, `unitId` and only the fields its type lists (`q` and `r` for move and conquer, `targetId` for attack, `improvement` for improve), so extra fields never reach the legality check.
 
 ### Optional reason
 

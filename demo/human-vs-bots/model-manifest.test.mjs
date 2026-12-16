@@ -41,6 +41,10 @@ test('modelIdFor covers units, cities, props and unknown types', () => {
   assert.equal(modelIdFor({ kind: 'human', unitType: 'settler' }), 'unit-pioneer');
   assert.equal(modelIdFor({ kind: 'bot', unitType: 'robot' }), 'unit-robot');
   assert.equal(modelIdFor({ kind: 'bot', unitType: 'settler' }), 'unit-seeder');
+  // Workers are procedural (models3d.js), outside the GLB manifest.
+  assert.equal(modelIdFor({ kind: 'human', unitType: 'worker' }), 'unit-worker');
+  assert.equal(modelIdFor({ kind: 'bot', unitType: 'worker' }), 'unit-digger');
+  assert.ok(!MODEL_IDS.includes('unit-worker') && !MODEL_IDS.includes('unit-digger'));
   assert.equal(modelIdFor({ kind: 'human', unitType: 'zeppelin' }), 'unit-warrior');
   assert.equal(modelIdFor({ kind: 'bot', unitType: 'zeppelin' }), 'unit-robot');
   assert.equal(modelIdFor({ type: 'city', owner: 'human' }), 'city-human');

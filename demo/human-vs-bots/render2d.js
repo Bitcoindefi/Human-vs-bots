@@ -13,8 +13,17 @@ import {
 import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
 import { FOG_SEEN_DIM, FOG_UNKNOWN_COLOR } from './scene-layout.js';
+import { roadLinks } from './terrain-work.js';
 
-const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S' };
+const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
+const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
+
+// A small stable number per hex, so fields and stones vary but never flicker.
+function hexHash(q, r) {
+  let h = (q * 374761393 + r * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 
 function sideColorOf(owner) {
   return owner === 'human' ? '#60a5fa' : '#f87171';
@@ -70,7 +79,157 @@ export function createRenderer2D(deps) {
     c.stroke();
   }
 
-  function drawHexCell(c, cell, assets, fog = null) {
+  // Roads: packed earth from the hex centre to the middle of every edge it
+  // shares with another road hex; a lone road hex shows a short stub.
+  function drawRoad(c, cell, works, cityKeys) {
+    const { x, y } = cell;
+    const links = roadLinks(cell.q, cell.r, (q, r) => (works.get(`${q},${r}`) || '').includes('r'), (q, r) => !!cityKeys?.has(`${q},${r}`));
+    const ends = links.map(i => {
+      const [dq, dr] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]][i];
+      const n = hexToPixel(cell.q + dq, cell.r + dr);
+      return { x: (x + n.x) / 2, y: (y + n.y) / 2 };
+    });
+    if (!ends.length) {
+      const a = hexHash(cell.q, cell.r) * Math.PI;
+      ends.push({ x: x + Math.cos(a) * hexSize * 0.42, y: y + Math.sin(a) * hexSize * 0.42 });
+      ends.push({ x: x - Math.cos(a) * hexSize * 0.42, y: y - Math.sin(a) * hexSize * 0.42 });
+    }
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (const [width, color] of [[hexSize * 0.3, 'rgba(58, 38, 20, 0.85)'], [hexSize * 0.2, '#c9a46a']]) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      for (const end of ends) {
+        c.moveTo(x, y);
+        c.lineTo(end.x, end.y);
+      }
+      c.stroke();
+    }
+    // Wheel ruts.
+    c.strokeStyle = 'rgba(120, 84, 44, 0.55)';
+    c.lineWidth = 1;
+    c.setLineDash([3, 3]);
+    c.beginPath();
+    for (const end of ends) {
+      c.moveTo(x, y);
+      c.lineTo(end.x, end.y);
+    }
+    c.stroke();
+    c.setLineDash([]);
+    c.lineCap = 'butt';
+  }
+
+  // A farm: two ploughed fields with crop rows and a small barn.
+  function drawFarm(c, cell, owner) {
+    const { x, y } = cell;
+    const s = hexSize;
+    const tilt = (hexHash(cell.q, cell.r) - 0.5) * 0.5;
+    c.save();
+    c.translate(x, y);
+    c.rotate(tilt);
+    const fields = [
+      { x: -s * 0.62, y: -s * 0.08, w: s * 0.6, h: s * 0.56, base: '#d9b44a', row: '#a37f22' },
+      { x: s * 0.04, y: -s * 0.08, w: s * 0.58, h: s * 0.56, base: '#8fbf4f', row: '#5d8a2a' },
+      { x: -s * 0.3, y: s * 0.5, w: s * 0.62, h: s * 0.26, base: '#c7a043', row: '#94721f' },
+    ];
+    for (const f of fields) {
+      c.fillStyle = f.base;
+      c.strokeStyle = 'rgba(60, 40, 16, 0.75)';
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.rect(f.x, f.y, f.w, f.h);
+      c.fill();
+      c.stroke();
+      c.strokeStyle = f.row;
+      c.lineWidth = 1.3;
+      c.beginPath();
+      for (let k = f.x + 4; k < f.x + f.w - 1; k += 4.5) {
+        c.moveTo(k, f.y + 2);
+        c.lineTo(k, f.y + f.h - 2);
+      }
+      c.stroke();
+    }
+    // Barn with a roof in the owner's colour.
+    const bx = s * 0.08;
+    const by = -s * 0.42;
+    c.fillStyle = '#8b5a2b';
+    c.fillRect(bx, by, s * 0.32, s * 0.22);
+    c.fillStyle = owner === 'human' ? '#3b82f6' : owner === 'bot' ? '#ef4444' : '#9ca3af';
+    c.beginPath();
+    c.moveTo(bx - 2, by);
+    c.lineTo(bx + s * 0.16, by - s * 0.16);
+    c.lineTo(bx + s * 0.32 + 2, by);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = 'rgba(20, 12, 4, 0.8)';
+    c.lineWidth = 1;
+    c.strokeRect(bx, by, s * 0.32, s * 0.22);
+    c.restore();
+  }
+
+  // A mine: a timber portal into the hill, rails and a heap of ore.
+  function drawMine(c, cell) {
+    const { x, y } = cell;
+    const s = hexSize;
+    c.save();
+    c.translate(x + s * 0.06, y + s * 0.02);
+    // Spoil heap behind the portal.
+    c.fillStyle = '#6b5a4a';
+    c.beginPath();
+    c.ellipse(0, s * 0.02, s * 0.5, s * 0.34, 0, Math.PI, 0);
+    c.fill();
+    // Dark tunnel mouth.
+    c.fillStyle = '#120d09';
+    c.beginPath();
+    c.moveTo(-s * 0.18, s * 0.12);
+    c.lineTo(-s * 0.18, -s * 0.08);
+    c.arc(0, -s * 0.08, s * 0.18, Math.PI, 0);
+    c.lineTo(s * 0.18, s * 0.12);
+    c.closePath();
+    c.fill();
+    // Timber frame.
+    c.strokeStyle = '#b07a3c';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(-s * 0.21, s * 0.13);
+    c.lineTo(-s * 0.21, -s * 0.22);
+    c.lineTo(s * 0.21, -s * 0.22);
+    c.lineTo(s * 0.21, s * 0.13);
+    c.stroke();
+    // Rails out of the mouth.
+    c.strokeStyle = '#3a3a40';
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.moveTo(-s * 0.08, s * 0.12);
+    c.lineTo(-s * 0.16, s * 0.48);
+    c.moveTo(s * 0.08, s * 0.12);
+    c.lineTo(s * 0.16, s * 0.48);
+    for (let k = 0; k < 3; k++) {
+      const t = s * (0.2 + k * 0.1);
+      c.moveTo(-s * (0.1 + k * 0.025), t);
+      c.lineTo(s * (0.1 + k * 0.025), t);
+    }
+    c.stroke();
+    // Ore heap.
+    for (const [ox, oy, color] of [[0.34, 0.26, '#9ca3af'], [0.42, 0.3, '#fbbf24'], [0.3, 0.34, '#d1d5db'], [0.4, 0.38, '#f59e0b']]) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(s * ox, s * oy, s * 0.06, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawWorks(c, cell, works, cityKeys) {
+    const code = works?.get(`${cell.q},${cell.r}`);
+    if (!code) return;
+    if (code.includes('f')) drawFarm(c, cell, cell.owner);
+    if (code.includes('m')) drawMine(c, cell);
+    if (code.includes('r')) drawRoad(c, cell, works, cityKeys);
+  }
+
+  function drawHexCell(c, cell, assets, fog = null, works = null, cityKeys = null) {
     const { x, y, terrain } = cell;
     const status = fogStatus(fog, cell.q, cell.r);
     if (status === 'unknown') {
@@ -98,6 +257,7 @@ export function createRenderer2D(deps) {
               : '#166534';
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
     }
+    drawWorks(c, cell, works, cityKeys);
     if (cell.owner === 'human') {
       c.fillStyle = 'rgba(96, 165, 250, 0.18)';
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
@@ -132,24 +292,26 @@ export function createRenderer2D(deps) {
     layerCtx.setTransform(1, 0, 0, 1, 0, 0);
     layerCtx.clearRect(0, 0, layer.width, layer.height);
     layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
-    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog);
+    const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
+    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog, frame.works, cityKeys);
     Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
   }
 
   function drawTerrainLayer(frame, camera, assets) {
     const loaded = Object.values(assets.terrains).filter(Boolean).length;
-    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}`;
+    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}`;
     if (signature !== terrainCache.signature || !terrainCache.canvas) rebuildTerrainCache(frame, signature, assets);
     const { canvas: layer, bounds } = terrainCache;
     // Zoomed in past the cache's density: draw only the visible hexes
     // straight from the sprites so the terrain stays sharp.
     if (camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
+      const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
       const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
       const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
       for (const cell of frame.cells) {
         if (cell.x < topLeft.x - hexSize || cell.x > bottomRight.x + hexSize) continue;
         if (cell.y < topLeft.y - hexSize || cell.y > bottomRight.y + hexSize) continue;
-        drawHexCell(ctx, cell, assets, frame.fog);
+        drawHexCell(ctx, cell, assets, frame.fog, frame.works, cityKeys);
       }
       return;
     }
@@ -328,6 +490,34 @@ export function createRenderer2D(deps) {
     ctx.fillRect(pos.x - 16, pos.y - 22, 32, 5);
     ctx.fillStyle = hpPct > 0.55 ? '#22c55e' : hpPct > 0.3 ? '#f59e0b' : '#ef4444';
     ctx.fillRect(pos.x - 16, pos.y - 22, 32 * hpPct, 5);
+    if (unit.working) drawWorkPlate(unit, pos);
+  }
+
+  // Under a busy worker: what it builds, turns left and a progress bar,
+  // with the site staked out around it.
+  function drawWorkPlate(unit, pos) {
+    const { improvement, turnsLeft, turns } = unit.working;
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = unit.kind === 'human' ? 'rgba(147, 197, 253, 0.9)' : 'rgba(252, 165, 165, 0.9)';
+    ctx.lineWidth = 1.6;
+    hexPath(ctx, pos.x, pos.y, 0.86);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const text = `${WORK_LABEL[improvement] || 'WORK'} ${turnsLeft}`;
+    ctx.font = 'bold 9px system-ui';
+    const w = Math.max(38, ctx.measureText(text).width + 10);
+    const x = pos.x - w / 2;
+    const y = pos.y + 19;
+    ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
+    ctx.fillRect(x, y, w, 13);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(x, y + 11, w * (1 - turnsLeft / Math.max(1, turns)), 2);
+    ctx.fillStyle = '#fde68a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(text, pos.x, y + 9.5);
+    ctx.restore();
   }
 
   const camera = {

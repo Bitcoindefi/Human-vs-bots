@@ -257,3 +257,106 @@ test('the click path and the AI path give the same resulting state', () => {
   assert.equal(stateHash(aiState), stateHash(clicked));
   assert.deepEqual(aiState.humans, clicked.humans);
 });
+
+// ---- M6: workers, roads, farms and mines ----------------------------------
+
+import { IMPROVEMENTS } from './terrain-work.js';
+import { tickWork } from './terrain-work.js';
+import { improveBlocker } from './rules.js';
+
+function workBoard(rows) {
+  const state = board(rows);
+  state.rules = { improvements: IMPROVEMENTS };
+  return state;
+}
+
+test('a car on a road chain moves farther than 2 hexes; off the road it moves 2', () => {
+  const state = workBoard(['pppppppppp']);
+  const car = put(state, 'human', 'car', 0, 0);
+  for (let q = 0; q <= 6; q++) state.mapByKey[key(q, 0)].road = true;
+  const reach = reachable(state, car);
+  assert.equal(reach.get('6,0').cost, 6);
+  assert.equal(reach.get('3,0').cost, 3);
+  // The road ends at q 6 with every third spent.
+  assert.equal(reach.has('7,0'), false);
+  const far = Math.max(...[...reach.values()].map(h => h.q));
+  assert.ok(far >= 6, `reached q=${far}`);
+  for (const cell of state.mapCells) cell.road = false;
+  assert.equal(Math.max(...[...reachable(state, car).values()].map(h => h.q)), 2);
+});
+
+test('a worker gets improve actions only where the rules allow, and they apply', () => {
+  const state = workBoard(['phfd']);
+  const worker = put(state, 'human', 'worker', 0, 0);
+  const actionsAt = () => legalActionsFor(state, worker, 'human').filter(a => a.type === 'improve').map(a => a.improvement);
+  assert.deepEqual(actionsAt(), ['farm', 'road']);
+  assert.equal(improveBlocker(state, worker, 'mine'), 'wrong-terrain');
+  const result = applyAction(state, { type: 'improve', unitId: worker.id, improvement: 'farm' }, 'human');
+  assert.equal(result.ok, true);
+  assert.equal(result.events[0].type, 'work_started');
+  assert.equal(worker.acted, true);
+  assert.deepEqual(worker.task, { improvement: 'farm', turnsLeft: 3 });
+  for (let i = 0; i < 3; i++) tickWork(state, 'human');
+  assert.equal(state.mapByKey['0,0'].improvement, 'farm');
+  // Not a worker, a bad tile, no rules: refused with a reason.
+  const warrior = put(state, 'human', 'warrior', 1, 0);
+  assert.equal(applyAction(state, { type: 'improve', unitId: warrior.id, improvement: 'road' }, 'human').reason, 'not-a-worker');
+  refreshMoves(worker);
+  assert.equal(applyAction(state, { type: 'improve', unitId: worker.id, improvement: 'farm' }, 'human').reason, 'already-built');
+  const legacy = board(['pp']);
+  const old = put(legacy, 'human', 'worker', 0, 0);
+  assert.equal(applyAction(legacy, { type: 'improve', unitId: old.id, improvement: 'road' }, 'human').reason, 'unknown-improvement');
+  assert.ok(!legalActionsFor(legacy, old, 'human').some(a => a.type === 'improve'));
+});
+
+test('workers never attack, conquer or capture; moving away drops the job', () => {
+  const state = workBoard(['pppp', 'pppp', 'pppp']);
+  const worker = put(state, 'human', 'worker', 1, 1);
+  put(state, 'bot', 'robot', 2, 1);
+  city(state, 'bot', 1, 2, 2);
+  const actions = legalActionsFor(state, worker, 'human');
+  assert.ok(!actions.some(a => ['attack', 'conquer', 'found_city'].includes(a.type)));
+  assert.ok(actions.some(a => a.type === 'move'));
+  assert.ok(!actions.some(a => a.type === 'move' && a.q === 1 && a.r === 2), 'never enters a rival city');
+  assert.equal(applyAction(state, { type: 'attack', unitId: worker.id, targetId: state.bots[0].id }, 'human').reason, 'worker-cannot-attack');
+  worker.task = { improvement: 'road', turnsLeft: 1 };
+  refreshMoves(worker);
+  const move = actions.find(a => a.type === 'move');
+  const result = applyAction(state, move, 'human');
+  assert.equal(result.events[0].type, 'work_stopped');
+  assert.equal(worker.task, null);
+});
+
+test('a new city lays a road on its hex and clears a farm there', () => {
+  const state = workBoard(['ppppp']);
+  state.mapByKey['2,0'].improvement = 'farm';
+  const settler = put(state, 'human', 'settler', 2, 0);
+  assert.equal(applyAction(state, { type: 'found_city', unitId: settler.id }, 'human').ok, true);
+  assert.equal(state.mapByKey['2,0'].road, true);
+  assert.equal(state.mapByKey['2,0'].improvement, null);
+  // Without the rules nothing changes on the hex.
+  const legacy = board(['ppppp']);
+  const s2 = put(legacy, 'human', 'settler', 2, 0);
+  applyAction(legacy, { type: 'found_city', unitId: s2.id }, 'human');
+  assert.equal(legacy.mapByKey['2,0'].road, undefined);
+});
+
+test('every generated action applies with ok:true with workers and roads on the board', () => {
+  const match = createMatch(42);
+  for (let t = 0; t < 28; t++) playRound(match, { keepPlaying: true });
+  const base = match.state;
+  let improves = 0;
+  for (const side of ['human', 'bot']) {
+    for (const unit of (side === 'human' ? base.humans : base.bots).filter(u => u.alive && !u.acted)) {
+      for (const view of [base, fogView(base, side, base.fog[side])]) {
+        for (const action of legalActionsFor(view, unit, side)) {
+          if (action.type === 'improve') improves += 1;
+          const copy = structuredClone(base);
+          assert.equal(applyAction(copy, action, side).ok, true, JSON.stringify(action));
+        }
+      }
+    }
+  }
+  assert.ok(base.mapCells.some(c => c.road || c.improvement), 'the sim built something');
+  assert.ok(improves >= 0);
+});

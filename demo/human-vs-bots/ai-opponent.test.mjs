@@ -464,3 +464,95 @@ test('serializeGameStateForAI passes movement points when units have them', () =
   assert.equal(serialized.activeUnit.mpMax, 6);
   assert.equal('movesLeft' in serialized.units[0], false);
 });
+
+// M6: workers improve their own tile once the state carries the rules.
+import { IMPROVEMENTS, improvementBlocker } from './terrain-work.js';
+
+function workerFixture(terrain = 'plains', { rules = true, researched = [], owner = 'neutral' } = {}) {
+  const state = makeFixture();
+  state.mapByKey['1,0'].terrain = terrain;
+  state.mapByKey['1,0'].owner = owner;
+  state.bots.push({ id: 9, kind: 'bot', unitType: 'worker', q: 1, r: 0, hp: 40, hpMax: 40, alive: true });
+  state.botsByPos['1,0'] = 9;
+  if (rules) state.rules = { improvements: IMPROVEMENTS };
+  state.research = { bot: { researched } };
+  return { state, worker: state.bots[1] };
+}
+
+const improves = actions => actions.filter(a => a.type === 'improve').map(a => a.improvement);
+
+test('improve is legal only for a worker on an allowed tile', () => {
+  let { state, worker } = workerFixture('plains');
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['farm', 'road']);
+  ({ state, worker } = workerFixture('hill'));
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['road']);
+  ({ state, worker } = workerFixture('hill', { researched: ['smeltery'] }));
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['mine', 'road']);
+  ({ state, worker } = workerFixture('forest'));
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['road']);
+  ({ state, worker } = workerFixture('plains', { owner: 'human' }));
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), []);
+  // A robot on the same tile never gets one; without rules nobody does.
+  ({ state } = workerFixture('plains'));
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: state.bots[0], teamKind: 'bot' })), []);
+  ({ state, worker } = workerFixture('plains', { rules: false }));
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), []);
+  // Workers never attack, even next to an enemy.
+  ({ state, worker } = workerFixture('plains'));
+  state.humans[0].q = 1; state.humans[0].r = 1;
+  state.mapCells.push({ q: 1, r: 1, terrain: 'plains', owner: 'neutral' });
+  state.mapByKey['1,1'] = state.mapCells.at(-1);
+  state.humansByPos = { '1,1': 7 };
+  const actions = getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' });
+  assert.ok(!actions.some(a => a.type === 'attack' || a.type === 'conquer'));
+});
+
+test('the inline improve rule matches terrain-work on every terrain, owner and tech', () => {
+  for (const terrain of ['plains', 'desert', 'forest', 'hill']) {
+    for (const owner of ['neutral', 'bot', 'human']) {
+      for (const researched of [[], ['smeltery']]) {
+        const { state, worker } = workerFixture(terrain, { owner, researched });
+        const got = improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' }));
+        const want = Object.keys(IMPROVEMENTS).filter(id => !improvementBlocker(state.mapByKey['1,0'], id, { side: 'bot', researched }));
+        assert.deepEqual(got, want, `${terrain} ${owner} ${researched}`);
+      }
+    }
+  }
+});
+
+test('the old robot fixture still yields exactly the original actions, with or without rules', () => {
+  const original = [
+    { type: 'move', unitId: 3, q: 1, r: 0 },
+    { type: 'conquer', unitId: 3, q: 1, r: 0 },
+    { type: 'attack', unitId: 3, targetId: 7 },
+    { type: 'wait', unitId: 3 },
+  ];
+  const plain = makeFixture();
+  assert.deepEqual(getLegalUnitActions({ gameState: plain, unit: plain.bots[0], teamKind: 'bot' }), original);
+  const withRules = { ...makeFixture(), rules: { improvements: IMPROVEMENTS } };
+  assert.deepEqual(getLegalUnitActions({ gameState: withRules, unit: withRules.bots[0], teamKind: 'bot' }), original);
+});
+
+test('normalizeAction keeps a per-type field whitelist; improve round-trips', () => {
+  assert.deepEqual(normalizeAction({ type: 'IMPROVE', unitId: '9', improvement: 'Farm', q: 4, extra: 1 }), { type: 'improve', unitId: 9, improvement: 'farm' });
+  assert.deepEqual(normalizeAction({ type: 'move', unitId: 3, q: '1', r: 0, improvement: 'farm' }), { type: 'move', unitId: 3, q: 1, r: 0 });
+  assert.deepEqual(normalizeAction({ type: 'attack', unitId: 3, targetId: '7', q: 1 }), { type: 'attack', unitId: 3, targetId: 7 });
+  assert.equal(normalizeAction({ type: 'fly', unitId: 3 }), null);
+  const { state, worker } = workerFixture('plains');
+  const legal = getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' });
+  assert.equal(isLegalAction(normalizeAction('{"type":"improve","unitId":9,"improvement":"farm"}'), legal), true);
+  assert.equal(isLegalAction(normalizeAction({ type: 'improve', unitId: 9, improvement: 'mine' }), legal), false);
+});
+
+test('serializeGameStateForAI shows roads, improvements and jobs only where they exist', () => {
+  const { state, worker } = workerFixture('plains');
+  state.mapByKey['0,0'].road = true;
+  state.mapByKey['0,0'].improvement = 'farm';
+  worker.task = { improvement: 'road', turnsLeft: 2 };
+  const out = serializeGameStateForAI({ gameState: state, unit: worker, teamKind: 'bot', legalActions: [] });
+  assert.deepEqual(out.cells.find(c => c.q === 0 && c.r === 0), { q: 0, r: 0, terrain: 'plains', owner: 'bot', road: true, improvement: 'farm' });
+  assert.deepEqual(out.cells.find(c => c.q === 1 && c.r === -1), { q: 1, r: -1, terrain: 'water', owner: 'neutral' });
+  assert.deepEqual(out.activeUnit.task, { improvement: 'road', turnsLeft: 2 });
+  assert.equal('rules' in out, false);
+  assert.equal('research' in out, false);
+});

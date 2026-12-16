@@ -33,11 +33,11 @@ export const TECHS = [
   tech('tally_marks', 'Tally Marks', 0, [], { buildings: ['library'] },
     'Notches on bone turn into records. Unlocks the Archive.'),
   tech('smeltery', 'Smeltery', 1, ['stoneshaping'], { units: ['car', 'robot_mk2'] },
-    'Hot metal, poured true. Humans build the Car, Bots forge the Robot Mk2.'),
+    'Hot metal, poured true. Humans build the Car, Bots forge the Robot Mk2, and Workers can dig Mines.'),
   tech('ledgerkeeping', 'Ledgerkeeping', 1, ['tally_marks'], { buildings: ['market'] },
     'Who owes what, written down. Unlocks the Exchange.'),
   tech('surveying', 'Surveying', 1, ['seed_saving'], { units: ['worker'] },
-    'Stakes, chains and level lines. Workers arrive in a later update.'),
+    'Stakes, chains and level lines. Cities train Workers, who lay roads and improve the land.'),
   tech('lenscraft', 'Lenscraft', 2, ['ledgerkeeping'], {},
     'Ground glass on every tower. Units and cities see one hex farther.', { sight: 1 }),
   tech('dynamos', 'Dynamos', 2, ['smeltery'], { buildings: ['workshop'] },
@@ -57,11 +57,12 @@ export const BASE_UNLOCKS = { units: ['warrior', 'robot', 'settler'], buildings:
 
 // The order an AI side researches in, by personality (only techs that are
 // available are ever picked, so every order still reaches Deep Signal).
+// Every personality opens Surveying early so its workers get going (M6).
 export const BOT_RESEARCH_ORDER = {
-  military: ['stoneshaping', 'smeltery', 'dynamos', 'automata', 'tally_marks', 'ledgerkeeping', 'seed_saving', 'lenscraft', 'surveying', 'relay_networks', 'thrust_theory', 'deep_signal'],
-  science: ['tally_marks', 'ledgerkeeping', 'lenscraft', 'stoneshaping', 'smeltery', 'dynamos', 'relay_networks', 'seed_saving', 'surveying', 'automata', 'thrust_theory', 'deep_signal'],
-  expansion: ['seed_saving', 'stoneshaping', 'tally_marks', 'surveying', 'ledgerkeeping', 'smeltery', 'dynamos', 'lenscraft', 'automata', 'relay_networks', 'thrust_theory', 'deep_signal'],
-  balanced: ['tally_marks', 'stoneshaping', 'seed_saving', 'smeltery', 'ledgerkeeping', 'dynamos', 'lenscraft', 'automata', 'surveying', 'relay_networks', 'thrust_theory', 'deep_signal'],
+  military: ['stoneshaping', 'seed_saving', 'surveying', 'smeltery', 'dynamos', 'automata', 'tally_marks', 'ledgerkeeping', 'lenscraft', 'relay_networks', 'thrust_theory', 'deep_signal'],
+  science: ['tally_marks', 'seed_saving', 'surveying', 'ledgerkeeping', 'lenscraft', 'stoneshaping', 'smeltery', 'dynamos', 'relay_networks', 'automata', 'thrust_theory', 'deep_signal'],
+  expansion: ['seed_saving', 'surveying', 'stoneshaping', 'tally_marks', 'ledgerkeeping', 'smeltery', 'dynamos', 'lenscraft', 'automata', 'relay_networks', 'thrust_theory', 'deep_signal'],
+  balanced: ['seed_saving', 'surveying', 'tally_marks', 'stoneshaping', 'smeltery', 'ledgerkeeping', 'dynamos', 'lenscraft', 'automata', 'relay_networks', 'thrust_theory', 'deep_signal'],
 };
 
 // An AI side's personality from its model's play style.

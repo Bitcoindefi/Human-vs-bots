@@ -1,9 +1,10 @@
 // A headless heuristic-vs-heuristic match over the pure modules: mapgen,
-// rules, empire, fog, tech-tree and ai-heuristic. No DOM and no clock; the
+// rules, empire, fog, tech-tree, terrain-work and ai-heuristic. No DOM and no clock; the
 // only randomness is a generator seeded from the map seed, so the same seed
 // always plays the same game. sim.test.mjs runs it to guard the rules
 // engine; it follows the browser game's turn order (each side: cities, then
-// units; then the turn closes and Beacons count down).
+// units; then the turn closes and Beacons count down). Workers' jobs count
+// down at the start of their side's city phase.
 
 import { generate } from './mapgen.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
@@ -20,7 +21,8 @@ import {
   startBeacon,
 } from './empire.js';
 import { advanceResearch, chooseBotResearch, createResearchState, selectResearch, sightBonus } from './tech-tree.js';
-import { computeVisible, fogView, mergeSeen } from './fog.js';
+import { computeVisible, fogView, mergeSeen, rememberWorks } from './fog.js';
+import { IMPROVEMENTS, isWorking, tickWork } from './terrain-work.js';
 import { chooseCityBuild, chooseHeuristicAction, nearestUnseenHex } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 
@@ -35,6 +37,7 @@ export const UNIT_STATS = Object.freeze({
   robot_mk2: { hp: 135, atk: 24 },
   sentinel: { hp: 165, atk: 30 },
   settler: { hp: 40, atk: 0 },
+  worker: { hp: 40, atk: 0 },
 });
 
 const START_UNITS = { human: ['warrior', 'warrior', 'car'], bot: ['robot', 'robot', 'robot'] };
@@ -52,7 +55,7 @@ export function refreshFog(state) {
   const next = {};
   for (const side of SIDES) {
     const visible = computeVisible(state, side);
-    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible) };
+    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible), works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey) };
   }
   state.fog = next;
 }
@@ -109,8 +112,10 @@ function settlerHex(state, city, centre) {
   return candidates[0]?.c || spawnHex(state, city);
 }
 
-// A fresh match: { state, rng, founded, foundedBy } where founded counts
-// cities founded by settlers per side and foundedBy[turn] snapshots it.
+// A fresh match: { state, rng, founded, foundedBy, improved, improvedBy }
+// where founded counts cities founded by settlers per side, improved counts
+// finished roads, farms and mines per side, and the *By[turn] maps snapshot
+// them.
 export function createMatch(seed, size = 'standard') {
   const map = generate(seed, size);
   const mapCells = map.cells.map(({ q, r, terrain }) => ({ q, r, terrain, owner: 'neutral' }));
@@ -131,6 +136,7 @@ export function createMatch(seed, size = 'standard') {
     research: { human: createResearchState(), bot: createResearchState() },
     sightBonus: { human: 0, bot: 0 },
     beacons: { human: null, bot: null },
+    rules: { improvements: IMPROVEMENTS },
     nextId: 1,
     fog: null,
   };
@@ -150,7 +156,7 @@ export function createMatch(seed, size = 'standard') {
     }
   }
   refreshFog(state);
-  return { state, rng: createSeededRng(`${state.seed}:play`), founded: { human: 0, bot: 0 }, foundedBy: {}, winner: null, over: false };
+  return { state, rng: createSeededRng(`${state.seed}:play`), founded: { human: 0, bot: 0 }, foundedBy: {}, improved: { human: 0, bot: 0 }, improvedBy: {}, winner: null, over: false };
 }
 
 function runResearch(state, side, science) {
@@ -178,10 +184,11 @@ function runResearch(state, side, science) {
   refreshFog(state);
 }
 
-// One side's cities: queue the AI build when idle, grow, produce, spawn
-// units, light a Beacon, then research.
+// One side's cities: workers' jobs advance, then queue the AI build when
+// idle, grow, produce, spawn units, light a Beacon, then research.
 export function runCityPhase(match, side) {
   const { state } = match;
+  for (const ev of tickWork(state, side)) if (ev.type === 'improved') match.improved[side] += 1;
   const own = state.cities.filter(c => c.owner === side);
   let science = 0;
   for (const city of own) {
@@ -212,10 +219,15 @@ export function runCityPhase(match, side) {
 }
 
 // One side's units, each asked until it has acted (STEPS_PER_UNIT at most),
-// every decision read from the side's fogView and applied by rules.js.
+// every decision read from the side's fogView and applied by rules.js. A
+// worker busy on a job keeps at it without being asked.
 export function runUnits(match, side) {
   const { state, rng } = match;
   for (const unit of rosterOf(state, side).filter(u => u.alive)) {
+    if (isWorking(unit)) {
+      applyAction(state, { type: 'wait', unitId: unit.id }, side);
+      continue;
+    }
     for (let step = 0; step < STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
       const view = fogView(state, side, state.fog[side]);
       const explore = nearestUnseenHex(unit, state.mapCells, state.fog[side].seen);
@@ -252,6 +264,7 @@ export function playRound(match, { keepPlaying = false } = {}) {
   }
   for (const unit of [...state.humans, ...state.bots]) if (unit.alive) refreshMoves(unit);
   match.foundedBy[state.turn] = { ...match.founded };
+  match.improvedBy[state.turn] = { ...match.improved };
   state.turn += 1;
   const beacons = advanceBeacons(state.beacons, state.cities);
   state.beacons = beacons.beacons;

@@ -209,13 +209,14 @@ test('productionOptionsFor lists every implemented item with the spec costs', ()
   const bot = productionOptionsFor('bot');
   const costs = options => Object.fromEntries(options.map(option => [option.id, option.cost]));
   const buildings = { granary: 12, library: 16, walls: 14, market: 14, workshop: 24, datahall: 36, beacon: 120 };
-  assert.deepEqual(costs(human), { warrior: 10, car: 18, tank: 30, settler: 20, ...buildings });
-  assert.deepEqual(costs(bot), { robot: 14, robot_mk2: 20, sentinel: 30, settler: 20, ...buildings });
+  assert.deepEqual(costs(human), { warrior: 10, car: 18, tank: 30, settler: 20, worker: 16, ...buildings });
+  assert.deepEqual(costs(bot), { robot: 14, robot_mk2: 20, sentinel: 30, settler: 20, worker: 16, ...buildings });
   const labels = Object.fromEntries(human.filter(o => o.kind === 'building').map(o => [o.id, o.label]));
   assert.deepEqual(labels, { granary: 'Grain Store', walls: 'Ramparts', library: 'Archive', market: 'Exchange', workshop: 'Workshop', datahall: 'Datahall' });
-  // Workers are reserved by the tech tree but not built until M6.
-  assert.ok(!human.some(o => o.id === 'worker'));
-  assert.ok(!productionOptionsFor('human', ['seed_saving', 'surveying']).some(o => o.id === 'worker'));
+  // Workers (M6) come with Surveying.
+  assert.ok(!productionOptionsFor('human', []).some(o => o.id === 'worker'));
+  assert.ok(productionOptionsFor('human', ['seed_saving', 'surveying']).some(o => o.id === 'worker'));
+  assert.ok(productionOptionsFor('bot', ['seed_saving', 'surveying']).some(o => o.id === 'worker'));
 });
 
 test('research gates the menu: car is not offered before Smeltery', () => {
@@ -277,6 +278,34 @@ test('the Beacon: one per side, counts down 5 turns, and capture cancels it', ()
   const cancelled = cancelBeaconsInCity(startBeacon({ human: null, bot: null }, 'human', 7), 7);
   assert.deepEqual(cancelled.cancelled, ['human']);
   assert.equal(cancelled.beacons.human, null);
+});
+
+test('a mined hill adds +1 prod to a city working it, a farm +1 food', () => {
+  const { mapByKey } = sevenHexFixture();
+  const city = createHexCity({ id: 1, owner: 'human', name: 'A', q: 2, r: 2, pop: 2 });
+  const before = cityEconomy(city, mapByKey).totalYields;
+  mapByKey['3,1'].improvement = 'mine';
+  assert.equal(hexCityMap(mapByKey, 2, 2)[1][3], 'hill|mine');
+  const mined = cityEconomy(city, mapByKey).totalYields;
+  assert.deepEqual(mined, { ...before, prod: before.prod + 1 });
+  // A farm on a worked desert hex: +1 food (pop 3 works one desert).
+  const pop3 = { ...city, pop: 3 };
+  const dry = cityEconomy(pop3, mapByKey).totalYields;
+  for (const k of ['2,1', '1,2', '2,3']) mapByKey[k].improvement = 'farm';
+  assert.deepEqual(cityEconomy(pop3, mapByKey).totalYields, { ...dry, food: dry.food + 1 });
+  // A road changes no yield.
+  mapByKey['3,2'].road = true;
+  assert.deepEqual(cityEconomy(pop3, mapByKey).totalYields, { ...dry, food: dry.food + 1 });
+});
+
+test('chooseAutoBuild: a worker once Surveying opens it, while short of workersWanted', () => {
+  const city = createHexCity({ id: 1, owner: 'human', name: 'A', q: 2, r: 2, pop: 2 });
+  const available = ['warrior', 'settler', 'worker', 'granary'];
+  assert.equal(chooseAutoBuild({ side: 'human', city, cityCount: 1, militaryCount: 3, workerCount: 0, available }), 'worker');
+  assert.equal(chooseAutoBuild({ side: 'human', city, cityCount: 1, militaryCount: 3, workerCount: 1, available }), 'settler');
+  assert.equal(chooseAutoBuild({ side: 'human', city, cityCount: 4, militaryCount: 9, workerCount: 1, available }), 'worker');
+  // Callers that do not count workers (and the legacy menu) never get one.
+  assert.equal(chooseAutoBuild({ side: 'human', city, cityCount: 1, militaryCount: 3, available }), 'settler');
 });
 
 test('chooseAutoBuild with research: best unit, new buildings, Beacon first in its city', () => {

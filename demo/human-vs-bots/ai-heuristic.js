@@ -3,8 +3,9 @@
 // any randomness comes from the rng the caller passes (seeded per match), so
 // the same seed plays the same game.
 
-import { hexDistance, key } from './hex.js';
-import { beaconTaken, chooseAutoBuild, foundCityBlocker } from './empire.js';
+import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { beaconTaken, chooseAutoBuild, foundCityBlocker, isCivilian } from './empire.js';
+import { improvementBlocker, stepCost } from './terrain-work.js';
 
 function enemyOf(side) {
   return side === 'human' ? 'bot' : 'human';
@@ -53,7 +54,7 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   if (!moves.length) return wait;
 
   const enemy = enemyOf(side);
-  const enemies = ((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && u.unitType !== 'settler');
+  const enemies = ((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType));
   const knownCities = view.cities || [];
   const ownCities = knownCities.filter(city => city.owner === side);
 
@@ -80,12 +81,169 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   return best;
 }
 
+// Travel cost (thirds) from `from` to every known land hex of the view, with
+// road costs; other units block (except on `from` itself).
+export function travelCosts(view, from, { ignoreUnits = false } = {}) {
+  const blocked = new Set();
+  if (!ignoreUnits) {
+    for (const list of [view.humans || [], view.bots || []]) {
+      for (const u of list) if (u.alive) blocked.add(key(u.q, u.r));
+    }
+  }
+  const start = key(from.q, from.r);
+  blocked.delete(start);
+  const best = new Map([[start, 0]]);
+  const frontier = [{ q: from.q, r: from.r, cost: 0 }];
+  while (frontier.length) {
+    let pick = 0;
+    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
+    const cur = frontier.splice(pick, 1)[0];
+    const curKey = key(cur.q, cur.r);
+    if (cur.cost > best.get(curKey)) continue;
+    const here = view.mapByKey?.[curKey];
+    for (const [dq, dr] of HEX_DIRS) {
+      const q = cur.q + dq;
+      const r = cur.r + dr;
+      const k = key(q, r);
+      const cell = view.mapByKey?.[k];
+      if (!cell || blocked.has(k)) continue;
+      const cost = cur.cost + stepCost(here, cell);
+      if (!Number.isFinite(cost) || (best.has(k) && best.get(k) <= cost)) continue;
+      best.set(k, cost);
+      frontier.push({ q, r, cost });
+    }
+  }
+  return best;
+}
+
+// The cheapest known path between two hexes (inclusive), ignoring units, or
+// null. Used to plan roads between cities.
+function cheapestPath(view, from, to) {
+  const goal = key(to.q, to.r);
+  const best = new Map([[key(from.q, from.r), 0]]);
+  const parent = new Map();
+  const frontier = [{ q: from.q, r: from.r, cost: 0 }];
+  while (frontier.length) {
+    let pick = 0;
+    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
+    const cur = frontier.splice(pick, 1)[0];
+    const curKey = key(cur.q, cur.r);
+    if (curKey === goal) break;
+    if (cur.cost > best.get(curKey)) continue;
+    for (const [dq, dr] of HEX_DIRS) {
+      const q = cur.q + dq;
+      const r = cur.r + dr;
+      const k = key(q, r);
+      const cell = view.mapByKey?.[k];
+      if (!cell || cell.terrain === 'water') continue;
+      // Plan on terrain cost, a little cheaper where a road already runs.
+      const cost = cur.cost + (cell.road ? 2 : (cell.terrain === 'forest' || cell.terrain === 'hill' ? 6 : 3));
+      if (best.has(k) && best.get(k) <= cost) continue;
+      best.set(k, cost);
+      parent.set(k, curKey);
+      frontier.push({ q, r, cost });
+    }
+  }
+  if (!best.has(goal)) return null;
+  const out = [];
+  for (let k = goal; k; k = parent.get(k)) {
+    out.push(k);
+    if (k === key(from.q, from.r)) break;
+  }
+  return out.reverse();
+}
+
+const ROAD_REACH = 8;
+
+// Jobs a worker of `side` could take, best first: { q, r, improvement, score }.
+// Each city first gets as many farms and mines around it as it has people
+// (up to 3), then roads go down on the cheapest path from the capital to
+// every own city within ROAD_REACH hexes, then the rest of the ring.
+export function workerJobs(view, side) {
+  const own = (view.cities || []).filter(city => city.owner === side);
+  const researched = view.research?.[side]?.researched || [];
+  const cityAt = (q, r) => (view.cities || []).some(city => city.q === q && city.r === r);
+  const jobs = new Map();
+  const add = (q, r, improvement, score) => {
+    const cell = view.mapByKey?.[key(q, r)];
+    if (!cell || !view.rules?.improvements?.[improvement]) return;
+    if (improvementBlocker(cell, improvement, { side, researched, cityHere: cityAt(q, r) })) return;
+    const k = `${key(q, r)}|${improvement}`;
+    if (!jobs.has(k) || jobs.get(k).score < score) jobs.set(k, { q, r, improvement, score });
+  };
+  for (const city of own) {
+    const ring = HEX_DIRS.map(([dq, dr]) => ({ q: city.q + dq, r: city.r + dr }));
+    const improved = ring.filter(h => view.mapByKey?.[key(h.q, h.r)]?.improvement).length;
+    const urgent = improved < Math.max(1, Math.min(city.pop, 3));
+    for (const { q, r } of ring) {
+      add(q, r, 'mine', (urgent ? 60 : 30) + city.pop * 2);
+      add(q, r, 'farm', (urgent ? 56 : 26) + city.pop * 2);
+    }
+  }
+  const capital = own.find(city => city.capital) || own[0];
+  if (capital) {
+    for (const city of own) {
+      if (city === capital || hexDistance(city.q, city.r, capital.q, capital.r) > ROAD_REACH) continue;
+      const path = cheapestPath(view, capital, city) || [];
+      path.forEach(k => {
+        const [q, r] = k.split(',').map(Number);
+        add(q, r, 'road', 40 - hexDistance(q, r, capital.q, capital.r));
+      });
+    }
+  }
+  return [...jobs.values()].sort((a, b) => b.score - a.score || a.r - b.r || a.q - b.q || a.improvement.localeCompare(b.improvement));
+}
+
+// A worker: keep working; step away from an enemy soldier close by; else
+// take the best job it can reach (scored by worth minus travel), build it
+// when standing on it, or walk there.
+export function chooseWorkerAction(unit, side, legalActions, view) {
+  const wait = legalActions.find(action => action.type === 'wait') || null;
+  if (unit.task) return wait;
+  const moves = legalActions.filter(action => action.type === 'move');
+  const enemy = enemyOf(side);
+  const threats = ((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType));
+  const near = nearestOf(unit, threats);
+  if (near.target && near.dist <= 2 && moves.length) {
+    const away = [...moves].sort((a, b) => nearestOf(b, threats).dist - nearestOf(a, threats).dist || a.r - b.r || a.q - b.q)[0];
+    if (nearestOf(away, threats).dist > near.dist) return away;
+  }
+  const costs = travelCosts(view, unit);
+  const busy = new Set();
+  for (const other of (side === 'human' ? view.humans : view.bots) || []) {
+    if (other.alive && other.id !== unit.id && other.unitType === 'worker') busy.add(key(other.q, other.r));
+  }
+  let best = null;
+  let bestValue = -Infinity;
+  for (const job of workerJobs(view, side)) {
+    const k = key(job.q, job.r);
+    if (busy.has(k)) continue;
+    const travel = costs.get(k);
+    if (!Number.isFinite(travel)) continue;
+    const value = job.score - travel * 1.5;
+    if (value > bestValue) {
+      best = job;
+      bestValue = value;
+    }
+  }
+  if (!best) return wait;
+  if (best.q === unit.q && best.r === unit.r) {
+    return legalActions.find(action => action.type === 'improve' && action.improvement === best.improvement) || wait;
+  }
+  if (!moves.length) return wait;
+  const toJob = travelCosts(view, best);
+  const remaining = action => toJob.get(key(action.q, action.r)) ?? Infinity;
+  const step = [...moves].sort((a, b) => remaining(a) - remaining(b) || a.r - b.r || a.q - b.q)[0];
+  return remaining(step) < (toJob.get(key(unit.q, unit.r)) ?? Infinity) ? step : wait;
+}
+
 // Orders for one unit from its legal actions (rules.js legalActionsFor).
 // opts.style: the side's play style (balanced, aggressive, defensive,
 // swarm); opts.rng: a seeded random function; opts.explore: the hex to
 // scout toward when no enemy is known (nearestUnseenHex).
 export function chooseHeuristicAction(unit, side, legalActions, view, { style = 'balanced', rng = Math.random, explore = null } = {}) {
   if (unit.unitType === 'settler') return chooseSettlerAction(unit, side, legalActions, view);
+  if (unit.unitType === 'worker') return chooseWorkerAction(unit, side, legalActions, view);
   const wait = legalActions.find(action => action.type === 'wait') || null;
   const moves = legalActions.filter(action => action.type === 'move');
 
@@ -95,7 +253,7 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
   if (!enemies.length && !enemyCities.length) {
     // No enemy in sight: walk toward the nearest hex this side never saw.
     if (!explore || !moves.length) return wait;
-    return [...moves].sort(byDistanceTo(explore))[0];
+    return closerOrWait(unit, [...moves].sort(byDistanceTo(explore))[0], explore, wait);
   }
 
   const attack = legalActions.find(action => action.type === 'attack');
@@ -116,7 +274,16 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
 
   const toward = byDistanceTo(target);
   const sorted = [...moves].sort(style === 'defensive' ? (a, b) => toward(b, a) : toward);
-  return sorted[0];
+  if (style === 'defensive') return sorted[0];
+  return closerOrWait(unit, sorted[0], target, wait);
+}
+
+// A unit that already moved this turn stops rather than step to a hex no
+// closer to its goal (road moves leave small change that used to make units
+// pace back and forth).
+function closerOrWait(unit, move, goal, wait) {
+  if (!move || !Number.isFinite(unit.movesLeft) || !Number.isFinite(unit.mpMax) || unit.movesLeft >= unit.mpMax) return move;
+  return hexDistance(move.q, move.r, goal.q, goal.r) < hexDistance(unit.q, unit.r, goal.q, goal.r) ? move : wait;
 }
 
 // The build a side's AI queues in an idle city (the bot build order, also
@@ -127,10 +294,11 @@ export function chooseCityBuild({ city, side, cities, units, beacons }) {
   const roster = (units || []).filter(unit => unit.kind === side && unit.alive);
   const queued = (test) => own.reduce((sum, c) => sum + c.queue.items.filter(test).length, 0);
   const settlersPending = roster.filter(u => u.unitType === 'settler').length + queued(item => item.unitType === 'settler');
-  const militaryCount = roster.filter(u => u.unitType !== 'settler').length
-    + queued(item => item.kind === 'unit' && item.unitType !== 'settler');
+  const militaryCount = roster.filter(u => !isCivilian(u.unitType)).length
+    + queued(item => item.kind === 'unit' && !isCivilian(item.unitType));
+  const workerCount = roster.filter(u => u.unitType === 'worker').length + queued(item => item.unitType === 'worker');
   const beaconHome = own.find(c => c.capital) || own[0] || null;
   const beaconCity = !!beaconHome && beaconHome.id === city.id && !beaconTaken(beacons, cities, side);
   const available = city.queue.options.map(option => option.id);
-  return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount, available, beaconCity });
+  return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount, workerCount, available, beaconCity });
 }

@@ -144,6 +144,78 @@ const PROP_BUILDERS = {
   ]),
 };
 
+// Workers (M6): procedural models with moving parts, built once as a
+// template and cloned. Each node lists its parent, where its pivot sits and
+// its merged shape; render3d.js swings the nodes named in `rig` (the tool
+// arm and the legs, or the drill boom, its bit and the wheels).
+const SKIN = '#e0b48a';
+const HAT = '#facc15';
+const STEEL = '#9aa1ab';
+const HANDLE = '#8a5a2b';
+const DARK = '#2a2d33';
+
+const PROCEDURAL_BUILDERS = {
+  'unit-worker': () => [
+    { name: 'legL', at: [-0.065, 0.22, 0], parts: [
+      part(new THREE.BoxGeometry(0.075, 0.2, 0.085), '#2c4f8f', { y: -0.1 }),
+      part(new THREE.BoxGeometry(0.085, 0.045, 0.12), '#4a3122', { y: -0.2, z: 0.015 }),
+    ] },
+    { name: 'legR', at: [0.065, 0.22, 0], parts: [
+      part(new THREE.BoxGeometry(0.075, 0.2, 0.085), '#2c4f8f', { y: -0.1 }),
+      part(new THREE.BoxGeometry(0.085, 0.045, 0.12), '#4a3122', { y: -0.2, z: 0.015 }),
+    ] },
+    { name: 'body', at: [0, 0, 0], parts: [
+      part(new THREE.CylinderGeometry(0.12, 0.14, 0.27, 8), HUMAN, { y: 0.345 }),
+      part(new THREE.BoxGeometry(0.15, 0.12, 0.02), CREAM, { y: 0.43, z: 0.12 }),
+      part(new THREE.BoxGeometry(0.14, 0.16, 0.08), BRONZE, { y: 0.36, z: -0.14 }),
+      part(new THREE.CylinderGeometry(0.145, 0.145, 0.03, 8), '#6b4a2b', { y: 0.24 }),
+      part(new THREE.SphereGeometry(0.09, 8, 6), SKIN, { y: 0.56 }),
+      part(new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), HAT, { y: 0.585 }),
+      part(new THREE.CylinderGeometry(0.13, 0.13, 0.014, 10), HAT, { y: 0.588, z: 0.012 }),
+      part(new THREE.BoxGeometry(0.06, 0.2, 0.07), HUMAN, { x: -0.165, y: 0.36, rz: -0.18 }),
+    ] },
+    // The tool arm: pivot at the shoulder; a pickaxe in the hand.
+    { name: 'arm', at: [0.165, 0.44, 0], parts: [
+      part(new THREE.BoxGeometry(0.06, 0.19, 0.07), HUMAN, { y: -0.09 }),
+      part(new THREE.SphereGeometry(0.035, 6, 4), SKIN, { y: -0.2 }),
+      part(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 5), HANDLE, { y: -0.31 }),
+      part(new THREE.BoxGeometry(0.03, 0.035, 0.2), STEEL, { y: -0.47 }),
+      part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: 0.125, rx: R90 }),
+      part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: -0.125, rx: -R90 }),
+    ] },
+  ],
+  'unit-digger': () => [
+    { name: 'body', at: [0, 0, 0], parts: [
+      part(new THREE.BoxGeometry(0.1, 0.11, 0.48), DARK, { x: -0.19, y: 0.075 }),
+      part(new THREE.BoxGeometry(0.1, 0.11, 0.48), DARK, { x: 0.19, y: 0.075 }),
+      part(new THREE.BoxGeometry(0.3, 0.13, 0.4), GRAPHITE, { y: 0.17 }),
+      part(new THREE.BoxGeometry(0.31, 0.025, 0.12), BOT, { y: 0.245, z: -0.1 }),
+      part(new THREE.BoxGeometry(0.2, 0.13, 0.17), GRAPHITE, { y: 0.3, z: -0.08 }),
+      part(new THREE.BoxGeometry(0.17, 0.045, 0.02), BOT, { y: 0.32, z: 0.012 }),
+      part(new THREE.CylinderGeometry(0.01, 0.01, 0.16, 5), GRAPHITE, { x: -0.07, y: 0.44, z: -0.12 }),
+      part(new THREE.SphereGeometry(0.026, 6, 4), BOT, { x: -0.07, y: 0.53, z: -0.12 }),
+    ] },
+    ...[-0.15, 0, 0.15].flatMap((z, i) => [-1, 1].map(side => ({
+      name: `wheel${i}${side > 0 ? 'R' : 'L'}`, at: [side * 0.245, 0.075, z], parts: [
+        part(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 8), STEEL, { rz: R90 }),
+        part(new THREE.BoxGeometry(0.022, 0.07, 0.014), DARK),
+      ],
+    }))),
+    // The boom: pivot over the front, a drill head at its tip.
+    { name: 'arm', at: [0, 0.27, 0.14], parts: [
+      part(new THREE.BoxGeometry(0.07, 0.07, 0.07), GRAPHITE),
+      part(new THREE.BoxGeometry(0.055, 0.055, 0.28), BOT, { z: 0.15 }),
+      part(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 8), GRAPHITE, { z: 0.3, y: -0.03 }),
+    ] },
+    { name: 'drill', parent: 'arm', at: [0, -0.07, 0.3], parts: [
+      part(new THREE.ConeGeometry(0.045, 0.16, 6), STEEL, { y: -0.08, rx: Math.PI }),
+      part(new THREE.TorusGeometry(0.03, 0.008, 3, 8), DARK, { y: -0.05, rx: R90 }),
+    ] },
+  ],
+};
+
+export const PROCEDURAL_IDS = Object.freeze(Object.keys(PROCEDURAL_BUILDERS));
+
 export const PROP_PART_IDS = Object.freeze({ tree: 'prop-forest', rock: 'prop-hill', dune: 'prop-desert', pebble: 'prop-desert' });
 
 // Model files that failed this session are not requested again when the 3D
@@ -253,6 +325,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   const materialsSet = new Set();
   const textures = new Set();
   const placeholders = new Map();
+  const procedural = new Map();
   const props = new Map();
   const templates = new Map();
   const warned = new Set();
@@ -281,6 +354,39 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       placeholders.set(known, { geometry, height: box.max.y - box.min.y });
     }
     return placeholders.get(known);
+  }
+
+  // A worker template: a group of named nodes sharing one material.
+  function proceduralTemplate(id) {
+    if (!procedural.has(id)) {
+      const root = new THREE.Group();
+      const nodes = new Map();
+      for (const spec of PROCEDURAL_BUILDERS[id]()) {
+        const geometry = track(geometries, merged(spec.parts));
+        const mesh = new THREE.Mesh(geometry, materials.normal);
+        mesh.name = spec.name;
+        mesh.castShadow = true;
+        mesh.position.set(...spec.at);
+        (spec.parent ? nodes.get(spec.parent) : root).add(mesh);
+        nodes.set(spec.name, mesh);
+      }
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      procedural.set(id, { object: root, height: box.max.y - box.min.y });
+    }
+    return procedural.get(id);
+  }
+
+  function rigOf(object) {
+    const wheels = [];
+    object.traverse(node => { if (node.name.startsWith('wheel')) wheels.push(node); });
+    return {
+      arm: object.getObjectByName('arm') || null,
+      drill: object.getObjectByName('drill') || null,
+      legL: object.getObjectByName('legL') || null,
+      legR: object.getObjectByName('legR') || null,
+      wheels,
+    };
   }
 
   function propGeometry(partId) {
@@ -406,6 +512,12 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
       return { object, height: template.height, source: 'glb', animator };
     }
+    if (PROCEDURAL_BUILDERS[id]) {
+      const template = proceduralTemplate(id);
+      const object = template.object.clone(true);
+      if (acted) object.traverse(node => { if (node.isMesh) node.material = materials.acted; });
+      return { object, height: template.height, source: 'procedural', animator: null, rig: rigOf(object) };
+    }
     const ph = placeholderGeometry(id);
     const mesh = new THREE.Mesh(ph.geometry, acted ? materials.acted : materials.normal);
     mesh.castShadow = true;
@@ -417,7 +529,10 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       applyGlbActed(entry.object, acted);
       return;
     }
-    entry.object.material = acted ? materials.acted : materials.normal;
+    // Placeholders are one mesh; procedural workers are a group of them.
+    entry.object.traverse(node => {
+      if (node.isMesh) node.material = acted ? materials.acted : materials.normal;
+    });
   }
 
   return {
@@ -443,6 +558,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       materialsSet.clear();
       textures.clear();
       placeholders.clear();
+      procedural.clear();
       props.clear();
       templates.clear();
       actedVariants.clear();

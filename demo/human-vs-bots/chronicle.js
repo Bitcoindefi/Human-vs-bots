@@ -2,14 +2,15 @@
 // its turn, kind and side, grouped by turn (newest first) and filtered by the
 // chips All, Combat, Cities and Research. Pure: no DOM, no clock.
 
-export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'research', 'beacon', 'turn', 'system']);
+export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'turn', 'system']);
 
 // Which kinds each filter chip shows. The Beacon belongs to both Cities and
-// Research: it is a city project that ends the science race.
+// Research: it is a city project that ends the science race. Roads, farms and
+// mines belong to Cities.
 export const LOG_FILTERS = Object.freeze({
   all: null,
   combat: Object.freeze(['combat']),
-  cities: Object.freeze(['city', 'beacon']),
+  cities: Object.freeze(['city', 'work', 'beacon']),
   research: Object.freeze(['research', 'beacon']),
 });
 
@@ -42,6 +43,10 @@ export function kindForEvent(type) {
     case 'founded':
     case 'conquered':
       return 'city';
+    case 'work_started':
+    case 'work_stopped':
+    case 'improved':
+      return 'work';
     case 'beacon_lost':
       return 'beacon';
     default:

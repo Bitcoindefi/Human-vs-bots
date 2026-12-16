@@ -7,14 +7,9 @@ import { CITY_BUILDINGS, calculateCityEconomy, progressCityTurn } from '../civ-l
 import { createProductionQueue, enqueueProduction, progressProductionQueue } from '../civ-lite/production-model.js';
 import { hexDistance, hexesInRadius, key, neighbors } from './hex.js';
 import { unlockedItemIds } from './tech-tree.js';
+import { buildYieldTable, composeKey } from './terrain-work.js';
 
-export const TERRAIN_YIELD = {
-  plains: { food: 2, prod: 1, sci: 1 },
-  forest: { food: 1, prod: 2, sci: 0 },
-  hill: { food: 0, prod: 2, sci: 1 },
-  water: { food: 2, prod: 0, sci: 1 },
-  desert: { food: 1, prod: 1, sci: 0 },
-};
+export { TERRAIN_YIELD } from './terrain-work.js';
 
 export const SIDES = ['human', 'bot'];
 export const FOUND_MIN_DISTANCE = 3;
@@ -65,12 +60,18 @@ const UNIT_OPTIONS = {
   ],
 };
 
-// Items the game can actually build today. 'worker' is in the catalog (the
-// tech tree reserves it) but stays out until workers exist (M6).
+// Items the game can actually build today.
 export const IMPLEMENTED = new Set([
-  'warrior', 'car', 'tank', 'robot', 'robot_mk2', 'sentinel', 'settler',
+  'warrior', 'car', 'tank', 'robot', 'robot_mk2', 'sentinel', 'settler', 'worker',
   'granary', 'walls', 'library', 'market', 'workshop', 'datahall', 'beacon',
 ]);
+
+// Units that never attack, conquer or capture.
+export const CIVILIAN_UNITS = Object.freeze(['settler', 'worker']);
+
+export function isCivilian(unitType) {
+  return CIVILIAN_UNITS.includes(unitType);
+}
 
 export const MILITARY_UNIT = { human: 'warrior', bot: 'robot' };
 
@@ -154,7 +155,8 @@ export function itemLabel(itemId, side = 'human') {
   return itemId;
 }
 
-// Sparse {[r]: {[q]: terrain}} with the centre and its 6 axial neighbours.
+// Sparse {[r]: {[q]: yieldKey}} with the centre and its 6 axial neighbours.
+// A yield key is the terrain, plus the farm or mine on it ('hill|mine').
 // city-model scans a 3x3 square around (x, y); the two square corners
 // (q+1, r+1) and (q-1, r-1) are hex distance 2 away and are left out, so the
 // worked area is exactly hex radius 1.
@@ -164,7 +166,7 @@ export function hexCityMap(mapByKey, q, r) {
     const cell = mapByKey[key(pos.q, pos.r)];
     if (!cell) continue;
     if (!map[pos.r]) map[pos.r] = {};
-    map[pos.r][pos.q] = cell.terrain;
+    map[pos.r][pos.q] = composeKey(cell);
   }
   return map;
 }
@@ -193,12 +195,14 @@ export function refreshQueueOptions(city, researched) {
   return { ...city, queue: { ...cloneQueue(city.queue), options: productionOptionsFor(city.owner, researched) } };
 }
 
-// civ-lite's economy, plus the tech-tree buildings and +1 science in a
+// civ-lite's economy over the composite yield keys, plus the tech-tree buildings and +1 science in a
 // capital (its school starts the research).
 export const CAPITAL_SCIENCE = 1;
 
 export function cityEconomy(city, mapByKey, empireCityCount = 1) {
-  const economy = calculateCityEconomy(city, hexCityMap(mapByKey, city.q, city.r), TERRAIN_YIELD, empireCityCount);
+  const worked = hexCityMap(mapByKey, city.q, city.r);
+  const table = buildYieldTable(new Set(Object.values(worked).flatMap(row => Object.values(row))));
+  const economy = calculateCityEconomy(city, worked, table, empireCityCount);
   const extra = { food: 0, prod: 0, sci: city.capital ? CAPITAL_SCIENCE : 0 };
   for (const id of city.buildings || []) {
     const yields = EXTRA_BUILDINGS[id]?.yields;
@@ -385,8 +389,15 @@ export function nextCityName(side, cities) {
   return `${pool[0]} ${n}`;
 }
 
+// Workers an AI side keeps: one from the start, then one per two cities.
+export function workersWanted(cityCount) {
+  return Math.min(3, Math.max(1, Math.ceil(cityCount / 2)));
+}
+
 // Automatic build order used by the bot side (and the AI-run human side):
-// the Beacon first in the city picked for it (beaconCity); a settler while
+// the Beacon first in the city picked for it (beaconCity); a worker while
+// the side has fewer than workersWanted (once Surveying opens it and the
+// caller says how many it has); a settler while
 // the side has fewer than 3 cities (counting settlers already out or
 // queued) and pop >= 2; otherwise military until there are 2 per city;
 // otherwise a Grain Store, then Ramparts, Archive, Exchange (with
@@ -394,10 +405,11 @@ export function nextCityName(side, cities) {
 const LEGACY_BUILD_ORDER = ['granary', 'walls', 'library', 'market'];
 const BUILD_ORDER = ['granary', 'workshop', 'walls', 'library', 'datahall', 'market'];
 
-export function chooseAutoBuild({ side, city, cityCount, settlersPending = 0, militaryCount = 0, available = null, beaconCity = false }) {
+export function chooseAutoBuild({ side, city, cityCount, settlersPending = 0, militaryCount = 0, workerCount = null, available = null, beaconCity = false }) {
   const open = available ? new Set(available) : null;
   if (beaconCity && open?.has('beacon')) return 'beacon';
   const military = bestMilitaryUnit(side, available);
+  if (open?.has('worker') && workerCount != null && workerCount < workersWanted(cityCount)) return 'worker';
   if (cityCount + settlersPending < 3 && city.pop >= SETTLER_MIN_POP) return 'settler';
   if (militaryCount < 2 * Math.max(1, cityCount)) return military;
   for (const id of open ? BUILD_ORDER.filter(b => open.has(b)) : LEGACY_BUILD_ORDER) {

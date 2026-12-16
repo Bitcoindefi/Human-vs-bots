@@ -20,6 +20,7 @@ import {
   DOMINION_SHARE,
   dominionWinner,
   foundCityBlocker,
+  isCivilian,
   isSideEliminated,
   itemLabel,
   productionOptionsFor,
@@ -48,6 +49,7 @@ import { hexToPixelRaw } from './hex.js';
 import {
   addCity as addRulesCity,
   applyAction,
+  improveBlocker,
   legalActionsFor,
   movePoints,
   movesLeftOf,
@@ -58,7 +60,8 @@ import {
 import { chooseCityBuild, chooseHeuristicAction as chooseHeuristicOrders, nearestUnseenHex } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } from './mapgen.js';
-import { computeVisible, fogSignature, fogView, mergeSeen } from './fog.js';
+import { computeVisible, fogSignature, fogView, mergeSeen, rememberWorks } from './fog.js';
+import { IMPROVEMENT_IDS, IMPROVEMENTS, isWorking, tickWork, workCode, yieldText } from './terrain-work.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
 import {
   boundsOf,
@@ -126,6 +129,7 @@ const UNIT_DEFS = {
   robot_mk2: { hp: 135, atk: 24, sprite: 'Musketman.png', label: 'M', tier: 2 },
   sentinel: { hp: 165, atk: 30, sprite: 'Cavalry.png', label: 'S', tier: 3 },
   settler: { hp: 40, atk: 0, sprite: 'Settler.png', label: 'S', canAttack: false, tier: 1 },
+  worker: { hp: 40, atk: 0, sprite: 'Worker.png', label: 'K', canAttack: false, tier: 1 },
 };
 
 // City art by era (Frontier, Foundry, Circuit, Orbital).
@@ -157,6 +161,24 @@ const FOUND_REASON_TEXT = {
   'enemy-territory': 'Cannot found inside enemy territory.',
   'off-map': 'That tile is off the map.',
 };
+
+// Why a worker cannot build here (terrain-work.improvementBlocker reasons).
+function improveReasonText(id, reason) {
+  const label = IMPROVEMENTS[id]?.label || 'That';
+  switch (reason) {
+    case 'wrong-terrain':
+      if (id === 'farm') return 'Farms need plains or desert.';
+      if (id === 'mine') return 'Mines need a hill.';
+      return 'Roads cannot go here.';
+    case 'already-built': return `This hex already has a ${label.toLowerCase()}.`;
+    case 'city-tile': return 'A city already works as a road.';
+    case 'water': return 'Nothing can be built on water.';
+    case 'enemy-territory': return 'Not inside rival borders.';
+    case 'needs-tech': return `${label}s need ${IMPROVEMENTS[id]?.tech === 'smeltery' ? 'Smeltery' : 'more research'}.`;
+    case 'not-a-worker': return 'Only Workers build.';
+    default: return `Cannot build a ${label.toLowerCase()} here.`;
+  }
+}
 
 const CONQUER_REASON_TEXT = {
   water: 'Cannot conquer a water tile.',
@@ -861,6 +883,8 @@ function placeCapitals() {
 function initializeArena() {
   // Ids restart with every arena (Reset Arena and New Game).
   state.nextId = 1;
+  // Workers, roads, farms and mines (M6): rules.js reads this switch.
+  state.rules = { improvements: IMPROVEMENTS };
   state.research = { human: createResearchState(), bot: createResearchState() };
   state.sightBonus = { human: 0, bot: 0 };
   state.beacons = { human: null, bot: null };
@@ -887,7 +911,8 @@ function refreshFog() {
   const next = {};
   for (const side of ['human', 'bot']) {
     const visible = computeVisible(state, side);
-    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible) };
+    // works: the roads, farms and mines this side last saw on each hex.
+    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible), works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey) };
   }
   state.fog = next;
 }
@@ -1111,6 +1136,28 @@ function reportEvents(events, source) {
         if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok', { kind, side: ev.side });
         else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side });
         break;
+      case 'work_started': {
+        const label = IMPROVEMENTS[ev.improvement].label.toLowerCase();
+        if (source === 'player' || seenBy(viewer, ev.side, ev.q, ev.r)) {
+          log(`${sideLabel(ev.side)} Worker started a ${label} at ${ev.q},${ev.r} (${ev.turns} turns)`, '', { toast: false, kind, side: ev.side });
+        }
+        break;
+      }
+      case 'work_stopped':
+        if (ev.side === 'human' || !viewer) {
+          const why = ev.reason === 'moved' ? 'it moved away' : 'the hex can no longer take it';
+          log(`${sideLabel(ev.side)} Worker stopped the ${IMPROVEMENTS[ev.improvement].label.toLowerCase()} at ${ev.q},${ev.r}: ${why}`, '', { toast: false, kind, side: ev.side });
+        }
+        break;
+      case 'improved': {
+        const extra = yieldText(ev.improvement);
+        if (seenBy(viewer, ev.side, ev.q, ev.r)) {
+          const mine = !viewer || ev.side === viewer;
+          log(`${sideLabel(ev.side)} finished a ${IMPROVEMENTS[ev.improvement].label.toLowerCase()} at ${ev.q},${ev.r}${extra ? `: ${extra}` : ': faster moves'}`, mine ? 'ok' : '', { toast: mine, kind, side: ev.side });
+        }
+        emitGameEvent('work.done', { side: ev.side });
+        break;
+      }
       default:
     }
   }
@@ -1203,6 +1250,10 @@ function queueActionFx(action, side, result, before) {
         if (city) pushFx({ type: 'pulse', q: city.q, r: city.r, tone: 'gold', size: 1.6 });
         break;
       }
+      case 'work_started':
+        if (inSight(ev.q, ev.r)) pushFx({ type: 'site', unitId: ev.unitId, q: ev.q, r: ev.r, improvement: ev.improvement, side });
+        lastActionPace = { kind: 'city', visible: inSight(ev.q, ev.r) };
+        break;
       default:
     }
   }
@@ -1341,7 +1392,7 @@ function captureCell(unit, cell) {
     log(`${unitName(unit)} ${unit.id} already used its action this turn`, 'warn');
     return false;
   }
-  if (unit.unitType === 'settler') {
+  if (isCivilian(unit.unitType)) {
     log(`${unitName(unit)}s cannot conquer tiles`, 'warn');
     return false;
   }
@@ -1699,8 +1750,10 @@ function unlockText(side, techId) {
   for (const ids of Object.values(tech.unlocks)) {
     for (const id of ids) {
       if (sideIds.has(id)) parts.push(itemLabel(id, side));
-      else if (id === 'worker') parts.push('Worker (coming in a later update)');
     }
+  }
+  for (const def of Object.values(IMPROVEMENTS)) {
+    if (def.tech === techId) parts.push(`${def.label}s for Workers (${yieldText(def.id)})`);
   }
   if (tech.effects?.sight) parts.push(`+${tech.effects.sight} sight for units and cities`);
   return parts;
@@ -1772,6 +1825,17 @@ function runCityPhase(side) {
   const autoBuild = side === 'bot' || state.matchMode === 'llm-vs-llm';
   const prodMultiplier = side === 'bot' ? (DIFFICULTY_PROD[state.selectedDifficulty] ?? 1) : 1;
   let science = 0;
+
+  // Workers' jobs advance first, so a farm finished now feeds the city
+  // this very turn.
+  const work = tickWork(state, side);
+  if (work.length) {
+    refreshFog();
+    reportEvents(work, 'city');
+    for (const ev of work) {
+      if (ev.type === 'improved' && inSight(ev.q, ev.r)) pushFx({ type: 'build', q: ev.q, r: ev.r, improvement: ev.improvement, side });
+    }
+  }
 
   for (const city of own) {
     if (autoBuild && city.queue.items.length === 0) autoQueue(city, side);
@@ -1909,7 +1973,7 @@ function handlePlayerCellClick(cell) {
     const result = playAction({ type: 'move', unitId: selected.id, q: cell.q, r: cell.r }, 'human', 'player');
     if (!result.ok) log('Something blocks the way there', 'warn');
   } else {
-    if (selected.unitType === 'settler' && cityOnCell && cityOnCell.owner !== 'human' && dist === 1) {
+    if (isCivilian(selected.unitType) && cityOnCell && cityOnCell.owner !== 'human' && dist === 1) {
       log(`${unitName(selected)}s cannot capture cities`, 'warn');
       return;
     }
@@ -1936,8 +2000,39 @@ function foundCityWithSelected() {
   syncUi();
 }
 
+// A worker's order: start a road, farm or mine on its hex (rules.js checks
+// it again). The worker stays selected so its card shows the job.
+function improveWithSelected(id) {
+  const selected = getSelectedHuman();
+  if (!selected || selected.unitType !== 'worker') {
+    log(`Select a ${unitDisplayName('human', 'worker')} first`, 'warn');
+    return false;
+  }
+  if (!canGiveOrders() || selected.acted) return false;
+  const reason = improveBlocker(state, selected, id, 'human');
+  if (reason) {
+    log(improveReasonText(id, reason), 'warn');
+    return false;
+  }
+  const result = playAction({ type: 'improve', unitId: selected.id, improvement: id }, 'human', 'player');
+  if (!result.ok) {
+    log(improveReasonText(id, result.reason), 'warn');
+    return false;
+  }
+  state.captureMode = false;
+  emitGameEvent('work.started', { side: 'human' });
+  syncUi();
+  return true;
+}
+
+// Key I: the farm or the mine, whichever this hex takes.
+function improveKeyTarget(unit) {
+  const fits = ['farm', 'mine'].filter(id => !improveBlocker(state, unit, id, 'human'));
+  return fits[0] || (state.mapByKey[key(unit.q, unit.r)]?.terrain === 'hill' ? 'mine' : 'farm');
+}
+
 function conquerTargetsFor(unit) {
-  if (!unit || unit.unitType === 'settler') return 0;
+  if (!unit || isCivilian(unit.unitType)) return 0;
   let count = 0;
   for (const n of getNeighbors(unit.q, unit.r)) {
     const cell = state.mapByKey[key(n.q, n.r)];
@@ -1968,8 +2063,9 @@ function canGiveOrders() {
   return state.inMatch && state.phase === 'player' && state.matchMode === 'human-vs-llm' && !roundInFlight;
 }
 
+// A worker busy on a job is not idle: it keeps working on its own.
 function idleHumanUnits() {
-  return state.humans.filter(u => u.alive && !u.acted);
+  return state.humans.filter(u => u.alive && !u.acted && !isWorking(u));
 }
 
 function selectNextUnit() {
@@ -2050,7 +2146,9 @@ async function runTeamAiTurns(units, teamKind) {
     for (const unit of units.filter(u => u.alive)) {
       for (let step = 0; step < AI_STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
         if (!state.inMatch) return true;
-        const applied = await chooseAiAction(unit, teamKind, { heuristicOnly: step >= AI_PROVIDER_CALLS });
+        // A worker on a job asks only the heuristic: it keeps working
+        // unless a threat comes close.
+        const applied = await chooseAiAction(unit, teamKind, { heuristicOnly: step >= AI_PROVIDER_CALLS || isWorking(unit) });
         if (!state.inMatch || checkVictory()) return true;
         if (!applied) break;
       }
@@ -2223,7 +2321,7 @@ function computeHighlights() {
     const botThere = getCellUnit(n.q, n.r, 'bot');
     const botSeen = botThere && (!visible || visible.has(key(n.q, n.r)));
     if (state.captureMode) {
-      if (sel.unitType === 'settler' || botThere) continue;
+      if (isCivilian(sel.unitType) || botThere) continue;
       if (!conquerTileBlocker(cell, 'human')) h.conquer.push({ q: n.q, r: n.r });
       continue;
     }
@@ -2257,10 +2355,16 @@ function buildFrame() {
       hpPct: Math.max(0, unit.hp) / unit.hpMax,
       damaged: unit.hp < unit.hpMax,
       selected: unit.id === state.selectedUnitId && unit.kind === 'human',
-      acted: !!unit.acted,
+      // A worker on a job is busy, not spent: it keeps its colours.
+      acted: !!unit.acted && !isWorking(unit),
       onCity: !!state.cityByPos[key(unit.q, unit.r)],
+      // A job in progress: { improvement, turnsLeft, turns }.
+      working: isWorking(unit)
+        ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft, turns: IMPROVEMENTS[unit.task.improvement].turns }
+        : null,
     });
   }
+  const known = knownWorks(viewer);
   return {
     mapVersion: state.mapVersion,
     ownerSignature: ownerSignature(),
@@ -2281,10 +2385,34 @@ function buildFrame() {
       selected: state.selectedCityId === city.id,
     })),
     units,
+    // Roads, farms and mines as the viewer knows them (fog memory for hexes
+    // out of sight): Map key -> work code ('r', 'f', 'm', 'rf', 'rm').
+    works: known.works,
+    worksSignature: known.signature,
     highlights: computeHighlights(),
     phase: state.phase,
     inMatch: state.inMatch,
   };
+}
+
+// What the viewer knows of the land's works: the hex itself while in
+// sight (or with the fog off), the remembered code for a hex seen before,
+// nothing for a hex never seen.
+function knownWorks(viewer) {
+  const fog = viewer ? state.fog?.[viewer] : null;
+  const works = new Map();
+  const parts = [];
+  for (const cell of state.mapCells) {
+    const k = key(cell.q, cell.r);
+    let code = '';
+    if (!fog || fog.visible.has(k)) code = workCode(cell);
+    else if (fog.seen.has(k)) code = fog.works?.[k] || '';
+    if (code) {
+      works.set(k, code);
+      parts.push(`${k}:${code}`);
+    }
+  }
+  return { works, signature: parts.join(';') };
 }
 
 // What the viewer knows about a side: everything for its own side (or with
@@ -2618,6 +2746,19 @@ function renderUnitCard() {
   const blocker = unit.unitType === 'settler'
     ? foundCityBlocker(state.mapByKey, state.cities, unit.q, unit.r, 'human')
     : null;
+  const improvements = unit.unitType === 'worker'
+    ? IMPROVEMENT_IDS.map(id => {
+      const reason = improveBlocker(state, unit, id, 'human');
+      return {
+        id,
+        label: IMPROVEMENTS[id].label,
+        turns: IMPROVEMENTS[id].turns,
+        reason: reason ? improveReasonText(id, reason) : null,
+        effect: yieldText(id) || 'roads join for fast moves',
+      };
+    })
+    : [];
+  const task = isWorking(unit) ? { label: IMPROVEMENTS[unit.task.improvement].label, turnsLeft: unit.task.turnsLeft } : null;
   const model = unitCardModel({
     unit: { name: unitName(unit), kind: unit.kind, unitType: unit.unitType, acted: !!unit.acted, hpPct: unit.hp / unit.hpMax },
     canPlay: canGiveOrders(),
@@ -2625,6 +2766,8 @@ function renderUnitCard() {
     conquerTargets: conquerTargetsFor(unit),
     captureMode: state.captureMode,
     otherIdle: idleHumanUnits().filter(u => u.id !== unit.id).length,
+    improvements,
+    task,
   });
   // A card that was hidden stays invisible until the next frame places it,
   // so it never flashes in the corner.
@@ -2633,9 +2776,12 @@ function renderUnitCard() {
   ui.unitCard.dataset.side = model.side;
   ui.unitCard.dataset.status = model.status;
   ui.unitCardTitle.textContent = model.title;
-  ui.unitCardState.textContent = model.status === 'done'
-    ? 'Done'
-    : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesLeftOf(unit) / THIRDS}/${unit.mpMax / THIRDS}`;
+  const movesNow = Math.round((movesLeftOf(unit) / THIRDS) * 10) / 10;
+  ui.unitCardState.textContent = model.status === 'working'
+    ? `Working: ${task.label}, ${turnsLabel(task.turnsLeft)}`
+    : model.status === 'done'
+      ? 'Done'
+      : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesNow}/${unit.mpMax / THIRDS}`;
   ui.unitCardHp.style.width = `${Math.round(model.hpPct * 100)}%`;
   ui.unitCardHp.className = model.hpPct > 0.55 ? 'ok' : model.hpPct > 0.3 ? 'mid' : 'low';
   ui.unitCardHint.textContent = model.hint;
@@ -2655,6 +2801,7 @@ function renderUnitCard() {
     // Founding a city has its own sound.
     if (action.id === 'found') button.dataset.sfx = 'none';
     button.appendChild(el('span', action.icon ? 'sr' : 'btn-label', action.label));
+    if (action.detail) button.appendChild(el('span', 'btn-detail', action.detail));
     if (action.key && !action.icon) button.appendChild(el('kbd', '', action.key));
     button.title = [action.reason, action.key ? `Key: ${action.key}` : ''].filter(Boolean).join(' ');
     if (!action.enabled && action.reason) button.setAttribute('aria-label', `${action.label}: ${action.reason}`);
@@ -2663,6 +2810,20 @@ function renderUnitCard() {
 }
 
 let cityCardSignature = '';
+
+// Farms, mines and roads on the 6 hexes a city works (its own hex is a road
+// by itself and is not counted).
+function cityWorks(city) {
+  const out = { farms: 0, mines: 0, roads: 0 };
+  for (const n of getNeighbors(city.q, city.r)) {
+    const cell = state.mapByKey[key(n.q, n.r)];
+    if (!cell) continue;
+    if (cell.improvement === 'farm') out.farms += 1;
+    else if (cell.improvement === 'mine') out.mines += 1;
+    if (cell.road) out.roads += 1;
+  }
+  return out;
+}
 
 function renderCityCard() {
   const city = state.cityCardId != null ? getCityById(state.cityCardId) : null;
@@ -2683,7 +2844,7 @@ function renderCityCard() {
     city.id, city.owner, city.name, city.capital, city.pop, city.food, city.buildings,
     city.queue.items.map(item => item.id), city.queue.progress, economy.totalYields, economy.foodRequired,
     manageable, canPlay, state.inMatch, state.matchMode, suggestion && suggestion.itemId,
-    city.queue.options.length, state.research.human, state.beacons,
+    city.queue.options.length, state.research.human, state.beacons, cityWorks(city),
   ]);
   if (signature === cityCardSignature) return;
   cityCardSignature = signature;
@@ -2702,6 +2863,16 @@ function renderCityCard() {
     node.append(el('span', '', label), el('strong', '', value));
     return node;
   });
+  const works = cityWorks(city);
+  if (works.farms || works.mines || works.roads) {
+    const bits = [];
+    if (works.farms) bits.push(`${works.farms} ${works.farms === 1 ? 'farm' : 'farms'}`);
+    if (works.mines) bits.push(`${works.mines} ${works.mines === 1 ? 'mine' : 'mines'}`);
+    if (works.roads) bits.push(`${works.roads} ${works.roads === 1 ? 'road' : 'roads'}`);
+    const node = el('div', 'stat wide works');
+    node.append(el('span', '', 'Improved land'), el('strong', '', bits.join(', ')));
+    statNodes.push(node);
+  }
   if (city.buildings.length) {
     const names = city.buildings
       .map(id => productionOptionsFor(city.owner).find(option => option.id === id)?.label || id)
@@ -3323,8 +3494,20 @@ document.addEventListener('keydown', event => {
       return;
     case 'c':
     case 'C':
-      if (canGiveOrders() && getSelectedHuman()) toggleConquer();
+      if (canGiveOrders() && getSelectedHuman() && !isCivilian(getSelectedHuman().unitType)) toggleConquer();
       return;
+    case 'i':
+    case 'I': {
+      const unit = getSelectedHuman();
+      if (canGiveOrders() && unit?.unitType === 'worker' && !event.repeat) improveWithSelected(improveKeyTarget(unit));
+      return;
+    }
+    case 'r':
+    case 'R': {
+      const unit = getSelectedHuman();
+      if (canGiveOrders() && unit?.unitType === 'worker' && !event.repeat) improveWithSelected('road');
+      return;
+    }
     case 'h':
     case 'H':
       waitSelected();
@@ -3560,6 +3743,7 @@ ui.unitCardActions.addEventListener('click', event => {
     case 'next': selectNextUnit(); break;
     case 'close': deselectAll(); break;
     default:
+      if (button.dataset.action.startsWith('improve:')) improveWithSelected(button.dataset.action.slice('improve:'.length));
   }
 });
 
@@ -3983,6 +4167,16 @@ globalThis.HumanVsBotsDebug = {
   stateHash: () => stateHash(state),
   getResearch: side => ({ ...state.research[side], researched: [...state.research[side].researched], era: eraIndex(state.research[side].researched) }),
   getStatusText: () => ({ human: ui.hudHuman.textContent, bot: ui.hudBot.textContent }),
+  // Roads, farms and mines on the map (the whole truth, not the fog view).
+  getWorks: () => state.mapCells.filter(c => c.road || c.improvement).map(c => ({ q: c.q, r: c.r, terrain: c.terrain, road: !!c.road, improvement: c.improvement || null, owner: c.owner || null })),
+  // What a city card shows, as numbers.
+  cityInfo: cityId => {
+    const city = getCityById(cityId);
+    if (!city) return null;
+    const economy = cityEconomy(city, state.mapByKey, citiesOf(city.owner).length);
+    return { id: city.id, owner: city.owner, pop: city.pop, food: city.food, foodRequired: economy.foodRequired, yields: { ...economy.totalYields }, works: cityWorks(city) };
+  },
+  getFrameWorks: () => [...buildFrame().works.entries()],
   fastScience: FAST_SCIENCE,
 };
 

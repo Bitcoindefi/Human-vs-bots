@@ -127,6 +127,7 @@ const MILESTONE_FILES = [
   'gestures.js', 'frame-scheduler.js', 'model-manifest.js', 'audio-events.js', 'audio.js', 'settings.js',
   'context-actions.js', 'rng.js', 'mapgen.js', 'fog.js', 'proof.js', 'tech-tree.js',
   'rules.js', 'ai-heuristic.js', 'headless.js', 'motion.js', 'chronicle.js',
+  'terrain-work.js', 'works3d.js',
 ];
 
 const EM_DASH = String.fromCharCode(0x2014);

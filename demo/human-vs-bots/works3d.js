@@ -1,0 +1,471 @@
+// Roads, farms, mines and work sites in the 3D view (M6). Procedural
+// low-poly parts drawn as instanced meshes, one mesh per part, rebuilt only
+// when what the viewer knows of the land changes. Never applies game rules:
+// it draws frame.works (the viewer's knowledge) and the jobs of the units it
+// sees. Imported only by render3d.js.
+//
+// Every part instance remembers where it sits, so a new road, farm or mine
+// can grow in (motion.buildGrow) and the wind wheels and pit wheels can turn
+// without rebuilding anything.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+import { cellHash, cellPosition3d, PRISM_SCALE, HEX_INRADIUS, SIDE_COLORS } from './scene-layout.js';
+import { buildGrow } from './motion.js';
+import { HEX_DIRS } from './hex.js';
+import { roadLinks } from './terrain-work.js';
+
+const EDGE = PRISM_SCALE * HEX_INRADIUS;
+const DEG = Math.PI / 180;
+const SEEN_DIM = 0.55;
+
+const COLORS = {
+  earthDark: '#5e4128',
+  earth: '#c49a62',
+  stone: '#99917f',
+  stone2: '#7f786b',
+  wood: '#a8743a',
+  barn: '#8f4f28',
+  cropGold: '#d8b24a',
+  cropGreen: '#7fb24a',
+  hay: '#e2c463',
+  rock: '#756c60',
+  rock2: '#625a50',
+  tunnel: '#151010',
+  iron: '#43464d',
+  ore: '#e0b23c',
+  ore2: '#b3ada3',
+  cart: '#5b4636',
+  soil: '#7a5534',
+  blade: '#efe6d2',
+};
+
+function flat(list) {
+  const parts = list.map(g => {
+    const n = g.index ? g.toNonIndexed() : g;
+    if (n !== g) g.dispose();
+    n.deleteAttribute('uv');
+    return n;
+  });
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  merged.computeVertexNormals();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function box(w, h, d, x = 0, y = 0, z = 0) {
+  return new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+}
+
+// A segment of road: 1 long toward +z from the origin, 1 wide, 1 high.
+function segmentGeometry() {
+  return flat([box(1, 1, 1, 0, 0.5, 0.5)]);
+}
+
+// A farm plot: one sixth of the hex (24 degrees each side of a corner)
+// between 0.3 and 0.76 from the centre, so a farm hex reads as fields.
+const PLOT_IN = 0.3;
+const PLOT_OUT = 0.76;
+const PLOT_TAN = Math.tan(24 * DEG);
+function plotGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-PLOT_IN * PLOT_TAN, PLOT_IN);
+  shape.lineTo(PLOT_IN * PLOT_TAN, PLOT_IN);
+  shape.lineTo(PLOT_OUT * PLOT_TAN, PLOT_OUT);
+  shape.lineTo(-PLOT_OUT * PLOT_TAN, PLOT_OUT);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.024, bevelEnabled: false });
+  g.rotateX(Math.PI / 2);
+  g.translate(0, 0.024, 0);
+  return flat([g]);
+}
+
+function roofGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.15, 0);
+  shape.lineTo(0.15, 0);
+  shape.lineTo(0, 0.11);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
+  g.translate(0, 0, -0.11);
+  return flat([g]);
+}
+
+function bladesGeometry() {
+  return flat([
+    box(0.026, 0.22, 0.008),
+    box(0.22, 0.026, 0.008),
+    new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8).rotateX(Math.PI / 2),
+  ]);
+}
+
+function pitWheelGeometry() {
+  return flat([
+    new THREE.TorusGeometry(0.068, 0.012, 4, 14),
+    box(0.012, 0.13, 0.01),
+    box(0.13, 0.012, 0.01),
+  ]);
+}
+
+// Part id -> { geometry builder, default colour }.
+const PARTS = {
+  road: () => segmentGeometry(),
+  hub: () => flat([new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0)]),
+  stone: () => flat([new THREE.DodecahedronGeometry(0.5, 0)]),
+  plot: () => plotGeometry(),
+  row: () => flat([box(0.02, 0.018, 0.4)]),
+  barn: () => flat([box(0.26, 0.15, 0.2, 0, 0.075, 0), box(0.07, 0.09, 0.012, 0, 0.045, 0.104)]),
+  roof: () => roofGeometry(),
+  pole: () => flat([new THREE.CylinderGeometry(0.011, 0.016, 1, 6).translate(0, 0.5, 0)]),
+  blades: () => bladesGeometry(),
+  hay: () => flat([new THREE.CylinderGeometry(0.05, 0.065, 0.07, 8).translate(0, 0.035, 0), new THREE.ConeGeometry(0.052, 0.05, 8).translate(0, 0.095, 0)]),
+  cone: () => flat([new THREE.ConeGeometry(0.5, 1, 6).translate(0, 0.5, 0)]),
+  post: () => flat([box(1, 1, 1, 0, 0.5, 0)]),
+  tunnel: () => flat([box(0.15, 0.17, 0.04, 0, 0.085, 0), new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(0, 0.17, 0)]),
+  wheel: () => pitWheelGeometry(),
+  cart: () => flat([box(0.15, 0.07, 0.1, 0, 0.06, 0), box(0.02, 0.04, 0.12, -0.05, 0.02, 0), box(0.02, 0.04, 0.12, 0.05, 0.02, 0)]),
+  lump: () => flat([new THREE.DodecahedronGeometry(0.5, 0)]),
+  mound: () => flat([new THREE.SphereGeometry(0.5, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2)]),
+  flag: () => flat([box(1, 1, 1)]),
+};
+
+// A direction in the hex plane, given in degrees (2D frame, y down = +z).
+function polar(deg, radius) {
+  const a = deg * DEG;
+  return { x: Math.cos(a) * radius, z: Math.sin(a) * radius };
+}
+
+// three.js yaw that turns local +z toward the direction (x, z).
+function yawToward(x, z) {
+  return Math.atan2(x, z);
+}
+
+// Rotates a local (x, z) by a yaw (the same rotation the part gets).
+function turn(x, z, yaw) {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return { x: x * c + z * s, z: -x * s + z * c };
+}
+
+export function createWorksLayer({ scene }) {
+  const geometries = new Map();
+  const material = new THREE.MeshLambertMaterial({ flatShading: true });
+  let meshes = [];
+  let signature = null;
+  let counts = { roads: 0, farms: 0, mines: 0, sites: 0 };
+  const growing = new Map(); // site key -> start time
+  let motionMode = 'off';
+  const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ'), p: new THREE.Vector3(), s: new THREE.Vector3(), c: new THREE.Color() };
+
+  function geometry(id) {
+    if (!geometries.has(id)) geometries.set(id, PARTS[id]());
+    return geometries.get(id);
+  }
+
+  function clear() {
+    for (const mesh of meshes) {
+      scene.remove(mesh);
+      mesh.dispose();
+    }
+    meshes = [];
+  }
+
+  // ---- Placements ---------------------------------------------------------
+
+  function roadParts(out, cell, ctx) {
+    const { q, r, x, z, top } = cell;
+    const site = `w${q},${r}`;
+    const dim = ctx.dim;
+    const links = [];
+    const hasRoad = (a, b) => (ctx.works.get(`${a},${b}`) || '').includes('r');
+    for (const i of roadLinks(q, r, hasRoad, (a, b) => ctx.cityKeys.has(`${a},${b}`))) {
+      const [dq, dr] = HEX_DIRS[i];
+      const n = ctx.cellAt(q + dq, r + dr);
+      if (!n) continue;
+      const p = cellPosition3d(q + dq, r + dr);
+      const len = Math.hypot(p.x - x, p.z - z);
+      links.push({ dx: (p.x - x) / len, dz: (p.z - z) / len, dh: n.top - top });
+    }
+    if (!links.length) {
+      const a = cellHash(q, r, 91) * Math.PI;
+      links.push({ dx: Math.cos(a), dz: Math.sin(a), dh: 0, stub: 0.36 });
+      links.push({ dx: -Math.cos(a), dz: -Math.sin(a), dh: 0, stub: 0.36 });
+    }
+    const city = ctx.cityKeys.has(`${q},${r}`);
+    const segment = (yaw, from, len, y, pitch, w, h, color) => {
+      out.push({ part: 'road', site, cx: x, cy: top, cz: z, dx: Math.sin(yaw) * from, dy: y, dz: Math.cos(yaw) * from, yaw, pitch, sx: w, sy: h, sz: len, color, dim, grow: 'len' });
+    };
+    for (const link of links) {
+      const yaw = yawToward(link.dx, link.dz);
+      const higher = link.dh > 0.02;
+      const len = link.stub || (higher ? EDGE - 0.08 : EDGE + 0.03);
+      segment(yaw, 0, len, 0.004, 0, 0.3, 0.026, COLORS.earthDark);
+      segment(yaw, 0, len, 0.012, 0, 0.2, 0.026, COLORS.earth);
+      if (higher) {
+        // A ramp up the step to the higher neighbour.
+        const run = 0.16;
+        const rampLen = Math.hypot(run, link.dh);
+        const pitch = -Math.atan2(link.dh, run);
+        segment(yaw, EDGE - 0.08, rampLen, 0.004, pitch, 0.3, 0.026, COLORS.earthDark);
+        segment(yaw, EDGE - 0.08, rampLen, 0.012, pitch, 0.2, 0.026, COLORS.earth);
+      }
+      if (city) continue;
+      // Kerb stones along both sides.
+      for (const t of [0.34, 0.56, 0.76]) {
+        if (t * EDGE > len) continue;
+        for (const side of [-1, 1]) {
+          const lateral = turn(side * 0.17, t * EDGE, yaw);
+          const s = 0.035 + cellHash(q, r, 92 + Math.round(t * 10) + side) * 0.02;
+          out.push({ part: 'stone', site, cx: x, cy: top, cz: z, dx: lateral.x, dy: 0.012, dz: lateral.z, yaw: t * 7 + side, pitch: 0, sx: s * 1.3, sy: s, sz: s, color: side > 0 ? COLORS.stone : COLORS.stone2, dim, grow: 'all' });
+        }
+      }
+    }
+    if (!city) {
+      out.push({ part: 'hub', site, cx: x, cy: top, cz: z, dx: 0, dy: 0.004, dz: 0, yaw: 0, pitch: 0, sx: 0.3, sy: 0.026, sz: 0.3, color: COLORS.earthDark, dim, grow: 'all' });
+      out.push({ part: 'hub', site, cx: x, cy: top, cz: z, dx: 0, dy: 0.012, dz: 0, yaw: 0, pitch: 0, sx: 0.2, sy: 0.026, sz: 0.2, color: COLORS.earth, dim, grow: 'all' });
+    }
+  }
+
+  // Places a part in a frame turned by `frameYaw` about the hex centre.
+  function local(out, base, frameYaw, lx, lz, extra) {
+    const p = turn(lx, lz, frameYaw);
+    out.push({ ...base, dx: p.x, dz: p.z, yaw: frameYaw + (extra.yaw || 0), pitch: 0, roll: 0, ...extra });
+  }
+
+  function farmParts(out, cell, ctx, owner) {
+    const { q, r, x, z, top } = cell;
+    const site = `w${q},${r}`;
+    const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim, grow: 'all' };
+    const k0 = Math.floor(cellHash(q, r, 93) * 6);
+    const crops = [COLORS.cropGold, COLORS.cropGreen, COLORS.cropGold, COLORS.soil];
+    for (let i = 1; i <= 4; i++) {
+      const deg = 30 + 60 * ((k0 + i) % 6);
+      const d = polar(deg, 1);
+      const yaw = yawToward(d.x, d.z);
+      const color = crops[(i + k0) % crops.length];
+      out.push({ ...base, part: 'plot', dx: 0, dy: 0.004, dz: 0, yaw, pitch: 0, sx: 1, sy: 1, sz: 1, color });
+      // Furrows along the plot, fanning out with it.
+      const row = new THREE.Color(color).multiplyScalar(0.68).getStyle();
+      for (const f of [-0.66, -0.22, 0.22, 0.66]) {
+        local(out, { ...base, part: 'row', color: row, sx: 1, sy: 1, sz: 0.95 }, yaw, f * 0.53 * 0.27, 0.53, { yaw: f * 0.27, dy: 0.034 });
+      }
+    }
+    // Barn with a roof in the owner's colour, and a wind wheel beside it.
+    const barnDeg = 30 + 60 * k0;
+    const at = polar(barnDeg, 0.56);
+    const face = yawToward(-at.x, -at.z);
+    const roof = owner === 'bot' ? SIDE_COLORS.bot : owner === 'human' ? SIDE_COLORS.human : '#8c8c8c';
+    out.push({ ...base, part: 'barn', dx: at.x, dy: 0, dz: at.z, yaw: face, pitch: 0, sx: 1, sy: 1, sz: 1, color: COLORS.barn });
+    out.push({ ...base, part: 'roof', dx: at.x, dy: 0.15, dz: at.z, yaw: face, pitch: 0, sx: 1, sy: 1, sz: 1, color: roof });
+    const pole = turn(0.18, 0.02, face);
+    out.push({ ...base, part: 'pole', dx: at.x + pole.x, dy: 0, dz: at.z + pole.z, yaw: face, pitch: 0, sx: 1, sy: 0.34, sz: 1, color: COLORS.wood });
+    const hub = turn(0.18, 0.04, face);
+    out.push({ ...base, part: 'blades', dx: at.x + hub.x, dy: 0.34, dz: at.z + hub.z, yaw: face, pitch: 0, sx: 1, sy: 1, sz: 1, color: COLORS.blade, spin: 0.0016 + cellHash(q, r, 94) * 0.0008 });
+    const hay = polar(30 + 60 * ((k0 + 5) % 6), 0.6);
+    out.push({ ...base, part: 'hay', dx: hay.x, dy: 0, dz: hay.z, yaw: 0, pitch: 0, sx: 1, sy: 1, sz: 1, color: COLORS.hay });
+  }
+
+  function mineParts(out, cell, ctx) {
+    const { q, r, x, z, top } = cell;
+    const site = `w${q},${r}`;
+    const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim, grow: 'all' };
+    const backs = [210, 270, 330];
+    const back = backs[Math.floor(cellHash(q, r, 95) * backs.length)];
+    // The rock the shaft goes into.
+    const m1 = polar(back, 0.58);
+    out.push({ ...base, part: 'cone', dx: m1.x, dy: 0, dz: m1.z, yaw: 0.3, pitch: 0, sx: 0.5, sy: 0.52, sz: 0.5, color: COLORS.rock });
+    const m2 = polar(back + 34, 0.6);
+    out.push({ ...base, part: 'cone', dx: m2.x, dy: 0, dz: m2.z, yaw: 1.1, pitch: 0, sx: 0.32, sy: 0.32, sz: 0.32, color: COLORS.rock2 });
+    // Timber portal facing the hex centre.
+    const p = polar(back, 0.34);
+    const face = yawToward(-p.x, -p.z);
+    local(out, { ...base, part: 'tunnel', color: COLORS.tunnel, sx: 1, sy: 1, sz: 1 }, face, 0, -0.03, { dx0: p.x, dz0: p.z });
+    for (const lx of [-0.095, 0.095]) local(out, { ...base, part: 'post', color: COLORS.wood, sx: 0.035, sy: 0.22, sz: 0.04 }, face, lx, 0, { dx0: p.x, dz0: p.z });
+    local(out, { ...base, part: 'post', color: COLORS.wood, sx: 0.25, sy: 0.035, sz: 0.05 }, face, 0, 0, { dx0: p.x, dz0: p.z, dy: 0.215 });
+    // Headframe with a turning pit wheel.
+    const h = polar(back + 62, 0.56);
+    const hface = yawToward(-h.x, -h.z);
+    for (const lx of [-0.06, 0.06]) local(out, { ...base, part: 'post', color: COLORS.iron, sx: 0.022, sy: 0.4, sz: 0.022 }, hface, lx, 0, { dx0: h.x, dz0: h.z, roll: lx > 0 ? 0.12 : -0.12 });
+    local(out, { ...base, part: 'post', color: COLORS.iron, sx: 0.15, sy: 0.02, sz: 0.022 }, hface, 0, 0, { dx0: h.x, dz0: h.z, dy: 0.26 });
+    local(out, { ...base, part: 'wheel', color: COLORS.wood, sx: 1, sy: 1, sz: 1 }, hface, 0, 0.02, { dx0: h.x, dz0: h.z, dy: 0.39, spin: 0.0022 });
+    // An ore cart.
+    const c = polar(back - 62, 0.55);
+    const cface = yawToward(-c.x, -c.z);
+    local(out, { ...base, part: 'cart', color: COLORS.cart, sx: 1, sy: 1, sz: 1 }, cface, 0, 0, { dx0: c.x, dz0: c.z });
+    [[-0.035, 0.0, COLORS.ore], [0.03, 0.02, COLORS.ore2], [0.0, -0.025, COLORS.ore]].forEach(([lx, lz, color], i) => {
+      local(out, { ...base, part: 'lump', color, sx: 0.06, sy: 0.05, sz: 0.06 }, cface, lx, lz, { dx0: c.x, dz0: c.z, dy: 0.1 + i * 0.008 });
+    });
+  }
+
+  // A job in progress: four stakes with ribbons in the side's colour and a
+  // heap of dug earth.
+  function siteParts(out, cell, ctx, side) {
+    const { q, r, x, z, top } = cell;
+    const site = `s${q},${r}`;
+    const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim, grow: 'all' };
+    const ribbon = SIDE_COLORS[side] || '#fbbf24';
+    for (const deg of [30, 150, 210, 330]) {
+      const at = polar(deg, 0.66);
+      const face = yawToward(at.x, at.z);
+      out.push({ ...base, part: 'post', dx: at.x, dy: 0, dz: at.z, yaw: face, pitch: 0, sx: 0.026, sy: 0.24, sz: 0.026, color: COLORS.wood });
+      local(out, { ...base, part: 'flag', color: ribbon, sx: 0.11, sy: 0.055, sz: 0.008 }, face + Math.PI / 2, 0.058, 0, { dx0: at.x, dz0: at.z, dy: 0.2 });
+    }
+    const m = polar(90 + cellHash(q, r, 96) * 40, 0.5);
+    out.push({ ...base, part: 'mound', dx: m.x, dy: 0, dz: m.z, yaw: 0, pitch: 0, sx: 0.2, sy: 0.09, sz: 0.16, color: COLORS.soil });
+  }
+
+  // ---- Building and animating the meshes ----------------------------------
+
+  function growK(site) {
+    const start = growing.get(site);
+    if (start === undefined) return 1;
+    const g = buildGrow(motionMode, tmp.now - start);
+    if (g.done) {
+      growing.delete(site);
+      return 1;
+    }
+    return g.k;
+  }
+
+  function writeMatrix(mesh, i, p) {
+    const k = growK(p.site);
+    const ox = (p.dx0 || 0);
+    const oz = (p.dz0 || 0);
+    let px;
+    let py;
+    let pz;
+    if (p.grow === 'len') {
+      px = p.cx + ox + p.dx * k;
+      py = p.cy + p.dy;
+      pz = p.cz + oz + p.dz * k;
+      tmp.s.set(p.sx, p.sy, p.sz * k);
+    } else {
+      px = p.cx + (ox + p.dx) * k;
+      py = p.cy + (p.dy || 0) * k;
+      pz = p.cz + (oz + p.dz) * k;
+      tmp.s.set(p.sx * k, p.sy * k, p.sz * k);
+    }
+    const spin = p.spin ? (tmp.spinOn ? tmp.now * p.spin : 0.4) : 0;
+    tmp.e.set(p.pitch || 0, p.yaw || 0, spin || p.roll || 0, 'YXZ');
+    tmp.q.setFromEuler(tmp.e);
+    tmp.m.compose(tmp.p.set(px, py, pz), tmp.q, tmp.s);
+    mesh.setMatrixAt(i, tmp.m);
+  }
+
+  function rebuild(list) {
+    clear();
+    const byPart = new Map();
+    for (const p of list) {
+      if (!byPart.has(p.part)) byPart.set(p.part, []);
+      byPart.get(p.part).push(p);
+    }
+    for (const [part, items] of byPart) {
+      const mesh = new THREE.InstancedMesh(geometry(part), material, items.length);
+      items.forEach((p, i) => {
+        writeMatrix(mesh, i, p);
+        tmp.c.set(p.color);
+        if (p.dim) tmp.c.multiplyScalar(SEEN_DIM);
+        mesh.setColorAt(i, tmp.c);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.castShadow = part !== 'road' && part !== 'hub' && part !== 'plot' && part !== 'row';
+      mesh.receiveShadow = part === 'road' || part === 'hub' || part === 'plot';
+      mesh.computeBoundingSphere();
+      mesh.frustumCulled = false;
+      mesh.userData.items = items;
+      mesh.userData.moving = items.some(p => p.spin);
+      scene.add(mesh);
+      meshes.push(mesh);
+    }
+  }
+
+  return {
+    // Rebuilds the parts when the known works, the fog, the borders or the
+    // jobs in sight changed. ctx: { cellAt, statusOf, cityKeys, now, mode }.
+    update(frame, layout, ctx) {
+      tmp.now = ctx.now;
+      motionMode = ctx.mode;
+      tmp.spinOn = ctx.on;
+      if (!layout) return;
+      const sites = frame.units.filter(u => u.working).map(u => `${u.q},${u.r}:${u.kind}:${u.working.improvement}`).join(';');
+      const next = `${frame.mapVersion}|${frame.worksSignature || ''}|${frame.fogSignature || ''}|${frame.ownerSignature}|${sites}|${[...ctx.cityKeys].join(';')}`;
+      if (next === signature) return;
+      signature = next;
+      const list = [];
+      counts = { roads: 0, farms: 0, mines: 0, sites: 0 };
+      const works = frame.works || new Map();
+      for (const [k, code] of works) {
+        const [q, r] = k.split(',').map(Number);
+        const cell = ctx.cellAt(q, r);
+        if (!cell || cell.terrain === 'water') continue;
+        const status = ctx.statusOf(frame, q, r);
+        if (status === 'unknown') continue;
+        const c = { works, cellAt: ctx.cellAt, cityKeys: ctx.cityKeys, dim: status === 'seen' };
+        const owner = frame.mapByKey?.[k]?.owner || null;
+        if (code.includes('f')) {
+          farmParts(list, cell, c, owner);
+          counts.farms += 1;
+        }
+        if (code.includes('m')) {
+          mineParts(list, cell, c);
+          counts.mines += 1;
+        }
+        if (code.includes('r')) {
+          roadParts(list, cell, c);
+          counts.roads += 1;
+        }
+      }
+      for (const u of frame.units) {
+        if (!u.working) continue;
+        const cell = ctx.cellAt(u.q, u.r);
+        if (!cell) continue;
+        siteParts(list, cell, { dim: false }, u.kind);
+        counts.sites += 1;
+      }
+      rebuild(list);
+    },
+    // A road, farm or mine just finished (or a job just started): it grows in.
+    grow(q, r, now, { site = false } = {}) {
+      growing.set(`${site ? 's' : 'w'}${q},${r}`, now);
+      signature = null;
+    },
+    // Per frame: turning wheels (motion on) and growing works. Returns true
+    // while something grows.
+    tick(now, on, mode) {
+      tmp.now = now;
+      tmp.spinOn = on;
+      motionMode = mode;
+      if (!on && growing.size) growing.clear();
+      const growingSites = new Set(growing.keys());
+      // A growth whose parts are gone (a job that ended, a hex now in the fog)
+      // still ends on time.
+      for (const [site, start] of growing) if (buildGrow(mode, now - start).done) growing.delete(site);
+      for (const mesh of meshes) {
+        const items = mesh.userData.items;
+        let touched = false;
+        items.forEach((p, i) => {
+          if ((on && p.spin) || growingSites.has(p.site)) {
+            writeMatrix(mesh, i, p);
+            touched = true;
+          }
+        });
+        if (touched) mesh.instanceMatrix.needsUpdate = true;
+      }
+      return growing.size > 0;
+    },
+    info() {
+      return { ...counts, meshes: meshes.length, growing: growing.size };
+    },
+    dispose() {
+      clear();
+      for (const g of geometries.values()) g.dispose();
+      geometries.clear();
+      material.dispose();
+      growing.clear();
+      signature = null;
+    },
+  };
+}

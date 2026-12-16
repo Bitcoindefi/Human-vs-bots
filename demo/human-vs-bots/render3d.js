@@ -38,8 +38,14 @@ import {
   sampleWalk,
   stallShift,
   selectionPulse,
+  strideSwing,
   timingFor,
+  WORK_DOWN,
+  workDust,
+  workPhase,
+  workSwing,
 } from './motion.js';
+import { createWorksLayer } from './works3d.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
 import {
   borderEdges,
@@ -66,7 +72,8 @@ const OVERLAY_Y = 0.015;
 const UNIT_RADIUS = 0.45;
 const UNIT_SCALE = 1.25;
 const CITY_RADIUS = 0.6;
-const HIGHLIGHT_CAPACITY = 12;
+// Fast units on a road chain reach many hexes (M6), so the pools are large.
+const HIGHLIGHT_CAPACITY = 96;
 const SPAWN_YAW = Math.PI / 4;
 const PEAK_RADIUS = 0.5;
 const SPAWN_MS = 420;
@@ -179,6 +186,10 @@ export function createRenderer3D(deps) {
   let smokeMaterial = null;
   let beaconMaterial = null;
   let pulseGeometry = null;
+  // Roads, farms, mines and work sites (works3d.js).
+  let works = null;
+  let dustMaterial = null;
+  let chipMaterial = null;
 
   // Shared geometries and materials.
   let prismGeometry;
@@ -297,6 +308,9 @@ export function createRenderer3D(deps) {
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
+    works = createWorksLayer({ scene });
+    dustMaterial = track(new THREE.MeshLambertMaterial({ color: '#dccaa4', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
+    chipMaterial = track(new THREE.MeshLambertMaterial({ color: '#7a5534', flatShading: true }));
   }
 
   // A soft pattern of light streaks, drawn once with a fixed seed, scrolled
@@ -858,7 +872,11 @@ export function createRenderer3D(deps) {
       const parts = propsFor(cell);
       if (!parts.length) continue;
       if (frame && statusOf(frame, cell.q, cell.r) === 'unknown') continue;
-      const occupant = occupants.get(key(cell.q, cell.r)) || null;
+      // A farm or a mine replaces the wild dressing; a road keeps it, pushed
+      // to a back corner as for a unit, so the road stays clear.
+      const work = frame?.works?.get(key(cell.q, cell.r)) || '';
+      if (work.includes('f') || work.includes('m')) continue;
+      const occupant = occupants.get(key(cell.q, cell.r)) || (work.includes('r') ? { facing: null } : null);
       if (occupant === 'city') continue;
       for (const extra of extraParts(cell, occupant)) {
         if (!byPart.has(extra.part)) byPart.set(extra.part, []);
@@ -1013,9 +1031,11 @@ export function createRenderer3D(deps) {
       let pz = a.z;
       let yaw = entry.restYaw;
       let moving = false;
+      let stride = 0;
       const walk = on ? fx.walks.get(u.id) : null;
       if (walk) {
         const s = sampleWalk(walk.path, motionMode, now - walk.start);
+        stride = s.done ? 0 : strideSwing(s.progress, (walk.path.length - 1) * 2);
         if (s.done) {
           fx.walks.delete(u.id);
           addPulse(u.q, u.r, 'dust', 0.6);
@@ -1079,6 +1099,7 @@ export function createRenderer3D(deps) {
       } else {
         const hover = u.modelId === 'unit-seeder';
         entry.model.object.position.y = 0.04 + (on ? idleBob(u.id, now, { hover }) : 0);
+        if (entry.model.rig) animateRig(entry, u, on, moving, stride);
       }
     }
     for (const id of [...unitObjects.keys()]) {
@@ -1095,6 +1116,57 @@ export function createRenderer3D(deps) {
     }
   }
   const pendingYaw = new Map();
+
+  // Procedural workers (models3d.js): the tool arm swings while a job runs
+  // and each blow raises dust; legs (or wheels) move on a walk. With motion
+  // off they hold a still pose.
+  function animateRig(entry, u, on, moving, stride) {
+    const rig = entry.model.rig;
+    const working = !!u.working && !moving;
+    const digger = !!rig.drill;
+    const phase = working && on ? workPhase(u.id, now) : 0.58;
+    const swing = working ? workSwing(phase) : WORK_DOWN;
+    if (rig.arm) {
+      // Worker: hanging arm at rest, pickaxe from overhead to the ground at
+      // work. Digger: boom level at rest, dipping and lifting at work.
+      if (digger) rig.arm.rotation.x = working ? 0.35 + (swing - WORK_DOWN) * 0.375 : 0.08;
+      else rig.arm.rotation.x = working ? -0.7 + (swing - WORK_DOWN) * 1.25 : -0.28;
+    }
+    if (rig.drill) rig.drill.rotation.y = working && on ? now / 45 : 0;
+    if (rig.legL) rig.legL.rotation.x = stride;
+    if (rig.legR) rig.legR.rotation.x = -stride;
+    for (const wheel of rig.wheels) wheel.rotation.x = moving ? stride * 6 : 0;
+    // The blow lands: a puff of dust and a few chips where the tool hits.
+    const d = working && on ? workDust(phase) : null;
+    if (d === null) {
+      if (entry.dust) entry.dust.group.visible = false;
+      return;
+    }
+    if (!entry.dust) {
+      const group = new THREE.Group();
+      const puff = new THREE.Mesh(smokeGeometry, dustMaterial);
+      group.add(puff);
+      const chips = [0, 1, 2].map(() => {
+        const chip = new THREE.Mesh(smokeGeometry, chipMaterial);
+        chip.scale.setScalar(0.018);
+        group.add(chip);
+        return chip;
+      });
+      // Where the pickaxe or the drill bit meets the ground (model space).
+      group.position.set(digger ? 0 : 0.2, 0.05, digger ? 0.55 : 0.38);
+      entry.group.add(group);
+      entry.dust = { group, puff, chips };
+    }
+    const { group, puff, chips } = entry.dust;
+    group.visible = true;
+    puff.scale.set(0.05 + 0.13 * d, 0.03 + 0.07 * d, 0.05 + 0.13 * d);
+    puff.position.y = 0.04 * d;
+    chips.forEach((chip, i) => {
+      const a = (i / 3) * Math.PI * 2 + u.id;
+      chip.position.set(Math.cos(a) * 0.16 * d, 0.2 * d - 0.26 * d * d, Math.sin(a) * 0.16 * d);
+      chip.visible = d < 0.8;
+    });
+  }
 
   // The blow of an attack lands: the target shakes, a red ring flashes and
   // the damage floats up.
@@ -1259,6 +1331,17 @@ export function createRenderer3D(deps) {
           break;
         case 'pulse':
           addPulse(e.q, e.r, e.tone || 'gold', e.size || 1);
+          break;
+        // A road, farm or mine is finished: it grows in with dust and a
+        // gold ring. A job starts: the stakes go in.
+        case 'build':
+          works?.grow(e.q, e.r, now);
+          addPulse(e.q, e.r, 'gold', 1.15);
+          addPulse(e.q, e.r, 'dust', 0.95);
+          break;
+        case 'site':
+          works?.grow(e.q, e.r, now, { site: true });
+          addPulse(e.q, e.r, 'dust', 0.6);
           break;
         default:
       }
@@ -1657,6 +1740,8 @@ export function createRenderer3D(deps) {
   function unmount() {
     mounted = false;
     clearFx();
+    works?.dispose();
+    works = null;
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
     for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
@@ -1742,6 +1827,8 @@ export function createRenderer3D(deps) {
     updateDying();
     updatePulses();
     const on = animOn();
+    works.update(frame, layout, { cellAt, statusOf, cityKeys, now, mode: motionMode, on });
+    const worksGrowing = works.tick(now, on, motionMode);
     if (on) {
       placeClouds(now);
       if (sheenTexture) sheenTexture.offset.set((now / 90000) % 1, (now / 140000) % 1);
@@ -1749,17 +1836,17 @@ export function createRenderer3D(deps) {
     }
     const occupants = propOccupants(frame);
     // Props follow what is known (not what is visible this turn).
-    const occupied = `${occupantSignature(occupants)}|${nextFog.replace(/s/g, 'v')}`;
+    const occupied = `${occupantSignature(occupants)}|${nextFog.replace(/s/g, 'v')}|${frame.worksSignature || ''}`;
     if (propsVersion !== lib.version || occupied !== propSignature) {
       buildProps(occupants, frame);
       propSignature = occupied;
     }
     updateHighlights(frame);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}`;
+    const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}`;
     const active = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.shakes.size > 0 || fx.dying.length > 0
-      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide);
-    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || (active && tierName === 'high'))) {
+      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
+    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || ((active || (on && workingInSight(frame))) && tierName === 'high'))) {
       renderer.shadowMap.needsUpdate = true;
       shadowSignature = shadowKey;
     }
@@ -1773,6 +1860,10 @@ export function createRenderer3D(deps) {
       lib.startLoading();
     }
     return { active, ambient: on };
+  }
+
+  function workingInSight(frame) {
+    return frame.units.some(u => u.working);
   }
 
   function pickCanvas(point) {
@@ -1856,6 +1947,7 @@ export function createRenderer3D(deps) {
         units: unitObjects.size,
         cities: cityObjects.size,
         modelHeights: lib ? lib.templateHeights() : {},
+        works: works ? works.info() : null,
       };
     },
     get lastFrame() { return lastFrame; },
@@ -1867,7 +1959,19 @@ export function createRenderer3D(deps) {
     // Debug: what is animating and where each drawn unit model stands now.
     motionInfo() {
       const positions = {};
-      for (const [id, e] of unitObjects) positions[id] = { x: e.group.position.x, y: e.group.position.y, z: e.group.position.z, yaw: e.group.rotation.y, moving: !!e.moving, animated: !!e.model.animator };
+      for (const [id, e] of unitObjects) {
+        positions[id] = {
+          x: e.group.position.x,
+          y: e.group.position.y,
+          z: e.group.position.z,
+          yaw: e.group.rotation.y,
+          moving: !!e.moving,
+          animated: !!e.model.animator,
+          // Procedural workers: the tool arm and a leg, to check they move.
+          arm: e.model.rig?.arm ? e.model.rig.arm.rotation.x : null,
+          leg: e.model.rig?.legL ? e.model.rig.legL.rotation.x : null,
+        };
+      }
       return {
         mode: motionMode,
         walks: fx.walks.size,

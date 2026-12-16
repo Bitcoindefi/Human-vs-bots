@@ -55,6 +55,11 @@ test('unknown kinds, sides, tones and filters fall back safely', () => {
 
 test('rules events map to log kinds', () => {
   assert.equal(kindForEvent('moved'), 'move');
+  assert.equal(kindForEvent('work_started'), 'work');
+  assert.equal(kindForEvent('improved'), 'work');
+  assert.equal(kindForEvent('work_stopped'), 'work');
+  assert.ok(matchesFilter({ kind: 'work' }, 'cities'), 'workers show under Cities');
+  assert.ok(!matchesFilter({ kind: 'work' }, 'combat'));
   assert.equal(kindForEvent('attacked'), 'combat');
   assert.equal(kindForEvent('destroyed'), 'combat');
   assert.equal(kindForEvent('captured'), 'city');
