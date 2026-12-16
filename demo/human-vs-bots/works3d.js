@@ -29,6 +29,8 @@ const COLORS = {
   barn: '#8f4f28',
   cropGold: '#d8b24a',
   cropGreen: '#7fb24a',
+  cropPale: '#e6d38a',
+  soilLight: '#9a7048',
   hay: '#e2c463',
   rock: '#756c60',
   rock2: '#625a50',
@@ -64,22 +66,49 @@ function segmentGeometry() {
   return flat([box(1, 1, 1, 0, 0.5, 0.5)]);
 }
 
-// A farm plot: one sixth of the hex (24 degrees each side of a corner)
-// between 0.3 and 0.76 from the centre, so a farm hex reads as fields.
-const PLOT_IN = 0.3;
-const PLOT_OUT = 0.76;
-const PLOT_TAN = Math.tan(24 * DEG);
-function plotGeometry() {
+// Farm fields lie flat on the tile. A soil base fills a hexagon inset in
+// the tile; on it the hex splits into its three rhombi (centre and three
+// corners each), and each rhombus carries FIELD_STRIPS parallel crop strips.
+// The rhombi turn by 120 degrees, so the strips run three ways like a
+// patchwork. Points are (x, z) on the tile top; slabMesh extrudes them up.
+const FIELD_R = 0.84;
+const FIELD_STRIPS = 4;
+const FIELD_BASE_H = 0.012;
+const FIELD_STRIP_H = 0.018;
+
+function hexCorner(k, radius) {
+  const a = (30 + 60 * k) * DEG;
+  return { x: Math.cos(a) * radius, z: Math.sin(a) * radius };
+}
+
+// A flat slab over the polygon pts [{x, z}], from y = 0 to y = height.
+function slabGeometry(pts, height) {
   const shape = new THREE.Shape();
-  shape.moveTo(-PLOT_IN * PLOT_TAN, PLOT_IN);
-  shape.lineTo(PLOT_IN * PLOT_TAN, PLOT_IN);
-  shape.lineTo(PLOT_OUT * PLOT_TAN, PLOT_OUT);
-  shape.lineTo(-PLOT_OUT * PLOT_TAN, PLOT_OUT);
+  shape.moveTo(pts[0].x, pts[0].z);
+  for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i].x, pts[i].z);
   shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.024, bevelEnabled: false });
+  const g = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+  // Shape y becomes +z and the extrusion runs down; lift it back to y >= 0.
   g.rotateX(Math.PI / 2);
-  g.translate(0, 0.024, 0);
+  g.translate(0, height, 0);
   return flat([g]);
+}
+
+function fieldBaseGeometry() {
+  return slabGeometry([0, 1, 2, 3, 4, 5].map(k => hexCorner(k, FIELD_R)), FIELD_BASE_H);
+}
+
+// Strip i of the first rhombus (centre, corner 0, corner 1, corner 2):
+// points s * u + t * v with u toward corner 0 and v toward corner 2.
+function fieldStripGeometry(i) {
+  const u = hexCorner(0, FIELD_R);
+  const v = hexCorner(2, FIELD_R);
+  const at = (s, t) => ({ x: s * u.x + t * v.x, z: s * u.z + t * v.z });
+  const gap = 0.035;
+  const margin = 0.05;
+  const t0 = i / FIELD_STRIPS + (i === 0 ? margin : gap / 2);
+  const t1 = (i + 1) / FIELD_STRIPS - (i === FIELD_STRIPS - 1 ? 0.02 : gap / 2);
+  return slabGeometry([at(margin, t0), at(0.98, t0), at(0.98, t1), at(margin, t1)], FIELD_STRIP_H);
 }
 
 function roofGeometry() {
@@ -114,8 +143,11 @@ const PARTS = {
   road: () => segmentGeometry(),
   hub: () => flat([new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0)]),
   stone: () => flat([new THREE.DodecahedronGeometry(0.5, 0)]),
-  plot: () => plotGeometry(),
-  row: () => flat([box(0.02, 0.018, 0.4)]),
+  field: () => fieldBaseGeometry(),
+  strip0: () => fieldStripGeometry(0),
+  strip1: () => fieldStripGeometry(1),
+  strip2: () => fieldStripGeometry(2),
+  strip3: () => fieldStripGeometry(3),
   barn: () => flat([box(0.26, 0.15, 0.2, 0, 0.075, 0), box(0.07, 0.09, 0.012, 0, 0.045, 0.104)]),
   roof: () => roofGeometry(),
   pole: () => flat([new THREE.CylinderGeometry(0.011, 0.016, 1, 6).translate(0, 0.5, 0)]),
@@ -239,17 +271,15 @@ export function createWorksLayer({ scene }) {
     const site = `w${q},${r}`;
     const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim, grow: 'all' };
     const k0 = Math.floor(cellHash(q, r, 93) * 6);
-    const crops = [COLORS.cropGold, COLORS.cropGreen, COLORS.cropGold, COLORS.soil];
-    for (let i = 1; i <= 4; i++) {
-      const deg = 30 + 60 * ((k0 + i) % 6);
-      const d = polar(deg, 1);
-      const yaw = yawToward(d.x, d.z);
-      const color = crops[(i + k0) % crops.length];
-      out.push({ ...base, part: 'plot', dx: 0, dy: 0.004, dz: 0, yaw, pitch: 0, sx: 1, sy: 1, sz: 1, color });
-      // Furrows along the plot, fanning out with it.
-      const row = new THREE.Color(color).multiplyScalar(0.68).getStyle();
-      for (const f of [-0.66, -0.22, 0.22, 0.66]) {
-        local(out, { ...base, part: 'row', color: row, sx: 1, sy: 1, sz: 0.95 }, yaw, f * 0.53 * 0.27, 0.53, { yaw: f * 0.27, dy: 0.034 });
+    // Flat fields: a soil base, then three rhombi of crop strips. A yaw of
+    // -a turns the layout by +a degrees around the hex centre.
+    out.push({ ...base, part: 'field', dx: 0, dy: 0.004, dz: 0, yaw: 0, pitch: 0, sx: 1, sy: 1, sz: 1, color: COLORS.soil });
+    const crops = [COLORS.cropGold, COLORS.cropGreen, COLORS.cropPale, COLORS.cropGreen, COLORS.cropGold, COLORS.soilLight];
+    for (let j = 0; j < 3; j++) {
+      const yaw = -(60 * k0 + 120 * j) * DEG;
+      for (let i = 0; i < FIELD_STRIPS; i++) {
+        const color = crops[(i + 2 * j + k0) % crops.length];
+        out.push({ ...base, part: `strip${i}`, dx: 0, dy: 0.012, dz: 0, yaw, pitch: 0, sx: 1, sy: 1, sz: 1, color });
       }
     }
     // Barn with a roof in the owner's colour, and a wind wheel beside it.
@@ -371,8 +401,9 @@ export function createWorksLayer({ scene }) {
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.castShadow = part !== 'road' && part !== 'hub' && part !== 'plot' && part !== 'row';
-      mesh.receiveShadow = part === 'road' || part === 'hub' || part === 'plot';
+      const flatPart = part === 'road' || part === 'hub' || part === 'field' || part.startsWith('strip');
+      mesh.castShadow = !flatPart;
+      mesh.receiveShadow = flatPart;
       mesh.computeBoundingSphere();
       mesh.frustumCulled = false;
       mesh.userData.items = items;
