@@ -330,6 +330,33 @@ Guard test:
 
 **Playable after:** The same game, with multi-hex movement, path previews and a test-guarded rules engine shared by humans, LLMs and the simulator.
 
+### M5.5: 3D look, animation and HUD
+
+**Status:** done (2026-12-13). Owner request: the 3D mode should move better, look richer and have better gameplay buttons. No game rule changed: rules.js, proof.js and rulesVersion are untouched, and the headless sim passes unchanged.
+
+**What shipped:**
+
+- motion.js (pure, tested): the motion setting (full, fast, off), the hex-by-hex path a unit walks (same costs as rules.reachable), easing, walk sampling with a small hop, attack lunge, hit shake, death sink, pulse rings, idle bob and the bot turn pacer (each pause capped, a turn budget of about 6 s).
+- 3D animation (render3d.js): units walk the real path facing where they go and raise a dust puff on arrival; attacks lunge, the target shakes, a red ring flashes and the damage floats up; destroyed units tip over and sink; captured, founded and Beacon cities pulse in the side colour and new cities and units pop in. The selected ring breathes. Idle life: units without a rig bob a little, human cities smoke, bot cities blink, the water sheen drifts, shore foam breathes, the cloud sea over the unknown drifts and bobs.
+- Bot and LLM turns play move by move with full motion in 3D: the camera glides to each visible actor near the edge or off screen (closer following while spectating LLM vs LLM), unseen actions are instant, and tap, Esc or the Skip animation chip plays the rest at once. LLM vs LLM uses the same pacing. The human's own turn never waits on an animation.
+- Models: unit-warrior, unit-pioneer and unit-robot were rigged and animated with Tripo AI (idle, walk, attack, hurt, fall clips; 215 credits), then trimmed, downscaled to 512 px textures and quantized. models3d.js keeps the clips and gives each clone a mixer; the car and the seeder move procedurally. Models folder: 1.48 MB before, 2.57 MB after (under the 4 MB budget).
+- Terrain: bevelled hex prisms with a small fixed brightness change per hex; a snow-capped procedural massif on every hill (beside the Polyfork rocks); a ring of extra pines on free forest hexes and low dunes on free desert hexes; water sheen and shore foam. In 3D the unknown is a sea of cloud: no hex prisms, a flat unlit mist floor with soft noise and no hex borders, smooth glowing cloud puffs (one material, instanced) that merge into a bank, and soft haze sprites generated in code. Puffs thin out near known hexes and the haze spills a little over the shore, so the island edge is soft. Low-end devices get fewer, lower-poly puffs (2D keeps the parchment). Seen hexes keep the M3 dimming.
+- HUD (shared CSS, so 2D gets it too): the map tools are one bronze panel in three groups (zoom and framing, 2D or 3D, 3D camera) with game-style buttons; hover, pressed, active, focus and disabled states on every in-map button, tooltips with the key on the map tools, an animation speed button (A) and an Animation setting in the menu, a units-left badge on End turn (the label stays "End turn"), deeper card glass, side-coloured and compact toasts during the opponent turn, and a turn banner.
+- chronicle.js (pure, tested): the Event log is a chronicle grouped by turn, newest first, with an icon per kind (move, combat, city, research, Beacon, turn), side colours and the filter chips All, Combat, Cities and Research. Enemy moves and conquests the viewer did not see are no longer logged (this was a fog leak).
+
+**Deviations and test hooks:**
+
+- Motion is off when the system asks for reduced motion and when the page is driven by automation (navigator.webdriver), unless the URL says ?motion=full|fast or the player picked a setting. The M3, M4, M5 and controls checks therefore run with motion off and stay deterministic; m55-accept.mjs passes ?motion=full.
+- 2D has no tweens; its bot turns are not paced. The CSS changes and the chronicle apply to both views.
+- On phones the animation speed button is hidden (the tools column is full); the menu setting and tap to skip cover it.
+- Ambient frames are redrawn at about 25 fps instead of every display frame, to spare phone batteries; with motion off nothing renders while the board is idle, as before.
+
+**Acceptance:**
+
+- [x] motion.test.mjs and chronicle.test.mjs; the full node suite green.
+- [x] Controls, M3, M4 and M5 checks with 0 failures.
+- [x] m55-accept.mjs: a walk sampled mid-move, paced bot turns with the camera gliding and skip by tap, reduced motion, chronicle filters, no console errors, on desktop 3D, iPhone 13 3D and a 2D smoke run.
+
 ### M6: Workers, roads and improvements
 
 **Goal:** Add the exploit layer: develop land, connect cities with roads, and see the yields in the city panel.

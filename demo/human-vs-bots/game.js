@@ -82,12 +82,16 @@ import { modelIdFor } from './model-manifest.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
 import { normalizeAudioSettings } from './audio-events.js';
+import { animates, createPacer, pathBetween, resolveMotion, toggleFast } from './motion.js';
+import { createChronicle, kindForEvent, matchesFilter, normalizeFilter, toastWorthy } from './chronicle.js';
 import {
   chooseInitialRenderer,
   loadAudioSettings,
   loadFallbackFlag,
   loadRenderer,
+  motionFromUrl,
   parseUrlOptions,
+  SETTINGS_KEYS,
   safeStorage,
   saveAudioSettings,
   saveFallbackFlag,
@@ -267,6 +271,10 @@ const ui = {
   musicVolumeValue: document.getElementById('musicVolumeValue'),
   sfxVolumeValue: document.getElementById('sfxVolumeValue'),
   log: document.getElementById('log'),
+  logFilters: document.getElementById('logFilters'),
+  btnMotion: document.getElementById('btnMotion'),
+  motionSelect: document.getElementById('motionSelect'),
+  turnBanner: document.getElementById('turnBanner'),
   btnConnect: document.getElementById('btnConnect'),
   btnStart: document.getElementById('btnStart'),
   btnProof: document.getElementById('btnProof'),
@@ -606,29 +614,155 @@ async function loadAssets() {
   state.assets.uiCrosshair = crosshair;
 }
 
-function log(text, cls = '', { toast: showToast = !!cls } = {}) {
+// The event log is a chronicle (chronicle.js): entries grouped by turn,
+// newest first, each with a kind (move, combat, city, research, beacon,
+// turn, system) and a side, filtered by the chips above it.
+const chronicle = createChronicle({ limit: 160 });
+let logFilter = 'all';
+
+function logRow(entry) {
   const row = document.createElement('div');
-  row.className = cls;
-  row.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
-  ui.log.prepend(row);
-  while (ui.log.children.length > 90) ui.log.lastChild.remove();
-  if (showToast) toast(text, cls);
+  row.className = `log-row ${entry.tone || ''}`.trim();
+  row.dataset.kind = entry.kind;
+  if (entry.side) row.dataset.side = entry.side;
+  const icon = document.createElement('span');
+  icon.className = 'log-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const text = document.createElement('span');
+  text.className = 'log-text';
+  text.textContent = entry.text;
+  row.append(icon, text);
+  return row;
+}
+
+function logGroup(turn) {
+  const group = document.createElement('section');
+  group.className = 'log-turn';
+  group.dataset.turn = String(turn);
+  const head = document.createElement('h4');
+  head.textContent = turn > 0 ? `Turn ${turn}` : 'Before the match';
+  const rows = document.createElement('div');
+  rows.className = 'log-rows';
+  group.append(head, rows);
+  return group;
+}
+
+function renderLog() {
+  if (!ui.log) return;
+  ui.log.replaceChildren(...chronicle.groups(logFilter).map(({ turn, entries }) => {
+    const group = logGroup(turn);
+    group.lastChild.append(...entries.map(logRow));
+    return group;
+  }));
+  ui.log.dataset.empty = ui.log.children.length ? 'false' : 'true';
+}
+
+function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null } = {}) {
+  const entry = chronicle.add({ text, kind, side, turn: state.inMatch || state.matchOver ? state.turn : 0, tone: cls });
+  if (ui.log && matchesFilter(entry, logFilter)) {
+    let group = ui.log.firstElementChild;
+    if (!group || group.dataset.turn !== String(entry.turn)) {
+      group = logGroup(entry.turn);
+      ui.log.prepend(group);
+    }
+    group.lastChild.prepend(logRow(entry));
+    // Keep the DOM to the chronicle's length.
+    let rows = ui.log.querySelectorAll('.log-row').length;
+    while (rows > chronicle.size && ui.log.lastElementChild) {
+      const last = ui.log.lastElementChild;
+      last.lastChild.lastElementChild?.remove();
+      if (!last.lastChild.children.length) last.remove();
+      rows -= 1;
+    }
+    ui.log.dataset.empty = 'false';
+  }
+  // During an opponent turn only the notable events float up, compact.
+  const busy = state.phase === 'bot' || state.phase === 'simulation';
+  if (showToast && (!busy || toastWorthy(entry))) toast(text, cls, { compact: busy, kind: entry.kind, side: entry.side });
+}
+
+function setLogFilter(filter) {
+  logFilter = normalizeFilter(filter);
+  if (ui.logFilters) {
+    for (const chip of ui.logFilters.querySelectorAll('[data-filter]')) chip.setAttribute('aria-pressed', String(chip.dataset.filter === logFilter));
+  }
+  renderLog();
 }
 
 // The last few notable events float over the map for a few seconds; the
 // full list stays in the Event log of the menu.
-const TOAST_LIMIT = 3;
+// Desktop shows two messages at most. A phone shows one compact message at a
+// time: the newest goes up at once and the one it replaces waits in a short
+// queue (stale ones are dropped; the event log keeps everything). A tap
+// dismisses a message.
+const TOAST_LIMIT = 2;
 const TOAST_MS = 4200;
+const PHONE_TOAST_MS = 3000;
+const PHONE_TOAST_QUEUE = 2;
+const PHONE_TOAST_STALE_MS = 9000;
+const phoneToastQuery = '(max-width: 760px), (max-height: 540px)';
+const toastQueue = [];
 
-function toast(text, cls = '') {
-  if (!ui.toasts) return;
+function phoneToasts() {
+  try { return window.matchMedia(phoneToastQuery).matches; } catch { return false; }
+}
+
+function dismissToast(el) {
+  if (!el || el.dataset.gone) return;
+  el.dataset.gone = '1';
+  clearTimeout(el._toastTimer);
+  el.classList.add('out');
+  setTimeout(() => {
+    el.remove();
+    showQueuedToast();
+  }, 300);
+}
+
+function showQueuedToast() {
+  if (!ui.toasts || !phoneToasts()) return;
+  if ([...ui.toasts.children].some(c => !c.dataset.gone)) return;
+  const fresh = performance.now() - PHONE_TOAST_STALE_MS;
+  while (toastQueue.length && toastQueue[0].at < fresh) toastQueue.shift();
+  const next = toastQueue.shift();
+  if (next) mountToast(next);
+}
+
+function mountToast(item) {
   const el = document.createElement('div');
-  el.className = `toast ${cls}`.trim();
-  el.textContent = text;
+  el.className = `toast ${item.cls}${item.compact ? ' compact' : ''}`.trim();
+  if (item.kind) el.dataset.kind = item.kind;
+  if (item.side) el.dataset.side = item.side;
+  // The text sits in its own box so a clamp cuts between lines, not in the padding.
+  const body = document.createElement('span');
+  body.className = 'toast-text';
+  body.textContent = item.text;
+  el.appendChild(body);
+  el.title = item.text;
+  el.addEventListener('click', () => dismissToast(el));
   ui.toasts.appendChild(el);
-  while (ui.toasts.children.length > TOAST_LIMIT) ui.toasts.firstChild.remove();
-  setTimeout(() => el.classList.add('out'), TOAST_MS);
-  setTimeout(() => el.remove(), TOAST_MS + 400);
+  el._toastTimer = setTimeout(() => dismissToast(el), phoneToasts() ? PHONE_TOAST_MS : TOAST_MS);
+  return el;
+}
+
+function toast(text, cls = '', { compact = false, kind = '', side = null } = {}) {
+  if (!ui.toasts) return;
+  const item = { text, cls, compact, kind, side, at: performance.now() };
+  if (phoneToasts()) {
+    // The one on screen steps aside (back into the queue) for the newest.
+    for (const old of [...ui.toasts.children]) {
+      if (old.dataset.gone) continue;
+      old.dataset.gone = '1';
+      clearTimeout(old._toastTimer);
+      if (old._toastItem) toastQueue.unshift(old._toastItem);
+      old.remove();
+    }
+    toastQueue.splice(PHONE_TOAST_QUEUE);
+    mountToast(item)._toastItem = item;
+    return;
+  }
+  mountToast(item);
+  const live = [...ui.toasts.children].filter(c => !c.dataset.gone);
+  for (const old of live.slice(0, Math.max(0, live.length - TOAST_LIMIT))) old.remove();
 }
 
 // ---- Game events ---------------------------------------------------------
@@ -930,59 +1064,249 @@ function kindLabel(side) {
 }
 
 function reportEvents(events, source) {
+  const viewer = fogViewer();
   for (const ev of events) {
     const unit = getUnitById(ev.unitId);
+    const kind = kindForEvent(ev.type);
     switch (ev.type) {
       case 'moved':
         emitGameEvent('unit.moved', { side: ev.side });
-        log(source === 'player' ? `Human ${unitName(unit)} moved` : `${kindLabel(ev.side)} ${unitName(unit)} moved`);
+        // An enemy move is news only when the viewer saw it start or end.
+        if (source === 'player') log(`Human ${unitName(unit)} moved`, '', { kind, side: ev.side });
+        else if (seenBy(viewer, ev.side, ev.to.q, ev.to.r) || seenBy(viewer, ev.side, ev.from.q, ev.from.r)) {
+          log(`${kindLabel(ev.side)} ${unitName(unit)} moved`, '', { kind, side: ev.side });
+        }
         break;
       case 'attacked': {
         const target = getUnitById(ev.targetId);
-        log(`${kindLabel(unit.kind)} ${unitName(unit)} hits ${kindLabel(target.kind)} ${unitName(target)} for ${ev.dmg}`);
+        log(`${kindLabel(unit.kind)} ${unitName(unit)} hits ${kindLabel(target.kind)} ${unitName(target)} for ${ev.dmg}`, '', { kind, side: unit.kind });
         emitGameEvent('unit.attacked', { side: unit.kind });
         break;
       }
       case 'destroyed':
         if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
-        log(`${kindLabel(unit.kind)} ${unitName(unit)} destroyed`, 'ok');
+        log(`${kindLabel(unit.kind)} ${unitName(unit)} destroyed`, 'ok', { kind, side: getUnitById(ev.by)?.kind || null });
         emitGameEvent('unit.destroyed', { side: unit.kind });
         break;
       case 'beacon_lost':
-        log(`${sideLabel(ev.side)} lost the Beacon in ${ev.cityName}: it went dark`, ev.side === 'human' ? 'warn' : 'ok');
+        log(`${sideLabel(ev.side)} lost the Beacon in ${ev.cityName}: it went dark`, ev.side === 'human' ? 'warn' : 'ok', { kind, side: ev.side });
         break;
       case 'razed':
         if (state.selectedCityId === ev.cityId) state.selectedCityId = null;
         if (state.cityCardId === ev.cityId) state.cityCardId = null;
-        log(`${sideLabel(ev.by)} razed ${ev.cityName} (${sideLabel(ev.from)})`, ev.by === 'human' ? 'ok' : 'warn');
+        log(`${sideLabel(ev.by)} razed ${ev.cityName} (${sideLabel(ev.from)})`, ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by });
         emitGameEvent('city.razed', { side: ev.by });
         break;
       case 'captured':
-        log(`${sideLabel(ev.by)} captured ${ev.cityName} from ${sideLabel(ev.from)} (pop ${ev.pop})`, ev.by === 'human' ? 'ok' : 'warn');
+        log(`${sideLabel(ev.by)} captured ${ev.cityName} from ${sideLabel(ev.from)} (pop ${ev.pop})`, ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by });
         emitGameEvent('city.captured', { side: ev.by });
         break;
       case 'founded':
         if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
         if (ev.side === 'human') state.selectedCityId = ev.cityId;
-        log(`${sideLabel(ev.side)} founded ${ev.cityName} at ${ev.q},${ev.r}`, ev.side === 'human' ? 'ok' : 'warn');
+        log(`${sideLabel(ev.side)} founded ${ev.cityName} at ${ev.q},${ev.r}`, ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side });
         emitGameEvent('city.founded', { side: ev.side });
         break;
       case 'conquered':
-        if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok');
-        else log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok');
+        if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok', { kind, side: ev.side });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side });
         break;
       default:
     }
   }
 }
 
+// ---- Motion ----------------------------------------------------------------
+// Animations never change the game: the rules engine applies an action at
+// once, then the game queues what the 3D view should play (fxQueue), and
+// during AI turns waits a little after each action the viewer can see.
+
+const urlMotion = motionFromUrl(location.search);
+let motion = 'off';
+const fxQueue = [];
+let pacer = null;
+// True for a whole opponent turn (both teams in LLM vs LLM) played with full
+// motion in 3D; a skip turns the pacing off until the next round.
+let roundPaced = false;
+let skipAiAnimation = false;
+const pauseWaiters = new Set();
+let lastActionPace = null;
+
+function animating3d() {
+  return animates(motion) && activeRenderer?.kind === '3d';
+}
+
+function pushFx(event) {
+  if (!animating3d()) return;
+  fxQueue.push(event);
+  if (fxQueue.length > 200) fxQueue.splice(0, fxQueue.length - 200);
+}
+
+// visible to the board's viewer right now (everything with the fog off)
+function inSight(q, r) {
+  const viewer = fogViewer();
+  return !viewer || !!state.fog?.[viewer]?.visible?.has(key(q, r));
+}
+
+// What the 3D view should play for one applied action; also how long an AI
+// turn should pause after it (lastActionPace).
+function queueActionFx(action, side, result, before) {
+  lastActionPace = null;
+  const viewer = fogViewer();
+  for (const ev of result.events) {
+    switch (ev.type) {
+      case 'moved': {
+        // Enemy paths are cut to the part the viewer sees, so the walk never
+        // shows where it came from inside the fog.
+        let path = before.path || [ev.from, ev.to];
+        if (viewer && side !== viewer) {
+          const first = path.findIndex(h => inSight(h.q, h.r));
+          path = first < 0 ? [] : path.slice(first);
+        }
+        if (path.length > 1) pushFx({ type: 'walk', unitId: ev.unitId, path });
+        lastActionPace = { kind: 'move', steps: Math.max(1, path.length - 1), visible: path.length > 0 && (side === viewer || inSight(ev.to.q, ev.to.r)) };
+        break;
+      }
+      case 'attacked': {
+        const target = getUnitById(ev.targetId);
+        const killed = result.events.some(e => e.type === 'destroyed' && e.unitId === ev.targetId);
+        pushFx({ type: 'attack', unitId: ev.unitId, targetId: ev.targetId, to: { q: target.q, r: target.r }, dmg: ev.dmg, killed });
+        lastActionPace = { kind: 'attack', visible: inSight(target.q, target.r) || seenBy(viewer, side, before.q, before.r) };
+        break;
+      }
+      case 'destroyed':
+        pushFx({ type: 'die', unitId: ev.unitId, afterHit: true });
+        break;
+      case 'founded':
+        pushFx({ type: 'spawn', cityId: ev.cityId });
+        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: ev.side, size: 1.3 });
+        lastActionPace = { kind: 'city', visible: inSight(ev.q, ev.r) };
+        break;
+      case 'captured': {
+        const city = getCityById(ev.cityId) || getCityAt(ev.q, ev.r);
+        if (city) {
+          pushFx({ type: 'spawn', cityId: city.id });
+          pushFx({ type: 'pulse', q: city.q, r: city.r, tone: ev.by, size: 1.5 });
+          lastActionPace = { kind: 'city', visible: inSight(city.q, city.r) };
+        }
+        break;
+      }
+      case 'razed':
+        if (Number.isFinite(ev.q)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 1.5 });
+        break;
+      case 'conquered':
+        if (inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: ev.side, size: 0.9 });
+        lastActionPace = { kind: 'city', visible: inSight(ev.q, ev.r) };
+        break;
+      case 'beacon_lost': {
+        const city = state.cities.find(c => c.name === ev.cityName);
+        if (city) pushFx({ type: 'pulse', q: city.q, r: city.r, tone: 'gold', size: 1.6 });
+        break;
+      }
+      default:
+    }
+  }
+}
+
+// A wait that ends early when the player skips the animation.
+function pause(ms) {
+  if (!(ms > 0) || skipAiAnimation) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      pauseWaiters.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    pauseWaiters.add(done);
+  });
+}
+
+// Tap, Escape or the Skip chip: the rest of this AI turn plays at once.
+function skipAnimation() {
+  if (!roundPaced && !pauseWaiters.size) {
+    activeRenderer?.skipFx?.();
+    return false;
+  }
+  skipAiAnimation = true;
+  for (const done of [...pauseWaiters]) done();
+  activeRenderer?.skipFx?.();
+  syncUi();
+  return true;
+}
+
+function aiPacing() {
+  return roundPaced && !skipAiAnimation;
+}
+
+// Before an AI action the camera glides to the actor (only when the viewer
+// can see it and it sits near the edge or off screen).
+async function beforeAiAction(action) {
+  if (!aiPacing() || !action) return;
+  const unit = getUnitById(action.unitId);
+  if (!unit?.alive || !inSight(unit.q, unit.r)) return;
+  // Spectating (LLM vs LLM) the camera follows more closely.
+  const zone = state.matchMode === 'llm-vs-llm' ? 0.3 : 0.2;
+  const ms = activeRenderer?.camera?.glideTo?.(unit.q, unit.r, pacer.glideMs, { zone }) || 0;
+  if (ms) await pause(ms);
+}
+
+async function afterAiAction() {
+  if (!aiPacing() || !lastActionPace) return;
+  await pause(pacer.pauseFor(lastActionPace));
+}
+
+function setMotion(next, { persist = true } = {}) {
+  const value = ['full', 'fast', 'off'].includes(next) ? next : 'full';
+  if (value === motion) return;
+  motion = value;
+  if (persist) store.set(SETTINGS_KEYS.motion, value);
+  document.body.dataset.motion = value;
+  if (!animates(value)) {
+    fxQueue.length = 0;
+    skipAnimation();
+  }
+  updateMotionButton();
+  invalidate();
+}
+
+function updateMotionButton() {
+  if (ui.motionSelect && ui.motionSelect.value !== motion) ui.motionSelect.value = motion;
+  if (!ui.btnMotion) return;
+  ui.btnMotion.dataset.mode = motion;
+  ui.btnMotion.setAttribute('aria-pressed', String(motion === 'fast'));
+  const label = motion === 'full' ? 'Animation: full. Click for fast (A)' : motion === 'fast' ? 'Animation: fast. Click for full (A)' : 'Animation: off. Click to turn it on (A)';
+  ui.btnMotion.title = label;
+  ui.btnMotion.setAttribute('aria-label', label);
+}
+
+let bannerTimer = null;
+function showTurnBanner(text, side) {
+  if (!ui.turnBanner || !animates(motion)) return;
+  ui.turnBanner.textContent = text;
+  ui.turnBanner.dataset.side = side || '';
+  ui.turnBanner.hidden = false;
+  ui.turnBanner.classList.remove('show');
+  void ui.turnBanner.offsetWidth;
+  ui.turnBanner.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => {
+    ui.turnBanner.classList.remove('show');
+    ui.turnBanner.hidden = true;
+  }, motion === 'fast' ? 900 : 1700);
+}
+
 // Applies one action through the rules engine. source is 'player' for the
 // human's taps and 'ai' for every AI (it only changes the log wording).
 function playAction(action, side, source = 'ai') {
+  const actor = getUnitById(action.unitId);
+  const before = { q: actor?.q, r: actor?.r, path: null };
+  if (actor && action.type === 'move' && animating3d()) before.path = pathBetween(aiView(side), actor, { q: action.q, r: action.r });
   const result = applyAction(state, action, side);
   if (!result.ok) return result;
   reportEvents(result.events, source);
   refreshFog();
+  queueActionFx(action, side, result, before);
   return result;
 }
 
@@ -1141,9 +1465,11 @@ async function chooseAiAction(unit, teamKind, { heuristicOnly = false } = {}) {
   if (decision.rationale && provider.id !== 'heuristic') {
     log(`${sideLabel(teamKind)} ${unitName(unit)}: ${decision.rationale}`);
   }
+  await beforeAiAction(decision.action);
   const applied = applyAiAction(decision.action, teamKind);
   // AI moves happen outside syncUi: redraw the board after each one.
   invalidate();
+  if (applied) await afterAiAction();
   return applied;
 }
 
@@ -1227,7 +1553,7 @@ function addToQueue(itemId) {
   }
   city.queue = result.city.queue;
   const item = city.queue.items.at(-1);
-  log(`${city.name}: queued ${item.label}`, 'ok');
+  log(`${city.name}: queued ${item.label}`, 'ok', { kind: 'city', side: city.owner });
   syncUi();
 }
 
@@ -1236,7 +1562,7 @@ function removeFromQueue(index) {
   if (!canManageCity(city)) return;
   const item = city.queue.items[index];
   city.queue = removeQueueItem(city, index).queue;
-  if (item) log(`${city.name}: removed ${item.label} from the queue`);
+  if (item) log(`${city.name}: removed ${item.label} from the queue`, '', { kind: 'city', side: city.owner });
   syncUi();
 }
 
@@ -1294,7 +1620,7 @@ function idleHumanCities() {
 function logIdleCities() {
   const idle = idleHumanCities();
   if (!idle.length) return;
-  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn');
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human' });
 }
 
 function queueSuggestion(cityId) {
@@ -1309,7 +1635,7 @@ function queueSuggestion(cityId) {
   }
   city.queue = result.city.queue;
   state.selectedCityId = city.id;
-  log(`${city.name}: queued ${suggestion.label} (${suggestion.why})`, 'ok');
+  log(`${city.name}: queued ${suggestion.label} (${suggestion.why})`, 'ok', { kind: 'city', side: city.owner });
   syncUi();
 }
 
@@ -1319,14 +1645,15 @@ function spawnFromCity(city, item) {
     // Nowhere to stand: keep the finished unit at the head of the queue.
     city.queue.items.unshift({ ...item });
     city.queue.progress = item.cost;
-    if (cityNewsVisible(city)) log(`${city.name}: ${item.label} is ready but every adjacent hex is blocked`, 'warn');
+    if (cityNewsVisible(city)) log(`${city.name}: ${item.label} is ready but every adjacent hex is blocked`, 'warn', { kind: 'city', side: city.owner });
     return;
   }
   const unit = createUnit(city.owner, item.unitType);
   placeUnit(unit, spawn.q, spawn.r);
   (city.owner === 'human' ? state.humans : state.bots).push(unit);
   refreshFog();
-  if (cityNewsVisible(city)) log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn');
+  if (inSight(spawn.q, spawn.r)) pushFx({ type: 'spawn', unitId: unit.id });
+  if (cityNewsVisible(city)) log(`${city.name} trained ${item.label}`, city.owner === 'human' ? 'ok' : 'warn', { kind: 'city', side: city.owner });
   emitGameEvent('production.unit', { side: city.owner });
 }
 
@@ -1353,7 +1680,7 @@ function ensureResearch(side, { announce = true } = {}) {
   if (!pick) return;
   state.research[side] = selectResearch(research, pick);
   if (announce && playerPicksResearch(side) && state.inMatch) {
-    log(`Research: now studying ${findTech(pick).name}. Change it in the menu under Research.`, '', { toast: false });
+    log(`Research: now studying ${findTech(pick).name}. Change it in the menu under Research.`, '', { toast: false, kind: 'research', side: 'human' });
   }
 }
 
@@ -1403,7 +1730,7 @@ function onResearched(side, techIds, eraBefore) {
   const visible = side === 'human' || state.matchMode === 'llm-vs-llm';
   for (const id of techIds) {
     const unlocks = unlockText(side, id);
-    if (visible) log(`${sideLabel(side)} researched ${findTech(id).name}${unlocks.length ? `: ${unlocks.join(', ')}` : ''}`, side === 'human' ? 'ok' : '');
+    if (visible) log(`${sideLabel(side)} researched ${findTech(id).name}${unlocks.length ? `: ${unlocks.join(', ')}` : ''}`, side === 'human' ? 'ok' : '', { kind: 'research', side });
   }
   for (const city of citiesOf(side)) Object.assign(city, refreshQueueOptions(city, researched));
   const bonus = sightBonus(researched);
@@ -1413,9 +1740,9 @@ function onResearched(side, techIds, eraBefore) {
   }
   const era = eraIndex(researched);
   // A new era shows on the city art, so both sides hear of it.
-  if (era > eraBefore) log(`${sideLabel(side)} entered the ${ERAS[era].name} era`, side === 'human' ? 'ok' : 'warn');
+  if (era > eraBefore) log(`${sideLabel(side)} entered the ${ERAS[era].name} era`, side === 'human' ? 'ok' : 'warn', { kind: 'research', side });
   if (visible && playerPicksResearch(side) && state.research[side].current) {
-    log(`Next research: ${findTech(state.research[side].current).name} (change it under Research)`, '', { toast: false });
+    log(`Next research: ${findTech(state.research[side].current).name} (change it under Research)`, '', { toast: false, kind: 'research', side });
   }
   emitGameEvent('research.done', { side });
 }
@@ -1424,7 +1751,7 @@ function onResearched(side, techIds, eraBefore) {
 function updateBeacons() {
   const step = advanceBeacons(state.beacons, state.cities);
   state.beacons = step.beacons;
-  for (const side of step.cancelled) log(`${sideLabel(side)} lost their Beacon`, side === 'human' ? 'warn' : 'ok');
+  for (const side of step.cancelled) log(`${sideLabel(side)} lost their Beacon`, side === 'human' ? 'warn' : 'ok', { kind: 'beacon', side });
   if (step.winners.length) {
     state.scienceWinner = step.winners.length > 1 ? 'draw' : step.winners[0];
     return;
@@ -1433,7 +1760,7 @@ function updateBeacons() {
     const beacon = state.beacons[side];
     if (!beacon) continue;
     const city = getCityById(beacon.cityId);
-    log(`${sideLabel(side)} Beacon in ${city?.name || 'a city'}: ${beacon.turnsLeft} ${beacon.turnsLeft === 1 ? 'turn' : 'turns'} to a Science win`, side === 'human' ? 'ok' : 'warn');
+    log(`${sideLabel(side)} Beacon in ${city?.name || 'a city'}: ${beacon.turnsLeft} ${beacon.turnsLeft === 1 ? 'turn' : 'turns'} to a Science win`, side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side });
   }
 }
 
@@ -1452,7 +1779,7 @@ function runCityPhase(side) {
     science += result.economy.totalYields.sci;
     Object.assign(city, result.city);
     if (result.grew) {
-      if (cityNewsVisible(city)) log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '');
+      if (cityNewsVisible(city)) log(`${city.name} grew to pop ${city.pop}`, side === 'human' ? 'ok' : '', { kind: 'city', side });
       emitGameEvent('city.grew', { side });
     }
     claimCityTerritory(state.mapByKey, city);
@@ -1463,15 +1790,16 @@ function runCityPhase(side) {
       else if (item.kind === 'project' && item.id === 'beacon') {
         state.beacons = startBeacon(state.beacons, side, city.id);
         city.lastBuiltId = null;
-        log(`${city.name} lit its Beacon: ${sideLabel(side)} win by Science in ${BEACON_TURNS} turns unless the city falls`, side === 'human' ? 'ok' : 'warn');
+        log(`${city.name} lit its Beacon: ${sideLabel(side)} win by Science in ${BEACON_TURNS} turns unless the city falls`, side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side });
+        if (inSight(city.q, city.r)) pushFx({ type: 'pulse', q: city.q, r: city.r, tone: 'gold', size: 1.7 });
         emitGameEvent('production.building', { side });
       } else {
-        if (cityNewsVisible(city)) log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn');
+        if (cityNewsVisible(city)) log(`${city.name} built ${item.label}`, side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
         emitGameEvent('production.building', { side });
       }
     }
     if (!autoBuild && result.blocked.length) {
-      log(`${city.name}: ${unitDisplayName(side, 'settler')} ready, waiting for pop 2`, 'warn');
+      log(`${city.name}: ${unitDisplayName(side, 'settler')} ready, waiting for pop 2`, 'warn', { kind: 'city', side });
     }
   }
   runResearch(side, science);
@@ -1661,7 +1989,7 @@ function waitSelected() {
   if (!selected || selected.acted || !canGiveOrders()) return;
   playAction({ type: 'wait', unitId: selected.id }, 'human', 'player');
   state.captureMode = false;
-  log(`Human ${unitName(selected)} waits this turn`);
+  log(`Human ${unitName(selected)} waits this turn`, '', { kind: 'move', side: 'human' });
   if (idleHumanUnits().length) selectNextUnit();
   else deselectAll();
 }
@@ -1698,7 +2026,7 @@ function completeTurnCycle(message) {
   updateDominion();
   updateBeacons();
   const proof = buildProofSnapshot('turn');
-  log(message(proof), 'ok');
+  log(message(proof), 'ok', { kind: 'turn' });
   // Once per turn: name every human city whose production sits idle.
   if (!checkVictory()) logIdleCities();
   syncUi();
@@ -1714,16 +2042,24 @@ const AI_PROVIDER_CALLS = 3;
 const AI_STEPS_PER_UNIT = 8;
 
 async function runTeamAiTurns(units, teamKind) {
-  for (const unit of units.filter(u => u.alive)) {
-    for (let step = 0; step < AI_STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
-      if (!state.inMatch) return true;
-      const applied = await chooseAiAction(unit, teamKind, { heuristicOnly: step >= AI_PROVIDER_CALLS });
-      if (!state.inMatch || checkVictory()) return true;
-      if (!applied) break;
+  // With full motion in 3D the turn plays move by move (motion.js pacing);
+  // otherwise it resolves at once, as before.
+  // A skip lasts for the rest of the round (both teams in LLM vs LLM).
+  pacer = aiPacing() ? createPacer(motion) : null;
+  try {
+    for (const unit of units.filter(u => u.alive)) {
+      for (let step = 0; step < AI_STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
+        if (!state.inMatch) return true;
+        const applied = await chooseAiAction(unit, teamKind, { heuristicOnly: step >= AI_PROVIDER_CALLS });
+        if (!state.inMatch || checkVictory()) return true;
+        if (!applied) break;
+      }
+      if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, teamKind);
     }
-    if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, teamKind);
+    return !state.inMatch;
+  } finally {
+    pacer = null;
   }
-  return !state.inMatch;
 }
 
 let roundInFlight = false;
@@ -1753,7 +2089,8 @@ async function runBotTurn() {
   state.phase = 'bot';
   state.captureMode = false;
   syncUi();
-  log(`Opponent turn: ${formatModelLabel(state.selectedAI)}`);
+  log(`Opponent turn: ${formatModelLabel(state.selectedAI)}`, '', { kind: 'turn', side: 'bot' });
+  showTurnBanner('Bots are moving', 'bot');
   emitGameEvent('turn.botStarted');
 
   runCityPhase('bot');
@@ -1763,11 +2100,14 @@ async function runBotTurn() {
 
   state.phase = 'player';
   completeTurnCycle(proof => `Turn ${state.turn} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
+  if (state.inMatch) showTurnBanner(`Turn ${state.turn}: your move`, 'human');
 }
 
 async function endPlayerTurn() {
   if (!state.inMatch || roundInFlight) return;
   roundInFlight = true;
+  skipAiAnimation = false;
+  roundPaced = animating3d() && motion === 'full';
   try {
     emitGameEvent('turn.ended');
     if (state.matchMode === 'llm-vs-llm') {
@@ -1779,6 +2119,7 @@ async function endPlayerTurn() {
     await runBotTurn();
   } finally {
     roundInFlight = false;
+    roundPaced = false;
     syncUi();
   }
 }
@@ -1799,7 +2140,7 @@ function finishMatch(result, { winner = null, manual = false } = {}) {
   state.humans.forEach(u => { u.selected = false; });
   showBanner(result, winner);
   syncUi();
-  log(`Match finished: ${result}`, 'ok');
+  log(`Match finished: ${result}`, 'ok', { kind: 'turn', side: winner });
   emitGameEvent('match.finished', { result, winner, manual });
   return true;
 }
@@ -1831,10 +2172,25 @@ const scheduler = createFrameScheduler({
   now: () => performance.now(),
   render: info => {
     if (!activeRenderer) return;
-    activeRenderer.render(buildFrame(), info);
+    const out = activeRenderer.render(buildFrame(), info);
     positionCards();
+    // Running animations ask for the next frame; idle life (water, smoke,
+    // clouds, breathing units) is redrawn at a lower rate.
+    if (out?.active) scheduler.invalidate();
+    else if (out?.ambient) scheduleAmbient();
   },
 });
+
+const AMBIENT_MS = 40;
+let ambientTimer = null;
+function scheduleAmbient() {
+  if (ambientTimer) return;
+  ambientTimer = setTimeout(() => {
+    ambientTimer = null;
+    if (!document.hidden) invalidate();
+    else scheduleAmbient();
+  }, document.hidden ? 1000 : AMBIENT_MS);
+}
 
 function invalidate() {
   scheduler.invalidate();
@@ -2209,6 +2565,9 @@ function renderTurnDock() {
   ui.btnTurn.dataset.action = model.action || '';
   ui.btnTurn.classList.toggle('busy', !!model.busy);
   ui.btnTurn.title = model.action === 'end' ? 'End the turn (Enter or E)' : '';
+  // How many units can still act, as a badge (the label stays "End turn").
+  if (model.action === 'end' && idleUnits > 0) ui.btnTurn.dataset.left = String(idleUnits);
+  else delete ui.btnTurn.dataset.left;
   ui.turnNote.textContent = model.note;
   ui.turnNote.hidden = !model.note;
   // While the setup card is open, its own Start button is the way in.
@@ -2230,6 +2589,9 @@ function renderTurnDock() {
   }
   if (!state.inMatch && !state.setupOpen) {
     chips.push({ id: 'setup', label: 'Match setup', title: 'Change the rival and the mode' });
+  }
+  if (state.inMatch && (state.phase === 'bot' || state.phase === 'simulation') && aiPacing()) {
+    chips.push({ id: 'skip', label: 'Skip animation', title: 'Play the rest of this turn at once (tap the map or Esc)' });
   }
   const signature = chips.map(chip => `${chip.id}|${chip.label}`).join('/');
   if (signature === dockSignature) return;
@@ -2775,6 +3137,11 @@ function applyIntents(intents) {
   for (const intent of intents) {
     switch (intent.type) {
       case 'tap': {
+        // A tap while an opponent turn plays out skips the animation.
+        if (aiPacing()) {
+          skipAnimation();
+          break;
+        }
         const hex = r.pickClient(intent.x, intent.y);
         const cell = hex ? state.mapByKey[key(hex.q, hex.r)] : null;
         if (cell) handlePlayerCellClick(cell);
@@ -2945,7 +3312,8 @@ document.addEventListener('keydown', event => {
       if (!event.repeat) selectNextUnit();
       return;
     case 'Escape':
-      if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
+      if (aiPacing()) skipAnimation();
+      else if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
       else if (state.captureMode) toggleConquer();
       else deselectAll();
       return;
@@ -3000,6 +3368,11 @@ document.addEventListener('keydown', event => {
     case 'M':
       if (event.repeat) return;
       setAudioSettings({ ...audioSettings, muted: !audioSettings.muted });
+      return;
+    case 'a':
+    case 'A':
+      if (event.repeat) return;
+      setMotion(toggleFast(motion));
       return;
     default:
   }
@@ -3167,6 +3540,7 @@ ui.dockChips.addEventListener('click', event => {
   const id = chip.dataset.chip;
   if (id === 'next') selectNextUnit();
   else if (id === 'setup') openSetup();
+  else if (id === 'skip') skipAnimation();
   else if (id.startsWith('city:')) {
     const city = getCityById(Number(id.slice(5)));
     if (city) {
@@ -3215,7 +3589,7 @@ ui.researchSelect.addEventListener('change', () => {
     log(String(error.message || error), 'warn');
     return;
   }
-  log(`Research: now studying ${findTech(id).name}`, '', { toast: false });
+  log(`Research: now studying ${findTech(id).name}`, '', { toast: false, kind: 'research', side: 'human' });
   syncUi();
 });
 
@@ -3312,6 +3686,19 @@ ui.btnCenter.addEventListener('click', centerOnSelection);
 
 const urlOptions = parseUrlOptions(location.search);
 const store = safeStorage(() => globalThis.localStorage);
+{
+  let reducedMotion = false;
+  try { reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { reducedMotion = false; }
+  motion = resolveMotion({ url: urlMotion, stored: store.get(SETTINGS_KEYS.motion), reducedMotion, automated: !!navigator.webdriver });
+  document.body.dataset.motion = motion;
+  updateMotionButton();
+}
+ui.btnMotion?.addEventListener('click', () => setMotion(toggleFast(motion)));
+ui.motionSelect?.addEventListener('change', () => setMotion(ui.motionSelect.value));
+ui.logFilters?.addEventListener('click', event => {
+  const chip = event.target instanceof Element ? event.target.closest('[data-filter]') : null;
+  if (chip) setLogFilter(chip.dataset.filter);
+});
 let webgl = { ok: false, caveat: false };
 let switchToken = 0;
 let switchInFlight = null;
@@ -3367,6 +3754,8 @@ function rendererDeps() {
     onSlow: handleSlow,
     quality: urlOptions.quality,
     perfWatchdog: urlOptions.perf !== 'off',
+    getMotion: () => motion,
+    takeFx: () => fxQueue.splice(0),
     warn: (...args) => console.warn(...args),
   };
 }
@@ -3546,6 +3935,14 @@ document.addEventListener('click', event => {
 // Read-only hook for browser tests (Playwright) and debugging.
 globalThis.HumanVsBotsDebug = {
   getState: () => state,
+  getMotion: () => motion,
+  setMotion: mode => setMotion(mode, { persist: false }),
+  motionInfo: () => activeRenderer?.motionInfo?.() || null,
+  aiPacing: () => ({ pacing: aiPacing(), spent: pacer?.spent || 0, waiting: pauseWaiters.size }),
+  skipAnimation: () => skipAnimation(),
+  glideTo: (q, r, ms = 360) => activeRenderer?.camera?.glideTo?.(q, r, ms) || 0,
+  getChronicle: filter => chronicle.list(filter),
+  setLogFilter: filter => setLogFilter(filter),
   hexToPixel,
   hexToClient,
   getViewport: () => ({ ...viewport }),

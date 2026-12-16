@@ -54,6 +54,7 @@
                         <button id="btnRotateLeft" type="button" class="tool-btn tool-rotate-left" aria-label="Rotate left" title="Rotate the 3D view left (Shift + Left or [)"><span class="sr">Rotate left</span></button>
                         <button id="btnRotateRight" type="button" class="tool-btn tool-rotate-right" aria-label="Rotate right" title="Rotate the 3D view right (Shift + Right or ])"><span class="sr">Rotate right</span></button>
                         <button id="btnNorth" type="button" class="tool-btn tool-text" title="North up, default tilt (N)">N</button>
+                        <button id="btnMotion" type="button" class="tool-btn tool-motion" aria-pressed="false" aria-label="Animation speed" title="Animation speed (A)"><span class="sr">Animation speed</span></button>
                     </div>
                 </div>
                 <p class="view-note" id="viewNote" hidden></p>
@@ -90,6 +91,7 @@
                 </div>
 
                 <div class="toasts" id="toasts" role="log" aria-live="polite"></div>
+                <div class="turn-banner" id="turnBanner" hidden aria-hidden="true"></div>
 
                 <div class="setup-card" id="setupCard" role="dialog" aria-labelledby="setupTitle">
                     <h2 id="setupTitle">New match</h2>
@@ -207,6 +209,14 @@
                             <input id="sfxVolume" type="range" min="0" max="100" step="1" value="80">
                             <span class="slider-value" id="sfxVolumeValue">80%</span>
                         </div>
+                        <div class="slider-row">
+                            <label class="field-label" for="motionSelect">Animation</label>
+                            <select id="motionSelect" title="How the 3D board moves: full, fast, or off (A toggles full and fast)">
+                                <option value="full">Full</option>
+                                <option value="fast">Fast</option>
+                                <option value="off">Off</option>
+                            </select>
+                        </div>
                     </div>
                 </details>
 
@@ -259,7 +269,13 @@
                 <details class="menu-group" id="logGroup">
                     <summary>Event log</summary>
                     <div class="group-body">
-                        <div id="log" class="log"></div>
+                        <div class="log-filters" id="logFilters" role="group" aria-label="Show events">
+                            <button type="button" class="log-chip" data-filter="all" aria-pressed="true">All</button>
+                            <button type="button" class="log-chip" data-filter="combat" aria-pressed="false">Combat</button>
+                            <button type="button" class="log-chip" data-filter="cities" aria-pressed="false">Cities</button>
+                            <button type="button" class="log-chip" data-filter="research" aria-pressed="false">Research</button>
+                        </div>
+                        <div id="log" class="log" data-empty="true"></div>
                     </div>
                 </details>
 

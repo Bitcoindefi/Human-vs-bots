@@ -24,16 +24,35 @@ import {
 import { fogStatus } from './fog.js';
 import { key } from './hex.js';
 import { createModelLibrary, PROP_PART_IDS } from './models3d.js';
+import {
+  animates,
+  deathPose,
+  easeInOutCubic,
+  easeOutBack,
+  easeOutCubic,
+  hitShake,
+  idleBob,
+  lungeImpactAt,
+  lungeOffset,
+  pulseRing,
+  sampleWalk,
+  stallShift,
+  selectionPulse,
+  timingFor,
+} from './motion.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
 import {
   borderEdges,
   borderQuad,
   cellPosition3d,
+  cellHash,
   cityAnchor,
   createLayout,
+  EDGE_DIRS,
   darken,
   fogCellLook,
   glbPropPlacement,
+  hexCorner,
   propsFor,
   PROP_MAX_OFFSET,
   PRISM_BOTTOM,
@@ -49,6 +68,22 @@ const UNIT_SCALE = 1.25;
 const CITY_RADIUS = 0.6;
 const HIGHLIGHT_CAPACITY = 12;
 const SPAWN_YAW = Math.PI / 4;
+const PEAK_RADIUS = 0.5;
+const SPAWN_MS = 420;
+const POP_MS = 1000;
+// Hex prism with a bevelled top rim (radius 1, height 1, centred).
+const BEVEL_X = 0.075;
+const BEVEL_Y = 0.07;
+// The unknown reads as a sea of cloud: no hex prisms, a flat unlit mist
+// floor with soft noise (no hex borders), smooth glowing cloud puffs that
+// merge into one bank, and soft haze sprites that feather the island edge.
+// 2D keeps its parchment colour.
+const MIST_Y = 0.12;
+const MIST_COLOR = '#b4c2d6';
+const CLOUD_COLOR = '#f4f7fc';
+const CLOUD_GLOW = '#b9c8de';
+const HAZE_COLOR = '#e6eef9';
+const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
 function chooseTier(override, viewport) {
   if (override === 'low' || override === 'high') return override;
@@ -110,6 +145,41 @@ export function createRenderer3D(deps) {
   let occupants = [];
   const perfSamples = [];
 
+  // Motion (see motion.js): what is animating right now. Game rules are
+  // already applied; these only move models between the old and new state.
+  const fx = {
+    walks: new Map(), // unitId -> { path, start }
+    lunges: new Map(), // unitId -> { start, to, targetId, dmg, impacted }
+    shakes: new Map(), // unitId -> { start, ax, az }
+    deaths: new Map(), // unitId -> when its sinking starts
+    spawns: new Map(), // 'u<id>' | 'c<id>' -> start
+    dying: [], // { entry, start, fell }
+    pulses: [], // { mesh, start, size, puff }
+    pops: [], // { el, x, y, z, start }
+  };
+  let now = 0;
+  let lastNow = 0;
+  let motionMode = 'off';
+  let cityKeys = new Set();
+  let glide = null;
+  // Ambient life.
+  let sheen = null;
+  let foamMesh = null;
+  let cloudMesh = null;
+  let cloudSlots = [];
+  let hazeMesh = null;
+  let hazeSlots = [];
+  let mistFloor = null;
+  let cloudMaterial = null;
+  let hazeMaterial = null;
+  let mistMaterial = null;
+  let cloudGeometry = null;
+  let hazeGeometry = null;
+  let smokeGeometry = null;
+  let smokeMaterial = null;
+  let beaconMaterial = null;
+  let pulseGeometry = null;
+
   // Shared geometries and materials.
   let prismGeometry;
   let discGeometry;
@@ -122,22 +192,28 @@ export function createRenderer3D(deps) {
     });
   }
 
+  // A hex prism turned from a profile (LatheGeometry with 6 sides puts its
+  // corners where CylinderGeometry did): bottom, side, a bevelled rim, top.
+  // Profile points are doubled at each corner so every face keeps its own
+  // vertex shade: top full, rim a touch darker, sides darker, bottom darkest.
   function makePrismGeometry() {
-    const g = new THREE.CylinderGeometry(1, 1, 1, 6, 1, false);
-    // Vertex colours: tops full, sides darker, bottom darkest. One draw call.
+    const profile = [
+      [0, -0.5, 0.55], [1, -0.5, 0.55],
+      [1, -0.5, 0.74], [1, 0.5 - BEVEL_Y, 0.74],
+      [1, 0.5 - BEVEL_Y, 0.88], [1 - BEVEL_X, 0.5, 0.88],
+      [1 - BEVEL_X, 0.5, 1], [0, 0.5, 1],
+    ];
+    const g = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 6);
     const pos = g.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      let shade = 0.75;
-      const ny = g.attributes.normal.getY(i);
-      if (ny > 0.5 && y > 0) shade = 1;
-      else if (ny < -0.5) shade = 0.55;
+      const shade = profile[i % profile.length][2];
       colors[i * 3] = shade;
       colors[i * 3 + 1] = shade;
       colors[i * 3 + 2] = shade;
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.deleteAttribute('uv');
     g.clearGroups();
     return g;
   }
@@ -217,6 +293,47 @@ export function createRenderer3D(deps) {
       m.renderOrder = 2;
       scene.add(m);
     }
+    pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
+    smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
+    smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
+    beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
+  }
+
+  // A soft pattern of light streaks, drawn once with a fixed seed, scrolled
+  // over the water when motion is on.
+  function makeSheenTexture() {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    ctx.clearRect(0, 0, size, size);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 46; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const len = 6 + rnd() * 16;
+      ctx.strokeStyle = `rgba(235, 248, 255, ${0.25 + rnd() * 0.5})`;
+      ctx.lineWidth = 1 + rnd() * 1.4;
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          ctx.beginPath();
+          ctx.moveTo(x + ox, y + oy);
+          ctx.quadraticCurveTo(x + ox + len / 2, y + oy - 2, x + ox + len, y + oy);
+          ctx.stroke();
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   // ---- Board: terrain, borders, props ------------------------------------
@@ -286,7 +403,23 @@ export function createRenderer3D(deps) {
     layout.centre = { x: cx, z: cz };
     ownerSignature = null;
     propsVersion = -1;
+
+    // Water sheen: just above the water prism tops, under every land top
+    // and under the mist floor (MIST_Y), so it only shows on known water.
+    if (sheen) {
+      scene.remove(sheen);
+      sheen.geometry.dispose();
+    }
+    const span = radius * 2 + 8;
+    if (!sheenTexture) sheenTexture = track(makeSheenTexture());
+    sheenTexture.repeat.set(span / 2.6, span / 2.6);
+    sheen = new THREE.Mesh(flatGeometry(new THREE.PlaneGeometry(span, span)), sheenMaterial || (sheenMaterial = track(new THREE.MeshBasicMaterial({ map: sheenTexture, transparent: true, opacity: 0.32, depthWrite: false }))));
+    sheen.position.set(cx, 0.056, cz);
+    sheen.renderOrder = 1;
+    scene.add(sheen);
   }
+  let sheenTexture = null;
+  let sheenMaterial = null;
 
   function statusOf(frame, q, r) {
     return frame.fog ? fogStatus(frame.fog, q, r) : 'visible';
@@ -304,11 +437,18 @@ export function createRenderer3D(deps) {
     const paint = (mesh, list) => {
       list.forEach((cell, i) => {
         const src = frame.mapByKey?.[key(cell.q, cell.r)];
-        const look = fogCellLook({ terrain: cell.terrain, owner: src?.owner }, statusOf(frame, cell.q, cell.r));
-        c.set(look.color);
+        const status = statusOf(frame, cell.q, cell.r);
+        const look = fogCellLook({ terrain: cell.terrain, owner: src?.owner }, status);
+        // A small fixed brightness change per hex so the board reads as
+        // ground, not as a flat grid of tiles.
+        const unknown = status === 'unknown';
+        const jitter = 0.93 + cellHash(cell.q, cell.r, 7) * 0.13;
+        c.set(look.color).multiplyScalar(jitter);
         mesh.setColorAt(i, c);
         const h = look.top - PRISM_BOTTOM;
-        m.compose(pos.set(cell.x, PRISM_BOTTOM + h / 2, cell.z), rot, scale.set(PRISM_SCALE, h, PRISM_SCALE));
+        // An unknown hex draws no prism: the mist floor stands in for it.
+        if (unknown) m.compose(pos.set(cell.x, PRISM_BOTTOM, cell.z), rot, scale.set(0, 0, 0));
+        else m.compose(pos.set(cell.x, PRISM_BOTTOM + h / 2, cell.z), rot, scale.set(PRISM_SCALE, h, PRISM_SCALE));
         mesh.setMatrixAt(i, m);
       });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -345,6 +485,300 @@ export function createRenderer3D(deps) {
       scene.add(mesh);
       borderMeshes.push(mesh);
     }
+    buildFoam(frame);
+    buildClouds(frame);
+  }
+
+  // Shore foam: a pale strip on every known water hex edge that meets land.
+  function buildFoam(frame) {
+    if (foamMesh) {
+      scene.remove(foamMesh);
+      foamMesh.geometry.dispose();
+      foamMesh = null;
+    }
+    const quads = [];
+    for (const cell of waterIndex) {
+      if (statusOf(frame, cell.q, cell.r) === 'unknown') continue;
+      EDGE_DIRS.forEach(([dq, dr], edge) => {
+        const other = cellAt(cell.q + dq, cell.r + dr);
+        if (other && other.terrain !== 'water') quads.push(borderQuad(cell.q, cell.r, edge, { inset: 0, width: 0.11 }));
+      });
+    }
+    if (!quads.length) return;
+    const positions = new Float32Array(quads.length * 18);
+    let o = 0;
+    for (const [a0, b0, b1, a1] of quads) {
+      for (const p of [a0, b0, b1, a0, b1, a1]) {
+        positions[o++] = p.x;
+        positions[o++] = 0.062;
+        positions[o++] = p.z;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    if (!foamMaterial) foamMaterial = track(new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    foamMesh = new THREE.Mesh(g, foamMaterial);
+    foamMesh.renderOrder = 1;
+    scene.add(foamMesh);
+  }
+  let foamMaterial = null;
+
+  // Soft noise for the mist floor (seamless, seeded, generated in code).
+  function makeMistTexture() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    let seed = 11;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const r = 14 + rnd() * 46;
+      const light = rnd() < 0.5;
+      const alpha = 0.05 + rnd() * 0.09;
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+          const tone = light ? '255, 255, 255' : '150, 165, 190';
+          g.addColorStop(0, `rgba(${tone}, ${alpha})`);
+          g.addColorStop(1, `rgba(${tone}, 0)`);
+          ctx.fillStyle = g;
+          ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // A round sprite: opaque centre fading smoothly to nothing at the rim.
+  function makePuffTexture() {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    g.addColorStop(0.35, 'rgba(255, 255, 255, 0.75)');
+    g.addColorStop(0.7, 'rgba(255, 255, 255, 0.25)');
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // Hex steps from each unknown hex to the nearest known one (capped).
+  function mistDepth(frame, cap) {
+    const depth = new Map();
+    let ring = [];
+    for (const cell of layout.cells) {
+      if (statusOf(frame, cell.q, cell.r) === 'unknown') continue;
+      for (const [dq, dr] of EDGE_DIRS) {
+        const other = cellAt(cell.q + dq, cell.r + dr);
+        if (!other || depth.has(key(other.q, other.r))) continue;
+        if (statusOf(frame, other.q, other.r) !== 'unknown') continue;
+        depth.set(key(other.q, other.r), 1);
+        ring.push(other);
+      }
+    }
+    for (let d = 2; d <= cap && ring.length; d++) {
+      const next = [];
+      for (const cell of ring) {
+        for (const [dq, dr] of EDGE_DIRS) {
+          const other = cellAt(cell.q + dq, cell.r + dr);
+          if (!other || depth.has(key(other.q, other.r))) continue;
+          if (statusOf(frame, other.q, other.r) !== 'unknown') continue;
+          depth.set(key(other.q, other.r), d);
+          next.push(other);
+        }
+      }
+      ring = next;
+    }
+    return depth;
+  }
+
+  // The cloud sea over the unknown. Three instanced layers, one material
+  // each: a flat mist floor, smooth glowing puffs (fewer and smaller near
+  // known land, so the island edge thins out) and soft haze sprites that
+  // overlap their neighbours and spill a little over the shore.
+  function buildClouds(frame) {
+    for (const mesh of [cloudMesh, hazeMesh]) {
+      if (!mesh) continue;
+      scene.remove(mesh);
+      mesh.dispose();
+    }
+    if (mistFloor) {
+      scene.remove(mistFloor);
+      mistFloor.geometry.dispose();
+    }
+    cloudMesh = null;
+    hazeMesh = null;
+    mistFloor = null;
+    cloudSlots = [];
+    hazeSlots = [];
+    if (!frame.fog || !layout) return;
+    const low = tierName === 'low';
+    const depth = mistDepth(frame, 3);
+    const unknownCells = layout.cells.filter(cell => statusOf(frame, cell.q, cell.r) === 'unknown');
+    if (!unknownCells.length) return;
+
+    // Mist floor: one flat hexagon per unknown hex, a hair wider than the
+    // hex so neighbours overlap, world-space UVs so the noise runs across
+    // hex lines, unlit so no border ever shows.
+    const positions = new Float32Array(unknownCells.length * 18 * 3);
+    const uvs = new Float32Array(unknownCells.length * 18 * 2);
+    let p = 0;
+    let u = 0;
+    for (const cell of unknownCells) {
+      for (let i = 0; i < 6; i++) {
+        const a0 = hexCorner(cell.x, cell.z, i, 1.03);
+        const a1 = hexCorner(cell.x, cell.z, (i + 1) % 6, 1.03);
+        for (const pt of [{ x: cell.x, z: cell.z }, a1, a0]) {
+          positions[p++] = pt.x;
+          positions[p++] = MIST_Y;
+          positions[p++] = pt.z;
+          uvs[u++] = pt.x / 7;
+          uvs[u++] = pt.z / 7;
+        }
+      }
+    }
+    const floorGeometry = new THREE.BufferGeometry();
+    floorGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    floorGeometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (!mistMaterial) {
+      const tex = track(makeMistTexture());
+      mistMaterial = track(new THREE.MeshBasicMaterial({ color: MIST_COLOR, map: tex }));
+    }
+    mistFloor = new THREE.Mesh(floorGeometry, mistMaterial);
+    scene.add(mistFloor);
+
+    // Puffs: depth 1 gets one small puff on some hexes, depth 2 one or two
+    // mid ones, the open sea two or three big ones that merge.
+    for (const cell of unknownCells) {
+      const d = depth.get(key(cell.q, cell.r)) || 4;
+      const plan = d === 1 ? { n: cellHash(cell.q, cell.r, 60) < 0.55 ? 1 : 0, min: 0.42, span: 0.18, reach: 0.25 }
+        : d === 2 ? { n: 2, min: 0.6, span: 0.25, reach: 0.4 }
+          : { n: 2, min: 0.85, span: 0.4, reach: 0.5 };
+      for (let k = 0; k < plan.n; k++) {
+        const a = cellHash(cell.q, cell.r, 61 + k) * Math.PI * 2;
+        const reach = plan.reach * (0.4 + cellHash(cell.q, cell.r, 64 + k) * 0.6);
+        const size = plan.min + cellHash(cell.q, cell.r, 67 + k) * plan.span;
+        cloudSlots.push({
+          x: cell.x + Math.cos(a) * reach,
+          z: cell.z + Math.sin(a) * reach,
+          size,
+          flat: 0.38 + cellHash(cell.q, cell.r, 70 + k) * 0.12,
+          yaw: cellHash(cell.q, cell.r, 73 + k) * Math.PI * 2,
+          phase: cellHash(cell.q, cell.r, 76 + k) * Math.PI * 2,
+          tone: 0.94 + cellHash(cell.q, cell.r, 79 + k) * 0.06,
+        });
+      }
+    }
+    if (cloudSlots.length) {
+      if (!cloudMaterial) {
+        cloudMaterial = track(new THREE.MeshLambertMaterial({
+          color: CLOUD_COLOR,
+          emissive: CLOUD_GLOW,
+          emissiveIntensity: 0.7,
+        }));
+      }
+      if (!cloudGeometry) cloudGeometry = track(new THREE.IcosahedronGeometry(1, low ? 1 : 2));
+      cloudMesh = new THREE.InstancedMesh(cloudGeometry, cloudMaterial, cloudSlots.length);
+      cloudMesh.castShadow = false;
+      cloudMesh.receiveShadow = false;
+      cloudMesh.frustumCulled = false;
+      // Solid and drawn first: whatever they cover is never shaded.
+      cloudMesh.renderOrder = -1;
+      const tint = new THREE.Color();
+      cloudSlots.forEach((s, i) => cloudMesh.setColorAt(i, tint.setScalar(s.tone)));
+      scene.add(cloudMesh);
+    }
+
+    // Haze: one soft sprite per unknown hex lying flat over the floor. On
+    // the edge it sits a little higher so it drifts over the shore.
+    for (const cell of unknownCells) {
+      const d = depth.get(key(cell.q, cell.r)) || 4;
+      // Out at sea the solid puffs hide the low haze, so only the edge has it.
+      if (d <= 2) hazeSlots.push({
+        x: cell.x,
+        z: cell.z,
+        y: d === 1 ? 0.27 : MIST_Y + 0.1 + cellHash(cell.q, cell.r, 83) * 0.08,
+        size: d === 1 ? 2.3 : 2.7 + cellHash(cell.q, cell.r, 84) * 0.5,
+        yaw: cellHash(cell.q, cell.r, 85) * Math.PI * 2,
+        phase: cellHash(cell.q, cell.r, 86) * Math.PI * 2,
+      });
+      // A thin upper layer over the open sea blends the puffs into one bank.
+      if (d >= 2 && cellHash(cell.q, cell.r, 87) < (low ? 0.3 : 0.6)) {
+        hazeSlots.push({
+          x: cell.x + (cellHash(cell.q, cell.r, 88) - 0.5) * 0.8,
+          z: cell.z + (cellHash(cell.q, cell.r, 89) - 0.5) * 0.8,
+          y: MIST_Y + 0.42 + cellHash(cell.q, cell.r, 90) * 0.1,
+          size: 3 + cellHash(cell.q, cell.r, 91) * 0.8,
+          yaw: cellHash(cell.q, cell.r, 92) * Math.PI * 2,
+          phase: cellHash(cell.q, cell.r, 93) * Math.PI * 2,
+        });
+      }
+    }
+    if (hazeSlots.length) {
+      if (!hazeMaterial) {
+        hazeMaterial = track(new THREE.MeshBasicMaterial({
+          color: HAZE_COLOR,
+          map: track(makePuffTexture()),
+          transparent: true,
+          opacity: 0.5,
+          depthWrite: false,
+        }));
+      }
+      if (!hazeGeometry) hazeGeometry = track(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+      hazeMesh = new THREE.InstancedMesh(hazeGeometry, hazeMaterial, hazeSlots.length);
+      hazeMesh.frustumCulled = false;
+      hazeMesh.renderOrder = 3;
+      scene.add(hazeMesh);
+    }
+    placeClouds(0);
+  }
+
+  const cloudMatrix = new THREE.Matrix4();
+  const cloudQuat = new THREE.Quaternion();
+  const cloudPos = new THREE.Vector3();
+  const cloudScale = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
+  // Slow drift and a gentle bob; the haze turns very slowly.
+  function placeClouds(t) {
+    if (cloudMesh) {
+      cloudSlots.forEach((s, i) => {
+        const w = t / 6400 + s.phase;
+        cloudQuat.setFromAxisAngle(UP, s.yaw + Math.sin(w * 0.4) * 0.1);
+        const breathe = 1 + Math.sin(w * 0.9) * 0.03;
+        cloudPos.set(s.x + Math.sin(w) * 0.09, MIST_Y + 0.06 + s.size * s.flat * 0.35 + Math.sin(w * 1.3) * 0.03, s.z + Math.cos(w * 0.8) * 0.07);
+        cloudMatrix.compose(cloudPos, cloudQuat, cloudScale.set(s.size * breathe, s.size * s.flat, s.size * breathe));
+        cloudMesh.setMatrixAt(i, cloudMatrix);
+      });
+      cloudMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (hazeMesh) {
+      hazeSlots.forEach((s, i) => {
+        const w = t / 9000 + s.phase;
+        cloudQuat.setFromAxisAngle(UP, s.yaw + w * 0.05);
+        cloudPos.set(s.x + Math.sin(w) * 0.12, s.y, s.z + Math.cos(w * 0.7) * 0.1);
+        cloudMatrix.compose(cloudPos, cloudQuat, cloudScale.set(s.size, 1, s.size));
+        hazeMesh.setMatrixAt(i, cloudMatrix);
+      });
+      hazeMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   const borderMaterials = {};
@@ -379,6 +813,35 @@ export function createRenderer3D(deps) {
     return parts.sort().join(';');
   }
 
+  // Procedural dressing on top of the props: a snowy massif on every hill
+  // (moved to a back corner next to a unit), and on free hexes a ring of
+  // extra pines in forests and low dunes in deserts.
+  function extraParts(cell, occupant) {
+    const out = [];
+    const { q, r } = cell;
+    if (cell.terrain === 'hill') {
+      const place = glbPropPlacement(cell, PEAK_RADIUS, occupant);
+      if (place) out.push({ part: 'peak', ...place, dz: occupant ? place.dz : place.dz - 0.16, yaw: cellHash(q, r, 61) * 0.8 - 0.4 });
+      return out;
+    }
+    if (occupant) return out;
+    if (cell.terrain === 'forest') {
+      const base = cellHash(q, r, 62) * Math.PI * 2;
+      for (let k = 0; k < 3; k++) {
+        const a = base + (k * Math.PI * 2) / 3;
+        const d = 0.54 + cellHash(q, r, 63 + k) * 0.06;
+        out.push({ part: 'tree', dx: Math.cos(a) * d, dz: Math.sin(a) * d, yaw: cellHash(q, r, 66 + k) * 6.28, scale: 0.75 + cellHash(q, r, 69 + k) * 0.35 });
+      }
+    } else if (cell.terrain === 'desert') {
+      const base = cellHash(q, r, 72) * Math.PI * 2;
+      for (let k = 0; k < 2; k++) {
+        const a = base + k * Math.PI * 0.9;
+        out.push({ part: 'dune', dx: Math.cos(a) * 0.48, dz: Math.sin(a) * 0.48, yaw: a, scale: 1.1 + cellHash(q, r, 73 + k) * 0.5 });
+      }
+    }
+    return out;
+  }
+
   // Rebuilt when the board, the loaded models or what stands on the hexes
   // change: a GLB patch steps into a back corner of a hex with a unit and
   // hides under a city (glbPropPlacement), so props never cut into models.
@@ -397,6 +860,10 @@ export function createRenderer3D(deps) {
       if (frame && statusOf(frame, cell.q, cell.r) === 'unknown') continue;
       const occupant = occupants.get(key(cell.q, cell.r)) || null;
       if (occupant === 'city') continue;
+      for (const extra of extraParts(cell, occupant)) {
+        if (!byPart.has(extra.part)) byPart.set(extra.part, []);
+        byPart.get(extra.part).push({ cell, p: extra });
+      }
       const glbId = cell.terrain === 'forest' ? 'prop-forest' : cell.terrain === 'hill' ? 'prop-hill' : cell.terrain === 'desert' ? 'prop-desert' : null;
       if (glbId && lib.hasTemplate(glbId)) {
         const place = glbPropPlacement(cell, lib.propTemplate(glbId).radius, occupant);
@@ -458,18 +925,47 @@ export function createRenderer3D(deps) {
     if (!entry) return;
     scene.remove(entry.group);
     disposeObjectTree(entry.group);
+    entry.model.animator?.dispose();
     map.delete(id);
+  }
+
+  function animOn() {
+    return animates(motionMode);
+  }
+
+  function anchorAt(hex) {
+    return unitAnchor(hex.q, hex.r, cellAt(hex.q, hex.r)?.terrain || 'plains', { onCity: cityKeys.has(key(hex.q, hex.r)) });
+  }
+
+  function yawBetween(a, b) {
+    return Math.atan2(b.x - a.x, b.z - a.z);
+  }
+
+  // Scale for something that just appeared: a quick overshoot to full size.
+  function spawnScale(id) {
+    const start = fx.spawns.get(id);
+    if (start === undefined) return 1;
+    const t = (now - start) / SPAWN_MS;
+    if (t >= 1) {
+      fx.spawns.delete(id);
+      return 1;
+    }
+    return Math.max(0.001, easeOutBack(Math.max(0, t)));
   }
 
   function reconcileUnits(frame) {
     const seen = new Set();
+    const on = animOn();
+    const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
     for (const u of frame.units) {
       seen.add(u.id);
       let entry = unitObjects.get(u.id);
       const wantGlb = lib.hasTemplate(u.modelId);
       if (entry && (entry.modelId !== u.modelId || (wantGlb && entry.model.source !== 'glb'))) {
+        const keepYaw = entry.restYaw;
         removeEntry(unitObjects, u.id);
         entry = null;
+        if (keepYaw !== undefined) pendingYaw.set(u.id, keepYaw);
       }
       if (!entry) {
         const group = new THREE.Group();
@@ -486,15 +982,19 @@ export function createRenderer3D(deps) {
         group.add(model.object);
         // Spawn facing: a three-quarter turn toward the default camera (south)
         // and toward the other side (humans east, bots west).
-        group.rotation.y = u.kind === 'bot' ? -SPAWN_YAW : SPAWN_YAW;
+        const restYaw = pendingYaw.has(u.id) ? pendingYaw.get(u.id) : (u.kind === 'bot' ? -SPAWN_YAW : SPAWN_YAW);
+        pendingYaw.delete(u.id);
+        group.rotation.y = restYaw;
         scene.add(group);
-        entry = { group, disc, model, modelId: u.modelId, q: u.q, r: u.r, acted: u.acted };
+        entry = { id: u.id, group, disc, model, modelId: u.modelId, q: u.q, r: u.r, acted: u.acted, restYaw, stilled: false };
         unitObjects.set(u.id, entry);
       }
       if (entry.q !== u.q || entry.r !== u.r) {
-        const a = cellPosition3d(entry.q, entry.r);
-        const b = cellPosition3d(u.q, u.r);
-        entry.group.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+        const walk = fx.walks.get(u.id);
+        const path = walk?.path;
+        entry.restYaw = path && path.length > 1
+          ? yawBetween(cellPosition3d(path[path.length - 2].q, path[path.length - 2].r), cellPosition3d(u.q, u.r))
+          : yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r));
         entry.q = u.q;
         entry.r = u.r;
       }
@@ -505,14 +1005,304 @@ export function createRenderer3D(deps) {
       entry.disc.material = discMaterials[(u.kind === 'bot' ? 'bot' : 'human') + (u.acted ? 'Acted' : '')];
       const terrain = cellAt(u.q, u.r)?.terrain || 'plains';
       const a = unitAnchor(u.q, u.r, terrain, { onCity: u.onCity });
-      entry.group.position.set(a.x, a.y, a.z);
       entry.anchor = a;
+
+      // Where the model is drawn this frame: the anchor, or on its way there.
+      let px = a.x;
+      let py = a.y;
+      let pz = a.z;
+      let yaw = entry.restYaw;
+      let moving = false;
+      const walk = on ? fx.walks.get(u.id) : null;
+      if (walk) {
+        const s = sampleWalk(walk.path, motionMode, now - walk.start);
+        if (s.done) {
+          fx.walks.delete(u.id);
+          addPulse(u.q, u.r, 'dust', 0.6);
+        } else {
+          moving = true;
+          const p0 = anchorAt(walk.path[s.i]);
+          const p1 = anchorAt(walk.path[s.i + 1]);
+          px = p0.x + (p1.x - p0.x) * s.f;
+          py = p0.y + (p1.y - p0.y) * s.f + s.hop;
+          pz = p0.z + (p1.z - p0.z) * s.f;
+          yaw = yawBetween(p0, p1);
+        }
+      }
+      const lunge = on && !moving ? fx.lunges.get(u.id) : null;
+      if (lunge) {
+        const t = now - lunge.start;
+        const target = anchorAt(lunge.to);
+        const len = Math.hypot(target.x - a.x, target.z - a.z) || 1;
+        const dx = (target.x - a.x) / len;
+        const dz = (target.z - a.z) / len;
+        const off = lungeOffset(motionMode, t) * len;
+        px += dx * off;
+        pz += dz * off;
+        yaw = Math.atan2(dx, dz);
+        if (!lunge.impacted && t >= lungeImpactAt(motionMode)) {
+          lunge.impacted = true;
+          impact(lunge, dx, dz);
+        }
+        if (t >= timingFor(motionMode).lunge) {
+          fx.lunges.delete(u.id);
+          entry.restYaw = yaw;
+        }
+      }
+      const shake = on ? fx.shakes.get(u.id) : null;
+      if (shake) {
+        const t = now - shake.start;
+        const d = hitShake(motionMode, t);
+        px += shake.ax * d;
+        pz += shake.az * d;
+        if (t >= timingFor(motionMode).hit) fx.shakes.delete(u.id);
+      }
+      entry.group.position.set(px, py, pz);
+      entry.group.rotation.y = yaw;
+      entry.group.scale.setScalar(on ? spawnScale(`u${u.id}`) : 1);
+      entry.moving = moving;
+
+      const anim = entry.model.animator;
+      if (anim) {
+        if (on) {
+          if (entry.pendingClip) {
+            anim.oneShot(entry.pendingClip);
+            entry.pendingClip = null;
+          }
+          anim.setBase(moving ? 'walk' : 'idle');
+          anim.update(dt);
+          entry.stilled = false;
+        } else if (!entry.stilled) {
+          anim.still();
+          entry.stilled = true;
+        }
+      } else {
+        const hover = u.modelId === 'unit-seeder';
+        entry.model.object.position.y = 0.04 + (on ? idleBob(u.id, now, { hover }) : 0);
+      }
     }
-    for (const id of [...unitObjects.keys()]) if (!seen.has(id)) removeEntry(unitObjects, id);
+    for (const id of [...unitObjects.keys()]) {
+      if (seen.has(id)) continue;
+      const entry = unitObjects.get(id);
+      if (on && fx.deaths.has(id)) {
+        // A destroyed unit stays a moment to tip over and sink.
+        fx.dying.push({ entry, start: fx.deaths.get(id), fell: false });
+        fx.deaths.delete(id);
+        unitObjects.delete(id);
+        continue;
+      }
+      removeEntry(unitObjects, id);
+    }
+  }
+  const pendingYaw = new Map();
+
+  // The blow of an attack lands: the target shakes, a red ring flashes and
+  // the damage floats up.
+  function impact(lunge, dx, dz) {
+    const target = unitObjects.get(lunge.targetId) || fx.dying.find(d => d.entry.id === lunge.targetId)?.entry;
+    fx.shakes.set(lunge.targetId, { start: now, ax: -dz, az: dx });
+    addPulse(lunge.to.q, lunge.to.r, 'hit', 0.75);
+    const at = target?.anchor || anchorAt(lunge.to);
+    addPop(at, `-${lunge.dmg}`, (target?.model?.height || 0.6) + 0.1);
+    if (target && !lunge.killed) target.model.animator?.oneShot('hurt');
+  }
+
+  function updateDying() {
+    for (let i = fx.dying.length - 1; i >= 0; i--) {
+      const d = fx.dying[i];
+      const elapsed = now - d.start;
+      if (elapsed < 0) continue;
+      if (!d.fell) {
+        d.fell = true;
+        d.entry.model.animator?.oneShot('fall');
+      }
+      d.entry.model.animator?.update(Math.min(0.1, Math.max(0, (now - lastNow) / 1000)));
+      const pose = deathPose(motionMode, elapsed);
+      const a = d.entry.anchor;
+      d.entry.group.position.set(a.x, a.y - pose.sink * 0.5, a.z);
+      d.entry.group.scale.setScalar(Math.max(0.001, pose.scale));
+      d.entry.model.object.rotation.x = -pose.tilt * 0.55;
+      if (pose.done) {
+        scene.remove(d.entry.group);
+        disposeObjectTree(d.entry.group);
+        d.entry.model.animator?.dispose();
+        fx.dying.splice(i, 1);
+      }
+    }
+  }
+
+  function addPulse(q, r, tone, size = 1) {
+    if (!scene || !animOn()) return;
+    const cell = cellAt(q, r);
+    const p = cellPosition3d(q, r);
+    const material = new THREE.MeshBasicMaterial({ color: PULSE_COLORS[tone] || tone, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(pulseGeometry, material);
+    mesh.position.set(p.x, (cell?.top ?? 0.25) + 0.03, p.z);
+    mesh.renderOrder = 3;
+    mesh.scale.setScalar(0.001);
+    scene.add(mesh);
+    fx.pulses.push({ mesh, start: now, size, puff: tone === 'dust' });
+  }
+
+  function updatePulses() {
+    const timing = timingFor(motionMode);
+    for (let i = fx.pulses.length - 1; i >= 0; i--) {
+      const pulse = fx.pulses[i];
+      const elapsed = now - pulse.start;
+      let scale;
+      let opacity;
+      let done;
+      if (pulse.puff) {
+        const t = timing.puff > 0 ? elapsed / timing.puff : 1;
+        done = t >= 1;
+        scale = 0.45 + 0.75 * easeOutCubic(t);
+        opacity = 0.75 * (1 - Math.min(1, t));
+      } else {
+        const ring = pulseRing(motionMode, elapsed);
+        done = ring.done;
+        scale = ring.scale;
+        opacity = ring.opacity;
+      }
+      if (done) {
+        scene.remove(pulse.mesh);
+        pulse.mesh.material.dispose();
+        fx.pulses.splice(i, 1);
+        continue;
+      }
+      pulse.mesh.scale.setScalar(scale * pulse.size);
+      pulse.mesh.material.opacity = opacity;
+    }
+  }
+
+  function addPop(anchor, text, lift) {
+    if (!animOn()) return;
+    const el = document.createElement('div');
+    el.className = 'map-pop';
+    el.textContent = text;
+    labels.appendChild(el);
+    fx.pops.push({ el, x: anchor.x, y: anchor.y + lift, z: anchor.z, start: now, transform: '' });
+  }
+
+  function updatePops(pose) {
+    for (let i = fx.pops.length - 1; i >= 0; i--) {
+      const pop = fx.pops[i];
+      const t = (now - pop.start) / POP_MS;
+      if (t >= 1) {
+        pop.el.remove();
+        fx.pops.splice(i, 1);
+        continue;
+      }
+      const p = projectPoint(pose, viewport, { x: pop.x, y: pop.y + 0.35 * easeOutCubic(t), z: pop.z });
+      pop.el.hidden = !p.visible;
+      pop.el.style.opacity = String(t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3);
+      pop.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
+    }
+  }
+
+  // Drop every running animation (skip, motion turned off, unmount): models
+  // snap to where the rules put them.
+  function clearFx() {
+    fx.walks.clear();
+    fx.lunges.clear();
+    fx.shakes.clear();
+    fx.deaths.clear();
+    fx.spawns.clear();
+    for (const d of fx.dying) {
+      scene?.remove(d.entry.group);
+      disposeObjectTree(d.entry.group);
+      d.entry.model.animator?.dispose();
+    }
+    fx.dying = [];
+    for (const pulse of fx.pulses) {
+      scene?.remove(pulse.mesh);
+      pulse.mesh.material.dispose();
+    }
+    fx.pulses = [];
+    for (const pop of fx.pops) pop.el.remove();
+    fx.pops = [];
+    glide = null;
+  }
+
+  // After a long gap between frames (a slow device, a shader compiling) the
+  // moves in progress pick up where they were instead of jumping to the end.
+  function absorbStall(shift) {
+    if (!shift) return;
+    for (const map of [fx.walks, fx.lunges, fx.shakes]) {
+      for (const item of map.values()) item.start += shift;
+    }
+    for (const [id, at] of fx.deaths) fx.deaths.set(id, at + shift);
+  }
+
+  // Animation requests from the game (frame.fx), applied once each.
+  function takeFx() {
+    const list = deps.takeFx ? deps.takeFx() : [];
+    if (!animOn()) return;
+    for (const e of list) {
+      switch (e.type) {
+        case 'walk':
+          if (Array.isArray(e.path) && e.path.length > 1) {
+            fx.walks.set(e.unitId, { path: e.path, start: now });
+            fx.lunges.delete(e.unitId);
+          }
+          break;
+        case 'attack': {
+          fx.lunges.set(e.unitId, { start: now, to: e.to, targetId: e.targetId, dmg: e.dmg, killed: !!e.killed, impacted: false });
+          const entry = unitObjects.get(e.unitId);
+          if (entry) entry.pendingClip = 'attack';
+          break;
+        }
+        case 'die':
+          fx.deaths.set(e.unitId, now + (e.afterHit ? lungeImpactAt(motionMode) : 0));
+          break;
+        case 'spawn':
+          fx.spawns.set(e.cityId != null ? `c${e.cityId}` : `u${e.unitId}`, now);
+          break;
+        case 'pulse':
+          addPulse(e.q, e.r, e.tone || 'gold', e.size || 1);
+          break;
+        default:
+      }
+    }
+  }
+
+  // City life: smoke from human cities, a blinking light on bot cities.
+  function addCityLife(entry, owner) {
+    const top = entry.model.height;
+    if (owner === 'bot') {
+      const light = new THREE.Mesh(smokeGeometry, beaconMaterial);
+      light.scale.setScalar(0.035);
+      light.position.set(0, top + 0.04, 0);
+      entry.group.add(light);
+      entry.light = light;
+      return;
+    }
+    entry.smoke = [0, 1, 2].map(k => {
+      const puff = new THREE.Mesh(smokeGeometry, smokeMaterial);
+      puff.visible = false;
+      puff.userData.phase = k / 3;
+      entry.group.add(puff);
+      return puff;
+    });
+    entry.smokeBase = { x: -0.12, y: top * 0.82, z: -0.08 };
+  }
+
+  function updateCityLife(entry, cityId) {
+    const on = animOn();
+    if (entry.light) entry.light.scale.setScalar(on ? 0.03 + 0.012 * (0.5 + 0.5 * Math.sin(now / 260 + cityId)) : 0.035);
+    if (!entry.smoke) return;
+    for (const puff of entry.smoke) {
+      puff.visible = on;
+      if (!on) continue;
+      const t = ((now / 2600) + puff.userData.phase + cityId * 0.13) % 1;
+      const b = entry.smokeBase;
+      puff.position.set(b.x + Math.sin(t * 5 + cityId) * 0.04 + t * 0.08, b.y + t * 0.55, b.z);
+      puff.scale.setScalar(0.035 + 0.075 * Math.sin(Math.PI * t));
+    }
   }
 
   function reconcileCities(frame) {
     const seen = new Set();
+    const on = animOn();
     for (const c of frame.cities) {
       seen.add(c.id);
       const modelId = c.owner === 'bot' ? 'city-bot' : 'city-human';
@@ -528,13 +1318,15 @@ export function createRenderer3D(deps) {
         group.add(model.object);
         scene.add(group);
         entry = { group, model, modelId };
+        addCityLife(entry, c.owner);
         cityObjects.set(c.id, entry);
       }
       const a = cityAnchor(c.q, c.r, cellAt(c.q, c.r)?.terrain || 'plains');
       entry.group.position.set(a.x, a.y, a.z);
       // Each era makes the city a little larger.
-      entry.group.scale.setScalar(1 + 0.08 * (c.era || 0));
+      entry.group.scale.setScalar((1 + 0.08 * (c.era || 0)) * (on ? spawnScale(`c${c.id}`) : 1));
       entry.anchor = a;
+      updateCityLife(entry, c.id);
     }
     for (const id of [...cityObjects.keys()]) if (!seen.has(id)) removeEntry(cityObjects, id);
   }
@@ -561,7 +1353,9 @@ export function createRenderer3D(deps) {
     hl.selected.visible = !!sel;
     if (sel) {
       const e = unitObjects.get(sel.id);
-      if (e?.anchor) hl.selected.position.set(e.anchor.x, e.anchor.y + OVERLAY_Y + 0.03, e.anchor.z);
+      // The ring follows the model (also while it walks) and breathes.
+      if (e?.anchor) hl.selected.position.set(e.group.position.x, e.anchor.y + OVERLAY_Y + 0.03, e.group.position.z);
+      hl.selected.scale.setScalar(animOn() ? selectionPulse(now) : 1);
     }
     const city = frame.cities.find(c => c.selected);
     hl.city.visible = !!city;
@@ -672,7 +1466,8 @@ export function createRenderer3D(deps) {
         node.fill.className = pct > 0.55 ? 'ok' : pct > 0.3 ? 'mid' : 'low';
         node.width = width;
       }
-      placeNode(node, projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.12, z: e.anchor.z }));
+      const at = e.group.position;
+      placeNode(node, projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z }));
     }
     for (const [id, node] of hpNodes) {
       if (!seenUnits.has(id)) {
@@ -721,27 +1516,66 @@ export function createRenderer3D(deps) {
     return pose;
   }
 
+  // A smooth camera move to a hex (bot turns follow each actor). Returns
+  // its length in ms, 0 when the hex is already comfortably in view. Any
+  // manual camera input cancels it.
+  // zone: the share of the view on each side that counts as "near the edge".
+  function glideTo(q, r, ms = 360, { zone = 0.2 } = {}) {
+    if (!layout || !camera) return 0;
+    const p = cellPosition3d(q, r);
+    const rig = currentRig();
+    const sp = projectPoint(poseOf(rig), viewport, { x: p.x, y: cellAt(q, r)?.top ?? 0.25, z: p.z });
+    const mx = viewport.width * zone;
+    const my = viewport.height * zone;
+    if (sp.visible && sp.x > mx && sp.x < viewport.width - mx && sp.y > my && sp.y < viewport.height - my * 1.4) return 0;
+    const to = clampRig(centerRigOn(rig, p.x, p.z), limits());
+    if (!(ms > 0) || !animOn()) {
+      glide = null;
+      commit(to, { touched: false });
+      return 0;
+    }
+    glide = { from: rig, to, start: performance.now(), ms };
+    deps.invalidate();
+    return ms;
+  }
+
+  function stepGlide() {
+    if (!glide) return;
+    const t = Math.min(1, (now - glide.start) / glide.ms);
+    const k = easeInOutCubic(t);
+    const { from, to } = glide;
+    if (t >= 1) glide = null;
+    commit({ ...from, tx: from.tx + (to.tx - from.tx) * k, tz: from.tz + (to.tz - from.tz) * k }, { touched: false });
+  }
+
   const cameraApi = {
+    glideTo,
     pan(dxCss, dyCss, clientX, clientY) {
+      glide = null;
       const to = canvasPoint(clientX, clientY);
       const from = { x: to.x - dxCss, y: to.y - dyCss };
       commit(panRig(currentRig(), viewport, from, to));
     },
     zoomAt(clientX, clientY, factor) {
+      glide = null;
       commit(zoomRigAt(currentRig(), viewport, canvasPoint(clientX, clientY), factor, limits()));
     },
     rotate(dYaw) {
+      glide = null;
       commit(rotateRig(currentRig(), dYaw));
     },
     tilt(dPitch) {
+      glide = null;
       commit(tiltRig(currentRig(), dPitch));
     },
     north() {
+      glide = null;
       commit({ ...currentRig(), yaw: 0, pitch: DEFAULT_PITCH });
     },
     // frame: 2D world bounds to keep in view (the explored area); without
     // it a wide fit frames the whole island.
     fit(fit2d, { wide = true, frame = null } = {}) {
+      glide = null;
       const framed = frame
         ? { minX: frame.minX / hexSize, maxX: frame.maxX / hexSize, minZ: frame.minY / hexSize, maxZ: frame.maxY / hexSize }
         : layout?.landBounds;
@@ -751,6 +1585,7 @@ export function createRenderer3D(deps) {
       commit(rig, { touched: false });
     },
     centerOnHex(q, r) {
+      glide = null;
       const p = cellPosition3d(q, r);
       commit(centerRigOn(currentRig(), p.x, p.z));
     },
@@ -821,14 +1656,34 @@ export function createRenderer3D(deps) {
 
   function unmount() {
     mounted = false;
+    clearFx();
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
     for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
-    for (const mesh of [landMesh, waterMesh, ...propMeshes, hl?.move, hl?.capture, hl?.attack, hl?.conquer]) {
+    for (const mesh of [landMesh, waterMesh, cloudMesh, hazeMesh, ...propMeshes, hl?.move, hl?.capture, hl?.attack, hl?.conquer]) {
       if (mesh) mesh.dispose();
     }
     for (const mesh of borderMeshes) mesh.geometry.dispose();
     borderMeshes = [];
+    if (foamMesh) foamMesh.geometry.dispose();
+    if (sheen) sheen.geometry.dispose();
+    foamMesh = null;
+    sheen = null;
+    if (mistFloor) mistFloor.geometry.dispose();
+    cloudMesh = null;
+    cloudSlots = [];
+    hazeMesh = null;
+    hazeSlots = [];
+    mistFloor = null;
+    cloudMaterial = null;
+    hazeMaterial = null;
+    mistMaterial = null;
+    cloudGeometry = null;
+    hazeGeometry = null;
+    sheenTexture = null;
+    sheenMaterial = null;
+    foamMaterial = null;
+    for (const k of Object.keys(borderMaterials)) delete borderMaterials[k];
     propMeshes = [];
     landMesh = null;
     waterMesh = null;
@@ -854,9 +1709,24 @@ export function createRenderer3D(deps) {
     hpNodes.clear();
   }
 
+  // Returns what keeps the board moving: { active } while a walk, blow,
+  // pulse, glide or the like is running (render again next frame), and
+  // { ambient } when only the idle life is left (the game redraws it at a
+  // lower rate). Both false with motion off.
   function render(frame, info) {
-    if (!mounted || lost || !renderer) return;
+    if (!mounted || lost || !renderer) return { active: false, ambient: false };
     lastFrame = frame;
+    lastNow = now || performance.now();
+    now = Number.isFinite(info?.time) ? info.time : performance.now();
+    absorbStall(stallShift(now - lastNow));
+    const mode = deps.getMotion ? deps.getMotion() : 'off';
+    if (mode !== motionMode) {
+      motionMode = mode;
+      if (!animates(mode)) clearFx();
+    }
+    cityKeys = new Set(frame.cities.map(c => key(c.q, c.r)));
+    takeFx();
+    stepGlide();
     if (frame.mapVersion !== mapVersion) {
       buildTerrain(frame);
       mapVersion = frame.mapVersion;
@@ -869,6 +1739,14 @@ export function createRenderer3D(deps) {
     }
     reconcileCities(frame);
     reconcileUnits(frame);
+    updateDying();
+    updatePulses();
+    const on = animOn();
+    if (on) {
+      placeClouds(now);
+      if (sheenTexture) sheenTexture.offset.set((now / 90000) % 1, (now / 140000) % 1);
+      if (foamMaterial) foamMaterial.opacity = 0.42 + 0.16 * Math.sin(now / 900);
+    }
     const occupants = propOccupants(frame);
     // Props follow what is known (not what is visible this turn).
     const occupied = `${occupantSignature(occupants)}|${nextFog.replace(/s/g, 'v')}`;
@@ -879,18 +1757,22 @@ export function createRenderer3D(deps) {
     updateHighlights(frame);
     updateOccupants(frame);
     const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}`;
-    if (shadowKey !== shadowSignature && renderer.shadowMap.enabled) {
+    const active = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.shakes.size > 0 || fx.dying.length > 0
+      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide);
+    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || (active && tierName === 'high'))) {
       renderer.shadowMap.needsUpdate = true;
       shadowSignature = shadowKey;
     }
     const pose = applyPose(currentRig());
     renderer.render(scene, camera);
     updateLabels(frame, pose);
+    updatePops(pose);
     watchdog(info);
     if (firstFrame) {
       firstFrame = false;
       lib.startLoading();
     }
+    return { active, ambient: on };
   }
 
   function pickCanvas(point) {
@@ -977,5 +1859,26 @@ export function createRenderer3D(deps) {
       };
     },
     get lastFrame() { return lastFrame; },
+    // Finish every running animation at once (tap to skip, Fast toggle).
+    skipFx() {
+      clearFx();
+      deps.invalidate();
+    },
+    // Debug: what is animating and where each drawn unit model stands now.
+    motionInfo() {
+      const positions = {};
+      for (const [id, e] of unitObjects) positions[id] = { x: e.group.position.x, y: e.group.position.y, z: e.group.position.z, yaw: e.group.rotation.y, moving: !!e.moving, animated: !!e.model.animator };
+      return {
+        mode: motionMode,
+        walks: fx.walks.size,
+        lunges: fx.lunges.size,
+        dying: fx.dying.length,
+        pulses: fx.pulses.length,
+        pops: fx.pops.length,
+        gliding: !!glide,
+        clouds: cloudSlots.length,
+        positions,
+      };
+    },
   };
 }

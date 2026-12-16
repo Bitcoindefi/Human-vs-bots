@@ -9,6 +9,7 @@ export const SETTINGS_KEYS = Object.freeze({
   renderer: 'hvb-renderer-v1',
   fallback: 'hvb-renderer-fallback-v1',
   audio: 'hvb-audio-v1',
+  motion: 'hvb-motion-v1',
 });
 
 const RENDERERS = ['2d', '3d'];
@@ -106,6 +107,17 @@ export function parseUrlOptions(search = '') {
   const quality = ['low', 'high'].includes(params.get('quality')) ? params.get('quality') : null;
   const perf = params.get('perf') === 'off' ? 'off' : 'on';
   return { view, quality, perf };
+}
+
+// ?motion=full|fast|off (see motion.js), or null.
+export function motionFromUrl(search = '') {
+  let value = null;
+  try {
+    value = new URLSearchParams(search).get('motion');
+  } catch {
+    value = null;
+  }
+  return ['full', 'fast', 'off'].includes(value) ? value : null;
 }
 
 // Starting renderer, in priority order: no WebGL 2 -> 2d; URL ?view ->

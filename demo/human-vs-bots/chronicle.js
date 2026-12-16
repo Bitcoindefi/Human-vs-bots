@@ -1,0 +1,108 @@
+// The match chronicle behind the Event log: every line the game logs, with
+// its turn, kind and side, grouped by turn (newest first) and filtered by the
+// chips All, Combat, Cities and Research. Pure: no DOM, no clock.
+
+export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'research', 'beacon', 'turn', 'system']);
+
+// Which kinds each filter chip shows. The Beacon belongs to both Cities and
+// Research: it is a city project that ends the science race.
+export const LOG_FILTERS = Object.freeze({
+  all: null,
+  combat: Object.freeze(['combat']),
+  cities: Object.freeze(['city', 'beacon']),
+  research: Object.freeze(['research', 'beacon']),
+});
+
+export const FILTER_LABELS = Object.freeze({ all: 'All', combat: 'Combat', cities: 'Cities', research: 'Research' });
+
+export function normalizeKind(kind) {
+  return LOG_KINDS.includes(kind) ? kind : 'system';
+}
+
+export function normalizeFilter(filter) {
+  return Object.prototype.hasOwnProperty.call(LOG_FILTERS, filter) ? filter : 'all';
+}
+
+export function matchesFilter(entry, filter = 'all') {
+  const kinds = LOG_FILTERS[normalizeFilter(filter)];
+  return !kinds || kinds.includes(entry.kind);
+}
+
+// The kind of a rules engine event (rules.applyAction events[].type).
+export function kindForEvent(type) {
+  switch (type) {
+    case 'moved':
+    case 'waited':
+      return 'move';
+    case 'attacked':
+    case 'destroyed':
+      return 'combat';
+    case 'captured':
+    case 'razed':
+    case 'founded':
+    case 'conquered':
+      return 'city';
+    case 'beacon_lost':
+      return 'beacon';
+    default:
+      return 'system';
+  }
+}
+
+// Key events float as a toast while the bot plays (combat, cities, the
+// Beacon, research breakthroughs); moves and system lines do not.
+export function toastWorthy(entry) {
+  return entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
+}
+
+export function createChronicle({ limit = 160 } = {}) {
+  const entries = [];
+  let seq = 0;
+  return {
+    // side: 'human' | 'bot' | null; tone: '' | 'ok' | 'warn' (the old log
+    // classes, kept for colour).
+    add({ text, kind = 'system', side = null, turn = 0, tone = '' } = {}) {
+      seq += 1;
+      const entry = {
+        id: seq,
+        text: String(text ?? ''),
+        kind: normalizeKind(kind),
+        side: side === 'human' || side === 'bot' ? side : null,
+        turn: Number.isFinite(turn) ? turn : 0,
+        tone: tone === 'ok' || tone === 'warn' ? tone : '',
+      };
+      entries.unshift(entry);
+      if (entries.length > limit) entries.length = limit;
+      return entry;
+    },
+    clear() {
+      entries.length = 0;
+    },
+    get size() { return entries.length; },
+    list(filter = 'all') {
+      return entries.filter(entry => matchesFilter(entry, filter));
+    },
+    // [{ turn, entries }] newest turn first, newest entry first inside a turn.
+    groups(filter = 'all') {
+      const out = [];
+      const byTurn = new Map();
+      for (const entry of entries) {
+        if (!matchesFilter(entry, filter)) continue;
+        let group = byTurn.get(entry.turn);
+        if (!group) {
+          group = { turn: entry.turn, entries: [] };
+          byTurn.set(entry.turn, group);
+          out.push(group);
+        }
+        group.entries.push(entry);
+      }
+      out.sort((a, b) => b.turn - a.turn);
+      return out;
+    },
+    counts() {
+      const out = { all: entries.length };
+      for (const filter of Object.keys(LOG_FILTERS)) if (filter !== 'all') out[filter] = entries.filter(e => matchesFilter(e, filter)).length;
+      return out;
+    },
+  };
+}

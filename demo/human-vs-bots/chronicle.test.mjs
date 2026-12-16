@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createChronicle, kindForEvent, LOG_FILTERS, matchesFilter, normalizeFilter, normalizeKind, toastWorthy } from './chronicle.js';
+
+test('entries are grouped by turn, newest turn and newest entry first', () => {
+  const c = createChronicle();
+  c.add({ text: 'a', turn: 1, kind: 'move' });
+  c.add({ text: 'b', turn: 1, kind: 'combat' });
+  c.add({ text: 'c', turn: 2, kind: 'city' });
+  c.add({ text: 'd', turn: 3, kind: 'research' });
+  const groups = c.groups();
+  assert.deepEqual(groups.map(g => g.turn), [3, 2, 1]);
+  assert.deepEqual(groups[2].entries.map(e => e.text), ['b', 'a']);
+});
+
+test('filters: combat, cities (with the Beacon), research (with the Beacon)', () => {
+  const c = createChronicle();
+  for (const kind of ['move', 'combat', 'city', 'research', 'beacon', 'turn', 'system']) c.add({ text: kind, kind, turn: 1 });
+  assert.deepEqual(c.list('combat').map(e => e.kind), ['combat']);
+  assert.deepEqual(c.list('cities').map(e => e.kind).sort(), ['beacon', 'city']);
+  assert.deepEqual(c.list('research').map(e => e.kind).sort(), ['beacon', 'research']);
+  assert.equal(c.list('all').length, 7);
+  assert.deepEqual(c.counts(), { all: 7, combat: 1, cities: 2, research: 2 });
+});
+
+test('a filtered view drops empty turns', () => {
+  const c = createChronicle();
+  c.add({ text: 'walk', kind: 'move', turn: 1 });
+  c.add({ text: 'hit', kind: 'combat', turn: 2 });
+  assert.deepEqual(c.groups('combat').map(g => g.turn), [2]);
+});
+
+test('the chronicle keeps at most `limit` entries, dropping the oldest', () => {
+  const c = createChronicle({ limit: 3 });
+  for (let i = 1; i <= 5; i++) c.add({ text: `e${i}`, turn: i });
+  assert.equal(c.size, 3);
+  assert.deepEqual(c.list().map(e => e.text), ['e5', 'e4', 'e3']);
+});
+
+test('unknown kinds, sides, tones and filters fall back safely', () => {
+  const c = createChronicle();
+  const e = c.add({ text: 7, kind: 'weird', side: 'aliens', tone: 'loud', turn: 'x' });
+  assert.equal(e.text, '7');
+  assert.equal(e.kind, 'system');
+  assert.equal(e.side, null);
+  assert.equal(e.tone, '');
+  assert.equal(e.turn, 0);
+  assert.equal(normalizeKind('combat'), 'combat');
+  assert.equal(normalizeFilter('nope'), 'all');
+  assert.equal(normalizeFilter('toString'), 'all');
+  assert.ok(matchesFilter({ kind: 'move' }, 'nope'));
+  assert.ok(Object.isFrozen(LOG_FILTERS));
+});
+
+test('rules events map to log kinds', () => {
+  assert.equal(kindForEvent('moved'), 'move');
+  assert.equal(kindForEvent('attacked'), 'combat');
+  assert.equal(kindForEvent('destroyed'), 'combat');
+  assert.equal(kindForEvent('captured'), 'city');
+  assert.equal(kindForEvent('founded'), 'city');
+  assert.equal(kindForEvent('conquered'), 'city');
+  assert.equal(kindForEvent('razed'), 'city');
+  assert.equal(kindForEvent('beacon_lost'), 'beacon');
+  assert.equal(kindForEvent('something'), 'system');
+});
+
+test('only key events become toasts', () => {
+  assert.ok(toastWorthy({ kind: 'combat' }));
+  assert.ok(toastWorthy({ kind: 'city' }));
+  assert.ok(toastWorthy({ kind: 'beacon' }));
+  assert.ok(toastWorthy({ kind: 'research' }));
+  assert.ok(!toastWorthy({ kind: 'move' }));
+  assert.ok(!toastWorthy({ kind: 'system' }));
+});
+
+test('clear empties the chronicle', () => {
+  const c = createChronicle();
+  c.add({ text: 'x' });
+  c.clear();
+  assert.equal(c.size, 0);
+  assert.deepEqual(c.groups(), []);
+});

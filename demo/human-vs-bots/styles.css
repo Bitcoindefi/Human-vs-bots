@@ -1277,18 +1277,93 @@ input[type="text"] {
   text-align: right;
 }
 .log {
-  height: 200px;
+  height: 240px;
   overflow: auto;
   border: 1px solid #706241;
   border-radius: 8px;
-  padding: 6px;
+  padding: 0 6px 6px;
   background: linear-gradient(180deg, rgba(19, 32, 56, .95), rgba(13, 22, 40, .95));
   font-size: .78rem;
 }
-.log div { margin-bottom: 6px; color: #cbd5e1; }
-.log .ok { color: var(--ok); }
-.log .warn { color: #fbbf24; }
-.log .err { color: #f87171; }
+/* Chronicle: one block per turn, newest on top (see chronicle.js). */
+.log[data-empty="true"]::before {
+  content: 'Nothing here yet.';
+  display: block;
+  padding: 10px 4px;
+  color: var(--muted);
+}
+.log-turn h4 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -6px 4px;
+  padding: 6px 10px 4px;
+  background: linear-gradient(180deg, rgba(19, 32, 56, 1) 70%, rgba(19, 32, 56, 0));
+  font: 700 .72rem/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: .6px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.log-rows { display: flex; flex-direction: column; gap: 3px; }
+.log-row {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  align-items: start;
+  gap: 6px;
+  padding: 4px 6px 4px 4px;
+  border-left: 3px solid rgba(200, 184, 147, .35);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .03);
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+.log-row[data-side="human"] { border-left-color: var(--human); }
+.log-row[data-side="bot"] { border-left-color: var(--bot); }
+.log-row.ok .log-text { color: #a6ecc2; }
+.log-row.warn .log-text { color: #fcd98a; }
+.log-row.err .log-text { color: #f9a8a8; }
+.log-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  background: currentColor;
+  color: var(--muted);
+  -webkit-mask: var(--icon) center / 14px 14px no-repeat;
+  mask: var(--icon) center / 14px 14px no-repeat;
+}
+.log-row[data-side="human"] .log-icon { color: var(--human); }
+.log-row[data-side="bot"] .log-icon { color: var(--bot); }
+[data-kind="move"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h9M8 4l4 4-4 4' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+[data-kind="combat"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 2l8 8M13 2L5 10M9 12l3-3 2 2-3 3zM7 12L4 9l-2 2 3 3z' fill='none' stroke='%23000' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+[data-kind="city"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 14V7l3-2 3 2v7M8 14V4l3-2 3 2v10M1 14h14' fill='none' stroke='%23000' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+[data-kind="research"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 2h4M7 2v4L3 13a1 1 0 0 0 1 1.5h8A1 1 0 0 0 13 13L9 6V2' fill='none' stroke='%23000' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+[data-kind="beacon"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='2' fill='%23000'/%3E%3Cpath d='M4.5 4.5a5 5 0 0 0 0 7M11.5 4.5a5 5 0 0 1 0 7M2.5 2.5a8 8 0 0 0 0 11M13.5 2.5a8 8 0 0 1 0 11' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
+[data-kind="turn"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2h8M4 14h8M5 2c0 4 6 4 6 6s-6 2-6 6M11 2c0 4-6 4-6 6s6 2 6 6' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+[data-kind="system"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='3' fill='%23000'/%3E%3C/svg%3E"); }
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.log-chip {
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .05);
+  color: var(--text);
+  font-size: .76rem;
+  box-shadow: none;
+}
+.log-chip[aria-pressed="true"] {
+  background: linear-gradient(180deg, #c99a3f, #a47a2c);
+  border-color: #ffd98a;
+  color: #1d1406;
+  font-weight: 700;
+}
 
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-track { background: rgba(18, 22, 31, .55); }
@@ -1348,7 +1423,21 @@ input[type="text"] {
     right: 64px;
     max-width: none;
   }
-  .toast { font-size: .76rem; }
+  /* One compact message at a time (game.js queues the rest), two lines at
+     most; a tap dismisses it. */
+  .toast {
+    max-width: 100%;
+    padding: 5px 10px;
+    font-size: .72rem;
+    line-height: 1.25;
+  }
+  .toast-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
   .turn-btn { min-width: 150px; min-height: 52px; font-size: 1rem; padding: 8px 18px; }
   .setup-grid { grid-template-columns: 1fr; }
 }
@@ -1394,7 +1483,7 @@ input[type="text"] {
     max-width: min(440px, calc(100% - 220px));
   }
   .toast { padding: 4px 10px; font-size: .72rem; }
-  .toast:nth-last-child(n+3) { display: none; }
+  .toast-text { -webkit-line-clamp: 1; line-clamp: 1; }
   .turn-btn { min-height: 46px; padding: 6px 18px; }
   .turn-note { display: none; }
   .setup-card { padding: 12px 14px 0; }
@@ -1486,3 +1575,270 @@ input[type="text"] {
   color: #fde68a;
 }
 .city-research .bar { margin: 4px 0 0; height: 4px; }
+
+/* ---- M5.5: buttons, End turn badge, cards, toasts, banner, motion --------- */
+/* Shared states for every in-map button (2D and 3D). */
+.tool-btn,
+.card-btn,
+.chip,
+.turn-btn,
+.log-chip {
+  transition: transform .12s ease-out, filter .12s ease-out, background-color .15s, border-color .15s, box-shadow .15s;
+}
+.tool-btn:not(:disabled):hover,
+.chip:not(:disabled):hover,
+.log-chip:not(:disabled):hover {
+  border-color: rgba(255, 226, 160, .75);
+  filter: brightness(1.12);
+}
+.card-btn:not(:disabled):hover,
+.turn-btn:not(:disabled):hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+.tool-btn:not(:disabled):active,
+.card-btn:not(:disabled):active,
+.chip:not(:disabled):active,
+.log-chip:not(:disabled):active,
+.turn-btn:not(:disabled):active {
+  transform: translateY(1px) scale(.97);
+  filter: brightness(.95);
+}
+.tool-btn:focus-visible,
+.card-btn:focus-visible,
+.chip:focus-visible,
+.log-chip:focus-visible,
+.turn-btn:focus-visible {
+  outline: 2px solid #ffe2a0;
+  outline-offset: 2px;
+}
+.tool-btn:disabled,
+.card-btn:disabled,
+.chip:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  filter: saturate(.4);
+}
+.tool-btn[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px rgba(143, 184, 238, .35), 0 4px 10px rgba(0, 0, 0, .3);
+}
+/* Tooltips on hover (mouse only): the button's title, to its left. */
+@media (hover: hover) and (pointer: fine) {
+  .map-tools .tool-btn[title]:hover::after {
+    content: attr(title);
+    position: absolute;
+    right: calc(100% + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+    width: max-content;
+    max-width: 230px;
+    padding: 5px 9px;
+    border: 1px solid var(--glass-line);
+    border-radius: 7px;
+    background: rgba(10, 14, 24, .96);
+    color: var(--text);
+    font: 600 .72rem/1.3 "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    text-align: left;
+    white-space: normal;
+    pointer-events: none;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, .4);
+    z-index: 9;
+  }
+}
+.tool-motion { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3.5l6 4.5-6 4.5zM8.5 3.5l6 4.5-6 4.5z' fill='%23ece3cf'/%3E%3C/svg%3E"); }
+.tool-motion[data-mode="full"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 3l8 5-8 5z' fill='%23ece3cf'/%3E%3C/svg%3E"); }
+.tool-motion[data-mode="off"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='3' width='3' height='10' rx='1' fill='%23ece3cf'/%3E%3Crect x='9.5' y='3' width='3' height='10' rx='1' fill='%23ece3cf'/%3E%3C/svg%3E");
+  opacity: .75;
+}
+
+/* End turn: a badge with the units that can still act; the label stays. */
+.turn-btn[data-left]::after {
+  content: attr(data-left);
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border: 2px solid rgba(14, 20, 34, .9);
+  border-radius: 13px;
+  background: var(--idle);
+  color: #241a05;
+  font-size: .82rem;
+  font-weight: 900;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, .45);
+  animation: badge-pop .3s ease-out;
+}
+@keyframes badge-pop {
+  from { transform: scale(.4); }
+  70% { transform: scale(1.15); }
+  to { transform: scale(1); }
+}
+.turn-btn[data-tone="end"],
+.turn-btn[data-tone="end-ready"] {
+  background-size: 100% 100%;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
+}
+
+/* Cards: a deeper glass with a soft top light. */
+.hud-card {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 40%),
+    var(--glass);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.card-title { text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.card-hp {
+  height: 7px;
+  border: 1px solid rgba(255, 255, 255, .12);
+}
+.card-hp span {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 60%);
+  background-color: #22c55e;
+}
+.card-hp span.mid { background-color: #f59e0b; }
+.card-hp span.low { background-color: #ef4444; }
+.card-btn { box-shadow: 0 3px 8px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .18); }
+
+/* Toasts: side colour, and a compact form while the opponent plays. A tap
+   dismisses one. */
+.hud .toasts .toast { pointer-events: auto; cursor: pointer; }
+.toast[data-side="human"] { border-left-color: var(--human); }
+.toast[data-side="bot"] { border-left-color: var(--bot); }
+.toast.compact {
+  padding: 4px 10px;
+  font-size: .74rem;
+  border-radius: 999px;
+  opacity: .95;
+}
+
+/* Turn banner: a ribbon that names whose turn it is (motion on only). */
+.turn-banner {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  z-index: 6;
+  padding: 10px 28px;
+  border: 1px solid rgba(255, 226, 160, .55);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(14, 20, 34, 0), rgba(14, 20, 34, .94) 18%, rgba(14, 20, 34, .94) 82%, rgba(14, 20, 34, 0));
+  color: #fff3d6;
+  font: 700 1.3rem/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: .5px;
+  white-space: nowrap;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .6);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -8px);
+}
+.turn-banner[data-side="bot"] { border-color: rgba(255, 143, 134, .7); color: #ffd9d4; }
+.turn-banner[data-side="human"] { border-color: rgba(109, 184, 255, .7); color: #dceeff; }
+.turn-banner.show { animation: banner 1.7s ease-out forwards; }
+body[data-motion="fast"] .turn-banner.show { animation-duration: .9s; }
+@keyframes banner {
+  0% { opacity: 0; transform: translate(-50%, -12px) scale(.96); }
+  14% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px) scale(1); }
+}
+
+/* Damage numbers over the 3D board (render3d.js moves them). */
+.map-pop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #ffe1d9;
+  font: 900 1.05rem/1 "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  text-shadow: 0 0 4px #b91c1c, 0 2px 4px rgba(0, 0, 0, .8);
+  pointer-events: none;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+/* The map toolbar: one bronze panel with three groups (zoom and framing,
+   2D or 3D, 3D camera), game-style buttons. The panel itself lets taps
+   through (pointer-events: none above); only the buttons catch them. */
+.map-tools {
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid rgba(201, 163, 94, .55);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(255, 236, 190, .08), rgba(255, 236, 190, 0) 30%),
+    linear-gradient(180deg, rgba(52, 44, 27, .94), rgba(28, 23, 14, .94));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 236, 190, .18);
+}
+.view-toggle,
+.view3d-row {
+  gap: 5px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(201, 163, 94, .35);
+}
+.map-tools .tool-btn {
+  border: 1px solid #7d6a45;
+  border-radius: 10px;
+  background-color: transparent;
+  background-image: var(--tool-icon, none), linear-gradient(180deg, #6a5b3d, #463922 58%, #30271a);
+  background-repeat: no-repeat, no-repeat;
+  background-position: center, center;
+  background-size: 18px 18px, 100% 100%;
+  color: #f6ecd6;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 199, .28), inset 0 -2px 0 rgba(0, 0, 0, .45), 0 2px 4px rgba(0, 0, 0, .35);
+}
+.map-tools .tool-btn:not(:disabled):hover {
+  border-color: #e3b95c;
+  filter: brightness(1.15);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 199, .35), inset 0 -2px 0 rgba(0, 0, 0, .45), 0 0 0 2px rgba(227, 185, 92, .3), 0 2px 6px rgba(0, 0, 0, .4);
+}
+.map-tools .tool-btn:not(:disabled):active {
+  transform: translateY(1px);
+  filter: brightness(.9);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .55);
+}
+.map-tools .tool-btn[aria-pressed="true"] {
+  border-color: #ffd98a;
+  background-image: var(--tool-icon, none), linear-gradient(180deg, #c99a3f, #9b7229 56%, #6e4f1b);
+  color: #1d1406;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, .5), inset 0 -2px 0 rgba(0, 0, 0, .35), 0 0 10px rgba(255, 210, 120, .35);
+}
+.map-tools .tool-btn:disabled {
+  opacity: .4;
+  filter: grayscale(.6);
+}
+.map-tools .tool-btn.tool-text { font-size: .82rem; letter-spacing: .3px; }
+.tool-zoom-in { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 2v12M2 8h12' stroke='%23f6ecd6' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tool-zoom-out { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h12' stroke='%23f6ecd6' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tool-fit { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4' fill='none' stroke='%23f6ecd6' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.tool-center { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='4.5' fill='none' stroke='%23f6ecd6' stroke-width='1.7'/%3E%3Ccircle cx='8' cy='8' r='1.6' fill='%23f6ecd6'/%3E%3Cpath d='M8 .5v2.5M8 13v2.5M.5 8H3M13 8h2.5' stroke='%23f6ecd6' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.tool-rotate-left { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.5A5 5 0 1 1 3 8' fill='none' stroke='%23f6ecd6' stroke-width='1.9' stroke-linecap='round'/%3E%3Cpath d='M1.5 2.5l3.5 2-3 3z' fill='%23f6ecd6'/%3E%3C/svg%3E"); }
+.tool-rotate-right { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M11.5 4.5A5 5 0 1 0 13 8' fill='none' stroke='%23f6ecd6' stroke-width='1.9' stroke-linecap='round'/%3E%3Cpath d='M14.5 2.5l-3.5 2 3 3z' fill='%23f6ecd6'/%3E%3C/svg%3E"); }
+.tool-motion { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3.5l6 4.5-6 4.5zM8.5 3.5l6 4.5-6 4.5z' fill='%23f6ecd6'/%3E%3C/svg%3E"); }
+.tool-motion[data-mode="full"] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 3l8 5-8 5z' fill='%23f6ecd6'/%3E%3C/svg%3E"); }
+.tool-motion[data-mode="off"] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='3' width='3' height='10' rx='1' fill='%23f6ecd6'/%3E%3Crect x='9.5' y='3' width='3' height='10' rx='1' fill='%23f6ecd6'/%3E%3C/svg%3E"); }
+.tool-motion[aria-pressed="true"] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 3.5l6 4.5-6 4.5zM8.5 3.5l6 4.5-6 4.5z' fill='%231d1406'/%3E%3C/svg%3E"); }
+@media (pointer: coarse) {
+  .map-tools { padding: 4px; gap: 4px; }
+  .view-toggle,
+  .view3d-row { gap: 4px; padding-top: 5px; }
+}
+
+/* Phones: the tools column is full; the Animation setting lives in the
+   menu (Sound) and a tap skips an opponent turn. */
+@media (pointer: coarse) and (max-width: 760px), (max-height: 700px) {
+  .tool-motion { display: none; }
+}
+
+/* Motion off (reduced motion, automation, or the player's choice): no CSS
+   movement either. */
+body[data-motion="off"] *,
+body[data-motion="off"] *::before,
+body[data-motion="off"] *::after {
+  animation-duration: .001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .001ms !important;
+}

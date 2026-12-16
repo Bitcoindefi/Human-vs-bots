@@ -1,7 +1,10 @@
 3D model credits for Human vs Bots
 
 Units and cities (unit-*.glb, city-*.glb): generated with Tripo AI (tripo3d.ai)
-on a paid API account; see the Tripo terms of service.
+on a paid API account; see the Tripo terms of service. unit-warrior.glb,
+unit-pioneer.glb and unit-robot.glb were also rigged and given idle, walk,
+attack, hurt and fall animations with Tripo AI, then trimmed, downscaled and
+quantized for the web.
 
 Terrain props (prop-forest.glb, prop-hill.glb, prop-desert.glb): built from free
 Polyfork models (https://polyfork.dev), used under the Creative Commons

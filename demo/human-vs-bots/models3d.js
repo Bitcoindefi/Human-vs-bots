@@ -131,6 +131,17 @@ const PROP_BUILDERS = {
   rock: () => merged([part(new THREE.DodecahedronGeometry(0.2, 0), '#8a7d68', { y: 0.05, sy: 0.6 })]),
   dune: () => merged([part(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), '#e2c27e', { sy: 0.4 })]),
   pebble: () => merged([part(new THREE.DodecahedronGeometry(0.05, 0), '#8d8d8d', { y: 0.025 })]),
+  // A small massif for hill hexes: three rock peaks, the two tallest capped
+  // with snow. Original low-poly shape; reaches about 0.36 from its centre.
+  peak: () => merged([
+    part(new THREE.ConeGeometry(0.36, 1.0, 6), '#7a7166', { y: 0.5, ry: 0.3 }),
+    part(new THREE.ConeGeometry(0.155, 0.43, 6), '#eef2f6', { y: 0.785, ry: 0.3 }),
+    part(new THREE.ConeGeometry(0.27, 0.7, 5), '#6b645a', { x: 0.24, y: 0.35, z: 0.12, ry: 1.1 }),
+    part(new THREE.ConeGeometry(0.105, 0.27, 5), '#e6ebf0', { x: 0.24, y: 0.565, z: 0.12, ry: 1.1 }),
+    part(new THREE.ConeGeometry(0.22, 0.48, 5), '#857b6d', { x: -0.24, y: 0.24, z: 0.1, ry: 0.6 }),
+    part(new THREE.ConeGeometry(0.07, 0.15, 5), '#e2e7ec', { x: -0.24, y: 0.405, z: 0.1, ry: 0.6 }),
+    part(new THREE.DodecahedronGeometry(0.12, 0), '#6f675c', { x: 0.04, y: 0.04, z: 0.28, sy: 0.6 }),
+  ]),
 };
 
 export const PROP_PART_IDS = Object.freeze({ tree: 'prop-forest', rock: 'prop-hill', dune: 'prop-desert', pebble: 'prop-desert' });
@@ -138,6 +149,104 @@ export const PROP_PART_IDS = Object.freeze({ tree: 'prop-forest', rock: 'prop-hi
 // Model files that failed this session are not requested again when the 3D
 // view is mounted a second time (the module stays cached between mounts).
 const failedThisSession = new Set();
+
+// Clip roles for rigged GLBs. A file names its clips freely; the first name
+// found for a role wins. Roles without a clip simply do not animate.
+export const CLIP_ROLES = Object.freeze({
+  idle: ['idle'],
+  walk: ['walk', 'run'],
+  attack: ['slash', 'shoot', 'attack'],
+  hurt: ['hurt', 'hit'],
+  fall: ['fall', 'die', 'death'],
+});
+
+export function clipsByRole(clips = []) {
+  const byName = new Map(clips.map(c => [String(c.name || '').toLowerCase(), c]));
+  const out = {};
+  for (const [role, names] of Object.entries(CLIP_ROLES)) {
+    const hit = names.map(n => byName.get(n)).find(Boolean);
+    if (hit) out[role] = hit;
+  }
+  return out;
+}
+
+// Pose a rigged scene on the first frame of its idle clip, so it is measured
+// and shown standing instead of in the rig's T pose.
+function poseIdle(scene, clips) {
+  if (!clips.idle) return;
+  const mixer = new THREE.AnimationMixer(scene);
+  mixer.clipAction(clips.idle).play();
+  mixer.update(0);
+  scene.updateMatrixWorld(true);
+  scene.traverse(node => { if (node.isSkinnedMesh) node.computeBoundingBox(); });
+  mixer.stopAllAction();
+  mixer.uncacheRoot(scene);
+}
+
+// Clip player for one rigged clone. idle loops; walk loops while moving;
+// attack, hurt and fall play once (fall holds its last frame). Changes cross
+// fade. update(dt) advances; still() freezes on the idle pose (motion off).
+function createAnimator(object, clips) {
+  const mixer = new THREE.AnimationMixer(object);
+  const actions = {};
+  for (const [role, clip] of Object.entries(clips)) {
+    const action = mixer.clipAction(clip);
+    if (role === 'attack' || role === 'hurt' || role === 'fall') {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+    }
+    actions[role] = action;
+  }
+  let current = null;
+  let base = 'idle';
+  const fallback = actions.idle ? 'idle' : Object.keys(actions)[0];
+  function play(role, { fade = 0.18, once = false } = {}) {
+    const name = actions[role] ? role : fallback;
+    const next = actions[name];
+    if (!next) return 0;
+    if (current === next && !once) return next.getClip().duration;
+    next.reset();
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    if (current && current !== next && fade > 0) next.crossFadeFrom(current, fade, false);
+    else if (current && current !== next) current.stop();
+    next.play();
+    current = next;
+    return next.getClip().duration;
+  }
+  mixer.addEventListener('finished', event => {
+    if (event.action === actions.fall) return;
+    if (event.action === current) play(base);
+  });
+  // Different units do not breathe in step.
+  const phase = (object.id * 0.37) % 1;
+  play('idle', { fade: 0 });
+  if (actions.idle) actions.idle.time = phase * actions.idle.getClip().duration;
+  mixer.update(0);
+  return {
+    has: role => Boolean(actions[role]),
+    // Looping base clip: 'idle' or 'walk'.
+    setBase(role) {
+      const target = actions[role] ? role : fallback;
+      if (base === target) return;
+      base = target;
+      const busy = current && current !== actions.idle && current !== actions.walk && current.isRunning();
+      if (!busy) play(base);
+    },
+    // One-shot clip; returns its length in seconds (0 when missing).
+    oneShot(role) {
+      return actions[role] ? play(role, { fade: 0.1, once: true }) : 0;
+    },
+    update(dt) { mixer.update(dt); },
+    still() {
+      base = 'idle';
+      play('idle', { fade: 0 });
+      if (actions.idle) actions.idle.time = 0;
+      mixer.update(0);
+    },
+    dispose() { mixer.stopAllAction(); mixer.uncacheRoot(object); },
+  };
+}
 
 export function createModelLibrary({ baseUrl = '../assets/models/', onChange = () => {}, warn = (...a) => console.warn(...a) } = {}) {
   const geometries = new Set();
@@ -210,7 +319,9 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       if (disposed) return;
       const scene = gltf.scene || gltf.scenes?.[0];
       if (!scene) throw new Error('no scene');
+      const clips = clipsByRole(gltf.animations || []);
       scene.updateMatrixWorld(true);
+      poseIdle(scene, clips);
       const box = new THREE.Box3().setFromObject(scene);
       if (box.isEmpty()) throw new Error('empty model');
       // Props turn freely on their hex: measure their real reach, not the box.
@@ -225,13 +336,15 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         if (node.isMesh) {
           node.castShadow = true;
           node.receiveShadow = false;
+          // Skinned bounds follow the bind pose, not the clip: never cull.
+          if (node.isSkinnedMesh) node.frustumCulled = false;
         }
       });
       collect(pivot);
       // radius: how far the fitted model reaches from its centre across the
       // ground, so props stay inside their hex and clear of units.
       const radius = (reach || Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2) * fit.scale;
-      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale, radius });
+      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale, radius, clips });
       version += 1;
       onChange(id);
     } catch (error) {
@@ -284,17 +397,19 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   }
 
   // A unit or city model: the GLB clone when loaded, else the placeholder.
+  // Rigged GLBs come with an animator (see createAnimator); others get null.
   function createObject(id, { acted = false } = {}) {
     const template = templates.get(id);
     if (template) {
       const object = SkeletonUtils.clone(template.object);
       if (acted) applyGlbActed(object, true);
-      return { object, height: template.height, source: 'glb' };
+      const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
+      return { object, height: template.height, source: 'glb', animator };
     }
     const ph = placeholderGeometry(id);
     const mesh = new THREE.Mesh(ph.geometry, acted ? materials.acted : materials.normal);
     mesh.castShadow = true;
-    return { object: mesh, height: ph.height, source: 'placeholder' };
+    return { object: mesh, height: ph.height, source: 'placeholder', animator: null };
   }
 
   function setActed(entry, acted) {
