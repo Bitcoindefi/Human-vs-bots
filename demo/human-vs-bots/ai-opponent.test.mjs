@@ -556,3 +556,261 @@ test('serializeGameStateForAI shows roads, improvements and jobs only where they
   assert.equal('rules' in out, false);
   assert.equal('research' in out, false);
 });
+
+// ---- M7: production, research, the turn budget and contract v2 ----
+import { createTurnBudget, DEFAULT_BUDGET, PROVIDER_PROMPT, SUBJECT_ACTION_TYPES } from './ai-opponent.js';
+import { createHexCity } from './empire.js';
+import { applyAction, getLegalCityActions, getLegalResearchActions } from './rules.js';
+import { createResearchState } from './tech-tree.js';
+
+function empireFixture() {
+  const state = makeCityFixture();
+  state.research = { human: createResearchState(), bot: createResearchState({ researched: ['seed_saving'] }) };
+  state.beacons = { human: null, bot: null };
+  const home = createHexCity({ id: 60, owner: 'bot', name: 'Relay Prime', q: 4, r: 3, pop: 2, capital: true, researched: ['seed_saving'] });
+  const rival = createHexCity({ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1, capital: true, researched: [] });
+  rival.queue.items.push({ ...rival.queue.options.find(o => o.id === 'warrior') });
+  state.cities = [rival, home];
+  return { state, home, rival };
+}
+
+test('produce is legal only for the items the city can queue now', () => {
+  const { state, home } = empireFixture();
+  const legal = getLegalCityActions(state, home);
+  const items = legal.map(a => a.itemId);
+  assert.ok(items.includes('robot') && items.includes('settler') && items.includes('granary'), items.join());
+  assert.ok(!items.includes('library'), 'Archive needs Tally Marks');
+  assert.ok(!items.includes('warrior'), 'a bot city never builds human units');
+  assert.ok(legal.every(a => a.type === 'produce' && a.cityId === 60));
+  assert.equal(isLegalAction(normalizeAction({ type: 'produce', cityId: '60', itemId: 'Robot' }), legal), true);
+  assert.equal(isLegalAction({ type: 'produce', cityId: 60, itemId: 'library' }, legal), false);
+  assert.equal(isLegalAction({ type: 'produce', cityId: 50, itemId: 'robot' }, legal), false);
+  // A settler needs pop 2; once the granary is queued it is not offered again.
+  home.pop = 1;
+  assert.ok(!getLegalCityActions(state, home).some(a => a.itemId === 'settler'));
+  home.pop = 2;
+  assert.equal(applyAction(state, { type: 'produce', cityId: 60, itemId: 'granary' }, 'bot').ok, true);
+  assert.deepEqual(home.queue.items.map(i => i.id), ['granary']);
+  assert.ok(!getLegalCityActions(state, home).some(a => a.itemId === 'granary'));
+  // Another side's city never takes the order.
+  assert.equal(applyAction(state, { type: 'produce', cityId: 50, itemId: 'warrior' }, 'bot').ok, false);
+});
+
+test('research is legal only for available techs', () => {
+  const { state } = empireFixture();
+  const legal = getLegalResearchActions(state, 'bot');
+  const ids = legal.map(a => a.techId).sort();
+  assert.deepEqual(ids, ['stoneshaping', 'surveying', 'tally_marks']);
+  assert.equal(isLegalAction(normalizeAction('{"type":"RESEARCH","techId":"Tally_Marks"}'), legal), true);
+  assert.equal(isLegalAction({ type: 'research', techId: 'deep_signal' }, legal), false);
+  assert.equal(isLegalAction({ type: 'research', techId: 'seed_saving' }, legal), false);
+  assert.equal(applyAction(state, { type: 'research', techId: 'deep_signal' }, 'bot').ok, false);
+  assert.equal(applyAction(state, { type: 'research', techId: 'surveying' }, 'bot').ok, true);
+  assert.equal(state.research.bot.current, 'surveying');
+  // The tech in progress stays a legal choice.
+  assert.ok(getLegalResearchActions(state, 'bot').some(a => a.techId === 'surveying'));
+});
+
+test('normalizeAction keeps exactly the produce and research fields', () => {
+  assert.deepEqual(normalizeAction({ type: 'produce', cityId: '60', itemId: ' Sentinel ', unitId: 4, q: 1 }), { type: 'produce', cityId: 60, itemId: 'sentinel' });
+  assert.deepEqual(normalizeAction({ action: { type: 'research', techId: 'Deep_Signal', cityId: 3 }, reason: 'Race for the Beacon' }), { type: 'research', techId: 'deep_signal' });
+  assert.equal(normalizeAction({ type: 'produce', itemId: 'robot' }), null);
+  assert.deepEqual(SUBJECT_ACTION_TYPES.city, ['produce']);
+  assert.deepEqual(SUBJECT_ACTION_TYPES.research, ['research']);
+});
+
+test('decide() handles city and research subjects with reason, and an illegal pick falls back', async () => {
+  const { state, home } = empireFixture();
+  const seen = [];
+  const controller = createAIOpponentController({
+    provider: {
+      id: 'mock-llm',
+      decideTurn: async ({ gameState, legalActions }) => {
+        seen.push(gameState);
+        if (gameState.subject.kind === 'research') return { type: 'research', techId: 'tally_marks', reason: 'Archives first' };
+        return { type: 'produce', cityId: 60, itemId: 'settler', reason: 'expand east' };
+      },
+    },
+    fallbackDecider: ({ legalActions }) => legalActions[0],
+  });
+  const city = await controller.decide({ gameState: state, subject: { kind: 'city', id: 60 }, teamKind: 'bot', legalActions: getLegalCityActions(state, home) });
+  assert.equal(city.source, 'mock-llm');
+  assert.deepEqual(city.action, { type: 'produce', cityId: 60, itemId: 'settler' });
+  assert.equal(city.rationale, 'expand east');
+  assert.deepEqual(seen[0].subject, { kind: 'city', id: 60, name: 'Relay Prime' });
+  assert.equal('activeUnit' in seen[0], false);
+  const research = await controller.decide({ gameState: state, subject: { kind: 'research', id: 'bot' }, teamKind: 'bot', legalActions: getLegalResearchActions(state, 'bot') });
+  assert.deepEqual(research.action, { type: 'research', techId: 'tally_marks' });
+  assert.equal(research.rationale, 'Archives first');
+
+  const wrong = createAIOpponentController({
+    provider: { id: 'mock-llm', decideTurn: async () => ({ type: 'produce', cityId: 60, itemId: 'deep_signal' }) },
+    fallbackDecider: ({ legalActions }) => legalActions.find(a => a.itemId === 'robot'),
+  });
+  const fell = await wrong.decide({ gameState: state, subject: { kind: 'city', id: 60 }, teamKind: 'bot', legalActions: getLegalCityActions(state, home) });
+  assert.equal(fell.source, 'fallback');
+  assert.match(fell.reason, /not legal/);
+  assert.deepEqual(fell.action, { type: 'produce', cityId: 60, itemId: 'robot' });
+  // A unit order is never accepted for a city decision.
+  const confused = createAIOpponentController({ provider: { id: 'mock-llm', decideTurn: async () => ({ type: 'wait', unitId: 4 }) } });
+  const odd = await confused.decide({ gameState: state, subject: { kind: 'city', id: 60 }, teamKind: 'bot', legalActions: getLegalCityActions(state, home) });
+  assert.equal(odd.source, 'fallback');
+  assert.equal(odd.action.type, 'produce');
+});
+
+test('a counting mock provider stops at maxCalls; the remaining decisions are source auto', async () => {
+  const gameState = makeFixture();
+  let calls = 0;
+  const budget = createTurnBudget({ maxCalls: 3, maxMs: 60000 });
+  const controller = createAIOpponentController({
+    provider: { id: 'counting', decideTurn: async () => { calls += 1; return { type: 'wait', unitId: 3 }; } },
+    fallbackDecider: () => ({ type: 'move', unitId: 3, q: 1, r: 0 }),
+    budget,
+  });
+  const decisions = [];
+  for (let i = 0; i < 7; i++) decisions.push(await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' }));
+  assert.equal(calls, 3);
+  assert.deepEqual(decisions.map(d => d.source), ['counting', 'counting', 'counting', 'auto', 'auto', 'auto', 'auto']);
+  assert.ok(decisions.slice(3).every(d => d.reason === 'budget'));
+  assert.deepEqual(decisions[5].action, { type: 'move', unitId: 3, q: 1, r: 0 });
+  assert.deepEqual(budget.snapshot().calls, 3);
+  assert.equal(budget.snapshot().auto, 4);
+  assert.deepEqual({ ...DEFAULT_BUDGET }, { maxCalls: 12, maxMs: 20000 });
+});
+
+test('the time budget caps the turn: past maxMs every decision is auto, and a slow call is cut short', async () => {
+  const gameState = makeFixture();
+  let clock = 0;
+  const budget = createTurnBudget({ maxCalls: 12, maxMs: 1000, now: () => clock });
+  const controller = createAIOpponentController({
+    provider: { id: 'slow', decideTurn: async () => { clock += 600; return { type: 'wait', unitId: 3 }; } },
+    fallbackDecider: () => ({ type: 'wait', unitId: 3 }),
+    budget,
+  });
+  const a = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  const b = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  const c = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.deepEqual([a.source, b.source, c.source], ['slow', 'slow', 'auto']);
+  assert.equal(budget.snapshot().ms, 1200);
+
+  // A provider that never answers is cut at the time left in the budget.
+  const tight = createTurnBudget({ maxCalls: 12, maxMs: 30 });
+  const stuck = createAIOpponentController({
+    provider: { id: 'stuck', decideTurn: () => new Promise(() => {}) },
+    fallbackDecider: () => ({ type: 'wait', unitId: 3 }),
+    timeoutMs: 8000,
+    budget: tight,
+  });
+  const started = Date.now();
+  const d = await stuck.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.equal(d.reason, 'timeout');
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(tight.snapshot().timeouts, 1);
+  assert.equal(tight.snapshot().fallbacks, 1);
+  const e = await stuck.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.equal(e.source, 'auto');
+});
+
+test('serialize with extra carries only the own empire, never the rival queue or research', () => {
+  const { state } = empireFixture();
+  state.research.human = createResearchState({ researched: ['tally_marks', 'stoneshaping'], current: 'smeltery', progress: 9 });
+  const unit = state.bots[0];
+  const out = serializeGameStateForAI({
+    gameState: state,
+    unit,
+    teamKind: 'bot',
+    legalActions: [],
+    extra: { turn: 2, era: 0, cities: state.cities, research: state.research, availableTechs: [{ id: 'surveying', name: 'Surveying', cost: 14, era: 0, flavor: 'x' }] },
+  });
+  assert.deepEqual(out.myCities.map(c => c.id), [60]);
+  assert.deepEqual(out.myCities[0].queue, []);
+  assert.deepEqual(out.myResearch, { current: null, progress: 0, researched: ['seed_saving'] });
+  assert.deepEqual(out.availableTechs, [{ id: 'surveying', name: 'Surveying', cost: 14, era: 0 }]);
+  const text = JSON.stringify(out);
+  assert.equal(text.includes('smeltery'), false, 'rival research leaked');
+  assert.equal(text.includes('tally_marks'), false, 'rival research leaked');
+  // A human warrior is on the board (units list), so look for the queue
+  // itself: the rival city's ["warrior"] queue must not appear anywhere.
+  assert.equal(text.includes('["warrior"]'), false, 'rival queue leaked');
+  assert.ok(out.cities.every(city => !('queue' in city)), 'public cities carry no queue');
+  // The public city list stays the legacy one (no queues).
+  assert.deepEqual(out.cities.find(c => c.id === 50), { id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 });
+});
+
+test('serialize without extra deep-equals the legacy output', () => {
+  const gameState = makeCityFixture();
+  const legalActions = [{ type: 'wait', unitId: 4 }];
+  assert.deepEqual(serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions }), {
+    turn: 2,
+    mode: 'human-vs-llm',
+    team: 'bot',
+    activeUnit: { id: 4, kind: 'bot', unitType: 'settler', q: 3, r: 2, hp: 40, hpMax: 40 },
+    units: [
+      { id: 9, kind: 'human', unitType: 'warrior', q: 4, r: 1, hp: 95, hpMax: 95 },
+      { id: 4, kind: 'bot', unitType: 'settler', q: 3, r: 2, hp: 40, hpMax: 40 },
+    ],
+    cells: gameState.mapCells.map(c => ({ q: c.q, r: c.r, terrain: c.terrain, owner: c.owner })),
+    legalActions,
+    cities: [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 }],
+  });
+  // An explicit unit subject is the same as none.
+  assert.deepEqual(
+    serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions, subject: { kind: 'unit', id: 4 } }),
+    serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions }),
+  );
+});
+
+test('the provider prompt describes contract v2: subjects, produce, research and reason', () => {
+  for (const word of ['produce', 'research', 'reason', 'legalActions', 'subject', 'JSON only']) {
+    assert.ok(PROVIDER_PROMPT.includes(word), word);
+  }
+});
+
+test('a timed-out network provider gets an abort signal; a direct call sends none', async () => {
+  const gameState = makeFixture();
+  const seen = [];
+  const provider = createLocalOpenAIProvider({
+    baseUrl: 'http://127.0.0.1:9/v1',
+    fetchImpl: (url, options) => {
+      seen.push(options);
+      return new Promise((_, reject) => {
+        options.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    },
+  });
+  const controller = createAIOpponentController({ provider, fallbackDecider: () => ({ type: 'wait', unitId: 3 }), timeoutMs: 20 });
+  const decision = await controller.decideUnitAction({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.equal(decision.reason, 'timeout');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].signal.aborted, true);
+  const direct = createLocalOpenAIProvider({ fetchImpl: async (url, options) => { seen.push(options); return { ok: true, json: async () => ({ choices: [{ message: { content: '{"type":"wait","unitId":3}' } }] }) }; } });
+  await direct.decideTurn({ gameState: {}, legalActions: [] });
+  assert.equal('signal' in seen[1], false);
+});
+
+import { orderUnitsForAi, produceActionFor, researchActionFor } from './ai-heuristic.js';
+
+test('AI unit order: next to a visible enemy first, then settlers, then the rest (roster order within a group)', () => {
+  const bots = [
+    { id: 1, kind: 'bot', unitType: 'robot', q: 5, r: 5, alive: true },
+    { id: 2, kind: 'bot', unitType: 'settler', q: 8, r: 0, alive: true },
+    { id: 3, kind: 'bot', unitType: 'robot', q: 1, r: 0, alive: true },
+    { id: 4, kind: 'bot', unitType: 'worker', q: 9, r: 9, alive: true },
+    { id: 5, kind: 'bot', unitType: 'robot', q: 0, r: 1, alive: true },
+  ];
+  const view = { humans: [{ id: 9, kind: 'human', unitType: 'warrior', q: 0, r: 0, alive: true }, { id: 10, kind: 'human', unitType: 'warrior', q: 5, r: 7, alive: false }], bots };
+  assert.deepEqual(orderUnitsForAi(bots, 'bot', view).map(u => u.id), [3, 5, 2, 1, 4]);
+  // No enemy in sight: settlers first, the rest in roster order.
+  assert.deepEqual(orderUnitsForAi(bots, 'bot', { humans: [], bots }).map(u => u.id), [2, 1, 3, 4, 5]);
+});
+
+test('the heuristic pick becomes a legal produce or research action, else the first legal one', () => {
+  const produce = [{ type: 'produce', cityId: 4, itemId: 'robot' }, { type: 'produce', cityId: 4, itemId: 'granary' }];
+  assert.deepEqual(produceActionFor(produce, 'granary'), produce[1]);
+  assert.deepEqual(produceActionFor(produce, 'beacon'), produce[0]);
+  assert.equal(produceActionFor([], 'robot'), null);
+  const research = [{ type: 'research', techId: 'tally_marks' }, { type: 'research', techId: 'surveying' }];
+  assert.deepEqual(researchActionFor(research, 'surveying'), research[1]);
+  assert.deepEqual(researchActionFor(research, null), research[0]);
+  assert.equal(researchActionFor([{ type: 'wait', unitId: 1 }], 'surveying'), null);
+});

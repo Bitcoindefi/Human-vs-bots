@@ -286,6 +286,35 @@ function closerOrWait(unit, move, goal, wait) {
   return hexDistance(move.q, move.r, goal.q, goal.r) < hexDistance(unit.q, unit.r, goal.q, goal.r) ? move : wait;
 }
 
+// The order an AI side's units are asked in (M7): units next to a visible
+// enemy first, then settlers, then the rest, each group in roster order.
+export function orderUnitsForAi(units, side, view) {
+  const enemy = enemyOf(side);
+  const enemies = ((enemy === 'human' ? view?.humans : view?.bots) || []).filter(u => u.alive);
+  const rank = unit => {
+    if (enemies.some(other => hexDistance(other.q, other.r, unit.q, unit.r) === 1)) return 0;
+    return unit.unitType === 'settler' ? 1 : 2;
+  };
+  return units
+    .map((unit, index) => ({ unit, index, rank: rank(unit) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(entry => entry.unit);
+}
+
+// The produce action for the heuristic's pick (chooseCityBuild), else the
+// first legal one (a military unit comes first in the production list).
+export function produceActionFor(legalActions, itemId) {
+  const produce = (legalActions || []).filter(action => action.type === 'produce');
+  return produce.find(action => action.itemId === itemId) || produce[0] || null;
+}
+
+// The research action for the heuristic's pick (chooseBotResearch), else
+// the first legal one.
+export function researchActionFor(legalActions, techId) {
+  const research = (legalActions || []).filter(action => action.type === 'research');
+  return research.find(action => action.techId === techId) || research[0] || null;
+}
+
 // The build a side's AI queues in an idle city (the bot build order, also
 // used for the AI-run human side and for one-click suggestions). The
 // capital builds the Beacon as soon as Deep Signal opens it.

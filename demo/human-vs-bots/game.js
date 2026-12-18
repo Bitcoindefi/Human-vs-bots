@@ -3,6 +3,8 @@ import {
   createLocalOpenAIProvider,
   createMcpProvider,
   createProxyProvider,
+  createTurnBudget,
+  DEFAULT_BUDGET,
   getAntiFarmMetadata,
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
@@ -49,6 +51,8 @@ import { hexToPixelRaw } from './hex.js';
 import {
   addCity as addRulesCity,
   applyAction,
+  getLegalCityActions,
+  getLegalResearchActions,
   improveBlocker,
   legalActionsFor,
   movePoints,
@@ -57,7 +61,14 @@ import {
   refreshMoves,
   THIRDS,
 } from './rules.js';
-import { chooseCityBuild, chooseHeuristicAction as chooseHeuristicOrders, nearestUnseenHex } from './ai-heuristic.js';
+import {
+  chooseCityBuild,
+  chooseHeuristicAction as chooseHeuristicOrders,
+  nearestUnseenHex,
+  orderUnitsForAi,
+  produceActionFor,
+  researchActionFor,
+} from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { computeVisible, fogSignature, fogView, mergeSeen, rememberWorks } from './fog.js';
@@ -144,8 +155,30 @@ const CITY_ERA_FILES = [
 // matches are tagged in their proofs and never reported to the hub.
 const FAST_SCIENCE = new URLSearchParams(globalThis.location?.search || '').get('fastsci') === '1' ? 10 : 1;
 
-// Difficulty scales the bot side's city production.
-const DIFFICULTY_PROD = { easy: 0.85, normal: 1, hard: 1.15 };
+// Difficulty (M7) is a disclosed handicap on the bot side's city production
+// and science, shown in the HUD and written into every proof. Unit stats are
+// the same for both sides and for every model.
+const DIFFICULTY_HANDICAP = { easy: 0.85, normal: 1, hard: 1.15 };
+
+function handicapFor(side) {
+  if (side !== 'bot') return 1;
+  return DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1;
+}
+
+function handicapRecord() {
+  const multiplier = DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1;
+  return { side: 'bot', difficulty: state.selectedDifficulty, multiplier };
+}
+
+// "Bots +15% production and science" (null on normal: no handicap).
+function handicapText({ short = false } = {}) {
+  const multiplier = DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1;
+  if (multiplier === 1) return null;
+  const pct = Math.round((multiplier - 1) * 100);
+  const signed = `${pct > 0 ? '+' : ''}${pct}%`;
+  const who = state.matchMode === 'llm-vs-llm' ? 'Opponent LLM' : 'Bots';
+  return short ? `${who === 'Bots' ? 'Bots' : 'Rival'} ${signed}` : `${who} ${signed} production and science`;
+}
 
 const QUEUE_REASON_TEXT = {
   'settler-needs-pop-2': 'A Pioneer needs the city at pop 2 or more (it costs 1 pop).',
@@ -187,13 +220,16 @@ const CONQUER_REASON_TEXT = {
   'off-map': 'That tile is off the map.',
 };
 
+// The rival names in the setup card. Since M7 a model name changes no unit
+// stat (fair comparisons between models); style only flavours the free
+// heuristic that stands in for a model when no provider is configured.
 const LLM_MODELS = {
-  'claude-3-5-sonnet': { name: 'Claude 3.5 Sonnet', difficulty: 'Hard', atkMul: 1.08, hpMul: 1.05, style: 'balanced' },
-  'claude-3-opus': { name: 'Claude 3 Opus', difficulty: 'Very Hard', atkMul: 1.14, hpMul: 1.1, style: 'aggressive' },
-  'clawbot-v2': { name: 'Clawbot v2', difficulty: 'Medium', atkMul: 1.0, hpMul: 1.0, style: 'swarm' },
-  'gpt-4o': { name: 'OpenAI GPT-4o', difficulty: 'Hard', atkMul: 1.1, hpMul: 1.04, style: 'balanced' },
-  'gpt-4.1-mini': { name: 'OpenAI GPT-4.1 mini', difficulty: 'Medium', atkMul: 0.98, hpMul: 1.03, style: 'defensive' },
-  'o1-mini': { name: 'OpenAI o1-mini', difficulty: 'Very Hard', atkMul: 1.12, hpMul: 1.08, style: 'aggressive' },
+  'claude-3-5-sonnet': { name: 'Claude 3.5 Sonnet', style: 'balanced' },
+  'claude-3-opus': { name: 'Claude 3 Opus', style: 'aggressive' },
+  'clawbot-v2': { name: 'Clawbot v2', style: 'swarm' },
+  'gpt-4o': { name: 'OpenAI GPT-4o', style: 'balanced' },
+  'gpt-4.1-mini': { name: 'OpenAI GPT-4.1 mini', style: 'defensive' },
+  'o1-mini': { name: 'OpenAI o1-mini', style: 'aggressive' },
 };
 
 const ui = {
@@ -211,6 +247,18 @@ const ui = {
   hudHuman: document.getElementById('hudHuman'),
   hudBot: document.getElementById('hudBot'),
   hudStatus: document.getElementById('hudStatus'),
+  hudHandicap: document.getElementById('hudHandicap'),
+  aiFeed: document.getElementById('aiFeed'),
+  aiFeedTitle: document.getElementById('aiFeedTitle'),
+  aiFeedLatest: document.getElementById('aiFeedLatest'),
+  aiFeedCount: document.getElementById('aiFeedCount'),
+  aiFeedTabs: document.getElementById('aiFeedTabs'),
+  aiFeedList: document.getElementById('aiFeedList'),
+  aiThinking: document.getElementById('aiThinking'),
+  aiThinkingText: document.getElementById('aiThinkingText'),
+  aiBudgetCalls: document.getElementById('aiBudgetCalls'),
+  aiBudgetSeconds: document.getElementById('aiBudgetSeconds'),
+  aiBudgetLast: document.getElementById('aiBudgetLast'),
   mapTools: document.getElementById('mapTools'),
   unitCard: document.getElementById('unitCard'),
   unitCardDot: document.getElementById('unitCardDot'),
@@ -326,6 +374,13 @@ const state = {
     model: 'claude-3-5-sonnet',
     connectionState: 'Heuristic fallback ready',
   },
+  // M7: the provider budget per side per turn (AI panel), provider usage per
+  // side for the proofs, the disclosed difficulty handicap, and the bot's
+  // fractional science carried between turns.
+  aiBudget: { maxCalls: 12, maxMs: 20000 },
+  aiStats: { human: null, bot: null },
+  handicap: null,
+  scienceCarry: { human: 0, bot: 0 },
   mapCells: [],
   mapByKey: {},
   // The seed and size that built the current map, plus its capitals and
@@ -401,6 +456,8 @@ function key(q, r) { return `${q},${r}`; }
 
 // Seeded per arena from the map seed (initializeArena).
 let matchRng = Math.random;
+// Last measured height of the status line (syncUi sets --status-h).
+let lastStatusH = 0;
 
 function getModelProfile(modelId) {
   return LLM_MODELS[modelId] || LLM_MODELS['claude-3-5-sonnet'];
@@ -416,8 +473,7 @@ function getHumanSideProfile() {
 }
 
 function formatModelLabel(modelId) {
-  const p = getModelProfile(modelId);
-  return `${p.name} (${p.difficulty})`;
+  return getModelProfile(modelId).name;
 }
 
 function aiProviderLabel(providerId = state.aiOpponent.provider) {
@@ -889,6 +945,11 @@ function initializeArena() {
   state.sightBonus = { human: 0, bot: 0 };
   state.beacons = { human: null, bot: null };
   state.scienceWinner = null;
+  state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
+  state.scienceCarry = { human: 0, bot: 0 };
+  aiLastTurn.human = null;
+  aiLastTurn.bot = null;
+  resetFeed();
   try {
     buildMap();
     // The heuristic's coin flips come from the map seed: the same seed
@@ -959,36 +1020,21 @@ function getUnitById(id) {
   return state.humans.find(u => u.id === id) || state.bots.find(u => u.id === id);
 }
 
+// The same stats for both sides, every model and every difficulty (M7: the
+// difficulty is a production and science handicap instead, see
+// DIFFICULTY_HANDICAP).
 function createUnit(kind, unitType) {
   const def = UNIT_DEFS[unitType];
-  const difficultyMul = state.selectedDifficulty === 'hard'
-    ? (kind === 'bot' ? 1.12 : 0.95)
-    : state.selectedDifficulty === 'easy'
-      ? (kind === 'bot' ? 0.9 : 1.06)
-      : 1;
-
-  let modelAtkMul = 1;
-  let modelHpMul = 1;
-  if (kind === 'bot') {
-    const profile = getOpponentProfile();
-    modelAtkMul = profile.atkMul;
-    modelHpMul = profile.hpMul;
-  } else if (state.matchMode === 'llm-vs-llm') {
-    const profile = getHumanSideProfile();
-    modelAtkMul = profile?.atkMul ?? 1;
-    modelHpMul = profile?.hpMul ?? 1;
-  }
-
   return {
     id: state.nextId++,
     kind,
     unitType,
     q: 0,
     r: 0,
-    hp: Math.round(def.hp * difficultyMul * modelHpMul),
-    hpMax: Math.round(def.hp * difficultyMul * modelHpMul),
+    hp: def.hp,
+    hpMax: def.hp,
     // Settlers never fight, so they skip the minimum attack floor.
-    atk: def.canAttack === false ? 0 : Math.max(6, Math.round(def.atk * difficultyMul * modelAtkMul)),
+    atk: def.canAttack === false ? 0 : Math.max(6, def.atk),
     // Movement points in thirds (rules.js): 3 per hex of open ground.
     mpMax: movePoints(unitType),
     movesLeft: movePoints(unitType),
@@ -1446,10 +1492,33 @@ function chooseHeuristicAction(unit, teamKind, legalActions, view = state) {
   });
 }
 
-function heuristicProvider(unit, teamKind, view) {
+// The heuristic's answer to any decision (M7): a unit's orders, a city's
+// next build (the bot build order) or the next research (by personality).
+// It is the free stand-in provider and every controller's fallback. view is
+// the side's fogView when the caller has it.
+function heuristicDecision(teamKind, { subject = null, unit = null, legalActions = [], gameState = null } = {}) {
+  if (subject?.kind === 'city') {
+    const city = getCityById(subject.id);
+    return produceActionFor(legalActions, city ? recommendedBuild(city, teamKind) : null);
+  }
+  if (subject?.kind === 'research') {
+    return researchActionFor(legalActions, chooseBotResearch(state.research[teamKind], researchPersonality(teamKind)));
+  }
+  const actor = unit || getUnitById(subject?.id);
+  if (!actor) return null;
+  const view = gameState?.mapByKey ? gameState : aiView(teamKind);
+  return chooseHeuristicAction(actor, teamKind, legalActions, view);
+}
+
+// The heuristic as a provider: it reads the subject of the serialized
+// request (activeUnit for a unit) and answers from the live fogView.
+function heuristicProvider(teamKind) {
   return {
     id: 'heuristic',
-    decideTurn: async ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
+    decideTurn: async ({ gameState, legalActions }) => {
+      const subject = gameState?.subject || { kind: 'unit', id: gameState?.activeUnit?.id };
+      return heuristicDecision(teamKind, { subject, legalActions });
+    },
   };
 }
 
@@ -1462,7 +1531,7 @@ function getMcpClient(toolName) {
   return null;
 }
 
-function createConfiguredAiProvider(unit, teamKind, view) {
+function createConfiguredAiProvider(teamKind) {
   const provider = state.aiOpponent.provider;
   if (provider === 'proxy') {
     return createProxyProvider({
@@ -1482,7 +1551,7 @@ function createConfiguredAiProvider(unit, teamKind, view) {
       mcpClient: getMcpClient(state.aiOpponent.model || 'decideTurn'),
     });
   }
-  return heuristicProvider(unit, teamKind, view);
+  return heuristicProvider(teamKind);
 }
 
 function applyAiAction(action, teamKind) {
@@ -1492,32 +1561,197 @@ function applyAiAction(action, teamKind) {
   return playAction(action, teamKind, 'ai').ok;
 }
 
-// Every AI, the heuristic and the LLM providers alike, plays under the
-// same fog as a human would: it gets aiView(teamKind), never the full state,
-// and picks from the rules engine's legal actions. Returns true when an
-// action was applied. heuristicOnly skips the configured provider.
-async function chooseAiAction(unit, teamKind, { heuristicOnly = false } = {}) {
-  const view = aiView(teamKind);
-  const provider = heuristicOnly ? heuristicProvider(unit, teamKind, view) : createConfiguredAiProvider(unit, teamKind, view);
-  const controller = createAIOpponentController({
-    provider,
-    fallbackDecider: ({ legalActions }) => chooseHeuristicAction(unit, teamKind, legalActions, view),
-    getLegalActions: ({ gameState, unit: actor, teamKind: side }) => legalActionsForAi(actor, side, gameState),
-  });
+// ---- AI empire turns (M7) --------------------------------------------------
+// An AI side (the bots, and both sides in LLM vs LLM) decides everything
+// through one controller per turn: research when idle, what each idle city
+// builds, then its units (those next to an enemy first, then settlers, then
+// the rest). Every AI, the heuristic and the LLM providers alike, plays under
+// the same fog as a human would: it gets aiView(side), never the full state,
+// and picks from the rules engine's legal actions. A real provider runs on a
+// per-side, per-turn budget (calls and seconds, editable in the AI panel);
+// past it the heuristic decides with source 'auto'. Every decision lands in
+// the Opponent feed with its tag and reason.
 
-  const decision = await controller.decideUnitAction({ gameState: view, unit, teamKind });
-  if (decision.source === 'fallback' && provider.id !== 'heuristic') {
-    if (decision.reason === 'timeout') {
-      log(`${aiProviderLabel(provider.id)} timed out; heuristic fallback used`, 'warn');
-    } else {
-      log(`${aiProviderLabel(provider.id)} returned no legal action; heuristic fallback used`, 'warn');
+const AI_TIMEOUT_MS = 8000;
+const AI_BUDGET_LIMITS = { maxCalls: [1, 60], maxMs: [2000, 120000] };
+
+function usesLlmProvider() {
+  return state.aiOpponent.provider !== 'heuristic';
+}
+
+function emptyAiStats() {
+  return { calls: 0, fallbacks: 0, timeouts: 0, auto: 0, ms: 0, turns: 0 };
+}
+
+function clampBudget(next) {
+  const calls = Math.round(Number(next.maxCalls));
+  const ms = Math.round(Number(next.maxMs));
+  const [cLo, cHi] = AI_BUDGET_LIMITS.maxCalls;
+  const [mLo, mHi] = AI_BUDGET_LIMITS.maxMs;
+  return {
+    maxCalls: Number.isFinite(calls) ? Math.min(cHi, Math.max(cLo, calls)) : DEFAULT_BUDGET.maxCalls,
+    maxMs: Number.isFinite(ms) ? Math.min(mHi, Math.max(mLo, ms)) : DEFAULT_BUDGET.maxMs,
+  };
+}
+
+function beginAiTurn(side) {
+  const llm = usesLlmProvider();
+  const budget = llm ? createTurnBudget(state.aiBudget) : null;
+  const fallbackDecider = request => heuristicDecision(side, request);
+  const getLegalActions = ({ gameState, unit, teamKind }) => legalActionsForAi(unit, teamKind, gameState);
+  const provider = llm ? createConfiguredAiProvider(side) : heuristicProvider(side);
+  const controller = createAIOpponentController({ provider, fallbackDecider, getLegalActions, timeoutMs: AI_TIMEOUT_MS, budget });
+  // Decisions that never go to the provider: a working worker, and a unit
+  // past its provider asks for this turn.
+  const local = llm
+    ? createAIOpponentController({ provider: heuristicProvider(side), fallbackDecider, getLegalActions })
+    : controller;
+  feedBeginTurn(side);
+  return { side, llm, providerId: provider.id, budget, controller, local, started: performance.now(), capped: 0 };
+}
+
+function endAiTurn(ctx) {
+  setThinking(null);
+  const stats = state.aiStats[ctx.side];
+  const turnMs = Math.round(performance.now() - ctx.started);
+  const snap = ctx.budget ? ctx.budget.snapshot() : { calls: 0, ms: 0, fallbacks: 0, timeouts: 0, auto: 0, maxCalls: 0, maxMs: 0 };
+  stats.turns += 1;
+  stats.calls += snap.calls;
+  stats.fallbacks += snap.fallbacks;
+  stats.timeouts += snap.timeouts;
+  stats.auto += snap.auto + ctx.capped;
+  stats.ms += snap.ms;
+  const summary = { ...snap, auto: snap.auto + ctx.capped, turnMs, llm: ctx.llm, turn: state.turn };
+  aiLastTurn[ctx.side] = summary;
+  feedEndTurn(ctx.side, summary);
+  if (ctx.llm && (snap.fallbacks || summary.auto)) {
+    const failed = snap.fallbacks - snap.timeouts;
+    const parts = [`${snap.calls} provider ${snap.calls === 1 ? 'call' : 'calls'}`];
+    if (snap.timeouts) parts.push(`${snap.timeouts} timed out`);
+    if (failed) parts.push(`${failed} failed`);
+    if (summary.auto) parts.push(`${summary.auto} on auto`);
+    log(`${sideLabel(ctx.side)}: ${parts.join(', ')}. The heuristic played the rest.`, 'warn', { kind: 'system', side: ctx.side, toast: false });
+  }
+  renderBudgetPanel();
+}
+
+// The feed tag of a decision: [LLM] for the provider's own pick, [auto] for
+// the heuristic standing in (budget spent, timeout, a bad reply, or a unit
+// past its asks), [heuristic] when the heuristic is the chosen provider.
+function decisionTag(ctx, decision, local) {
+  if (decision.source === 'auto') return { tag: 'auto', note: 'budget' };
+  if (decision.source === 'fallback') {
+    if (decision.reason === 'timeout') return { tag: 'auto', note: 'timeout' };
+    if (/not legal/.test(decision.reason || '')) return { tag: 'auto', note: 'illegal reply' };
+    return { tag: 'auto', note: 'provider error' };
+  }
+  if (ctx.llm && local) return { tag: 'auto', note: 'unit cap' };
+  if (ctx.llm) return { tag: 'LLM', note: '' };
+  return { tag: 'heuristic', note: '' };
+}
+
+function describeAction(action, side) {
+  if (!action) return 'nothing';
+  switch (action.type) {
+    case 'produce': return `produce ${itemLabel(action.itemId, side)}`;
+    case 'research': return `study ${findTech(action.techId)?.name || action.techId}`;
+    case 'move': return `move to ${action.q},${action.r}`;
+    case 'attack': {
+      const target = getUnitById(action.targetId);
+      return target ? `attack ${unitName(target)} #${target.id}` : 'attack';
     }
+    case 'conquer': return `claim ${action.q},${action.r}`;
+    case 'found_city': return 'found a city';
+    case 'improve': return `build a ${(IMPROVEMENTS[action.improvement]?.label || action.improvement).toLowerCase()}`;
+    case 'wait': return 'wait';
+    default: return action.type;
   }
-  if (decision.rationale && provider.id !== 'heuristic') {
-    log(`${sideLabel(teamKind)} ${unitName(unit)}: ${decision.rationale}`);
+}
+
+// In Human vs LLM the feed hides what the player could not see: a bot
+// unit's order shows only when the unit starts or ends it in sight.
+// Spectators (LLM vs LLM) see every line.
+function feedHidesUnit(side, positions) {
+  if (state.matchMode === 'llm-vs-llm' || side === 'human' || !state.fog?.human) return false;
+  return !positions.some(p => p && state.fog.human.visible.has(key(p.q, p.r)));
+}
+
+async function aiDecide(ctx, request, { local = false } = {}) {
+  setThinking(ctx.side, request.subject);
+  const controller = local ? ctx.local : ctx.controller;
+  const decision = await controller.decide({ teamKind: ctx.side, ...request });
+  if (local && ctx.llm && decision.action) ctx.capped += 1;
+  return decision;
+}
+
+// The side's own empire for the provider (serializeGameStateForAI extra):
+// its cities with queues and yields, its research, the techs it can pick.
+function empireExtra(side) {
+  const own = citiesOf(side);
+  return {
+    turn: state.turn,
+    era: eraIndex(state.research[side].researched),
+    cities: own.map(city => ({ ...city, yields: cityEconomy(city, state.mapByKey, own.length).totalYields })),
+    research: { [side]: state.research[side] },
+    availableTechs: getAvailableTechs(state.research[side]),
+    science: scienceIncome(side),
+  };
+}
+
+// Research while idle (a completed tech leaves the side idle; the overflow
+// is already in progress, so a cheap pick can complete at once: pick again).
+async function aiResearch(ctx) {
+  const side = ctx.side;
+  const eraBefore = eraIndex(state.research[side].researched);
+  const done = [];
+  for (let guard = 0; guard < 20 && !state.research[side].current; guard++) {
+    if (!state.inMatch) return;
+    const legalActions = getLegalResearchActions(state, side);
+    if (!legalActions.length) break;
+    const decision = await aiDecide(ctx, { gameState: aiView(side), subject: { kind: 'research', id: side }, legalActions, extra: empireExtra(side) });
+    if (!state.inMatch) return;
+    const result = decision.action ? applyAction(state, decision.action, side) : null;
+    feedDecision(ctx, decision, { subject: 'Research', applied: !!result?.ok });
+    if (!result?.ok) break;
+    const step = advanceResearch(state.research[side], 0);
+    state.research[side] = step.state;
+    done.push(...step.completed);
   }
+  if (done.length) onResearched(side, done, eraBefore);
+}
+
+// A produce decision for every own city with an empty queue.
+async function aiProduction(ctx) {
+  const side = ctx.side;
+  for (const city of citiesOf(side)) {
+    if (!state.inMatch) return;
+    if (city.queue.items.length) continue;
+    const legalActions = getLegalCityActions(state, city);
+    if (!legalActions.length) continue;
+    const decision = await aiDecide(ctx, { gameState: aiView(side), subject: { kind: 'city', id: city.id }, legalActions, extra: empireExtra(side) });
+    if (!state.inMatch) return;
+    const result = decision.action ? applyAction(state, decision.action, side) : null;
+    feedDecision(ctx, decision, { subject: city.name, applied: !!result?.ok });
+  }
+}
+
+// One unit order. Returns true when an action was applied.
+async function chooseAiAction(ctx, unit, { local = false } = {}) {
+  const side = ctx.side;
+  const view = aiView(side);
+  const from = { q: unit.q, r: unit.r };
+  const decision = await aiDecide(ctx, { gameState: view, subject: { kind: 'unit', id: unit.id }, unit, extra: ctx.llm && !local ? empireExtra(side) : null }, { local });
+  if (!state.inMatch) return false;
+  const label = `${unitName(unit)} #${unit.id}`;
+  const description = describeAction(decision.action, side);
   await beforeAiAction(decision.action);
-  const applied = applyAiAction(decision.action, teamKind);
+  const applied = applyAiAction(decision.action, side);
+  // A working worker that just keeps working is not news.
+  const quiet = local && isWorking(unit) && decision.action?.type === 'wait';
+  if (!quiet) {
+    const hidden = feedHidesUnit(side, [from, unit.alive ? { q: unit.q, r: unit.r } : null]);
+    feedDecision(ctx, decision, { subject: label, description, applied, hidden, local });
+  }
   // AI moves happen outside syncUi: redraw the board after each one.
   invalidate();
   if (applied) await afterAiAction();
@@ -1632,11 +1866,6 @@ function recommendedBuild(city, side) {
     units: side === 'human' ? state.humans : state.bots,
     beacons: state.beacons,
   });
-}
-
-function autoQueue(city, side) {
-  const result = queueItem(city, recommendedBuild(city, side), queueCtx(side));
-  if (result.ok) city.queue = result.city.queue;
 }
 
 // One-click suggestion for an idle human city: repeat the last finished
@@ -1759,22 +1988,24 @@ function unlockText(side, techId) {
   return parts;
 }
 
-function runResearch(side, science) {
-  ensureResearch(side);
+// pick: false (an AI-run side, M7) never picks here: a completed tech leaves
+// the research idle with the overflow kept, and the AI controller picks next.
+function runResearch(side, science, { pick = true } = {}) {
+  if (pick) ensureResearch(side);
   const eraBefore = eraIndex(state.research[side].researched);
   const done = [];
   let step = advanceResearch(state.research[side], science * FAST_SCIENCE);
   state.research[side] = step.state;
   done.push(...step.completed);
   // Overflow can finish the next tech too (only with large science).
-  for (let guard = 0; guard < 20 && step.completed.length; guard++) {
+  for (let guard = 0; pick && guard < 20 && step.completed.length; guard++) {
     ensureResearch(side, { announce: false });
     step = advanceResearch(state.research[side], 0);
     state.research[side] = step.state;
     done.push(...step.completed);
   }
   if (done.length) onResearched(side, done, eraBefore);
-  ensureResearch(side, { announce: false });
+  if (pick) ensureResearch(side, { announce: false });
 }
 
 function onResearched(side, techIds, eraBefore) {
@@ -1820,10 +2051,12 @@ function updateBeacons() {
 // City phase for one side: grow, run each production queue, spawn finished
 // units, add finished buildings, light a finished Beacon, refresh borders,
 // then put the science into research.
-function runCityPhase(side) {
+// aiRun: an AI controller runs this side (M7): it already chose every idle
+// city's build and the research, so nothing is picked here; a completed tech
+// leaves the research idle for the controller.
+function runCityPhase(side, { aiRun = false } = {}) {
   const own = citiesOf(side);
-  const autoBuild = side === 'bot' || state.matchMode === 'llm-vs-llm';
-  const prodMultiplier = side === 'bot' ? (DIFFICULTY_PROD[state.selectedDifficulty] ?? 1) : 1;
+  const prodMultiplier = handicapFor(side);
   let science = 0;
 
   // Workers' jobs advance first, so a farm finished now feeds the city
@@ -1838,7 +2071,6 @@ function runCityPhase(side) {
   }
 
   for (const city of own) {
-    if (autoBuild && city.queue.items.length === 0) autoQueue(city, side);
     const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length, prodMultiplier });
     science += result.economy.totalYields.sci;
     Object.assign(city, result.city);
@@ -1862,11 +2094,22 @@ function runCityPhase(side) {
         emitGameEvent('production.building', { side });
       }
     }
-    if (!autoBuild && result.blocked.length) {
+    if (!aiRun && result.blocked.length) {
       log(`${city.name}: ${unitDisplayName(side, 'settler')} ready, waiting for pop 2`, 'warn', { kind: 'city', side });
     }
   }
-  runResearch(side, science);
+  runResearch(side, handicappedScience(side, science), { pick: !aiRun });
+}
+
+// The bot side's science after the difficulty handicap, in whole points;
+// the fraction carries over to the next turn (like production does).
+function handicappedScience(side, science) {
+  const multiplier = handicapFor(side);
+  if (multiplier === 1) return science;
+  const scaled = science * multiplier + (state.scienceCarry?.[side] || 0);
+  const whole = Math.floor(scaled + 1e-9);
+  state.scienceCarry = { ...state.scienceCarry, [side]: Math.max(0, scaled - whole) };
+  return whole;
 }
 
 // Selecting a city opens its card over the map (and drops any unit
@@ -2137,18 +2380,20 @@ function completeTurnCycle(message) {
 const AI_PROVIDER_CALLS = 3;
 const AI_STEPS_PER_UNIT = 8;
 
-async function runTeamAiTurns(units, teamKind) {
+async function runTeamAiTurns(ctx) {
+  const teamKind = ctx.side;
   // With full motion in 3D the turn plays move by move (motion.js pacing);
   // otherwise it resolves at once, as before.
   // A skip lasts for the rest of the round (both teams in LLM vs LLM).
   pacer = aiPacing() ? createPacer(motion) : null;
   try {
-    for (const unit of units.filter(u => u.alive)) {
+    const roster = (teamKind === 'human' ? state.humans : state.bots).filter(u => u.alive);
+    for (const unit of orderUnitsForAi(roster, teamKind, aiView(teamKind))) {
       for (let step = 0; step < AI_STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
         if (!state.inMatch) return true;
         // A worker on a job asks only the heuristic: it keeps working
         // unless a threat comes close.
-        const applied = await chooseAiAction(unit, teamKind, { heuristicOnly: step >= AI_PROVIDER_CALLS || isWorking(unit) });
+        const applied = await chooseAiAction(ctx, unit, { local: step >= AI_PROVIDER_CALLS || isWorking(unit) });
         if (!state.inMatch || checkVictory()) return true;
         if (!applied) break;
       }
@@ -2160,6 +2405,26 @@ async function runTeamAiTurns(units, teamKind) {
   }
 }
 
+// One AI side's whole turn: research if idle, production for idle cities,
+// the city phase (grow, build, research; a completed tech is picked again
+// at once), then the units. Returns true when the match ended.
+async function runAiSide(side) {
+  const ctx = beginAiTurn(side);
+  try {
+    await aiResearch(ctx);
+    if (!state.inMatch) return true;
+    await aiProduction(ctx);
+    if (!state.inMatch) return true;
+    runCityPhase(side, { aiRun: true });
+    invalidate();
+    await aiResearch(ctx);
+    if (!state.inMatch) return true;
+    return await runTeamAiTurns(ctx);
+  } finally {
+    endAiTurn(ctx);
+  }
+}
+
 let roundInFlight = false;
 let startInFlight = false;
 
@@ -2168,14 +2433,10 @@ async function runSimulationRound() {
   state.captureMode = false;
   syncUi();
 
-  runCityPhase('human');
-  invalidate();
-  if (await runTeamAiTurns(state.humans, 'human')) return;
+  if (await runAiSide('human')) return;
 
   emitGameEvent('turn.botStarted');
-  runCityPhase('bot');
-  invalidate();
-  if (await runTeamAiTurns(state.bots, 'bot')) return;
+  if (await runAiSide('bot')) return;
 
   if (!state.inMatch) return;
   completeTurnCycle(proof => `Round ${state.turn}: ${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)} | ${proof.proofInputHash.slice(0, 14)}...`);
@@ -2191,9 +2452,7 @@ async function runBotTurn() {
   showTurnBanner('Bots are moving', 'bot');
   emitGameEvent('turn.botStarted');
 
-  runCityPhase('bot');
-  invalidate();
-  if (await runTeamAiTurns(state.bots, 'bot')) return;
+  if (await runAiSide('bot')) return;
   if (!state.inMatch) return;
 
   state.phase = 'player';
@@ -2219,7 +2478,47 @@ async function endPlayerTurn() {
     roundInFlight = false;
     roundPaced = false;
     syncUi();
+    scheduleAutoPlay();
   }
+}
+
+// ---- LLM vs LLM auto-play (M7) ----------------------------------------------
+// With auto-play on, rounds run back to back with a breather between them
+// (longer when the round itself is not animated, so it can be followed);
+// Pause lets the running round finish and stops there.
+let autoPlay = false;
+let autoPlayTimer = null;
+const AUTO_PLAY_GAP_MS = { paced: 450, still: 900 };
+
+function setAutoPlay(on) {
+  const next = !!on && state.inMatch && state.matchMode === 'llm-vs-llm';
+  if (next === autoPlay && (next || !autoPlayTimer)) return;
+  const wasOn = autoPlay;
+  autoPlay = next;
+  clearTimeout(autoPlayTimer);
+  autoPlayTimer = null;
+  if (autoPlay) {
+    log('Auto-play on: rounds run one after another. Pause stops after the current round.', '', { toast: false, kind: 'turn' });
+    if (!roundInFlight) endPlayerTurn();
+  } else if (wasOn && state.inMatch) {
+    log(roundInFlight ? 'Auto-play paused: this round finishes, then the match waits.' : 'Auto-play paused.', '', { toast: false, kind: 'turn' });
+  }
+  syncUi();
+}
+
+function scheduleAutoPlay() {
+  clearTimeout(autoPlayTimer);
+  autoPlayTimer = null;
+  if (!autoPlay) return;
+  if (!state.inMatch || state.matchMode !== 'llm-vs-llm') {
+    autoPlay = false;
+    syncUi();
+    return;
+  }
+  autoPlayTimer = setTimeout(() => {
+    autoPlayTimer = null;
+    if (autoPlay && state.inMatch && !roundInFlight) endPlayerTurn();
+  }, animating3d() && motion === 'full' ? AUTO_PLAY_GAP_MS.paced : AUTO_PLAY_GAP_MS.still);
 }
 
 // Every way a match ends comes through here: Conquest, Dominion, a draw or
@@ -2230,6 +2529,10 @@ function finishMatch(result, { winner = null, manual = false } = {}) {
   state.inMatch = false;
   state.matchOver = true;
   state.outcome = result;
+  autoPlay = false;
+  clearTimeout(autoPlayTimer);
+  autoPlayTimer = null;
+  aiThinking = null;
   state.phase = 'finished';
   state.captureMode = false;
   state.selectedUnitId = null;
@@ -2473,6 +2776,15 @@ function syncUi() {
   ui.btnOpenSetup.disabled = state.inMatch;
 
   renderHud();
+  renderFeed();
+  renderBudgetPanel();
+  // The status line can wrap (more pills since M7): messages and notes
+  // under it follow its height.
+  const statusH = ui.hudStatus.offsetHeight;
+  if (statusH && statusH !== lastStatusH) {
+    lastStatusH = statusH;
+    ui.hud.style.setProperty('--status-h', `${statusH}px`);
+  }
   renderResearchPanel();
   // Place a card that just opened now, not on the next frame: a slow GPU
   // frame would otherwise leave it invisible for a moment.
@@ -2484,6 +2796,7 @@ function syncUi() {
   ui.seedInput.placeholder = state.seed == null ? 'Random' : `Random (this map: ${state.seed})`;
   ui.fogViewSelect.disabled = state.matchMode !== 'llm-vs-llm';
   ui.aiSelect.disabled = state.inMatch;
+  ui.difficultySelect.disabled = state.inMatch;
   ui.aiProviderSelect.disabled = state.inMatch;
   ui.aiEndpointInput.disabled = state.inMatch || state.aiOpponent.provider === 'heuristic' || state.aiOpponent.provider === 'mcp';
   ui.aiModelInput.disabled = state.inMatch || state.aiOpponent.provider === 'heuristic';
@@ -2596,6 +2909,263 @@ function renderStatus() {
       node.dataset.short = short;
     }
   }
+  // The disclosed difficulty handicap (M7); nothing on normal.
+  if (ui.hudHandicap) {
+    const text = handicapText();
+    const show = !!text && (state.inMatch || state.matchOver || state.setupOpen);
+    ui.hudHandicap.hidden = !show;
+    if (show && ui.hudHandicap.textContent !== text) {
+      ui.hudHandicap.textContent = text;
+      ui.hudHandicap.dataset.short = handicapText({ short: true });
+      ui.hudHandicap.dataset.dir = (DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1) > 1 ? 'up' : 'down';
+      ui.hudHandicap.title = `Difficulty ${state.selectedDifficulty}: ${text}. Units have the same stats on both sides; the handicap is in every proof.`;
+    }
+  }
+}
+
+// ---- Opponent feed, thinking, handicap and budget (M7) -------------------
+// Every AI decision lands in a feed per side: the tag ([LLM] the provider's
+// own pick, [auto] the heuristic standing in, [heuristic] when it is the
+// chosen provider), the subject, the action and the stated reason. The feed
+// is a <details> pill in the status line; it opens into a panel under it. In
+// Human vs LLM it is the Opponent feed (unit orders out of the player's sight
+// are counted, not shown); in LLM vs LLM each side has its own tab.
+
+const FEED_TURNS = 12;
+const FEED_ROWS_PER_TURN = 60;
+const aiFeed = { human: [], bot: [] };
+const aiLastTurn = { human: null, bot: null };
+const feedUnread = { human: 0, bot: 0 };
+let aiThinking = null;
+let feedSide = 'bot';
+let feedTimer = null;
+let feedSignature = '';
+
+function resetFeed() {
+  aiFeed.human = [];
+  aiFeed.bot = [];
+  feedUnread.human = 0;
+  feedUnread.bot = 0;
+  aiThinking = null;
+  feedSide = 'bot';
+  scheduleFeedRender();
+}
+
+function feedGroup(side) {
+  const list = aiFeed[side];
+  let group = list[0];
+  if (!group || group.turn !== state.turn) {
+    group = { turn: state.turn, rows: [], hidden: { count: 0, auto: 0 }, summary: null };
+    list.unshift(group);
+    list.splice(FEED_TURNS);
+  }
+  return group;
+}
+
+function feedBeginTurn(side) {
+  feedGroup(side);
+  scheduleFeedRender();
+}
+
+function feedKind(action) {
+  if (action?.type === 'produce') return 'produce';
+  if (action?.type === 'research') return 'research';
+  return 'unit';
+}
+
+function feedDecision(ctx, decision, { subject, description = null, applied = true, hidden = false, local = false }) {
+  if (decision.source === 'none') return;
+  const tagged = decisionTag(ctx, decision, local);
+  const group = feedGroup(ctx.side);
+  if (hidden) {
+    group.hidden.count += 1;
+    if (tagged.tag === 'auto') group.hidden.auto += 1;
+  } else if (group.rows.length < FEED_ROWS_PER_TURN) {
+    group.rows.push({
+      tag: tagged.tag,
+      note: tagged.note,
+      subject,
+      text: description || describeAction(decision.action, ctx.side),
+      reason: decision.rationale || '',
+      kind: feedKind(decision.action),
+      failed: !!decision.action && !applied,
+    });
+  }
+  feedUnread[ctx.side] += 1;
+  scheduleFeedRender();
+}
+
+function feedEndTurn(side, summary) {
+  feedGroup(side).summary = summary;
+  scheduleFeedRender();
+}
+
+// The canonical one-line form of a feed row, e.g.
+// [LLM] Relay Prime: produce Sentinel - "raiders east".
+function feedLine(row) {
+  const note = row.note ? ` (${row.note})` : '';
+  const reason = row.reason ? ` - "${row.reason}"` : '';
+  return `[${row.tag}] ${row.subject}: ${row.text}${note}${reason}`;
+}
+
+function setThinking(side, subject = null) {
+  if (!side) {
+    aiThinking = null;
+  } else {
+    let what = 'its units';
+    if (subject?.kind === 'city') what = `${getCityById(subject.id)?.name || 'a city'}: production`;
+    else if (subject?.kind === 'research') what = 'research';
+    else if (subject?.kind === 'unit') {
+      // Never name a unit the player cannot see (Human vs LLM).
+      const unit = getUnitById(subject.id);
+      what = unit && !feedHidesUnit(side, [unit]) ? `${unitName(unit)} #${unit.id}` : 'a unit';
+    }
+    aiThinking = { side, what };
+  }
+  renderThinking();
+}
+
+// The side whose feed the panel shows.
+function shownFeedSide() {
+  return state.matchMode === 'llm-vs-llm' ? feedSide : 'bot';
+}
+
+function aiTurnRunning() {
+  return state.inMatch && roundInFlight && (state.phase === 'bot' || state.phase === 'simulation');
+}
+
+function renderThinking() {
+  if (!ui.aiThinking) return;
+  const running = aiTurnRunning();
+  const on = running || !!aiThinking;
+  ui.aiThinking.hidden = !on;
+  ui.aiFeed?.classList.toggle('thinking', on);
+  if (!on) return;
+  const side = aiThinking?.side || (state.matchMode === 'llm-vs-llm' ? 'human' : 'bot');
+  const who = sideLabel(side);
+  ui.aiThinkingText.textContent = 'thinking';
+  ui.aiThinking.dataset.side = side;
+  const verb = side === 'bot' && state.matchMode !== 'llm-vs-llm' ? 'are' : 'is';
+  ui.aiThinking.title = aiThinking ? `${who} ${verb} deciding: ${aiThinking.what}` : `${who} ${verb} playing`;
+}
+
+function scheduleFeedRender() {
+  if (feedTimer) return;
+  feedTimer = setTimeout(() => {
+    feedTimer = null;
+    renderFeed();
+  }, 40);
+}
+
+function feedRowNode(row) {
+  const li = el('li', `feed-row feed-${row.kind}${row.failed ? ' failed' : ''}`);
+  li.dataset.tag = row.tag;
+  li.title = feedLine(row);
+  const tag = el('span', 'feed-tag', row.tag);
+  const main = el('span', 'feed-main');
+  main.append(el('b', 'feed-subject', row.subject), document.createTextNode(` ${row.text}`));
+  if (row.note) main.append(el('em', 'feed-note', ` (${row.note})`));
+  li.append(tag, main);
+  if (row.reason) li.append(el('q', 'feed-reason', row.reason));
+  return li;
+}
+
+function feedTurnSummary(summary) {
+  if (!summary) return '';
+  if (!summary.llm) return 'heuristic, no API calls';
+  const secs = (summary.ms / 1000).toFixed(1);
+  const parts = [`${summary.calls}/${summary.maxCalls} calls`, `${secs}/${Math.round(summary.maxMs / 1000)} s`];
+  if (summary.auto) parts.push(`${summary.auto} auto`);
+  return parts.join(', ');
+}
+
+function renderFeed() {
+  if (!ui.aiFeed) return;
+  const show = state.inMatch || (state.matchOver && (aiFeed.bot.length || aiFeed.human.length));
+  ui.aiFeed.hidden = !show;
+  renderThinking();
+  if (!show) {
+    feedSignature = '';
+    if (ui.aiFeed.open) ui.aiFeed.open = false;
+    return;
+  }
+  const side = shownFeedSide();
+  const spectating = state.matchMode === 'llm-vs-llm';
+  ui.aiFeedTitle.textContent = spectating ? 'AI feed' : 'Opponent';
+  ui.aiFeedTabs.hidden = !spectating;
+  for (const tab of ui.aiFeedTabs.querySelectorAll('[data-feed-side]')) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.feedSide === side));
+    tab.textContent = sideLabel(tab.dataset.feedSide);
+  }
+  // The pill: the newest visible line on wide screens, an unread count.
+  const groups = aiFeed[side];
+  const latest = groups.find(g => g.rows.length)?.rows.at(-1) || null;
+  ui.aiFeedLatest.textContent = latest ? `${latest.subject}: ${latest.text}` : '';
+  ui.aiFeedLatest.hidden = !latest;
+  ui.aiFeedLatest.dataset.tag = latest?.tag || '';
+  if (ui.aiFeed.open) feedUnread[side] = 0;
+  const unread = spectating ? feedUnread.human + feedUnread.bot : feedUnread.bot;
+  ui.aiFeedCount.textContent = unread > 99 ? '99+' : String(unread);
+  ui.aiFeedCount.hidden = ui.aiFeed.open || unread === 0;
+  if (!ui.aiFeed.open) return;
+
+  const signature = JSON.stringify([side, groups.map(g => [g.turn, g.rows.length, g.hidden.count, !!g.summary])]);
+  if (signature === feedSignature) return;
+  feedSignature = signature;
+  const nodes = groups.map(group => {
+    const li = el('li', 'feed-turn');
+    const head = el('div', 'feed-turn-head');
+    head.append(el('span', 'feed-turn-label', `Turn ${group.turn}`));
+    const summary = feedTurnSummary(group.summary);
+    if (summary) head.append(el('span', 'feed-budget', summary));
+    const rows = el('ol', 'feed-rows');
+    rows.append(...group.rows.map(feedRowNode));
+    if (group.hidden.count) {
+      const n = group.hidden.count;
+      const auto = group.hidden.auto ? ` (${group.hidden.auto} auto)` : '';
+      const hiddenRow = el('li', 'feed-row feed-hidden', `${n} ${n === 1 ? 'order' : 'orders'} out of sight${auto}`);
+      hiddenRow.dataset.tag = 'hidden';
+      rows.append(hiddenRow);
+    }
+    if (!group.rows.length && !group.hidden.count) rows.append(el('li', 'feed-row feed-empty', group.summary ? 'Nothing to decide.' : 'Deciding...'));
+    li.append(head, rows);
+    return li;
+  });
+  if (!nodes.length) nodes.push(el('li', 'feed-turn feed-empty', 'No decisions yet: they appear here as the AI plays.'));
+  ui.aiFeedList.replaceChildren(...nodes);
+}
+
+// The budget fields and the last AI turn's numbers in the AI panel.
+function renderBudgetPanel() {
+  if (!ui.aiBudgetCalls) return;
+  if (document.activeElement !== ui.aiBudgetCalls) ui.aiBudgetCalls.value = String(state.aiBudget.maxCalls);
+  if (document.activeElement !== ui.aiBudgetSeconds) ui.aiBudgetSeconds.value = String(Math.round(state.aiBudget.maxMs / 1000));
+  const llm = usesLlmProvider();
+  ui.aiBudgetCalls.disabled = !llm;
+  ui.aiBudgetSeconds.disabled = !llm;
+  const parts = [];
+  for (const side of ['human', 'bot']) {
+    const last = aiLastTurn[side];
+    if (!last) continue;
+    if (!last.llm) {
+      parts.push(`${sideLabel(side)}, turn ${last.turn}: heuristic, no calls`);
+      continue;
+    }
+    const failed = last.fallbacks - last.timeouts;
+    const bits = [`${last.calls} of ${last.maxCalls} calls`, `${(last.ms / 1000).toFixed(1)} of ${Math.round(last.maxMs / 1000)} s`];
+    if (last.timeouts) bits.push(`${last.timeouts} timed out`);
+    if (failed) bits.push(`${failed} failed`);
+    if (last.auto) bits.push(`${last.auto} on auto`);
+    parts.push(`${sideLabel(side)}, turn ${last.turn}: ${bits.join(', ')}`);
+  }
+  ui.aiBudgetLast.textContent = parts.length
+    ? parts.join('. ')
+    : llm ? 'No AI turn yet.' : 'The heuristic makes no provider calls, so it needs no budget.';
+}
+
+function applyBudgetFromUi() {
+  state.aiBudget = clampBudget({ maxCalls: ui.aiBudgetCalls.value, maxMs: Number(ui.aiBudgetSeconds.value) * 1000 });
+  renderBudgetPanel();
 }
 
 // ---- Research panel ------------------------------------------------------
@@ -2696,8 +3266,9 @@ function renderTurnDock() {
   // How many units can still act, as a badge (the label stays "End turn").
   if (model.action === 'end' && idleUnits > 0) ui.btnTurn.dataset.left = String(idleUnits);
   else delete ui.btnTurn.dataset.left;
-  ui.turnNote.textContent = model.note;
-  ui.turnNote.hidden = !model.note;
+  const note = autoPlay && state.inMatch ? 'Auto-play: rounds run on their own.' : model.note;
+  ui.turnNote.textContent = note;
+  ui.turnNote.hidden = !note;
   // While the setup card is open, its own Start button is the way in.
   ui.turnDock.hidden = !state.inMatch && state.setupOpen;
 
@@ -2721,14 +3292,21 @@ function renderTurnDock() {
   if (state.inMatch && (state.phase === 'bot' || state.phase === 'simulation') && aiPacing()) {
     chips.push({ id: 'skip', label: 'Skip animation', title: 'Play the rest of this turn at once (tap the map or Esc)' });
   }
+  // LLM vs LLM: rounds can run on their own (M7).
+  if (state.inMatch && state.matchMode === 'llm-vs-llm') {
+    chips.push(autoPlay
+      ? { id: 'autoplay', label: 'Pause', title: 'Stop after the round that is running', pressed: true, cls: 'chip-auto' }
+      : { id: 'autoplay', label: 'Auto-play', title: 'Run rounds one after another until you pause', pressed: false, cls: 'chip-auto' });
+  }
   const signature = chips.map(chip => `${chip.id}|${chip.label}`).join('/');
   if (signature === dockSignature) return;
   dockSignature = signature;
   ui.dockChips.replaceChildren(...chips.map(chip => {
-    const button = el('button', chip.warn ? 'chip warn' : 'chip', chip.label);
+    const button = el('button', ['chip', chip.warn ? 'warn' : '', chip.cls || ''].filter(Boolean).join(' '), chip.label);
     button.type = 'button';
     button.title = chip.title;
     button.dataset.chip = chip.id;
+    if (chip.pressed != null) button.setAttribute('aria-pressed', String(chip.pressed));
     return button;
   }));
   ui.dockChips.hidden = chips.length === 0;
@@ -3223,7 +3801,7 @@ async function testAiProviderConnection() {
     return;
   }
 
-  const provider = createConfiguredAiProvider(sampleUnit, sampleUnit.kind);
+  const provider = createConfiguredAiProvider(sampleUnit.kind);
   try {
     const action = await provider.decideTurn({
       gameState: {
@@ -3260,12 +3838,14 @@ function resetArena({ quiet = false } = {}) {
   state.selectedAI = ui.aiSelect.value;
   state.selectedHumanModel = ui.llmHumanSelect.value;
   state.selectedDifficulty = ui.difficultySelect.value;
+  state.handicap = handicapRecord();
   state.aiOpponent.provider = ui.aiProviderSelect.value;
   state.aiOpponent.endpoint = ui.aiEndpointInput.value.trim();
   state.aiOpponent.model = ui.aiModelInput.value.trim();
   state.aiOpponent.connectionState = state.aiOpponent.provider === 'heuristic'
     ? 'Heuristic fallback ready'
     : `${aiProviderLabel()} configured`;
+  setAutoPlay(false);
 
   hideBanner();
 
@@ -3604,7 +4184,12 @@ ui.modeSelect.addEventListener('change', () => {
 });
 
 ui.difficultySelect.addEventListener('change', () => {
+  if (state.inMatch) {
+    ui.difficultySelect.value = state.selectedDifficulty;
+    return;
+  }
   state.selectedDifficulty = ui.difficultySelect.value;
+  state.handicap = handicapRecord();
   syncUi();
   log(`Difficulty selected: ${state.selectedDifficulty}`, 'warn');
 });
@@ -3697,8 +4282,12 @@ async function startGame() {
     hideBanner();
     fitCamera();
     log(startNote, state.walletless ? 'warn' : 'ok');
-    ensureResearch('human');
-    ensureResearch('bot', { announce: false });
+    // The player's research starts on a default pick (changeable); AI-run
+    // sides pick their own on their first turn (M7).
+    if (playerPicksResearch('human')) ensureResearch('human');
+    state.handicap = handicapRecord();
+    const handicap = handicapText();
+    if (handicap) log(`Handicap (${state.selectedDifficulty}): ${handicap}.`, '', { toast: false, kind: 'system' });
     logIdleCities();
     emitGameEvent('match.started');
   } finally {
@@ -3724,6 +4313,7 @@ ui.dockChips.addEventListener('click', event => {
   if (id === 'next') selectNextUnit();
   else if (id === 'setup') openSetup();
   else if (id === 'skip') skipAnimation();
+  else if (id === 'autoplay') setAutoPlay(!autoPlay);
   else if (id.startsWith('city:')) {
     const city = getCityById(Number(id.slice(5)));
     if (city) {
@@ -3732,6 +4322,22 @@ ui.dockChips.addEventListener('click', event => {
     }
   }
 });
+
+// The Opponent feed (M7): opening it marks lines read; tabs pick a side.
+ui.aiFeed.addEventListener('toggle', () => {
+  feedSignature = '';
+  ui.hudStatus.classList.toggle('feed-open', ui.aiFeed.open);
+  renderFeed();
+});
+ui.aiFeedTabs.addEventListener('click', event => {
+  const tab = event.target instanceof Element ? event.target.closest('[data-feed-side]') : null;
+  if (!tab) return;
+  feedSide = tab.dataset.feedSide === 'human' ? 'human' : 'bot';
+  feedSignature = '';
+  renderFeed();
+});
+ui.aiBudgetCalls.addEventListener('change', applyBudgetFromUi);
+ui.aiBudgetSeconds.addEventListener('change', applyBudgetFromUi);
 
 ui.unitCardActions.addEventListener('click', event => {
   const button = event.target instanceof Element ? event.target.closest('[data-action]') : null;
@@ -4178,6 +4784,13 @@ globalThis.HumanVsBotsDebug = {
   },
   getFrameWorks: () => [...buildFrame().works.entries()],
   fastScience: FAST_SCIENCE,
+  // M7: the AI feed per side (newest turn first), the last AI turn's budget
+  // numbers, the budget, auto-play and the thinking indicator.
+  getFeed: side => (aiFeed[side] || []).map(group => ({ ...group, rows: group.rows.map(row => ({ ...row, line: feedLine(row) })), hidden: { ...group.hidden } })),
+  getAiLastTurn: () => ({ human: aiLastTurn.human && { ...aiLastTurn.human }, bot: aiLastTurn.bot && { ...aiLastTurn.bot } }),
+  getAiBudget: () => ({ ...state.aiBudget }),
+  getAutoPlay: () => autoPlay,
+  getThinking: () => (aiThinking ? { ...aiThinking } : null),
 };
 
 // ---- Boot ----------------------------------------------------------------

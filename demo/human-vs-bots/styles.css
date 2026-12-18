@@ -497,7 +497,7 @@ button[class*="action-"]::before {
 .view-note {
   position: absolute;
   left: 8px;
-  top: 48px;
+  top: calc(var(--status-h, 32px) + 16px);
   max-width: min(320px, calc(100% - 72px));
   margin: 0;
   padding: 6px 10px;
@@ -1435,9 +1435,10 @@ input[type="text"] {
     content: attr(data-short);
     font-size: .7rem;
   }
-  /* Messages go to the top, under the status line, clear of the dock. */
+  /* Messages go to the top, under the status line (game.js keeps
+     --status-h to its height), clear of the dock. */
   .toasts {
-    top: 72px;
+    top: calc(var(--status-h, 56px) + 16px);
     bottom: auto;
     right: 64px;
     max-width: none;
@@ -1860,4 +1861,356 @@ body[data-motion="off"] *::after {
   animation-duration: .001ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: .001ms !important;
+}
+
+/* ---- M7: handicap pill, Opponent feed, thinking, auto-play, budget -------- */
+/* The handicap is disclosed in the status line: a bronze pill with an arrow
+   (up: the bots get more, down: less). Phones show the short form. */
+.hud-status > .hud-handicap {
+  color: #ffe6ad;
+  border-color: rgba(227, 185, 92, .65);
+  background: linear-gradient(180deg, rgba(74, 58, 26, .94), rgba(40, 31, 14, .94));
+  font-weight: 700;
+}
+.hud-handicap::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 7px solid var(--gold);
+}
+.hud-handicap[data-dir="down"]::before {
+  border-bottom: 0;
+  border-top: 7px solid #9fc7ff;
+}
+
+/* The feed pill sits at the end of the status line and opens into a panel
+   under it. The status line lets taps through; the feed catches them. */
+.hud .hud-status .ai-feed { pointer-events: auto; }
+.hud-status.feed-open { z-index: 6; }
+.ai-feed > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid rgba(201, 163, 94, .7);
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 236, 190, .1), rgba(255, 236, 190, 0) 45%),
+    linear-gradient(180deg, rgba(64, 53, 32, .96), rgba(33, 27, 16, .96));
+  color: #f6ecd6;
+  font-size: .78rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 240, 199, .22);
+}
+.ai-feed > summary::-webkit-details-marker { display: none; }
+.ai-feed > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.5' y='2' width='13' height='12' rx='2' fill='none' stroke='%23e3b95c' stroke-width='1.6'/%3E%3Cpath d='M4.5 5.5h7M4.5 8h7M4.5 10.5h4.5' stroke='%23f6ecd6' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.ai-feed > summary:hover {
+  border-color: #e3b95c;
+  filter: brightness(1.12);
+}
+.ai-feed[open] > summary {
+  border-color: #ffd98a;
+  background: linear-gradient(180deg, #c99a3f, #9b7229 56%, #6e4f1b);
+  color: #1d1406;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, .5), 0 0 10px rgba(255, 210, 120, .3);
+}
+.ai-feed[open] > summary::before { filter: brightness(.25); }
+.ai-feed-title { font-weight: 800; letter-spacing: .3px; }
+.ai-feed-latest {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #d9cba9;
+  font-size: .74rem;
+}
+.ai-feed-latest[data-tag="auto"] { color: #ffd08a; }
+.ai-feed[open] .ai-feed-latest { color: #2a1d08; }
+.ai-feed-count {
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--idle);
+  color: #241a05;
+  font-size: .68rem;
+  font-weight: 900;
+}
+/* Thinking: three dots that rise in turn, in the deciding side's colour. */
+.ai-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #ffc4be;
+  font-weight: 700;
+  font-size: .74rem;
+}
+.ai-thinking[data-side="human"] { color: #cfe6ff; }
+.ai-feed[open] .ai-thinking { color: #3a1408; }
+.ai-thinking .dots { display: inline-flex; gap: 3px; }
+.ai-thinking .dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: think-dot 1s ease-in-out infinite;
+}
+.ai-thinking .dots i:nth-child(2) { animation-delay: .15s; }
+.ai-thinking .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes think-dot {
+  0%, 70%, 100% { opacity: .3; transform: translateY(0); }
+  35% { opacity: 1; transform: translateY(-3px); }
+}
+.ai-feed.thinking .ai-feed-latest { display: none; }
+
+/* The open panel: the bronze glass of the map tools, under the status line. */
+.ai-feed-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(390px, calc(100vw - 16px));
+  max-height: min(52vh, 460px);
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border: 1px solid rgba(201, 163, 94, .6);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(255, 236, 190, .07), rgba(255, 236, 190, 0) 24%),
+    linear-gradient(180deg, rgba(44, 37, 23, .97), rgba(22, 18, 11, .97));
+  box-shadow: 0 14px 30px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 236, 190, .16);
+  animation: card-in .16s ease-out;
+}
+.ai-feed-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.hud .feed-tab {
+  flex: 1 1 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  font-size: .76rem;
+}
+.feed-tab[aria-pressed="true"] {
+  border-color: #ffd98a;
+  background: linear-gradient(180deg, #c99a3f, #9b7229 56%, #6e4f1b);
+  color: #1d1406;
+}
+.feed-tab.human[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--human); }
+.feed-tab.bot[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--bot); }
+.ai-feed-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.feed-turn + .feed-turn { margin-top: 4px; }
+.feed-turn-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 3px;
+  border-bottom: 1px solid rgba(201, 163, 94, .3);
+  background: rgb(34, 28, 17);
+}
+.feed-turn-label {
+  color: var(--gold);
+  font: 700 .78rem/1.2 Georgia, "Times New Roman", serif;
+}
+.feed-budget { color: var(--muted); font-size: .68rem; white-space: nowrap; }
+.feed-rows {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.feed-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 7px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(255, 240, 199, .04);
+  color: #e9dfc8;
+  font-size: .76rem;
+  line-height: 1.3;
+}
+.feed-row.feed-produce { box-shadow: inset 3px 0 0 rgba(98, 210, 143, .8); }
+.feed-row.feed-research { box-shadow: inset 3px 0 0 rgba(143, 184, 238, .85); }
+.feed-row.failed { opacity: .55; }
+.feed-row.feed-hidden,
+.feed-row.feed-empty,
+.feed-turn.feed-empty {
+  display: block;
+  color: var(--muted);
+  font-style: italic;
+  font-size: .72rem;
+}
+.feed-main { min-width: 0; overflow-wrap: anywhere; }
+.feed-subject { color: #fff3d6; font-weight: 700; }
+.feed-note { color: #ffd08a; font-style: normal; font-size: .7rem; }
+.feed-reason {
+  grid-column: 2;
+  color: #cdbf9d;
+  font-style: italic;
+  font-size: .72rem;
+  quotes: '"' '"';
+  overflow-wrap: anywhere;
+}
+.feed-tag {
+  display: inline-block;
+  min-width: 34px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(98, 210, 143, .55);
+  background: rgba(34, 98, 66, .85);
+  color: #d9ffe9;
+  font: 800 .6rem/1.3 "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: .5px;
+  text-align: center;
+  text-transform: uppercase;
+}
+.feed-row[data-tag="auto"] .feed-tag,
+.feed-tag[data-tag="auto"] {
+  border-color: rgba(251, 191, 36, .6);
+  background: rgba(120, 78, 14, .9);
+  color: #ffe6ad;
+}
+.feed-row[data-tag="heuristic"] .feed-tag {
+  border-color: rgba(160, 170, 196, .45);
+  background: rgba(54, 60, 80, .9);
+  color: #dfe4f2;
+}
+.ai-feed-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid rgba(201, 163, 94, .25);
+  color: var(--muted);
+  font-size: .66rem;
+}
+
+/* Auto-play (LLM vs LLM): a play or pause icon; gold while running. */
+.chip-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.chip-auto::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 2.5l6 5.5-6 5.5zM8.5 2.5l6 5.5-6 5.5z' fill='%23f6ecd6'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.chip-auto[aria-pressed="true"] {
+  border-color: #ffd98a;
+  background: linear-gradient(180deg, #c99a3f, #9b7229 56%, #6e4f1b);
+  color: #1d1406;
+}
+.chip-auto[aria-pressed="true"]::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='2.5' width='3' height='11' rx='1' fill='%231d1406'/%3E%3Crect x='9.5' y='2.5' width='3' height='11' rx='1' fill='%231d1406'/%3E%3C/svg%3E");
+}
+
+/* Budget fields in the AI panel. */
+.budget-title { margin-top: 6px; }
+.budget-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.budget-row label { display: grid; gap: 3px; color: var(--muted); font-size: .72rem; }
+input[type="number"] {
+  width: 100%;
+  border: 1px solid #776845;
+  background: linear-gradient(180deg, #2f2a1d, #241f15);
+  color: #f0e6cf;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: 700 .82rem/1.2 ui-monospace, "SFMono-Regular", Consolas, monospace;
+  box-shadow: inset 0 1px 0 rgba(244, 224, 178, .15);
+}
+input[type="number"]:disabled { opacity: .5; }
+.budget-note { margin: 6px 0; font-size: .7rem; line-height: 1.35; color: var(--muted); }
+
+@media (pointer: coarse) {
+  .ai-feed > summary { min-height: 36px; }
+  .hud .feed-tab { min-height: 44px; }
+  .panel input[type="number"] { min-height: 44px; }
+}
+/* Phones: short pills; the feed pill keeps only its title, thinking dots
+   and unread count; the panel spans the width under the status line. */
+@media (max-width: 760px) {
+  .hud-status > .hud-handicap { font-size: 0 !important; }
+  .hud-status > .hud-handicap::after {
+    content: attr(data-short);
+    font-size: .7rem;
+  }
+  .ai-feed > summary { min-height: 30px; padding: 3px 9px 3px 7px; font-size: .7rem; gap: 5px; }
+  .ai-feed-latest,
+  .ai-thinking #aiThinkingText { display: none; }
+  .ai-feed-panel {
+    width: calc(100vw - 16px);
+    max-height: 46vh;
+    padding: 6px;
+  }
+  .feed-row { font-size: .72rem; padding: 3px 6px; }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+  .ai-feed > summary { min-height: 36px; }
+}
+/* Narrow phones: the pill is its icon, the thinking dots and the count. */
+@media (max-width: 480px) {
+  .ai-feed-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ai-feed > summary { min-width: 44px; justify-content: center; }
+}
+@media (max-height: 540px) {
+  .ai-feed-panel { max-height: calc(100vh - 120px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-thinking .dots i,
+  .ai-feed-panel { animation: none !important; }
+}
+/* While the AI decides, the pill takes the deciding side's colour. */
+.ai-feed.thinking:not([open]) > summary { border-color: rgba(255, 143, 134, .75); }
+.ai-feed.thinking:not([open]) > summary:has([data-side="human"]) { border-color: rgba(109, 184, 255, .75); }
+/* Short screens (phones held sideways): the status line must stay one row
+   so the cards keep the map's height. The feed pill is its icon, dots and
+   count; the handicap shows its short form. */
+@media (max-height: 540px) {
+  .ai-feed-title,
+  .ai-feed-latest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ai-feed > summary { min-width: 44px; min-height: 28px; justify-content: center; }
+  .hud-status > .hud-handicap { font-size: 0 !important; }
+  .hud-status > .hud-handicap::after { content: attr(data-short); font-size: .74rem; }
 }

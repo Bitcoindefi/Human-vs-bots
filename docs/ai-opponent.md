@@ -1,31 +1,83 @@
 # AI Opponent Provider
 
-The browser demo can now route opponent turns through a real AI decision provider while keeping the existing rule-based bot as a safe fallback.
+The browser game can route the opponent's decisions through a real AI decision provider while keeping the built-in heuristic as a safe fallback. Since M7 (contract v2) the AI runs the whole empire: what it researches, what each city builds, and every unit order.
 
-## Decision Contract
+## Decision Contract (v2)
 
-Each provider receives a compact public state:
+An AI side plays its turn as a series of single decisions, in this order:
 
-- current turn and match mode
-- active unit position and health
-- visible living units
-- visible map cells with terrain and owner
+1. **Research**, when the side is not studying anything (at the start, and again whenever a tech completes).
+2. **Production**, one decision for every own city whose queue is empty.
+3. The city phase runs (cities grow, build and make science); a tech that completes here leads to another research decision.
+4. **Units**, those next to a visible enemy first, then settlers, then the rest. A unit with moves left is asked again (up to 3 provider asks per unit per turn, then the heuristic).
+
+Each decision is one request to the provider. The request carries a compact, fog-filtered public state:
+
+- current turn, match mode and the deciding `team`
+- what the decision is for: `activeUnit` for a unit decision, `subject` for a city or research decision
+- the living units the side can see, the map cells it has seen (terrain, owner, and roads and improvements it knows of), and the cities it knows: `[{ id, owner, name, q, r, pop }]`
 - an explicit `legalActions` array
+- the side's own empire (only its own; never the rival's queues or research):
+  - `myCities`: `[{ id, name, q, r, pop, queue: [itemId...], progress, yields: { food, prod, sci }, buildings }]`
+  - `myResearch`: `{ current, progress, researched: [...] }`
+  - `availableTechs`: `[{ id, name, cost, era }]`
+  - `era` (0 to 3), `turn` and `sciencePerTurn`
 
-When the game has cities, the state also carries `cities`: `[{ id, owner, name, q, r, pop }]`. Older states without cities serialize exactly as before.
+A request without `subject` and without the empire block serializes exactly as contract v1 did (a unit decision), so v1 providers keep working for unit orders.
 
-The provider must return JSON only. The game validates the returned action against `legalActions`; invalid JSON, unavailable providers, timeouts, or illegal actions fall back to the built-in heuristic bot.
+The provider must return JSON only. The game validates the returned action against `legalActions`; invalid JSON, unavailable providers, timeouts, or illegal actions fall back to the built-in heuristic. Replies wrapped in a markdown code fence (three backticks, optionally tagged `json`) are accepted: the fence is stripped before parsing, the same way the proxy's `parseJson` does it.
 
-Replies wrapped in a markdown code fence (three backticks, optionally tagged `json`) are accepted: the fence is stripped before parsing, the same way the proxy's `parseJson` does it.
+### Payload examples
 
-Example response:
+A city decision (the request body the proxy and the local provider send, shortened):
+
+```json
+{
+  "gameState": {
+    "turn": 7,
+    "mode": "human-vs-llm",
+    "team": "bot",
+    "subject": { "kind": "city", "id": 12, "name": "Relay Prime" },
+    "units": [{ "id": 14, "kind": "bot", "unitType": "robot", "q": 9, "r": 4, "hp": 120, "hpMax": 120 }],
+    "cells": [{ "q": 9, "r": 4, "terrain": "plains", "owner": "bot" }],
+    "cities": [{ "id": 12, "owner": "bot", "name": "Relay Prime", "q": 9, "r": 5, "pop": 3 }],
+    "legalActions": [
+      { "type": "produce", "cityId": 12, "itemId": "robot" },
+      { "type": "produce", "cityId": 12, "itemId": "settler" },
+      { "type": "produce", "cityId": 12, "itemId": "granary" }
+    ],
+    "era": 0,
+    "myCities": [{ "id": 12, "name": "Relay Prime", "q": 9, "r": 5, "pop": 3, "queue": [], "progress": 0, "yields": { "food": 5, "prod": 4, "sci": 1 }, "buildings": [] }],
+    "myResearch": { "current": "surveying", "progress": 6, "researched": ["seed_saving"] },
+    "availableTechs": [{ "id": "stoneshaping", "name": "Stoneshaping", "cost": 14, "era": 0 }],
+    "sciencePerTurn": 1
+  },
+  "legalActions": ["...the same list..."]
+}
+```
+
+Reply:
+
+```json
+{ "type": "produce", "cityId": 12, "itemId": "settler", "reason": "Open land to the east" }
+```
+
+A research decision has `"subject": { "kind": "research" }` and research actions:
+
+```json
+{ "type": "research", "techId": "tally_marks", "reason": "Archives for the Beacon race" }
+```
+
+A unit decision has `activeUnit` (and no `subject`):
 
 ```json
 { "type": "attack", "unitId": 3, "targetId": 7, "reason": "Finish the wounded warrior" }
 ```
 
-Supported action types:
+### Action types
 
+- `produce`: `{ "type": "produce", "cityId": 12, "itemId": "settler" }`. Only for an own city, only for an item its side has unlocked and the city can queue now (a settler needs pop 2, a building is built once, one Beacon per side).
+- `research`: `{ "type": "research", "techId": "surveying" }`. Only for a tech the side can study now (or the one in progress). Progress is kept when the side switches.
 - `move`: `{ "type": "move", "unitId": 3, "q": 5, "r": 4 }`. Moving a military unit into an empty enemy city captures it (the city loses 1 pop and is razed at 0 pop).
 - `conquer`: `{ "type": "conquer", "unitId": 3, "q": 5, "r": 4 }`. Only for a loose tile: never a city tile or a hex inside any other side's city borders (cells with a `cityId`). Cities change hands only by capture.
 - `attack`: `{ "type": "attack", "unitId": 3, "targetId": 7 }`
@@ -33,17 +85,51 @@ Supported action types:
 - `wait`: `{ "type": "wait", "unitId": 3 }`
 - `improve`: `{ "type": "improve", "unitId": 3, "improvement": "farm" }`. Only a worker gets it, for `road`, `farm` or `mine` on its own tile when the terrain allows it, the tile has no such work yet, is neither a city tile nor owned by the other side, and the side knows any required tech (Smeltery for a mine). It is offered only when the game state carries `rules.improvements`, so older states and fixtures get exactly the actions they had before.
 
-Settlers and workers never get `attack` or `conquer` entries and cannot move into an enemy city.
+Settlers and workers never get `attack` or `conquer` entries and cannot move into an enemy city. A decision only ever lists actions of its own kind (a city decision lists only `produce` actions), so a unit order sent for a city decision is illegal and falls back.
 
-Replies are normalized per type: each action keeps `type`, `unitId` and only the fields its type lists (`q` and `r` for move and conquer, `targetId` for attack, `improvement` for improve), so extra fields never reach the legality check.
+Replies are normalized per type with a field whitelist: each action keeps `type`, its id (`unitId` for unit orders, `cityId` for `produce`, none for `research`) and only the fields its type lists (`q` and `r` for move and conquer, `targetId` for attack, `improvement` for improve, `itemId` for produce, `techId` for research). Text fields are trimmed and lower-cased; extra fields never reach the legality check.
 
 ### Optional reason
 
-A reply may carry a `reason` string next to the action fields (or next to `action` in the `{ "action": {...}, "reason": "..." }` shape). It is trimmed to 120 characters and returned as `decision.rationale`; it never becomes part of `decision.action`, so legality checks only ever see the action fields.
+A reply may carry a `reason` string next to the action fields (or next to `action` in the `{ "action": {...}, "reason": "..." }` shape). It is trimmed to 120 characters and returned as `decision.rationale`; it never becomes part of `decision.action`, so legality checks only ever see the action fields. The game shows it in the Opponent feed.
 
 ### Timeout
 
-`createAIOpponentController({ provider, fallbackDecider, timeoutMs })` races every `provider.decideTurn` call against `timeoutMs` (default 8000 ms). When the provider does not answer in time, the controller returns the heuristic fallback with `source: 'fallback'` and `reason: 'timeout'`, and the game logs that the provider timed out. A slow answer that arrives later is ignored.
+`createAIOpponentController({ provider, fallbackDecider, timeoutMs })` races every `provider.decideTurn` call against `timeoutMs` (default 8000 ms). When the provider does not answer in time, the controller returns the heuristic fallback with `source: 'fallback'` and `reason: 'timeout'`. The call also gets an `AbortSignal` (`decideTurn({ gameState, legalActions, signal })`) that fires on timeout; the proxy and local providers pass it to `fetch`, so a hung request is dropped instead of left open. A slow answer that arrives later is ignored.
+
+### Budget
+
+Each AI side gets a budget per turn: at most `maxCalls` provider calls (default 12) and `maxMs` milliseconds spent waiting on them (default 20000), both editable in the game's AI panel (Calls, Seconds). `createTurnBudget({ maxCalls, maxMs })` builds one; the controller takes it as `budget`, asks it before each call, cuts a call at the time left, and records each call (time, timeout, failure). Past the budget every remaining decision of that turn comes from the heuristic with `source: 'auto'` and `reason: 'budget'`. With the default settings a bot turn can never wait more than 20 s on its provider (and never more than `timeoutMs x maxCalls`). The heuristic provider needs no budget and makes no calls.
+
+The game adds the turn's numbers to `state.aiStats` (calls, fallbacks, timeouts, auto per side), which every proof snapshot carries as `aiStats` (it is not part of the state hash: how long a provider took never changes what was played).
+
+### Controller API
+
+```js
+const controller = createAIOpponentController({ provider, fallbackDecider, getLegalActions, timeoutMs, budget });
+// One decision. subject: { kind: 'unit' | 'city' | 'research', id }.
+const decision = await controller.decide({ gameState, subject, teamKind, legalActions, extra });
+// decision: { source, action, legalActions, reason?, rationale? }
+// source: the provider id, 'fallback' (timeout, error, illegal reply), 'auto' (budget spent) or 'none' (nothing legal).
+// The v1 call still works and is a wrapper:
+await controller.decideUnitAction({ gameState, unit, teamKind });
+```
+
+`rules.getLegalCityActions(state, city)` and `rules.getLegalResearchActions(state, side)` list the city and research choices; `rules.applyAction` applies `produce` and `research` like any unit order.
+
+## The Opponent feed
+
+Every decision appears in the game's Opponent feed (the pill at the end of the status line) with a tag:
+
+- `[LLM]`: the provider's own pick, with its reason.
+- `[auto]`: the heuristic stood in, with why: `budget`, `timeout`, `illegal reply`, `provider error`, or `unit cap` (a unit past its 3 asks this turn).
+- `[heuristic]`: the heuristic is the chosen provider.
+
+For example `[LLM] Relay Prime: produce Sentinel - "raiders east"` or `[auto] Robot #14: move to 9,4 (budget)`. In Human vs LLM the feed shows the rival's research and production choices, but a unit order counts only as "N orders out of sight" unless the unit started or ended it where the player can see. In LLM vs LLM each side has its own tab and every line is shown.
+
+## Difficulty
+
+Difficulty no longer changes unit stats (the old per-model attack and hit point multipliers are gone, so models compare fairly). It is a disclosed handicap on the bot side's production and science: Easy 0.85, Normal 1, Hard 1.15. The status line shows it and every proof carries `handicap: { side, difficulty, multiplier }`.
 
 ## Provider Modes
 
@@ -77,7 +163,7 @@ ANTHROPIC_API_KEY=... \
 node scripts/ai-opponent-proxy.mjs
 ```
 
-Do not put production API keys into the static frontend. Keep them in the proxy process environment.
+The proxy forwards `{ gameState, legalActions }` untouched and sends the same system prompt as the browser providers (`PROVIDER_PROMPT` in `ai-opponent.js`; a test keeps the two identical). Do not put production API keys into the static frontend. Keep them in the proxy process environment.
 
 ### Local OpenAI-Compatible
 

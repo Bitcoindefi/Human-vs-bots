@@ -8,7 +8,7 @@
 
 import { generate } from './mapgen.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { addCity, applyAction, legalActionsFor, movePoints, refreshMoves } from './rules.js';
+import { addCity, applyAction, getLegalCityActions, getLegalResearchActions, legalActionsFor, movePoints, refreshMoves } from './rules.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -20,10 +20,17 @@ import {
   refreshQueueOptions,
   startBeacon,
 } from './empire.js';
-import { advanceResearch, chooseBotResearch, createResearchState, selectResearch, sightBonus } from './tech-tree.js';
+import { advanceResearch, chooseBotResearch, createResearchState, eraIndex, getAvailableTechs, selectResearch, sightBonus } from './tech-tree.js';
 import { computeVisible, fogView, mergeSeen, rememberWorks } from './fog.js';
 import { IMPROVEMENTS, isWorking, tickWork } from './terrain-work.js';
-import { chooseCityBuild, chooseHeuristicAction, nearestUnseenHex } from './ai-heuristic.js';
+import {
+  chooseCityBuild,
+  chooseHeuristicAction,
+  nearestUnseenHex,
+  orderUnitsForAi,
+  produceActionFor,
+  researchActionFor,
+} from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 
 export const SIDES = ['human', 'bot'];
@@ -159,40 +166,48 @@ export function createMatch(seed, size = 'standard') {
   return { state, rng: createSeededRng(`${state.seed}:play`), founded: { human: 0, bot: 0 }, foundedBy: {}, improved: { human: 0, bot: 0 }, improvedBy: {}, winner: null, over: false };
 }
 
-function runResearch(state, side, science) {
-  const ensure = () => {
-    const research = state.research[side];
-    if (research.current) return;
-    const pick = chooseBotResearch(research, 'balanced');
-    if (pick) state.research[side] = selectResearch(research, pick);
-  };
-  ensure();
-  let step = advanceResearch(state.research[side], science);
-  state.research[side] = step.state;
-  let done = step.completed.length;
-  for (let guard = 0; guard < 20 && step.completed.length; guard++) {
-    ensure();
-    step = advanceResearch(state.research[side], 0);
-    state.research[side] = step.state;
-    done += step.completed.length;
-  }
-  ensure();
-  if (!done) return;
+// After research completes: new production options, sight and fog.
+function afterResearch(state, side) {
   const researched = state.research[side].researched;
   for (const city of state.cities.filter(c => c.owner === side)) Object.assign(city, refreshQueueOptions(city, researched));
   state.sightBonus = { ...state.sightBonus, [side]: sightBonus(researched) };
   refreshFog(state);
 }
 
+// pick: false leaves the research idle once a tech completes (the overflow
+// stays in progress), so an AI controller can choose the next one.
+function runResearch(state, side, science, { pick = true } = {}) {
+  const ensure = () => {
+    const research = state.research[side];
+    if (research.current || !pick) return;
+    const choice = chooseBotResearch(research, 'balanced');
+    if (choice) state.research[side] = selectResearch(research, choice);
+  };
+  ensure();
+  let step = advanceResearch(state.research[side], science);
+  state.research[side] = step.state;
+  let done = step.completed.length;
+  for (let guard = 0; guard < 20 && step.completed.length && pick; guard++) {
+    ensure();
+    step = advanceResearch(state.research[side], 0);
+    state.research[side] = step.state;
+    done += step.completed.length;
+  }
+  ensure();
+  if (done) afterResearch(state, side);
+}
+
 // One side's cities: workers' jobs advance, then queue the AI build when
 // idle, grow, produce, spawn units, light a Beacon, then research.
-export function runCityPhase(match, side) {
+// opts.autoBuild: false leaves idle queues empty (an AI controller already
+// chose); opts.pickResearch: false leaves research idle after a completion.
+export function runCityPhase(match, side, { autoBuild = true, pickResearch = true } = {}) {
   const { state } = match;
   for (const ev of tickWork(state, side)) if (ev.type === 'improved') match.improved[side] += 1;
   const own = state.cities.filter(c => c.owner === side);
   let science = 0;
   for (const city of own) {
-    if (city.queue.items.length === 0) {
+    if (autoBuild && city.queue.items.length === 0) {
       const pick = chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons });
       const queued = queueItem(city, pick, { beaconTaken: beaconTaken(state.beacons, state.cities, side) });
       if (queued.ok) city.queue = queued.city.queue;
@@ -215,7 +230,7 @@ export function runCityPhase(match, side) {
     }
   }
   refreshFog(state);
-  runResearch(state, side, science);
+  runResearch(state, side, science, { pick: pickResearch });
 }
 
 // One side's units, each asked until it has acted (STEPS_PER_UNIT at most),
@@ -262,6 +277,164 @@ export function playRound(match, { keepPlaying = false } = {}) {
     const winner = eliminated(state);
     if (winner && finish(match, winner) && !keepPlaying) return winner;
   }
+  return closeRound(match);
+}
+
+// ---- AI-controlled rounds (M7) -------------------------------------------
+// The browser game's M7 turn order for an AI side: research if idle, a
+// produce decision for every city with an empty queue, the city phase (and
+// a research decision whenever a tech completes), then the units, those next
+// to an enemy first, then settlers, then the rest. Every decision comes from
+// an AI controller (ai-opponent.js createAIOpponentController) and is applied
+// through rules.applyAction. match.ai counts decisions by source and every
+// application that failed (`illegal`).
+
+function aiTally(match) {
+  if (!match.ai) match.ai = { decisions: 0, illegal: 0, failures: [], bySource: {}, byKind: {} };
+  return match.ai;
+}
+
+async function decideAndApply(match, side, controller, request) {
+  const { state } = match;
+  const decision = await controller.decide({ teamKind: side, ...request });
+  const tally = aiTally(match);
+  tally.decisions += 1;
+  tally.bySource[decision.source] = (tally.bySource[decision.source] || 0) + 1;
+  const kind = request.subject?.kind || 'unit';
+  tally.byKind[kind] = (tally.byKind[kind] || 0) + 1;
+  if (!decision.action) return { decision, result: null };
+  const result = applyAction(state, decision.action, side);
+  if (!result.ok) {
+    tally.illegal += 1;
+    if (tally.failures.length < 10) tally.failures.push({ turn: state.turn, side, action: decision.action, reason: result.reason, source: decision.source });
+  }
+  return { decision, result };
+}
+
+// The side's own empire for the provider (serializeGameStateForAI extra).
+export function empireExtra(state, side) {
+  return {
+    turn: state.turn,
+    era: eraIndex(state.research[side].researched),
+    cities: state.cities.filter(city => city.owner === side),
+    research: { [side]: state.research[side] },
+    availableTechs: getAvailableTechs(state.research[side]),
+  };
+}
+
+// Research decisions while the side is idle; overflow from the last tech is
+// already in progress, so each pick may complete at once (then pick again).
+async function decideResearch(match, side, controller) {
+  const { state } = match;
+  const done = [];
+  for (let guard = 0; guard < 20 && !state.research[side].current; guard++) {
+    const legalActions = getLegalResearchActions(state, side);
+    if (!legalActions.length) break;
+    const view = fogView(state, side, state.fog[side]);
+    const { result } = await decideAndApply(match, side, controller, {
+      gameState: view,
+      subject: { kind: 'research', id: side },
+      legalActions,
+      extra: empireExtra(state, side),
+    });
+    if (!result?.ok) break;
+    const step = advanceResearch(state.research[side], 0);
+    state.research[side] = step.state;
+    done.push(...step.completed);
+  }
+  if (done.length) afterResearch(state, side);
+}
+
+async function decideProduction(match, side, controller) {
+  const { state } = match;
+  for (const city of state.cities.filter(c => c.owner === side)) {
+    if (city.queue.items.length) continue;
+    const legalActions = getLegalCityActions(state, city);
+    if (!legalActions.length) continue;
+    await decideAndApply(match, side, controller, {
+      gameState: fogView(state, side, state.fog[side]),
+      subject: { kind: 'city', id: city.id },
+      legalActions,
+      extra: empireExtra(state, side),
+    });
+  }
+}
+
+async function controlledUnits(match, side, controller) {
+  const { state } = match;
+  const roster = rosterOf(state, side).filter(u => u.alive);
+  const ordered = orderUnitsForAi(roster, side, fogView(state, side, state.fog[side]));
+  for (const unit of ordered) {
+    if (!unit.alive) continue;
+    if (isWorking(unit)) {
+      applyAction(state, { type: 'wait', unitId: unit.id }, side);
+      continue;
+    }
+    for (let step = 0; step < STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
+      const view = fogView(state, side, state.fog[side]);
+      const { decision, result } = await decideAndApply(match, side, controller, {
+        gameState: view,
+        subject: { kind: 'unit', id: unit.id },
+        unit,
+        extra: empireExtra(state, side),
+      });
+      if (!decision.action || !result?.ok) break;
+      for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
+      refreshFog(state);
+    }
+    if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, side);
+  }
+}
+
+// The heuristic answers for every subject (the controller's fallback and a
+// free stand-in provider): unit orders from chooseHeuristicAction, builds
+// from chooseCityBuild, research from chooseBotResearch.
+export function heuristicDecider(match, side) {
+  const { state, rng } = match;
+  return ({ legalActions, subject, unit }) => {
+    if (subject?.kind === 'city') {
+      const city = state.cities.find(c => c.id === subject.id);
+      const pick = city ? chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons }) : null;
+      return produceActionFor(legalActions, pick);
+    }
+    if (subject?.kind === 'research') return researchActionFor(legalActions, chooseBotResearch(state.research[side], 'balanced'));
+    const actor = unit || rosterOf(state, side).find(u => u.id === subject?.id);
+    if (!actor) return null;
+    const view = fogView(state, side, state.fog[side]);
+    const explore = nearestUnseenHex(actor, state.mapCells, state.fog[side].seen);
+    return chooseHeuristicAction(actor, side, legalActions, view, { style: 'balanced', rng, explore });
+  };
+}
+
+// The unit legal-action generator an AI controller should use: the rules
+// engine's, read from the side's fogView, with the nearest unseen hex as a goal.
+export function legalUnitActionsFor(match) {
+  const { state } = match;
+  return ({ gameState, unit, teamKind }) => {
+    const explore = nearestUnseenHex(unit, state.mapCells, state.fog[teamKind].seen);
+    return legalActionsFor(gameState, unit, teamKind, { goals: explore ? [explore] : [] });
+  };
+}
+
+// One round with every decision made by controllerFor(side, match) (a new
+// controller per side per turn, so a turn budget can start fresh).
+export async function playControlledRound(match, { controllerFor, keepPlaying = false } = {}) {
+  const { state } = match;
+  for (const side of SIDES) {
+    const controller = controllerFor(side, match);
+    await decideResearch(match, side, controller);
+    await decideProduction(match, side, controller);
+    runCityPhase(match, side, { autoBuild: false, pickResearch: false });
+    await decideResearch(match, side, controller);
+    await controlledUnits(match, side, controller);
+    const winner = eliminated(state);
+    if (winner && finish(match, winner) && !keepPlaying) return winner;
+  }
+  return closeRound(match);
+}
+
+function closeRound(match) {
+  const { state } = match;
   for (const unit of [...state.humans, ...state.bots]) if (unit.alive) refreshMoves(unit);
   match.foundedBy[state.turn] = { ...match.founded };
   match.improvedBy[state.turn] = { ...match.improved };

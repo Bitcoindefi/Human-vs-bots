@@ -8,7 +8,11 @@ import { countWorks } from './terrain-work.js';
 // 0.5 (M5): movement points and multi-hex moves change which games are legal.
 // 0.6 (M6): workers, roads (road to road costs 1 third), farms and mines; the
 // hash commits to every improvement and every job in progress.
-export const RULES_VERSION = '0.6';
+// 0.7 (M7): AI sides choose production and research through the legal-action
+// engine (produce and research actions); difficulty is a disclosed production
+// and science handicap on the bot side (no more per-model unit stats); proofs
+// carry aiStats (provider calls, fallbacks, timeouts and budget overflows).
+export const RULES_VERSION = '0.7';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -39,6 +43,15 @@ function researchOf(state, side) {
 function beaconOf(state, side) {
   const beacon = state.beacons?.[side];
   return beacon ? { cityId: beacon.cityId, turnsLeft: beacon.turnsLeft } : null;
+}
+
+// Provider usage per side (M7), copied for the snapshot. It is not part of
+// the hash: how long a provider took never changes what was played.
+function aiStatsOf(state) {
+  const stats = state.aiStats;
+  if (!stats) return undefined;
+  const side = s => ({ calls: s?.calls || 0, fallbacks: s?.fallbacks || 0, timeouts: s?.timeouts || 0, auto: s?.auto || 0 });
+  return { human: side(stats.human), bot: side(stats.bot) };
 }
 
 // The part of the match a hash commits to: the turn, who owns each hex and
@@ -116,6 +129,8 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
     beacons: { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') },
     works: { human: countWorks(state.mapCells, 'human'), bot: countWorks(state.mapCells, 'bot') },
     testFlags: state.testFlags?.length ? [...state.testFlags] : undefined,
+    aiStats: aiStatsOf(state),
+    handicap: state.handicap ? { ...state.handicap } : undefined,
     rulesVersion: RULES_VERSION,
     stateHash: stateHash(state),
     timestamp,

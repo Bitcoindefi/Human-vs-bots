@@ -12,7 +12,7 @@ These override anything in the spec below that says otherwise.
 - **Starting position:** each side starts with a capital, one settler and a few military units.
 - **Victory conditions:** all three: Conquest (take every rival city), Science (research the four eras and keep the Beacon transmitting for 5 turns), and Dominion (60% of land tiles inside city borders, held for 3 turns). Painting tiles by walking onto them is removed.
 - **Cloud LLM:** no serverless backend. The public site defaults to the heuristic AI; real LLMs are bring-your-own endpoint (proxy, local OpenAI-compatible, or MCP). No API cost for the owner.
-- **Still open** (decide before the milestone that needs them): flavour names and side vocabularies (M4), per-model stat multipliers and the model list (M7), LLM budget per turn (M7), turn limits and save/resume (M9), retiring /demo/civ-lite/ (M10).
+- **Still open** (decide before the milestone that needs them): flavour names and side vocabularies (M4), turn limits and save/resume (M9), retiring /demo/civ-lite/ (M10). M7 shipped the proposed defaults, which the owner can still change: the per-model stat multipliers are removed (difficulty is a disclosed 0.85/1/1.15 production and science handicap), the model list stays as names without difficulty labels, and the LLM budget is 12 calls and 20 s per side per turn, editable in the AI panel.
 
 ## Pitch
 
@@ -407,6 +407,31 @@ Guard test:
 
 ### M7: LLMs run the whole empire, legibly and on a budget
 
+**Status:** done (2026-12-18). rulesVersion is 0.7: AI sides choose production and research through the legal-action engine, difficulty is a production and science handicap instead of unit stats, and proofs carry aiStats and the handicap.
+
+**What shipped:**
+
+- rules.js: getLegalCityActions (one produce action per unlocked item the city can queue now) and getLegalResearchActions (available techs plus the one in progress); applyAction applies produce and research like unit orders.
+- ai-opponent.js (contract v2): controller.decide({ gameState, subject, teamKind, legalActions, extra }) with the normalize, legality, fallback, timeout and reason pipeline; decideUnitAction is a wrapper. normalizeAction and actionsEqual use a per-type spec (id field plus whitelisted fields); the legacy unit branches normalize exactly as before. serializeGameStateForAI gains subject and an optional extra (myCities with queues and yields, myResearch, availableTechs, era, turn, sciencePerTurn) filtered to the deciding side; without them the output deep-equals v1. createTurnBudget({ maxCalls, maxMs }) caps calls and waiting time per side per turn; past it decisions are heuristic with source 'auto'. Provider calls get an AbortSignal that fires on timeout, so a hung fetch is dropped. PROVIDER_PROMPT describes the v2 schema and the reason field; the proxy PROMPT is the same text (tested).
+- ai-heuristic.js: orderUnitsForAi (adjacent to a visible enemy, then settlers, then the rest), produceActionFor and researchActionFor (the heuristic's pick as a legal action).
+- game.js: each AI side's turn is research if idle, production for every idle city, the city phase (a completed tech leads to another research decision), then units by priority, all through one controller per side per turn. The configured provider runs on the budget (12 calls, 20 s by default; Calls and Seconds in the AI panel, editable mid-match; each call still times out at 8 s). The heuristic provider decides every kind of subject and is every controller's fallback.
+- Opponent feed: a details pill at the end of the status line (bronze, same style as the map tools) that opens a panel of decisions grouped by turn with tags [LLM], [auto] (budget, timeout, illegal reply, provider error, unit cap) and [heuristic], the subject, the action, the reason, and the turn's budget numbers. Thinking dots in the pill while the AI decides, in the deciding side's colour. LLM vs LLM: a tab per side and an Auto-play chip (Pause stops after the running round).
+- Difficulty: LLM_MODELS atkMul/hpMul and the per-side difficultyMul in createUnit are gone; the bot side gets a disclosed production and science handicap (0.85 / 1 / 1.15) shown as a pill in the status line, written into every proof, and logged at the start. Model names no longer carry difficulty labels.
+- headless.js: playControlledRound runs the same M7 turn order with any controller (sim.test drives it with a mock provider).
+
+**Deviations and test hooks:**
+
+- "Produce and research lines each turn": decisions happen when there is something to decide (research when idle, production for an empty queue), as step 3 says, so produce and research lines appear on the turns a queue empties or a tech completes (turn 1 always has both), not literally every turn. m7-accept checks turn 1 and that both kinds recur over 6 turns.
+- Fog: in Human vs LLM the Opponent feed shows the rival's research and production choices (as the plan's example does) but counts unit orders the player could not see ("4 orders out of sight") instead of listing them, so the feed never leaks positions. Spectators in LLM vs LLM see every line.
+- Units past their 3 provider asks, and working workers, are decided by the heuristic without a provider call; those lines read [auto] (unit cap) and count as auto in aiStats.
+- aiStats and the handicap go into the proof snapshot but not into stateHash.
+- The bot side's science handicap keeps the fraction between turns (state.scienceCarry), like production's prodCarry.
+- At match start only the player's research gets a default pick; AI-run sides pick on their first turn through the controller.
+- Auto-play waits 900 ms between rounds (450 ms when the 3D round is paced), so a 2D spectator can follow.
+- The status line can wrap on phones; game.js keeps a --status-h CSS variable so toasts and the view note sit under it. On narrow phones, and on landscape phones (up to 540 px tall), the feed pill is its icon, thinking dots and unread count, and the handicap pill its short form, so the status stays one row and the city card keeps its place on the map.
+- m7-accept uses a closed port (4279) for the dead-port check and a local endpoint that accepts and never answers (4278, hang.py) for the timeout and thinking checks. It ignores only Chrome's own "ERR_CONNECTION_REFUSED" console lines for the closed port.
+- The M3 and M4 Playwright copies now expect rulesVersion 0.7.
+
 **Goal:** Make Human vs LLM and LLM vs LLM real strategy matchups. Models choose production and research too, every decision is visible with its reason, and cost and latency are bounded.
 
 **Files:** `demo/human-vs-bots/ai-opponent.js`, `demo/human-vs-bots/ai-opponent.test.mjs`, `demo/human-vs-bots/rules.js`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/index.html`, `demo/human-vs-bots/styles.css`, `scripts/ai-opponent-proxy.mjs`, `scripts/ai-opponent-proxy.test.mjs`, `docs/ai-opponent.md`
@@ -422,11 +447,11 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] ai-opponent.test.mjs: produce is legal only for listed items; research only for available techs; an illegal pick falls back; a mock provider counting calls stops at maxCalls and the remaining decisions are source 'auto'; serialize with extra never includes the enemy queue or research; serialize without extra deep-equals the legacy output; the 9 original tests are unchanged.
-- [ ] `node --test scripts/*.test.mjs` is green with the updated prompt.
-- [ ] sim.test: an LLM-vs-LLM run with a mock provider returning random legal actions plus 10% garbage completes 60 turns with 0 illegal applications.
-- [ ] Full suite green.
-- [ ] Playwright: with the local OpenAI-compatible provider pointed at a dead port, a bot turn finishes in under timeoutMs x maxCalls and the feed shows [auto] lines with no console errors. With the heuristic provider, the feed shows produce and research lines each turn.
+- [x] ai-opponent.test.mjs: produce is legal only for listed items; research only for available techs; an illegal pick falls back; a mock provider counting calls stops at maxCalls and the remaining decisions are source 'auto'; serialize with extra never includes the enemy queue or research; serialize without extra deep-equals the legacy output; the 9 original tests are unchanged.
+- [x] `node --test scripts/*.test.mjs` is green with the updated prompt.
+- [x] sim.test: an LLM-vs-LLM run with a mock provider returning random legal actions plus 10% garbage completes 60 turns with 0 illegal applications.
+- [x] Full suite green.
+- [x] Playwright (m7-accept.mjs, desktop 1440x900 2D and 3D, iPhone 13): with the local OpenAI-compatible provider pointed at a dead port, a bot turn finishes in under timeoutMs x maxCalls and the feed shows [auto] lines with no console errors. With the heuristic provider, the feed shows produce and research lines (see the deviation on "each turn"). Also: a never-answering endpoint with a 12 s budget shows the thinking indicator and ends near the budget; LLM vs LLM auto-play and Pause; per-side feeds; the handicap pill; no sideways scroll.
 
 **Playable after:** LLMs expand, build and research, not only move units. You can follow their reasoning in the feed, and turns stay bounded in time and cost.
 

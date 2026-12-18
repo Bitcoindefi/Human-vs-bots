@@ -4,9 +4,34 @@ import test from 'node:test';
 import {
   buildProviderRequest,
   extractActionFromProviderResponse,
+  PROMPT,
   resolveProxyConfig,
   trimTrailingSlashes,
 } from './ai-opponent-proxy.mjs';
+import { PROVIDER_PROMPT } from '../demo/human-vs-bots/ai-opponent.js';
+
+test('the proxy PROMPT is the browser providers\' contract v2 prompt, word for word', () => {
+  assert.equal(PROMPT, PROVIDER_PROMPT);
+  for (const word of ['produce', 'research', 'reason', 'subject', 'legalActions', 'JSON only']) assert.ok(PROMPT.includes(word), word);
+});
+
+test('both provider requests carry the v2 prompt and forward produce and research payloads untouched', () => {
+  const payload = {
+    gameState: { turn: 5, subject: { kind: 'city', id: 4, name: 'Relay Prime' } },
+    legalActions: [{ type: 'produce', cityId: 4, itemId: 'robot' }, { type: 'produce', cityId: 4, itemId: 'settler' }],
+  };
+  const openai = buildProviderRequest({ config: resolveProxyConfig({ AI_OPPONENT_PROVIDER: 'openai', OPENAI_API_KEY: 'k' }), payload });
+  const openaiBody = JSON.parse(openai.options.body);
+  assert.equal(openaiBody.messages[0].content, PROVIDER_PROMPT);
+  assert.deepEqual(JSON.parse(openaiBody.messages[1].content), payload);
+  const anthropic = buildProviderRequest({ config: resolveProxyConfig({ AI_OPPONENT_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'k' }), payload });
+  const anthropicBody = JSON.parse(anthropic.options.body);
+  assert.equal(anthropicBody.system, PROVIDER_PROMPT);
+  assert.deepEqual(JSON.parse(anthropicBody.messages[0].content), payload);
+  assert.deepEqual(extractActionFromProviderResponse('openai', {
+    choices: [{ message: { content: '```json\n{"type":"research","techId":"surveying","reason":"roads"}\n```' } }],
+  }), { type: 'research', techId: 'surveying', reason: 'roads' });
+});
 
 test('trimTrailingSlashes removes final slash runs without touching the URL body', () => {
   assert.equal(trimTrailingSlashes('https://api.openai.com/v1///'), 'https://api.openai.com/v1');

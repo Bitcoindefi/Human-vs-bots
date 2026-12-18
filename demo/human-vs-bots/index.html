@@ -39,6 +39,23 @@
                     <span class="hud-phase" id="hudPhase" data-phase="setup">Pick a rival</span>
                     <span class="hud-side human" id="hudHuman"></span>
                     <span class="hud-side bot" id="hudBot"></span>
+                    <span class="hud-handicap" id="hudHandicap" hidden></span>
+                    <details class="ai-feed" id="aiFeed" aria-live="off" hidden>
+                        <summary class="ai-feed-pill" title="What the AI decided, with its reasons (tap to open)">
+                            <span class="ai-feed-title" id="aiFeedTitle">Opponent</span>
+                            <span class="ai-thinking" id="aiThinking" hidden><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="aiThinkingText">thinking</span></span>
+                            <span class="ai-feed-latest" id="aiFeedLatest" hidden></span>
+                            <span class="ai-feed-count" id="aiFeedCount" hidden></span>
+                        </summary>
+                        <div class="ai-feed-panel">
+                            <div class="ai-feed-tabs" id="aiFeedTabs" role="group" aria-label="Whose decisions" hidden>
+                                <button type="button" class="feed-tab human" data-feed-side="human" aria-pressed="false">LLM A</button>
+                                <button type="button" class="feed-tab bot" data-feed-side="bot" aria-pressed="true">Opponent LLM</button>
+                            </div>
+                            <ol class="ai-feed-list" id="aiFeedList"></ol>
+                            <p class="ai-feed-key"><span class="feed-tag" data-tag="LLM">LLM</span> the model chose <span class="feed-tag" data-tag="auto">auto</span> heuristic stand-in: budget, timeout or bad reply</p>
+                        </div>
+                    </details>
                 </div>
 
                 <div class="map-tools" id="mapTools" role="toolbar" aria-label="Map view">
@@ -105,29 +122,29 @@
 
                         <label class="field-label setup-llm-a" for="llmHumanSelect">LLM A (plays the humans)</label>
                         <select id="llmHumanSelect" class="setup-llm-a">
-                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet (Hard)</option>
-                            <option value="claude-3-opus">Claude 3 Opus (Very Hard)</option>
-                            <option value="clawbot-v2">Clawbot v2 (Medium)</option>
-                            <option value="gpt-4o">OpenAI GPT-4o (Hard)</option>
-                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini (Medium)</option>
-                            <option value="o1-mini">OpenAI o1-mini (Very Hard)</option>
+                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
+                            <option value="claude-3-opus">Claude 3 Opus</option>
+                            <option value="clawbot-v2">Clawbot v2</option>
+                            <option value="gpt-4o">OpenAI GPT-4o</option>
+                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini</option>
+                            <option value="o1-mini">OpenAI o1-mini</option>
                         </select>
 
                         <label class="field-label" for="aiSelect">Rival LLM</label>
                         <select id="aiSelect">
-                            <option value="claude-3-5-sonnet" selected>Claude 3.5 Sonnet (Hard)</option>
-                            <option value="claude-3-opus">Claude 3 Opus (Very Hard)</option>
-                            <option value="clawbot-v2">Clawbot v2 (Medium)</option>
-                            <option value="gpt-4o">OpenAI GPT-4o (Hard)</option>
-                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini (Medium)</option>
-                            <option value="o1-mini">OpenAI o1-mini (Very Hard)</option>
+                            <option value="claude-3-5-sonnet" selected>Claude 3.5 Sonnet</option>
+                            <option value="claude-3-opus">Claude 3 Opus</option>
+                            <option value="clawbot-v2">Clawbot v2</option>
+                            <option value="gpt-4o">OpenAI GPT-4o</option>
+                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini</option>
+                            <option value="o1-mini">OpenAI o1-mini</option>
                         </select>
 
-                        <label class="field-label" for="difficultySelect">Map difficulty</label>
-                        <select id="difficultySelect">
-                            <option value="easy">Easy</option>
-                            <option value="normal" selected>Normal</option>
-                            <option value="hard">Hard</option>
+                        <label class="field-label" for="difficultySelect">Difficulty</label>
+                        <select id="difficultySelect" title="A disclosed handicap on the bot side's production and science. Units have the same stats on both sides.">
+                            <option value="easy">Easy (bots -15% production, science)</option>
+                            <option value="normal" selected>Normal (no handicap)</option>
+                            <option value="hard">Hard (bots +15% production, science)</option>
                         </select>
 
                         <label class="field-label" for="mapSizeSelect">Map size</label>
@@ -236,6 +253,17 @@
                         <input id="aiModelInput" type="text" value="claude-3-5-sonnet" spellcheck="false">
                         <button id="btnTestAiProvider" type="button">Test AI Connection</button>
                         <div class="connection-state" id="aiConnectionState">Heuristic fallback ready</div>
+                        <p class="field-label budget-title">Budget per side, per turn</p>
+                        <div class="budget-row">
+                            <label for="aiBudgetCalls"><span>Calls</span>
+                                <input id="aiBudgetCalls" type="number" min="1" max="60" step="1" value="12" inputmode="numeric" title="Provider calls one side may make in a turn (1 to 60)">
+                            </label>
+                            <label for="aiBudgetSeconds"><span>Seconds</span>
+                                <input id="aiBudgetSeconds" type="number" min="2" max="120" step="1" value="20" inputmode="numeric" title="Seconds one side may spend waiting on its provider in a turn (2 to 120)">
+                            </label>
+                        </div>
+                        <p class="budget-note">Each call times out after 8 s. Past the budget the heuristic plays the rest of the turn; the Opponent feed marks those lines auto.</p>
+                        <div class="connection-state" id="aiBudgetLast">The heuristic makes no provider calls, so it needs no budget.</div>
                     </div>
                 </details>
 
@@ -247,7 +275,7 @@
                             <div><span>LLM A</span><strong id="selectedHumanModel">Claude 3.5 Sonnet</strong></div>
                             <div><span>Opponent LLM</span><strong id="selectedAI">Claude 3.5 Sonnet</strong></div>
                             <div><span>AI Provider</span><strong id="selectedAIProvider">Heuristic</strong></div>
-                            <div><span>Map Difficulty</span><strong id="selectedDifficulty">normal</strong></div>
+                            <div><span>Difficulty</span><strong id="selectedDifficulty">normal</strong></div>
                             <div><span>Humans</span><strong id="humansCount">0</strong></div>
                             <div><span>Bots</span><strong id="botsCount">0</strong></div>
                             <div><span>Turn</span><strong id="turnCount">0</strong></div>
@@ -283,6 +311,7 @@
                     <summary>How to play</summary>
                     <div class="group-body">
                         <p class="key-hint">Tap one of your units: a card over it shows its orders, green hexes are moves and red rings are attacks. Tap one of your cities to pick what it builds. End the turn with the button in the corner of the map.</p>
+                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. The Opponent pill at the top opens its feed: each decision with its reason, tagged LLM (the model chose) or auto (the heuristic stood in because the turn budget ran out, the provider timed out or it answered with an illegal move). In LLM vs LLM each side has a tab, and Auto-play runs rounds until you pause.</p>
                         <p class="key-hint">Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.</p>
                         <p class="key-hint">Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, I builds a farm or mine and R a road with a Worker, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north.</p>
                         <div class="contract-box">

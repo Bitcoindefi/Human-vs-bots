@@ -11,6 +11,10 @@
 // Workers (M6) improve the hex they stand on when state.rules.improvements is
 // set; older states without it play exactly as before.
 //
+// M7: a side also decides what each city builds (produce) and what it
+// researches (research). getLegalCityActions and getLegalResearchActions list
+// those choices, and applyAction applies them like any unit order.
+//
 // legalActionsFor and reachable read whatever state they are given: the full
 // game state, or a side's fogView (fog.js), which only holds the hexes that
 // side has seen and the enemies it sees now. applyAction always runs on the
@@ -19,6 +23,8 @@
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { improvementBlocker, IMPROVEMENT_IDS, startTask, stepCost } from './terrain-work.js';
 import {
+  beaconTaken,
+  canQueueItem,
   cancelBeaconsInCity,
   captureCity,
   claimCityTerritory,
@@ -26,10 +32,14 @@ import {
   createHexCity,
   foundCityBlocker,
   isCivilian,
+  itemLabel,
   nextCityName,
+  productionOptionsFor,
+  queueItem,
   releaseCityTerritory,
   transferCityTerritory,
 } from './empire.js';
+import { findTech, getAvailableTechs, selectResearch } from './tech-tree.js';
 
 export { MOVE_COST, moveCost, stepCost } from './terrain-work.js';
 
@@ -263,6 +273,54 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
   return actions;
 }
 
+// ---- Empire decisions (M7) ------------------------------------------------
+
+// What a city may start building: one produce action per production item
+// its side has unlocked (productionOptionsFor) that the city can queue now
+// (canQueueItem: a settler needs pop 2, a building is built once, one Beacon
+// per side).
+export function getLegalCityActions(state, city) {
+  if (!city?.queue) return [];
+  const side = city.owner;
+  const researched = state.research?.[side]?.researched || null;
+  const ctx = { beaconTaken: beaconTaken(state.beacons || {}, state.cities || [], side) };
+  return productionOptionsFor(side, researched)
+    .filter(option => canQueueItem(city, option.id, ctx).ok)
+    .map(option => ({ type: 'produce', cityId: city.id, itemId: option.id }));
+}
+
+// What a side may research: every available tech, plus the one in progress.
+export function getLegalResearchActions(state, side) {
+  const research = state.research?.[side];
+  if (!research) return [];
+  const techs = getAvailableTechs(research);
+  const current = research.current ? findTech(research.current) : null;
+  if (current && !techs.some(tech => tech.id === current.id)) techs.unshift(current);
+  return techs.map(tech => ({ type: 'research', techId: tech.id }));
+}
+
+function applyProduce(state, action, side) {
+  const city = (state.cities || []).find(candidate => candidate.id === action.cityId);
+  if (!city || city.owner !== side) return fail('no-city');
+  const queued = queueItem(city, action.itemId, { beaconTaken: beaconTaken(state.beacons || {}, state.cities || [], side) });
+  if (!queued.ok) return fail(queued.reason);
+  city.queue = queued.city.queue;
+  return { ok: true, events: [{ type: 'queued', side, cityId: city.id, cityName: city.name, itemId: action.itemId, label: itemLabel(action.itemId, side) }] };
+}
+
+function applyResearch(state, action, side) {
+  const research = state.research?.[side];
+  if (!research) return fail('no-research');
+  let next;
+  try {
+    next = selectResearch(research, action.techId);
+  } catch {
+    return fail('tech-unavailable');
+  }
+  state.research = { ...state.research, [side]: next };
+  return { ok: true, events: [{ type: 'research_set', side, techId: action.techId, name: findTech(action.techId)?.name || action.techId }] };
+}
+
 // ---- Applying actions (full state only) ---------------------------------
 
 export function attackDamage(attacker, defenderCell) {
@@ -338,6 +396,8 @@ function fail(reason) {
 // { ok, reason?, events[] }; nothing changes when ok is false.
 export function applyAction(state, action, side) {
   if (!action) return fail('no-action');
+  if (action.type === 'produce') return applyProduce(state, action, side);
+  if (action.type === 'research') return applyResearch(state, action, side);
   const unit = unitById(state, action.unitId);
   if (!unit?.alive || unit.kind !== side) return fail('no-unit');
   if (unit.acted) return fail('already-acted');

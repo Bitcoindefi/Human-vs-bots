@@ -58,3 +58,78 @@ test('the heuristic finishes at least one road, farm or mine per side by turn 30
     assert.ok(by30.human >= 1 && by30.bot >= 1, detail);
   }
 });
+
+// M7: LLM vs LLM with a mock provider that answers a random legal action,
+// and garbage 10% of the time (bad JSON, unknown types, wrong ids, a thrown
+// error, a unit order for a city), every decision through the AI controller
+// with a 12-call turn budget. Nothing it returns may fail to apply.
+import { createAIOpponentController, createTurnBudget } from './ai-opponent.js';
+import { heuristicDecider, legalUnitActionsFor, playControlledRound } from './headless.js';
+import { createSeededRng } from './rng.js';
+
+const GARBAGE = [
+  () => 'not json at all',
+  () => '{"type":"fly","unitId":1}',
+  () => ({ type: 'move', unitId: 99999, q: 0, r: 0 }),
+  () => null,
+  () => { throw new Error('provider exploded'); },
+  () => '```json\n{"type":"wait"}\n```',
+  () => ({ type: 'produce', cityId: -1, itemId: 'beacon' }),
+  () => ({ type: 'research', techId: 'warp_drive' }),
+  () => ({ type: 'wait', unitId: 1, reason: 42 }),
+  () => ({ action: { type: 'attack', unitId: 2, targetId: 3 }, reason: 'x'.repeat(500) }),
+];
+
+function mockProvider(rng) {
+  const stats = { calls: 0, garbage: 0 };
+  return {
+    stats,
+    provider: {
+      id: 'mock-llm',
+      async decideTurn({ legalActions }) {
+        stats.calls += 1;
+        if (rng() < 0.1) {
+          stats.garbage += 1;
+          return GARBAGE[Math.floor(rng() * GARBAGE.length)]();
+        }
+        const pick = legalActions[Math.floor(rng() * legalActions.length)];
+        return { ...pick, reason: 'random pick' };
+      },
+    },
+  };
+}
+
+test('LLM vs LLM with a random-legal mock provider plus 10% garbage: 60 turns, 0 illegal applications', async () => {
+  const match = createMatch(4242);
+  const mocks = { human: mockProvider(createSeededRng('mock:human')), bot: mockProvider(createSeededRng('mock:bot')) };
+  const turnStats = [];
+  const controllerFor = (side, m) => {
+    const budget = createTurnBudget({ maxCalls: 12, maxMs: 1e9 });
+    turnStats.push(budget);
+    return createAIOpponentController({
+      provider: mocks[side].provider,
+      fallbackDecider: heuristicDecider(m, side),
+      getLegalActions: legalUnitActionsFor(m),
+      timeoutMs: 2000,
+      budget,
+    });
+  };
+  const problems = [];
+  for (let t = 0; t < 60; t++) {
+    await playControlledRound(match, { controllerFor, keepPlaying: true });
+    for (const p of boardProblems(match.state)) problems.push(`turn ${match.state.turn}: ${p}`);
+  }
+  const ai = match.ai;
+  assert.equal(match.state.turn, 61);
+  assert.deepEqual(problems.slice(0, 5), []);
+  assert.equal(ai.illegal, 0, JSON.stringify(ai.failures));
+  assert.ok(mocks.human.stats.garbage > 10 && mocks.bot.stats.garbage > 10, JSON.stringify([mocks.human.stats, mocks.bot.stats]));
+  // Every kind of decision happened, garbage fell back, the budget overflowed to auto.
+  assert.ok(ai.byKind.unit > 500 && ai.byKind.city > 10 && ai.byKind.research > 5, JSON.stringify(ai.byKind));
+  assert.ok(ai.bySource.fallback > 10 && ai.bySource['mock-llm'] > 500, JSON.stringify(ai.bySource));
+  assert.ok(turnStats.every(b => b.calls <= 12), 'a turn went over 12 provider calls');
+  assert.ok((ai.bySource.auto || 0) > 0, JSON.stringify(ai.bySource));
+  // The random players still found cities and research techs.
+  const researched = side => match.state.research[side].researched.length;
+  assert.ok(researched('human') >= 3 && researched('bot') >= 3, `${researched('human')} / ${researched('bot')}`);
+});

@@ -13,7 +13,8 @@ Turn-based strategy game with a Web3-ready flow on Stellar.
 - Two battle modes:
   - **Human vs LLM**
   - **LLM vs LLM** simulation
-- Popular LLM profiles as opponents with visible difficulty labels
+- The opponent runs its whole empire (research, what each city builds, every unit), heuristic by default or a real LLM you bring, with every decision and its reason in an Opponent feed and a per-turn call and time budget
+- A disclosed difficulty handicap on the bots' production and science; units have the same stats for every side and model
 - In-map controls: orders on a card over the selected unit, production on a card next to the selected city, and the turn button in the corner of the map
 - A menu drawer for match setup, sound, the AI provider, stats and the event log
 
@@ -39,7 +40,7 @@ Alternative prototype route:
 ## Gameplay overview
 
 - Select mode: **Human vs LLM** or **LLM vs LLM**
-- Choose models, map difficulty, map size and an optional map seed (the same seed and size always give the same island; blank picks a random one; `?seed=42&size=large` in the URL prefills both)
+- Choose models, difficulty (Easy: bots -15% production and science, Normal: no handicap, Hard: bots +15%; shown in the status line and written into every proof), map size and an optional map seed (the same seed and size always give the same island; blank picks a random one; `?seed=42&size=large` in the URL prefills both)
 - Start the match from the setup card or the corner button, then play every turn on the map:
   - Tap one of your units: a card over it shows its orders (Found city, Conquer tile, Wait, Next unit) and its moves left. Green hexes are every hex it can still reach this turn, red rings are attacks. The card always keeps those hexes clear.
   - Movement: plains and desert cost 1 move, forest and hills 2, water is closed. Warriors, robots and settlers have 1 move; the Car, Tank, Robot Mk2 and Sentinel have 2, so they can cross two plains hexes in a turn or keep moving after a short step. A unit with all its moves can always step one hex, even into a forest. Entering an enemy city captures it and ends the move. With a mouse, hovering a green hex shows what the move costs.
@@ -51,22 +52,27 @@ Alternative prototype route:
 - Research: your cities make science (the capital +1, Archives and Datahalls more). Pick a tech in the Research panel of the menu, or with Change on a city card; if you pick nothing, the game picks one and says so in the log. Twelve original techs in four eras (Frontier, Foundry, Circuit, Orbital) unlock walls, granaries, Archives, markets, Workshops, Datahalls, stronger units (Car and Tank for humans, Robot Mk2 and Sentinel for bots), +1 sight, and finally the Beacon. Cities change look with each era.
 - Win by conquest, by Dominion (60% of the land inside your city borders for 3 turns) or by Science: research Deep Signal, build the Beacon (120 production, one per side) and keep it transmitting for 5 turns. Capturing the Beacon's city cancels it.
 - Animation: in 3D units walk hex by hex, attacks lunge and show the damage, and the opponent's turn plays move by move with the camera following each visible actor. Tap the map, press Esc or use Skip animation to play the rest at once. The play button on the map (or A) switches between full and fast; the Animation setting in the menu also turns it off. Motion starts off when the system asks for reduced motion.
+- Opponent feed: the bronze pill at the end of the status line opens a list of the AI's decisions per turn: what it researches, what each city builds and its unit orders, each with the stated reason and a tag. LLM means the model chose; auto means the heuristic stood in because the turn budget ran out, the provider timed out or it answered with an illegal move; heuristic means the free heuristic is the chosen provider. In Human vs LLM, unit orders you could not see are only counted. While the AI decides, the pill shows thinking dots. In LLM vs LLM each side has a tab, and Auto-play (a chip above the corner button) runs rounds until you pause.
+- AI budget: in the menu under AI provider, Calls and Seconds cap what each side may spend on its provider per turn (12 calls and 20 s by default; each call times out after 8 s). The panel shows the last turn's numbers.
 - Event log: a chronicle grouped by turn, newest first, with an icon per kind and filters for Combat, Cities and Research.
 - Map view: a 3D board (three.js, vendored, needs WebGL 2) or the flat 2D map, switched with the 2D and 3D buttons on the map or with V; 2D is the automatic fallback. Sound (music and effects, with sliders and mute) starts after the first click or key press; the speaker button in the top bar mutes it.
 
 ## LLM opponents currently available
 
-- Claude 3.5 Sonnet (Hard)
-- Claude 3 Opus (Very Hard)
-- Clawbot v2 (Medium)
-- OpenAI GPT-4o (Hard)
-- OpenAI GPT-4.1 mini (Medium)
-- OpenAI o1-mini (Very Hard)
+- Claude 3.5 Sonnet
+- Claude 3 Opus
+- Clawbot v2
+- OpenAI GPT-4o
+- OpenAI GPT-4.1 mini
+- OpenAI o1-mini
 
-Real AI turn decisions can be connected through a safe provider layer for a
-server-side cloud proxy, local OpenAI-compatible endpoint, or MCP tool. See
-[`docs/ai-opponent.md`](docs/ai-opponent.md) for the provider contract,
-configuration, and anti-farm metadata.
+A name changes no unit stat. Without a provider, the free heuristic plays in
+its place (each name gives it a style: balanced, aggressive, swarm or
+defensive). Real AI decisions (units, city production and research) can be
+connected through a safe provider layer for a server-side cloud proxy, local
+OpenAI-compatible endpoint, or MCP tool. See
+[`docs/ai-opponent.md`](docs/ai-opponent.md) for the provider contract (v2),
+the budget, configuration, and anti-farm metadata.
 
 ## Web3 / ZK flow in the demo
 
@@ -74,7 +80,7 @@ UI includes:
 
 - Wallet connection
 - Match lifecycle (`start_game`, turn progression, `end_game`)
-- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` (`0.6`), each side's techs, era and Beacon, and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, roads, improvements, units with their work, cities, research and Beacons), so a match state can be reproduced and checked
+- Proof snapshot generation and export (`JSON`). Each snapshot carries the map seed and size, `rulesVersion` (`0.7`), each side's techs, era and Beacon, the difficulty handicap, `aiStats` (provider calls, fallbacks, timeouts and auto decisions per side), and a `stateHash` (FNV-1a over the canonical JSON of the turn, hex owners, roads, improvements, units with their work, cities, research and Beacons), so a match state can be reproduced and checked
 - `?fastsci=1` multiplies science by 10 for local testing; those matches are tagged `fastsci` in the proof and never reported to the hub
 
 The flow is aligned with Stellar hackathon architecture and is prepared for deeper contract integration.
@@ -95,7 +101,7 @@ and matches closed with End Game do not count. Opened on its own domain the brid
 
 ## Useful scripts
 
-- `node --test demo/*/*.test.mjs` runs every unit test, including `sim.test.mjs`, a headless heuristic-vs-heuristic simulation of 5 seeded matches of 80 turns each over the same rules engine (`rules.js`) that the human taps and every AI use
+- `node --test demo/*/*.test.mjs` runs every unit test, including `sim.test.mjs`, a headless heuristic-vs-heuristic simulation of 5 seeded matches of 80 turns each over the same rules engine (`rules.js`) that the human taps and every AI use, plus a 60-turn LLM vs LLM run where a mock provider answers random legal actions and 10% garbage through the AI controller and budget, with 0 illegal applications
 - `scripts/serve-demos.sh`
 - `scripts/serve-human-vs-bots.sh`
 - `scripts/serve-civ-lite.sh`

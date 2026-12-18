@@ -106,22 +106,35 @@ function canFoundCityHere(gameState, unit, teamKind) {
   return cell.owner !== enemyKind;
 }
 
-// The fields each action type carries after type and unitId, in order.
-// normalizeAction keeps exactly these and actionsEqual compares exactly these.
-const ACTION_FIELDS = {
-  move: ['q', 'r'],
-  conquer: ['q', 'r'],
-  attack: ['targetId'],
-  found_city: [],
-  wait: [],
-  improve: ['improvement'],
+// Each action type: the numeric id it acts for (unitId for unit orders,
+// cityId for a city's production, none for research) and the fields it
+// carries after that id, in order. normalizeAction keeps exactly these and
+// actionsEqual compares exactly these, so a unit action still normalizes to
+// { type, unitId, ...fields } as it always did.
+const ACTION_SPECS = {
+  move: { id: 'unitId', fields: ['q', 'r'] },
+  conquer: { id: 'unitId', fields: ['q', 'r'] },
+  attack: { id: 'unitId', fields: ['targetId'] },
+  found_city: { id: 'unitId', fields: [] },
+  wait: { id: 'unitId', fields: [] },
+  improve: { id: 'unitId', fields: ['improvement'] },
+  produce: { id: 'cityId', fields: ['itemId'] },
+  research: { id: null, fields: ['techId'] },
 };
-const TEXT_FIELDS = new Set(['improvement']);
+const TEXT_FIELDS = new Set(['improvement', 'itemId', 'techId']);
+
+// The action types a decision subject may answer with.
+export const SUBJECT_ACTION_TYPES = Object.freeze({
+  unit: Object.freeze(['move', 'conquer', 'attack', 'found_city', 'wait', 'improve']),
+  city: Object.freeze(['produce']),
+  research: Object.freeze(['research']),
+});
 
 function actionsEqual(a, b) {
-  if (!a || !b || a.type !== b.type || a.unitId !== b.unitId) return false;
-  const fields = ACTION_FIELDS[a.type];
-  return !!fields && fields.every(field => a[field] === b[field]);
+  if (!a || !b || a.type !== b.type) return false;
+  const spec = ACTION_SPECS[a.type];
+  if (!spec || (spec.id && a[spec.id] !== b[spec.id])) return false;
+  return spec.fields.every(field => a[field] === b[field]);
 }
 
 function stripJsonFences(text) {
@@ -152,15 +165,17 @@ export function normalizeAction(rawAction) {
   if (!rawAction || typeof rawAction !== 'object') return null;
 
   const type = String(rawAction.type || '').toLowerCase();
-  const unitId = Number(rawAction.unitId);
-  if (!type || !Number.isFinite(unitId)) return null;
+  const spec = ACTION_SPECS[type];
+  if (!spec) return null;
+  const action = { type };
+  if (spec.id) {
+    const id = Number(rawAction[spec.id]);
+    if (!Number.isFinite(id)) return null;
+    action[spec.id] = id;
+  }
   const reason = readReason(rawAction);
-
-  const fields = ACTION_FIELDS[type];
-  if (!fields) return null;
-  const action = { type, unitId };
-  for (const field of fields) {
-    action[field] = TEXT_FIELDS.has(field) ? String(rawAction[field] ?? '').toLowerCase() : Number(rawAction[field]);
+  for (const field of spec.fields) {
+    action[field] = TEXT_FIELDS.has(field) ? String(rawAction[field] ?? '').trim().toLowerCase() : Number(rawAction[field]);
   }
   return withReason(action, reason);
 }
@@ -179,16 +194,23 @@ function getFetch(fetchImpl) {
   throw new Error('No fetch implementation is available for this AI provider.');
 }
 
+// The system prompt every LLM provider gets (contract v2). The local proxy
+// (scripts/ai-opponent-proxy.mjs) sends the same text; a test keeps the two
+// identical.
+export const PROVIDER_PROMPT = [
+  'You are one side in Human-vs-bots, a hex strategy game, and you run the whole empire.',
+  'Each request asks for one decision: gameState.subject says what it is for (a unit, a city\'s production, or research; a unit decision also has gameState.activeUnit).',
+  'Choose exactly one action from the supplied legalActions array and copy its fields exactly.',
+  'Return JSON only, with no markdown or prose.',
+  'Unit actions: move, attack, conquer, wait, found_city (a settler founds a city on its tile), improve (a worker builds a road, farm or mine on its tile over several turns); moving a military unit into an empty enemy city captures it; a unit with moves left is asked again after it moves.',
+  'City action: {"type":"produce","cityId":N,"itemId":"..."} queues a unit, building or project in that city. Research action: {"type":"research","techId":"..."} picks the technology to study; progress is kept when you switch.',
+  'gameState.myCities, myResearch, availableTechs and era describe your own empire only; you never see the rival\'s queues or research.',
+  'Win by Conquest (take every rival city), Dominion (60% of the land inside your borders for 3 turns) or Science (research Deep Signal and keep a Beacon transmitting for 5 turns).',
+  'You may add a short "reason" string (max 120 characters) next to the action fields; it is shown to the players.',
+].join(' ');
+
 function providerPrompt() {
-  return [
-    'You are the opponent player in Human-vs-bots.',
-    'Choose exactly one legal action from the supplied legalActions array.',
-    'Return JSON only, with no markdown or prose.',
-    'A settler can use found_city to found a new city on its current tile; moving a military unit into an empty enemy city captures it.',
-    'Fast units can move several hexes; a unit with moves left is asked again after it moves.',
-    'A worker can improve its own tile: road (units move fast between road hexes), farm (+1 food) or mine (+1 production); it works for several turns.',
-    'You may add a short "reason" string (max 120 characters) next to the action fields.',
-  ].join(' ');
+  return PROVIDER_PROMPT;
 }
 
 function extractTextFromMcpResult(result) {
@@ -213,12 +235,13 @@ async function readJsonResponse(response, label) {
 export function createProxyProvider({ endpoint = '/api/ai-opponent/decide', model = 'default', fetchImpl } = {}) {
   return {
     id: 'proxy',
-    async decideTurn({ gameState, legalActions }) {
+    async decideTurn({ gameState, legalActions, signal }) {
       const doFetch = getFetch(fetchImpl);
       const response = await doFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, gameState, legalActions }),
+        ...(signal ? { signal } : {}),
       });
       const payload = await readJsonResponse(response, 'AI proxy request');
       return normalizeAction(payload);
@@ -229,7 +252,7 @@ export function createProxyProvider({ endpoint = '/api/ai-opponent/decide', mode
 export function createLocalOpenAIProvider({ baseUrl = 'http://localhost:11434/v1', model = 'llama3.1', apiKey = '', fetchImpl } = {}) {
   return {
     id: 'local-openai',
-    async decideTurn({ gameState, legalActions }) {
+    async decideTurn({ gameState, legalActions, signal }) {
       const doFetch = getFetch(fetchImpl);
       const endpoint = `${trimTrailingSlashes(baseUrl)}/chat/completions`;
       const headers = { 'Content-Type': 'application/json' };
@@ -245,6 +268,7 @@ export function createLocalOpenAIProvider({ baseUrl = 'http://localhost:11434/v1
             { role: 'user', content: JSON.stringify({ gameState, legalActions }) },
           ],
         }),
+        ...(signal ? { signal } : {}),
       });
       const payload = await readJsonResponse(response, 'Local AI request');
       return normalizeAction(payload?.choices?.[0]?.message?.content ?? payload);
@@ -322,12 +346,76 @@ export function getLegalUnitActions({ gameState, unit, teamKind }) {
   return actions;
 }
 
-export function serializeGameStateForAI({ gameState, unit, teamKind, legalActions }) {
+function compactYields(yields) {
+  if (!yields) return undefined;
+  return { food: Number(yields.food) || 0, prod: Number(yields.prod) || 0, sci: Number(yields.sci) || 0 };
+}
+
+// One of the side's own cities, for the `extra` block: its queue (item ids,
+// first one in progress) and what it makes per turn.
+function compactOwnCity(city) {
+  const out = { id: city.id, name: city.name, q: city.q, r: city.r, pop: city.pop };
+  const items = city.queue?.items;
+  out.queue = Array.isArray(items) ? items.map(item => item.id) : [];
+  out.progress = Number(city.queue?.progress) || 0;
+  const yields = compactYields(city.yields);
+  if (yields) out.yields = yields;
+  if (Array.isArray(city.buildings)) out.buildings = [...city.buildings];
+  return out;
+}
+
+function compactResearch(research) {
+  if (!research) return null;
+  return {
+    current: research.current ?? null,
+    progress: Number(research.progress) || 0,
+    researched: [...(research.researched || [])],
+  };
+}
+
+// The `extra` block, filtered to the deciding side: only its own cities
+// (with their queues and yields) and only its own research. Whatever the
+// caller passes for the other side never reaches the provider.
+function ownEmpire(extra, teamKind) {
+  const out = {};
+  if (Number.isFinite(extra.turn)) out.turn = extra.turn;
+  if (Number.isFinite(extra.era)) out.era = extra.era;
+  if (Array.isArray(extra.cities)) {
+    out.myCities = extra.cities.filter(city => city && city.owner === teamKind).map(compactOwnCity);
+  }
+  if (extra.research && typeof extra.research === 'object') {
+    out.myResearch = compactResearch(extra.research[teamKind]);
+  }
+  if (Array.isArray(extra.availableTechs)) {
+    out.availableTechs = extra.availableTechs.map(tech => ({ id: tech.id, name: tech.name, cost: tech.cost, era: tech.era }));
+  }
+  if (Number.isFinite(extra.science)) out.sciencePerTurn = extra.science;
+  return out;
+}
+
+function compactSubject(gameState, subject) {
+  if (subject.kind === 'city') {
+    const city = getCities(gameState)?.find(candidate => candidate.id === subject.id);
+    return { kind: 'city', id: subject.id, name: city?.name ?? null };
+  }
+  return { kind: subject.kind };
+}
+
+// The state a provider sees for one decision. Without `subject` (or for a
+// unit) and without `extra`, the output is exactly the legacy shape. A city
+// or research decision adds `subject` instead of `activeUnit`; `extra`
+// (own cities' queues and yields, own research, available techs, era, turn)
+// is spread in only when given, filtered to the deciding side.
+export function serializeGameStateForAI({ gameState, unit, teamKind, legalActions, subject = null, extra = null }) {
+  const unitDecision = !subject || subject.kind === 'unit';
   const serialized = {
     turn: gameState.turn,
     mode: gameState.matchMode,
     team: teamKind,
-    activeUnit: compactUnit(unit),
+  };
+  if (unitDecision) serialized.activeUnit = compactUnit(unit);
+  else serialized.subject = compactSubject(gameState, subject);
+  Object.assign(serialized, {
     units: [...(gameState.humans || []), ...(gameState.bots || [])]
       .filter(candidate => candidate.alive)
       .map(compactUnit),
@@ -339,7 +427,7 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
       return out;
     }),
     legalActions,
-  };
+  });
   const cities = getCities(gameState);
   if (cities) {
     serialized.cities = cities.map(city => ({
@@ -351,6 +439,7 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
       pop: city.pop,
     }));
   }
+  if (extra && typeof extra === 'object') Object.assign(serialized, ownEmpire(extra, teamKind));
   return serialized;
 }
 
@@ -366,65 +455,157 @@ class ProviderTimeoutError extends Error {
 }
 
 // Resolves with the provider's answer, or rejects with 'timeout' once
-// timeoutMs passes. The timer is always cleared.
+// timeoutMs passes. The timer is always cleared. task(signal) gets an
+// AbortSignal (when the runtime has AbortController) that fires on timeout,
+// so a network provider can drop its request instead of leaving it open.
 async function callWithTimeout(task, timeoutMs) {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return task();
+  const abort = typeof AbortController === 'function' ? new AbortController() : null;
+  const signal = abort ? abort.signal : undefined;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return task(signal);
   let timer = null;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new ProviderTimeoutError()), timeoutMs);
+    timer = setTimeout(() => {
+      reject(new ProviderTimeoutError());
+      abort?.abort();
+    }, timeoutMs);
   });
   try {
-    return await Promise.race([Promise.resolve().then(task), timeout]);
+    return await Promise.race([Promise.resolve().then(() => task(signal)), timeout]);
   } finally {
     clearTimeout(timer);
   }
 }
 
-// getLegalActions({ gameState, unit, teamKind }) lists the unit's legal
+export const DEFAULT_BUDGET = Object.freeze({ maxCalls: 12, maxMs: 20000 });
+
+function defaultNow() {
+  return globalThis.performance?.now ? globalThis.performance.now() : new Date().getTime();
+}
+
+// One side's provider budget for one turn: at most maxCalls provider calls
+// and maxMs milliseconds spent waiting on them. The controller asks
+// canCall() before each call and records each one; once the budget is spent
+// the remaining decisions go to the heuristic with source 'auto'. The
+// counters double as the turn's stats (calls, ms, fallbacks, timeouts,
+// auto).
+export function createTurnBudget({ maxCalls = DEFAULT_BUDGET.maxCalls, maxMs = DEFAULT_BUDGET.maxMs, now = defaultNow } = {}) {
+  const limitCalls = Number.isFinite(maxCalls) && maxCalls >= 0 ? Math.floor(maxCalls) : DEFAULT_BUDGET.maxCalls;
+  const limitMs = Number.isFinite(maxMs) && maxMs > 0 ? maxMs : DEFAULT_BUDGET.maxMs;
+  const budget = {
+    maxCalls: limitCalls,
+    maxMs: limitMs,
+    calls: 0,
+    ms: 0,
+    fallbacks: 0,
+    timeouts: 0,
+    auto: 0,
+    now,
+    canCall() {
+      return budget.calls < budget.maxCalls && budget.ms < budget.maxMs;
+    },
+    remainingMs() {
+      return Math.max(0, budget.maxMs - budget.ms);
+    },
+    record({ ms = 0, timeout = false, fallback = false } = {}) {
+      budget.calls += 1;
+      budget.ms += Math.max(0, Number(ms) || 0);
+      if (timeout) budget.timeouts += 1;
+      if (fallback) budget.fallbacks += 1;
+    },
+    overflow() {
+      budget.auto += 1;
+    },
+    snapshot() {
+      return { calls: budget.calls, ms: Math.round(budget.ms), fallbacks: budget.fallbacks, timeouts: budget.timeouts, auto: budget.auto, maxCalls: budget.maxCalls, maxMs: budget.maxMs };
+    },
+  };
+  return budget;
+}
+
+function findUnit(gameState, id) {
+  return getUnitById(gameState, id);
+}
+
+// getLegalActions({ gameState, unit, teamKind }) lists a unit's legal
 // actions; the game passes the rules engine's generator (rules.js), which
 // knows movement points. It defaults to getLegalUnitActions (one hex).
+// budget (createTurnBudget, optional): caps provider calls and time for the
+// side's turn; past it, decisions come from fallbackDecider with source
+// 'auto' and reason 'budget'. A heuristic provider needs no budget.
 export function createAIOpponentController({
   provider,
   fallbackDecider,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   getLegalActions = getLegalUnitActions,
+  budget = null,
 }) {
   const safeProvider = provider || { id: 'heuristic', decideTurn: async () => null };
   const safeFallback = fallbackDecider || (({ legalActions }) => legalActions.at(-1) || null);
 
+  // One decision for a unit, a city's production or the side's research.
+  // subject: { kind: 'unit' | 'city' | 'research', id }. legalActions: the
+  // list to choose from (a unit's defaults to getLegalActions). extra: the
+  // side's own empire for the provider (see serializeGameStateForAI).
+  // Returns { source, action, legalActions, reason?, rationale? } where
+  // source is the provider id, 'fallback' (timeout, error, illegal reply),
+  // 'auto' (budget spent) or 'none' (nothing legal).
+  async function decide({ gameState, subject = null, unit = null, teamKind, legalActions = null, extra = null }) {
+    const kind = subject?.kind || 'unit';
+    const actor = kind === 'unit' ? (unit || findUnit(gameState, subject?.id)) : null;
+    const theSubject = subject || { kind: 'unit', id: actor?.id };
+    const legal = legalActions || (kind === 'unit' && actor ? getLegalActions({ gameState, unit: actor, teamKind }) : []) || [];
+    const fallback = (source, reason) => {
+      const fallbackAction = normalizeAction(safeFallback({ gameState, unit: actor, teamKind, legalActions: legal, subject: theSubject }));
+      let action = fallbackAction;
+      if (!isLegalAction(fallbackAction, legal)) {
+        action = kind === 'unit' ? legal.find(candidate => candidate.type === 'wait') || null : legal[0] || null;
+      }
+      return { source, reason, action, legalActions: legal };
+    };
+
+    if (!legal.length) {
+      return { source: 'none', reason: 'No legal actions available.', action: null, legalActions: legal };
+    }
+    if (budget && !budget.canCall()) {
+      budget.overflow();
+      return fallback('auto', 'budget');
+    }
+
+    const started = budget ? budget.now() : 0;
+    const limit = budget ? Math.min(timeoutMs, Math.max(1, budget.remainingMs())) : timeoutMs;
+    let timedOut = false;
+    let failed = false;
+    try {
+      const aiState = serializeGameStateForAI({ gameState, unit: actor, teamKind, legalActions: legal, subject: theSubject, extra });
+      const rawAction = await callWithTimeout(
+        signal => safeProvider.decideTurn(signal ? { gameState: aiState, legalActions: legal, signal } : { gameState: aiState, legalActions: legal }),
+        limit,
+      );
+      const action = normalizeAction(rawAction);
+      if (!isLegalAction(action, legal)) {
+        failed = true;
+        return fallback('fallback', 'Provider action is not legal for the current turn.');
+      }
+      const decision = { source: safeProvider.id || 'provider', action, legalActions: legal };
+      const rationale = actionReasons.get(action) || null;
+      if (rationale) decision.rationale = rationale;
+      return decision;
+    } catch (error) {
+      failed = true;
+      if (error instanceof ProviderTimeoutError) {
+        timedOut = true;
+        return fallback('fallback', 'timeout');
+      }
+      return fallback('fallback', error instanceof Error ? error.message : String(error));
+    } finally {
+      if (budget) budget.record({ ms: budget.now() - started, timeout: timedOut, fallback: failed });
+    }
+  }
+
   return {
+    decide,
     async decideUnitAction({ gameState, unit, teamKind }) {
-      const legalActions = getLegalActions({ gameState, unit, teamKind }) || [];
-      const fallback = (reason) => {
-        const fallbackAction = normalizeAction(safeFallback({ gameState, unit, teamKind, legalActions }));
-        const action = isLegalAction(fallbackAction, legalActions)
-          ? fallbackAction
-          : legalActions.find(candidate => candidate.type === 'wait') || null;
-        return { source: 'fallback', reason, action, legalActions };
-      };
-
-      if (!legalActions.length) {
-        return { source: 'none', reason: 'No legal actions available.', action: null, legalActions };
-      }
-
-      try {
-        const aiState = serializeGameStateForAI({ gameState, unit, teamKind, legalActions });
-        const rawAction = await callWithTimeout(
-          () => safeProvider.decideTurn({ gameState: aiState, legalActions }),
-          timeoutMs,
-        );
-        const action = normalizeAction(rawAction);
-        if (!isLegalAction(action, legalActions)) {
-          return fallback('Provider action is not legal for the current turn.');
-        }
-        const decision = { source: safeProvider.id || 'provider', action, legalActions };
-        const rationale = actionReasons.get(action) || null;
-        if (rationale) decision.rationale = rationale;
-        return decision;
-      } catch (error) {
-        if (error instanceof ProviderTimeoutError) return fallback('timeout');
-        return fallback(error instanceof Error ? error.message : String(error));
-      }
+      return decide({ gameState, subject: { kind: 'unit', id: unit?.id }, unit, teamKind });
     },
   };
 }
