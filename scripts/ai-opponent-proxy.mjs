@@ -109,6 +109,12 @@ async function readBody(req) {
   return body ? JSON.parse(body) : {};
 }
 
+// The upstream call is cancelled when the browser gives up (it aborts its
+// fetch after its own timeout, which closes this response) or after
+// AI_OPPONENT_TIMEOUT_MS (default 15 s), so a dropped request stops costing
+// provider tokens instead of running on in the background.
+export const DEFAULT_UPSTREAM_TIMEOUT_MS = 15000;
+
 export async function handleDecideRequest(req, res, { env = process.env, fetchImpl = fetch } = {}) {
   if (req.method === 'OPTIONS') {
     sendJson(res, 204, {});
@@ -119,11 +125,18 @@ export async function handleDecideRequest(req, res, { env = process.env, fetchIm
     return;
   }
 
+  const upstream = new AbortController();
+  const onClose = () => {
+    if (!res.writableFinished) upstream.abort(new Error('client closed the request'));
+  };
+  res.on('close', onClose);
+  const timeoutMs = Number(env.AI_OPPONENT_TIMEOUT_MS) > 0 ? Number(env.AI_OPPONENT_TIMEOUT_MS) : DEFAULT_UPSTREAM_TIMEOUT_MS;
+  const timer = setTimeout(() => upstream.abort(new Error('upstream timeout')), timeoutMs);
   try {
     const payload = await readBody(req);
     const config = resolveProxyConfig(env);
     const request = buildProviderRequest({ config, payload });
-    const providerResponse = await fetchImpl(request.url, request.options);
+    const providerResponse = await fetchImpl(request.url, { ...request.options, signal: upstream.signal });
     const providerJson = await providerResponse.json();
     if (!providerResponse.ok) {
       sendJson(res, providerResponse.status || 502, { error: providerJson });
@@ -131,7 +144,12 @@ export async function handleDecideRequest(req, res, { env = process.env, fetchIm
     }
     sendJson(res, 200, { action: extractActionFromProviderResponse(config.provider, providerJson) });
   } catch (error) {
-    sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) });
+    if (upstream.signal.aborted && res.destroyed) return;
+    const status = upstream.signal.aborted ? 504 : 500;
+    sendJson(res, status, { error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    clearTimeout(timer);
+    res.off?.('close', onClose);
   }
 }
 

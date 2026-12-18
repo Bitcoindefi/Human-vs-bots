@@ -733,6 +733,20 @@ test('serialize with extra carries only the own empire, never the rival queue or
   // itself: the rival city's ["warrior"] queue must not appear anywhere.
   assert.equal(text.includes('["warrior"]'), false, 'rival queue leaked');
   assert.ok(out.cities.every(city => !('queue' in city)), 'public cities carry no queue');
+  // Whatever shape a queue might take: no queue or items key anywhere
+  // outside out.myCities, and every myCities entry is the deciding side's.
+  const queueKeys = [];
+  const walk = (node, path) => {
+    if (!node || typeof node !== 'object') return;
+    for (const [k, v] of Object.entries(node)) {
+      if ((k === 'queue' || k === 'items') && path[0] !== 'myCities') queueKeys.push([...path, k].join('.'));
+      walk(v, [...path, k]);
+    }
+  };
+  walk(out, []);
+  assert.deepEqual(queueKeys, [], 'a queue outside myCities');
+  const ownerOf = id => state.cities.find(c => c.id === id)?.owner;
+  assert.ok(out.myCities.every(c => ownerOf(c.id) === 'bot'), 'myCities holds a rival city');
   // The public city list stays the legacy one (no queues).
   assert.deepEqual(out.cities.find(c => c.id === 50), { id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 });
 });

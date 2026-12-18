@@ -146,11 +146,11 @@ test('research, era and a transmitting Beacon are in the hash and the snapshot',
 test('aiStats and the handicap go into the snapshot but never into the hash (M7)', () => {
   const state = { turn: 3, mapCells: [], humans: [], bots: [], cities: [] };
   const before = stateHash(state);
-  state.aiStats = { human: { calls: 0, fallbacks: 0, timeouts: 0, auto: 0 }, bot: { calls: 12, fallbacks: 2, timeouts: 1, auto: 5, ms: 900 } };
+  state.aiStats = { human: { calls: 0, fallbacks: 0, timeouts: 0, auto: 0 }, bot: { calls: 12, fallbacks: 2, timeouts: 1, auto: 5, capped: 3, ms: 900 } };
   state.handicap = { side: 'bot', multiplier: 1.15, difficulty: 'hard' };
   assert.equal(stateHash(state), before);
   const snap = buildProofSnapshot(state);
-  assert.deepEqual(snap.aiStats, { human: { calls: 0, fallbacks: 0, timeouts: 0, auto: 0 }, bot: { calls: 12, fallbacks: 2, timeouts: 1, auto: 5 } });
+  assert.deepEqual(snap.aiStats, { human: { calls: 0, fallbacks: 0, timeouts: 0, auto: 0, capped: 0 }, bot: { calls: 12, fallbacks: 2, timeouts: 1, auto: 5, capped: 3 } });
   assert.deepEqual(snap.handicap, { side: 'bot', multiplier: 1.15, difficulty: 'hard' });
   assert.equal('aiStats' in buildProofSnapshot({ turn: 1 }) && buildProofSnapshot({ turn: 1 }).aiStats !== undefined, false);
 });

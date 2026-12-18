@@ -81,13 +81,20 @@ const GARBAGE = [
 ];
 
 function mockProvider(rng) {
-  const stats = { calls: 0, garbage: 0 };
+  // asks: provider asks per unit this side-turn (reset by the test).
+  const stats = { calls: 0, garbage: 0, asks: new Map(), maxAsks: 0 };
   return {
     stats,
     provider: {
       id: 'mock-llm',
-      async decideTurn({ legalActions }) {
+      async decideTurn({ gameState, legalActions }) {
         stats.calls += 1;
+        const unitId = gameState?.activeUnit?.id;
+        if (unitId != null) {
+          const n = (stats.asks.get(unitId) || 0) + 1;
+          stats.asks.set(unitId, n);
+          stats.maxAsks = Math.max(stats.maxAsks, n);
+        }
         if (rng() < 0.1) {
           stats.garbage += 1;
           return GARBAGE[Math.floor(rng() * GARBAGE.length)]();
@@ -106,6 +113,7 @@ test('LLM vs LLM with a random-legal mock provider plus 10% garbage: 60 turns, 0
   const controllerFor = (side, m) => {
     const budget = createTurnBudget({ maxCalls: 12, maxMs: 1e9 });
     turnStats.push(budget);
+    mocks[side].stats.asks.clear();
     return createAIOpponentController({
       provider: mocks[side].provider,
       fallbackDecider: heuristicDecider(m, side),
@@ -129,6 +137,10 @@ test('LLM vs LLM with a random-legal mock provider plus 10% garbage: 60 turns, 0
   assert.ok(ai.bySource.fallback > 10 && ai.bySource['mock-llm'] > 500, JSON.stringify(ai.bySource));
   assert.ok(turnStats.every(b => b.calls <= 12), 'a turn went over 12 provider calls');
   assert.ok((ai.bySource.auto || 0) > 0, JSON.stringify(ai.bySource));
+  // As in the browser: no unit asks the provider more than 3 times a turn;
+  // past that, and for working workers, the local heuristic decides.
+  assert.ok(mocks.human.stats.maxAsks <= 3 && mocks.bot.stats.maxAsks <= 3, `${mocks.human.stats.maxAsks} / ${mocks.bot.stats.maxAsks}`);
+  assert.ok((ai.local.work || 0) > 0, `working workers never asked the local controller: ${JSON.stringify(ai.local)}`);
   // The random players still found cities and research techs.
   const researched = side => match.state.research[side].researched.length;
   assert.ok(researched('human') >= 3 && researched('bot') >= 3, `${researched('human')} / ${researched('bot')}`);

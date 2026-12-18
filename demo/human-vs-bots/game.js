@@ -176,8 +176,7 @@ function handicapText({ short = false } = {}) {
   if (multiplier === 1) return null;
   const pct = Math.round((multiplier - 1) * 100);
   const signed = `${pct > 0 ? '+' : ''}${pct}%`;
-  const who = state.matchMode === 'llm-vs-llm' ? 'Opponent LLM' : 'Bots';
-  return short ? `${who === 'Bots' ? 'Bots' : 'Rival'} ${signed}` : `${who} ${signed} production and science`;
+  return short ? `${shortSideLabel('bot')} ${signed}` : `${sideLabel('bot')} ${signed} production and science`;
 }
 
 const QUEUE_REASON_TEXT = {
@@ -254,6 +253,10 @@ const ui = {
   aiFeedCount: document.getElementById('aiFeedCount'),
   aiFeedTabs: document.getElementById('aiFeedTabs'),
   aiFeedList: document.getElementById('aiFeedList'),
+  aiFeedPanel: document.getElementById('aiFeedPanel'),
+  aiFeedNow: document.getElementById('aiFeedNow'),
+  aiFeedClose: document.getElementById('aiFeedClose'),
+  aiFeedFog: document.getElementById('aiFeedFog'),
   aiThinking: document.getElementById('aiThinking'),
   aiThinkingText: document.getElementById('aiThinkingText'),
   aiBudgetCalls: document.getElementById('aiBudgetCalls'),
@@ -902,6 +905,12 @@ function buildMap() {
 function sideLabel(side) {
   if (state.matchMode === 'llm-vs-llm') return side === 'human' ? 'LLM A' : 'Opponent LLM';
   return side === 'human' ? 'Humans' : 'Bots';
+}
+
+// The short form for phone pills: "Opp." for the opponent LLM.
+function shortSideLabel(side) {
+  if (state.matchMode === 'llm-vs-llm') return side === 'human' ? 'LLM A' : 'Opp.';
+  return sideLabel(side);
 }
 
 function getCityById(id) {
@@ -1580,7 +1589,7 @@ function usesLlmProvider() {
 }
 
 function emptyAiStats() {
-  return { calls: 0, fallbacks: 0, timeouts: 0, auto: 0, ms: 0, turns: 0 };
+  return { calls: 0, fallbacks: 0, timeouts: 0, auto: 0, capped: 0, ms: 0, turns: 0 };
 }
 
 function clampBudget(next) {
@@ -1619,25 +1628,29 @@ function endAiTurn(ctx) {
   stats.calls += snap.calls;
   stats.fallbacks += snap.fallbacks;
   stats.timeouts += snap.timeouts;
-  stats.auto += snap.auto + ctx.capped;
+  // auto counts only the budget overflows; capped counts the units past
+  // their provider asks (decided locally by design, not for lack of budget).
+  stats.auto += snap.auto;
+  stats.capped += ctx.capped;
   stats.ms += snap.ms;
-  const summary = { ...snap, auto: snap.auto + ctx.capped, turnMs, llm: ctx.llm, turn: state.turn };
+  const summary = { ...snap, capped: ctx.capped, turnMs, llm: ctx.llm, turn: state.turn };
   aiLastTurn[ctx.side] = summary;
   feedEndTurn(ctx.side, summary);
-  if (ctx.llm && (snap.fallbacks || summary.auto)) {
+  if (ctx.llm && (snap.fallbacks || snap.auto)) {
     const failed = snap.fallbacks - snap.timeouts;
     const parts = [`${snap.calls} provider ${snap.calls === 1 ? 'call' : 'calls'}`];
     if (snap.timeouts) parts.push(`${snap.timeouts} timed out`);
     if (failed) parts.push(`${failed} failed`);
-    if (summary.auto) parts.push(`${summary.auto} on auto`);
+    if (snap.auto) parts.push(`${snap.auto} on auto`);
     log(`${sideLabel(ctx.side)}: ${parts.join(', ')}. The heuristic played the rest.`, 'warn', { kind: 'system', side: ctx.side, toast: false });
   }
   renderBudgetPanel();
 }
 
 // The feed tag of a decision: [LLM] for the provider's own pick, [auto] for
-// the heuristic standing in (budget spent, timeout, a bad reply, or a unit
-// past its asks), [heuristic] when the heuristic is the chosen provider.
+// the heuristic standing in (budget spent, timeout, a bad reply, a unit
+// past its asks, or a worker leaving its job), [heuristic] when the heuristic
+// is the chosen provider. local is false, 'cap' or 'work'.
 function decisionTag(ctx, decision, local) {
   if (decision.source === 'auto') return { tag: 'auto', note: 'budget' };
   if (decision.source === 'fallback') {
@@ -1645,22 +1658,63 @@ function decisionTag(ctx, decision, local) {
     if (/not legal/.test(decision.reason || '')) return { tag: 'auto', note: 'illegal reply' };
     return { tag: 'auto', note: 'provider error' };
   }
+  if (ctx.llm && local === 'work') return { tag: 'auto', note: 'worker' };
   if (ctx.llm && local) return { tag: 'auto', note: 'unit cap' };
   if (ctx.llm) return { tag: 'LLM', note: '' };
   return { tag: 'heuristic', note: '' };
 }
 
-function describeAction(action, side) {
+// Whether the feed may name what stands on a hex: spectators and a match
+// without fog see everything; a player only hexes it has seen.
+function viewerKnowsHex(q, r) {
+  if (state.matchMode === 'llm-vs-llm' || !state.fog?.human) return true;
+  const k = key(q, r);
+  return state.fog.human.visible.has(k) || !!state.fog.human.seen?.has(k);
+}
+
+// Compass word for a step on the pointy-top map (screen up is north).
+const COMPASS = ['east', 'northeast', 'north', 'northwest', 'west', 'southwest', 'south', 'southeast'];
+function compassFrom(from, to) {
+  const a = hexToPixelRaw(from.q, from.r, 1);
+  const b = hexToPixelRaw(to.q, to.r, 1);
+  const angle = Math.atan2(a.y - b.y, b.x - a.x);
+  return COMPASS[((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
+// Where a target hex lies in words the player can find on the map: the
+// direction from the unit and the nearest known city ("2 hexes east toward
+// Haven"), never raw coordinates.
+function placeWords(from, to, { count = true } = {}) {
+  const parts = [];
+  const steps = from ? hexDistance(from.q, from.r, to.q, to.r) : 0;
+  if (from && steps > 0) parts.push(count ? `${steps} ${steps === 1 ? 'hex' : 'hexes'} ${compassFrom(from, to)}` : compassFrom(from, to));
+  let city = null;
+  let best = 4;
+  for (const c of state.cities) {
+    const d = hexDistance(c.q, c.r, to.q, to.r);
+    if (d < best && viewerKnowsHex(c.q, c.r)) { best = d; city = c; }
+  }
+  if (city) {
+    const closer = from && hexDistance(city.q, city.r, from.q, from.r) > best;
+    parts.push(best === 0 ? `at ${city.name}` : `${closer ? 'toward' : 'near'} ${city.name}`);
+  }
+  return parts.join(' ');
+}
+
+function describeAction(action, side, from = null) {
   if (!action) return 'nothing';
   switch (action.type) {
     case 'produce': return `produce ${itemLabel(action.itemId, side)}`;
     case 'research': return `study ${findTech(action.techId)?.name || action.techId}`;
-    case 'move': return `move to ${action.q},${action.r}`;
+    case 'move': return `move ${placeWords(from, action) || 'on'}`.trim();
     case 'attack': {
       const target = getUnitById(action.targetId);
       return target ? `attack ${unitName(target)} #${target.id}` : 'attack';
     }
-    case 'conquer': return `claim ${action.q},${action.r}`;
+    case 'conquer': {
+      const where = placeWords(from, action, { count: false });
+      return where ? `claim the hex ${where}` : 'claim its hex';
+    }
     case 'found_city': return 'found a city';
     case 'improve': return `build a ${(IMPROVEMENTS[action.improvement]?.label || action.improvement).toLowerCase()}`;
     case 'wait': return 'wait';
@@ -1680,7 +1734,9 @@ async function aiDecide(ctx, request, { local = false } = {}) {
   setThinking(ctx.side, request.subject);
   const controller = local ? ctx.local : ctx.controller;
   const decision = await controller.decide({ teamKind: ctx.side, ...request });
-  if (local && ctx.llm && decision.action) ctx.capped += 1;
+  // Only a unit past its provider asks counts as capped; a worker's own
+  // job check is routine and never counts.
+  if (local === 'cap' && ctx.llm && decision.action) ctx.capped += 1;
   return decision;
 }
 
@@ -1735,7 +1791,9 @@ async function aiProduction(ctx) {
   }
 }
 
-// One unit order. Returns true when an action was applied.
+// One unit order. Returns true when an action was applied. local is false
+// (ask the side's provider), 'cap' (past its provider asks) or 'work' (a
+// worker on a job checks with the heuristic whether to keep working).
 async function chooseAiAction(ctx, unit, { local = false } = {}) {
   const side = ctx.side;
   const view = aiView(side);
@@ -1743,11 +1801,11 @@ async function chooseAiAction(ctx, unit, { local = false } = {}) {
   const decision = await aiDecide(ctx, { gameState: view, subject: { kind: 'unit', id: unit.id }, unit, extra: ctx.llm && !local ? empireExtra(side) : null }, { local });
   if (!state.inMatch) return false;
   const label = `${unitName(unit)} #${unit.id}`;
-  const description = describeAction(decision.action, side);
+  const description = describeAction(decision.action, side, from);
   await beforeAiAction(decision.action);
   const applied = applyAiAction(decision.action, side);
   // A working worker that just keeps working is not news.
-  const quiet = local && isWorking(unit) && decision.action?.type === 'wait';
+  const quiet = local === 'work' && decision.action?.type === 'wait';
   if (!quiet) {
     const hidden = feedHidesUnit(side, [from, unit.alive ? { q: unit.q, r: unit.r } : null]);
     feedDecision(ctx, decision, { subject: label, description, applied, hidden, local });
@@ -2121,6 +2179,7 @@ function selectCity(city) {
     state.humans.forEach(u => { u.selected = false; });
     state.selectedUnitId = null;
     state.captureMode = false;
+    closeFeed();
     log(`Selected ${city.name} (${sideLabel(city.owner)})`);
   }
   syncUi();
@@ -2140,6 +2199,7 @@ function selectUnit(unit, { center = false } = {}) {
   state.cityCardId = null;
   const cityThere = getCityAt(unit.q, unit.r);
   state.selectedCityId = cityThere ? cityThere.id : null;
+  closeFeed();
   log(`Selected human ${unitName(unit)}`);
   emitGameEvent('unit.selected', { side: 'human' });
   syncUi();
@@ -2393,7 +2453,8 @@ async function runTeamAiTurns(ctx) {
         if (!state.inMatch) return true;
         // A worker on a job asks only the heuristic: it keeps working
         // unless a threat comes close.
-        const applied = await chooseAiAction(ctx, unit, { local: step >= AI_PROVIDER_CALLS || isWorking(unit) });
+        const local = isWorking(unit) ? 'work' : step >= AI_PROVIDER_CALLS ? 'cap' : false;
+        const applied = await chooseAiAction(ctx, unit, { local });
         if (!state.inMatch || checkVictory()) return true;
         if (!applied) break;
       }
@@ -2871,7 +2932,9 @@ function renderStatus() {
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   for (const side of ['human', 'bot']) {
     const node = side === 'human' ? ui.hudHuman : ui.hudBot;
-    const name = side === 'human' ? 'Humans' : 'Bots';
+    // One name per side everywhere (LLM A / Opponent LLM when spectating).
+    const name = sideLabel(side);
+    const shortName = shortSideLabel(side);
     const intel = sideIntel(side, viewer);
     const streak = state.dominion[side];
     const beacon = state.beacons?.[side];
@@ -2895,12 +2958,12 @@ function renderStatus() {
       const land = Math.round(shares[side] * 100);
       text = `${name}: ${plural(intel.cities, 'city', 'cities')}, ${plural(intel.units, 'unit', 'units')}, ${land}% land, `
         + `${eraName(state.research[side].researched)} era${tail}`;
-      short = `${name} ${land}%${shortTail}`;
+      short = `${shortName} ${land}%${shortTail}`;
     } else {
       text = intel.cities || intel.units
         ? `${name} in sight: ${plural(intel.cities, 'city', 'cities')}, ${plural(intel.units, 'unit', 'units')}${tail}`
         : `${name}: none in sight${tail}`;
-      short = `${name}: ${intel.cities + intel.units} in sight${shortTail}`;
+      short = `${shortName}: ${intel.cities + intel.units} in sight${shortTail}`;
     }
     if (node.textContent !== text) {
       node.textContent = text;
@@ -3040,13 +3103,62 @@ function renderThinking() {
   const on = running || !!aiThinking;
   ui.aiThinking.hidden = !on;
   ui.aiFeed?.classList.toggle('thinking', on);
+  const now = feedNowText(on);
+  // The open panel names what is being decided (touch has no tooltips).
+  if (ui.aiFeedNow && ui.aiFeedNow.textContent !== now) ui.aiFeedNow.textContent = now;
+  if (ui.aiFeedNow) ui.aiFeedNow.classList.toggle('busy', on);
   if (!on) return;
   const side = aiThinking?.side || (state.matchMode === 'llm-vs-llm' ? 'human' : 'bot');
-  const who = sideLabel(side);
   ui.aiThinkingText.textContent = 'thinking';
   ui.aiThinking.dataset.side = side;
-  const verb = side === 'bot' && state.matchMode !== 'llm-vs-llm' ? 'are' : 'is';
-  ui.aiThinking.title = aiThinking ? `${who} ${verb} deciding: ${aiThinking.what}` : `${who} ${verb} playing`;
+  ui.aiThinking.title = now;
+}
+
+// "Bots are deciding: Node Prime: production", or who the feed is about.
+function feedNowText(on) {
+  const spectating = state.matchMode === 'llm-vs-llm';
+  if (on) {
+    const side = aiThinking?.side || (spectating ? 'human' : 'bot');
+    const verb = side === 'bot' && !spectating ? 'are' : 'is';
+    return aiThinking ? `${sideLabel(side)} ${verb} deciding: ${aiThinking.what}` : `${sideLabel(side)} ${verb} playing`;
+  }
+  return spectating ? 'Both sides\' decisions, newest first' : `${sideLabel('bot')}' decisions, newest first`;
+}
+
+function closeFeed({ focusPill = false } = {}) {
+  if (!ui.aiFeed?.open) return;
+  ui.aiFeed.open = false;
+  if (focusPill) ui.aiFeed.querySelector('summary')?.focus();
+}
+
+// Anchors the open panel under its pill, inside the viewport, clear of the
+// map tools column and above the turn dock.
+function positionFeedPanel() {
+  const panel = ui.aiFeedPanel;
+  if (!panel || !ui.aiFeed.open) return;
+  panel.style.left = '';
+  panel.style.width = '';
+  panel.style.maxHeight = '';
+  const vw = document.documentElement.clientWidth;
+  const vh = document.documentElement.clientHeight;
+  const pill = ui.aiFeed.getBoundingClientRect();
+  const edge = 8;
+  let maxRight = vw - edge;
+  const tools = ui.mapTools?.getBoundingClientRect();
+  if (tools && tools.width && getComputedStyle(ui.mapTools).display !== 'none') maxRight = Math.min(maxRight, tools.left - 6);
+  const room = Math.max(220, maxRight - edge);
+  const width = Math.min(panel.getBoundingClientRect().width, room);
+  // Right-align under a pill past the middle of the screen, else left-align.
+  let left = pill.left + pill.width / 2 > vw / 2 ? pill.right - width : pill.left;
+  left = Math.max(edge, Math.min(left, maxRight - width));
+  panel.style.width = `${Math.round(width)}px`;
+  panel.style.left = `${Math.round(left - pill.left)}px`;
+  const top = pill.bottom + 6;
+  const dock = ui.turnDock?.getBoundingClientRect();
+  const bottom = dock && dock.height ? Math.min(vh - edge, dock.top - 8) : vh - edge;
+  const cssMax = parseFloat(getComputedStyle(panel).maxHeight) || Infinity;
+  // At least the header and a row or two (the list scrolls).
+  panel.style.maxHeight = `${Math.round(Math.max(96, Math.min(cssMax, bottom - top)))}px`;
 }
 
 function scheduleFeedRender() {
@@ -3100,14 +3212,28 @@ function renderFeed() {
   // The pill: the newest visible line on wide screens, an unread count.
   const groups = aiFeed[side];
   const latest = groups.find(g => g.rows.length)?.rows.at(-1) || null;
-  ui.aiFeedLatest.textContent = latest ? `${latest.subject}: ${latest.text}` : '';
-  ui.aiFeedLatest.hidden = !latest;
-  ui.aiFeedLatest.dataset.tag = latest?.tag || '';
-  if (ui.aiFeed.open) feedUnread[side] = 0;
+  // The pill keeps a fixed width on wide screens: an empty feed shows a
+  // placeholder instead of collapsing.
+  ui.aiFeedLatest.textContent = latest ? `${latest.subject}: ${latest.text}` : 'no decisions yet';
+  ui.aiFeedLatest.hidden = false;
+  ui.aiFeedLatest.dataset.tag = latest?.tag || 'none';
+  // Opening the feed marks it read: both sides when spectating (the badge
+  // counts both).
+  if (ui.aiFeed.open) {
+    if (spectating) { feedUnread.human = 0; feedUnread.bot = 0; } else feedUnread[side] = 0;
+  }
   const unread = spectating ? feedUnread.human + feedUnread.bot : feedUnread.bot;
-  ui.aiFeedCount.textContent = unread > 99 ? '99+' : String(unread);
+  // During auto-play lines pour in; a small cap keeps the badge meaningful.
+  const cap = autoPlay ? 9 : 99;
+  ui.aiFeedCount.textContent = unread > cap ? `${cap}+` : String(unread);
   ui.aiFeedCount.hidden = ui.aiFeed.open || unread === 0;
+  ui.aiFeed.querySelector('summary')?.setAttribute('aria-label', `${spectating ? 'AI feed' : 'Opponent feed'}${unread ? `, ${unread} new` : ''}`);
+  if (ui.aiFeedFog) ui.aiFeedFog.hidden = spectating || !state.fog?.human;
   if (!ui.aiFeed.open) return;
+  // The legend explains only the tags this feed shows, so it stays short.
+  const shownTags = new Set(groups.flatMap(g => g.rows.map(r => r.tag)));
+  for (const item of ui.aiFeedPanel.querySelectorAll('[data-key]')) item.hidden = !shownTags.has(item.dataset.key);
+  positionFeedPanel();
 
   const signature = JSON.stringify([side, groups.map(g => [g.turn, g.rows.length, g.hidden.count, !!g.summary])]);
   if (signature === feedSignature) return;
@@ -3121,9 +3247,8 @@ function renderFeed() {
     const rows = el('ol', 'feed-rows');
     rows.append(...group.rows.map(feedRowNode));
     if (group.hidden.count) {
-      const n = group.hidden.count;
-      const auto = group.hidden.auto ? ` (${group.hidden.auto} auto)` : '';
-      const hiddenRow = el('li', 'feed-row feed-hidden', `${n} ${n === 1 ? 'order' : 'orders'} out of sight${auto}`);
+      // No number: a count of hidden orders would give away the army size.
+      const hiddenRow = el('li', 'feed-row feed-hidden', group.rows.length ? 'Other orders out of sight' : 'Orders out of sight');
       hiddenRow.dataset.tag = 'hidden';
       rows.append(hiddenRow);
     }
@@ -3926,6 +4051,12 @@ function isMapSurface(event) {
 }
 
 arenaWrap.addEventListener('pointerdown', event => {
+  // A press anywhere outside the open feed closes it. On the map itself that
+  // press only closes the feed, so a dismissing tap never moves a unit.
+  if (ui.aiFeed.open && !(event.target instanceof Element && event.target.closest('#aiFeed'))) {
+    closeFeed();
+    if (isMapSurface(event)) return;
+  }
   if (!isMapSurface(event)) return;
   try { arenaWrap.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
   applyIntents(gestures.down(gestureEvent(event)));
@@ -4028,6 +4159,12 @@ function tiltView(delta) {
 
 document.addEventListener('keydown', event => {
   const target = event.target;
+  // Escape closes an open feed first, wherever the focus is.
+  if (event.key === 'Escape' && ui.aiFeed?.open) {
+    event.preventDefault();
+    closeFeed({ focusPill: !!(target instanceof Element && target.closest('#aiFeed')) });
+    return;
+  }
   if (target instanceof Element && target.closest('input,select,textarea,button,summary,a,[contenteditable]')) return;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
 
@@ -4329,6 +4466,8 @@ ui.aiFeed.addEventListener('toggle', () => {
   ui.hudStatus.classList.toggle('feed-open', ui.aiFeed.open);
   renderFeed();
 });
+ui.aiFeedClose?.addEventListener('click', () => closeFeed({ focusPill: true }));
+window.addEventListener('resize', () => positionFeedPanel());
 ui.aiFeedTabs.addEventListener('click', event => {
   const tab = event.target instanceof Element ? event.target.closest('[data-feed-side]') : null;
   if (!tab) return;

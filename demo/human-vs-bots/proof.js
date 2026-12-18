@@ -11,7 +11,8 @@ import { countWorks } from './terrain-work.js';
 // 0.7 (M7): AI sides choose production and research through the legal-action
 // engine (produce and research actions); difficulty is a disclosed production
 // and science handicap on the bot side (no more per-model unit stats); proofs
-// carry aiStats (provider calls, fallbacks, timeouts and budget overflows).
+// carry aiStats (provider calls, fallbacks, timeouts, auto = budget overflows,
+// capped = unit orders past a unit's 3 provider asks).
 export const RULES_VERSION = '0.7';
 
 // JSON with object keys sorted at every level; arrays keep their order.
@@ -50,7 +51,7 @@ function beaconOf(state, side) {
 function aiStatsOf(state) {
   const stats = state.aiStats;
   if (!stats) return undefined;
-  const side = s => ({ calls: s?.calls || 0, fallbacks: s?.fallbacks || 0, timeouts: s?.timeouts || 0, auto: s?.auto || 0 });
+  const side = s => ({ calls: s?.calls || 0, fallbacks: s?.fallbacks || 0, timeouts: s?.timeouts || 0, auto: s?.auto || 0, capped: s?.capped || 0 });
   return { human: side(stats.human), bot: side(stats.bot) };
 }
 

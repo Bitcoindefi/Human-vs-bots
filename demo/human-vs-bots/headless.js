@@ -32,6 +32,7 @@ import {
   researchActionFor,
 } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
+import { createAIOpponentController } from './ai-opponent.js';
 
 export const SIDES = ['human', 'bot'];
 
@@ -290,7 +291,7 @@ export function playRound(match, { keepPlaying = false } = {}) {
 // application that failed (`illegal`).
 
 function aiTally(match) {
-  if (!match.ai) match.ai = { decisions: 0, illegal: 0, failures: [], bySource: {}, byKind: {} };
+  if (!match.ai) match.ai = { decisions: 0, illegal: 0, failures: [], bySource: {}, byKind: {}, local: {} };
   return match.ai;
 }
 
@@ -360,24 +361,29 @@ async function decideProduction(match, side, controller) {
   }
 }
 
-async function controlledUnits(match, side, controller) {
+// As in the browser: a unit asks the side's controller at most
+// PROVIDER_CALLS_PER_UNIT times a turn, then the local heuristic controller
+// decides ('cap'); a worker on a job asks only the local controller whether
+// to keep working ('work'), and may leave the job when a threat is near.
+export const PROVIDER_CALLS_PER_UNIT = 3;
+
+async function controlledUnits(match, side, controller, local) {
   const { state } = match;
   const roster = rosterOf(state, side).filter(u => u.alive);
   const ordered = orderUnitsForAi(roster, side, fogView(state, side, state.fog[side]));
+  const tally = aiTally(match);
   for (const unit of ordered) {
     if (!unit.alive) continue;
-    if (isWorking(unit)) {
-      applyAction(state, { type: 'wait', unitId: unit.id }, side);
-      continue;
-    }
     for (let step = 0; step < STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
       const view = fogView(state, side, state.fog[side]);
-      const { decision, result } = await decideAndApply(match, side, controller, {
+      const why = isWorking(unit) ? 'work' : step >= PROVIDER_CALLS_PER_UNIT ? 'cap' : null;
+      const { decision, result } = await decideAndApply(match, side, why ? local : controller, {
         gameState: view,
         subject: { kind: 'unit', id: unit.id },
         unit,
-        extra: empireExtra(state, side),
+        extra: why ? null : empireExtra(state, side),
       });
+      if (why && decision.action) tally.local[why] = (tally.local[why] || 0) + 1;
       if (!decision.action || !result?.ok) break;
       for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
       refreshFog(state);
@@ -416,8 +422,26 @@ export function legalUnitActionsFor(match) {
   };
 }
 
+// The local controller of a side: the heuristic as its provider, no budget.
+// It decides for units past their provider asks and for working workers.
+export function localControllerFor(match, side) {
+  const decide = heuristicDecider(match, side);
+  return createAIOpponentController({
+    provider: {
+      id: 'heuristic',
+      decideTurn: async ({ gameState, legalActions }) => {
+        const subject = gameState?.subject || { kind: 'unit', id: gameState?.activeUnit?.id };
+        return decide({ subject, legalActions });
+      },
+    },
+    fallbackDecider: decide,
+    getLegalActions: legalUnitActionsFor(match),
+  });
+}
+
 // One round with every decision made by controllerFor(side, match) (a new
-// controller per side per turn, so a turn budget can start fresh).
+// controller per side per turn, so a turn budget can start fresh), in the
+// browser's M7 turn order and with its per-unit provider cap.
 export async function playControlledRound(match, { controllerFor, keepPlaying = false } = {}) {
   const { state } = match;
   for (const side of SIDES) {
@@ -426,7 +450,7 @@ export async function playControlledRound(match, { controllerFor, keepPlaying = 
     await decideProduction(match, side, controller);
     runCityPhase(match, side, { autoBuild: false, pickResearch: false });
     await decideResearch(match, side, controller);
-    await controlledUnits(match, side, controller);
+    await controlledUnits(match, side, controller, localControllerFor(match, side));
     const winner = eliminated(state);
     if (winner && finish(match, winner) && !keepPlaying) return winner;
   }

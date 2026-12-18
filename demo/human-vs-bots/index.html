@@ -47,13 +47,22 @@
                             <span class="ai-feed-latest" id="aiFeedLatest" hidden></span>
                             <span class="ai-feed-count" id="aiFeedCount" hidden></span>
                         </summary>
-                        <div class="ai-feed-panel">
+                        <div class="ai-feed-panel" id="aiFeedPanel">
+                            <div class="ai-feed-head">
+                                <span class="ai-feed-now" id="aiFeedNow" aria-live="polite"></span>
+                                <button type="button" class="feed-close" id="aiFeedClose" aria-label="Close the feed" title="Close (Esc)"></button>
+                            </div>
                             <div class="ai-feed-tabs" id="aiFeedTabs" role="group" aria-label="Whose decisions" hidden>
                                 <button type="button" class="feed-tab human" data-feed-side="human" aria-pressed="false">LLM A</button>
                                 <button type="button" class="feed-tab bot" data-feed-side="bot" aria-pressed="true">Opponent LLM</button>
                             </div>
                             <ol class="ai-feed-list" id="aiFeedList"></ol>
-                            <p class="ai-feed-key"><span class="feed-tag" data-tag="LLM">LLM</span> the model chose <span class="feed-tag" data-tag="auto">auto</span> heuristic stand-in: budget, timeout or bad reply</p>
+                            <ul class="ai-feed-key" id="aiFeedKey">
+                                <li data-key="LLM"><span class="feed-tag" data-tag="LLM">LLM</span> the model chose</li>
+                                <li data-key="auto"><span class="feed-tag" data-tag="auto">auto</span> the heuristic stood in (budget, timeout, bad reply or unit cap)</li>
+                                <li data-key="heuristic"><span class="feed-tag" data-tag="heuristic">heuristic</span> the free built-in AI, no provider</li>
+                                <li class="feed-key-fog" id="aiFeedFog">You see the rival's research and builds; its unit orders only in sight.</li>
+                            </ul>
                         </div>
                     </details>
                 </div>
@@ -311,7 +320,7 @@
                     <summary>How to play</summary>
                     <div class="group-body">
                         <p class="key-hint">Tap one of your units: a card over it shows its orders, green hexes are moves and red rings are attacks. Tap one of your cities to pick what it builds. End the turn with the button in the corner of the map.</p>
-                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. The Opponent pill at the top opens its feed: each decision with its reason, tagged LLM (the model chose) or auto (the heuristic stood in because the turn budget ran out, the provider timed out or it answered with an illegal move). In LLM vs LLM each side has a tab, and Auto-play runs rounds until you pause.</p>
+                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. The feed button at the top (the list icon) opens its feed: each decision with its reason, tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or heuristic (the free built-in AI). Tap the map, press Esc or use the close button to put it away. In LLM vs LLM each side has a tab, and Auto-play runs rounds until you pause.</p>
                         <p class="key-hint">Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.</p>
                         <p class="key-hint">Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, I builds a farm or mine and R a road with a Worker, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north.</p>
                         <div class="contract-box">

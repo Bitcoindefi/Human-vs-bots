@@ -95,13 +95,15 @@ A reply may carry a `reason` string next to the action fields (or next to `actio
 
 ### Timeout
 
-`createAIOpponentController({ provider, fallbackDecider, timeoutMs })` races every `provider.decideTurn` call against `timeoutMs` (default 8000 ms). When the provider does not answer in time, the controller returns the heuristic fallback with `source: 'fallback'` and `reason: 'timeout'`. The call also gets an `AbortSignal` (`decideTurn({ gameState, legalActions, signal })`) that fires on timeout; the proxy and local providers pass it to `fetch`, so a hung request is dropped instead of left open. A slow answer that arrives later is ignored.
+`createAIOpponentController({ provider, fallbackDecider, timeoutMs })` races every `provider.decideTurn` call against `timeoutMs` (default 8000 ms). When the provider does not answer in time, the controller returns the heuristic fallback with `source: 'fallback'` and `reason: 'timeout'`. The call also gets an `AbortSignal` (`decideTurn({ gameState, legalActions, signal })`) that fires on timeout; the proxy and local providers pass it to `fetch`, so a hung request is dropped instead of left open. The proxy (`scripts/ai-opponent-proxy.mjs`) in turn aborts its upstream OpenAI or Anthropic request when the browser closes the connection, or after `AI_OPPONENT_TIMEOUT_MS` (default 15000), so a dropped call stops costing provider tokens. A slow answer that arrives later is ignored.
 
 ### Budget
 
 Each AI side gets a budget per turn: at most `maxCalls` provider calls (default 12) and `maxMs` milliseconds spent waiting on them (default 20000), both editable in the game's AI panel (Calls, Seconds). `createTurnBudget({ maxCalls, maxMs })` builds one; the controller takes it as `budget`, asks it before each call, cuts a call at the time left, and records each call (time, timeout, failure). Past the budget every remaining decision of that turn comes from the heuristic with `source: 'auto'` and `reason: 'budget'`. With the default settings a bot turn can never wait more than 20 s on its provider (and never more than `timeoutMs x maxCalls`). The heuristic provider needs no budget and makes no calls.
 
-The game adds the turn's numbers to `state.aiStats` (calls, fallbacks, timeouts, auto per side), which every proof snapshot carries as `aiStats` (it is not part of the state hash: how long a provider took never changes what was played).
+Apart from the budget, a unit asks the provider at most 3 times a turn; after that the heuristic decides it locally without a call (`unit cap`). A worker on a job asks only the heuristic whether to keep working (it keeps working unless a threat comes close; staying on the job is not shown in the feed).
+
+The game adds the turn's numbers to `state.aiStats` per side: `calls`, `fallbacks` (timeouts, errors and illegal replies), `timeouts`, `auto` (decisions past the turn budget only) and `capped` (unit orders past a unit's 3 asks). Every proof snapshot carries them as `aiStats` (they are not part of the state hash: how long a provider took never changes what was played). The game log warns "the heuristic played the rest" only when a turn had fallbacks or budget overflows.
 
 ### Controller API
 
@@ -119,13 +121,15 @@ await controller.decideUnitAction({ gameState, unit, teamKind });
 
 ## The Opponent feed
 
-Every decision appears in the game's Opponent feed (the pill at the end of the status line) with a tag:
+Every decision appears in the game's Opponent feed (the list-icon pill in the status line) with a tag:
 
 - `[LLM]`: the provider's own pick, with its reason.
-- `[auto]`: the heuristic stood in, with why: `budget`, `timeout`, `illegal reply`, `provider error`, or `unit cap` (a unit past its 3 asks this turn).
+- `[auto]`: the heuristic stood in, with why: `budget`, `timeout`, `illegal reply`, `provider error`, `unit cap` (a unit past its 3 asks this turn) or `worker` (a worker leaving its job because a threat came close).
 - `[heuristic]`: the heuristic is the chosen provider.
 
-For example `[LLM] Relay Prime: produce Sentinel - "raiders east"` or `[auto] Robot #14: move to 9,4 (budget)`. In Human vs LLM the feed shows the rival's research and production choices, but a unit order counts only as "N orders out of sight" unless the unit started or ended it where the player can see. In LLM vs LLM each side has its own tab and every line is shown.
+For example `[LLM] Relay Prime: produce Sentinel - "raiders east"` or `[auto] Robot #14: move 2 hexes east toward Haven (budget)`. Unit orders name a direction and the nearest city the player knows, never raw coordinates. The open panel names what is being decided right now ("Bots are deciding: Relay Prime: production"), closes with Esc, a tap outside it, its close button or when the player selects a unit or city, and stays clear of the map tools and the turn dock.
+
+Fog: in Human vs LLM the feed deliberately shows the rival's research and production choices (with the model's reasons), which the rival never sees of the player; the panel says so in its legend. A rival unit order is shown only if the unit started or ended it where the player can see; the others collapse into one "Other orders out of sight" line with no count, so the feed does not give away the size of a hidden army. In LLM vs LLM each side has its own tab and every line is shown.
 
 ## Difficulty
 
