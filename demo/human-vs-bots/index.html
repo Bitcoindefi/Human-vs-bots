@@ -67,6 +67,46 @@
                     </details>
                 </div>
 
+                <div class="goals-stack" id="goalsStack" hidden>
+                    <button type="button" class="goals-strip" id="goalsStrip" aria-expanded="false" aria-controls="goalsDetail" title="The race on every victory track (tap for details)">
+                        <span class="goal" data-goal="conquest">
+                            <span class="goal-icon" aria-hidden="true"></span>
+                            <span class="goal-name">Conquest</span>
+                            <span class="goal-vals"><b class="gv human">0</b><b class="gv bot">0</b></span>
+                            <span class="goal-bars" aria-hidden="true"><i class="gb human"><span></span></i><i class="gb bot"><span></span></i></span>
+                        </span>
+                        <span class="goal" data-goal="dominion">
+                            <span class="goal-icon" aria-hidden="true"></span>
+                            <span class="goal-name">Dominion</span>
+                            <span class="goal-pips" aria-hidden="true"><i class="pip human"></i><i class="pip bot"></i></span>
+                            <span class="goal-vals"><b class="gv human">0</b><b class="gv bot">0</b></span>
+                            <span class="goal-bars" aria-hidden="true"><i class="gb human"><span></span></i><i class="gb bot"><span></span></i></span>
+                        </span>
+                        <span class="goal" data-goal="science">
+                            <span class="goal-icon" aria-hidden="true"></span>
+                            <span class="goal-name">Science</span>
+                            <span class="goal-vals"><b class="gv human">0</b><b class="gv bot">0</b></span>
+                            <span class="goal-bars" aria-hidden="true"><i class="gb human"><span></span></i><i class="gb bot"><span></span></i></span>
+                        </span>
+                        <span class="goal" data-goal="score">
+                            <span class="goal-icon" aria-hidden="true"></span>
+                            <span class="goal-name">Score</span>
+                            <span class="goal-sub"></span>
+                            <span class="goal-vals"><b class="gv human">0</b><b class="gv bot">0</b></span>
+                            <span class="goal-bars" aria-hidden="true"><i class="gb human"><span></span></i><i class="gb bot"><span></span></i></span>
+                        </span>
+                    </button>
+                    <div class="goals-detail" id="goalsDetail" hidden></div>
+                    <section class="briefing" id="briefing" hidden aria-labelledby="briefingTitle">
+                        <div class="briefing-head">
+                            <strong class="briefing-title" id="briefingTitle">Turn briefing</strong>
+                            <button type="button" class="card-close briefing-close" id="btnBriefingClose" aria-label="Close the briefing" title="Close (the next turn brings a new one)"><span class="sr">Close</span></button>
+                        </div>
+                        <ol class="briefing-list" id="briefingList"></ol>
+                    </section>
+                </div>
+                <div class="focus-ping" id="focusPing" hidden aria-hidden="true"></div>
+
                 <div class="map-tools" id="mapTools" role="toolbar" aria-label="Map view">
                     <button id="btnZoomIn" type="button" class="tool-btn tool-zoom-in" aria-label="Zoom in" title="Zoom in (+)"><span class="sr">Zoom in</span></button>
                     <button id="btnZoomOut" type="button" class="tool-btn tool-zoom-out" aria-label="Zoom out" title="Zoom out (-)"><span class="sr">Zoom out</span></button>
@@ -79,7 +119,7 @@
                     <div class="view3d-row" id="view3dRow" hidden>
                         <button id="btnRotateLeft" type="button" class="tool-btn tool-rotate-left" aria-label="Rotate left" title="Rotate the 3D view left (Shift + Left or [)"><span class="sr">Rotate left</span></button>
                         <button id="btnRotateRight" type="button" class="tool-btn tool-rotate-right" aria-label="Rotate right" title="Rotate the 3D view right (Shift + Right or ])"><span class="sr">Rotate right</span></button>
-                        <button id="btnNorth" type="button" class="tool-btn tool-text" title="North up, default tilt (N)">N</button>
+                        <button id="btnNorth" type="button" class="tool-btn tool-text" title="North up, default tilt (Shift + N)">N</button>
                         <button id="btnMotion" type="button" class="tool-btn tool-motion" aria-pressed="false" aria-label="Animation speed" title="Animation speed (A)"><span class="sr">Animation speed</span></button>
                     </div>
                 </div>
@@ -165,7 +205,15 @@
 
                         <label class="field-label" for="seedInput">Map seed</label>
                         <input id="seedInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Random" title="The same seed and size always give the same island. Leave blank for a random one.">
+
+                        <span class="field-label" id="victoryLabel">Victories</span>
+                        <div class="victory-toggles" id="victoryToggles" role="group" aria-labelledby="victoryLabel">
+                            <button type="button" class="vt" data-victory="conquest" aria-pressed="true" title="Take every rival city">Conquest</button>
+                            <button type="button" class="vt" data-victory="dominion" aria-pressed="true" title="60% of the land inside your borders, held for 3 turns">Dominion</button>
+                            <button type="button" class="vt" data-victory="science" aria-pressed="true" title="Research Deep Signal and keep a Beacon transmitting for 5 turns">Science</button>
+                        </div>
                     </div>
+                    <p class="setup-limit" id="setupLimit"></p>
                     <div class="setup-wallet">
                         <button id="btnConnect" class="action-wallet" type="button">Connect wallet</button>
                         <p class="wallet-hint" id="walletHint">No wallet: you play a practice match (not reward-eligible).</p>
@@ -178,7 +226,25 @@
                 </div>
             </div>
 
-            <div class="overlay" id="resultBanner" role="status" aria-live="polite"><div class="result-plate" id="resultPlate"></div></div>
+            <div class="overlay" id="resultBanner" role="status" aria-live="polite">
+                <div class="end-card" id="endCard" hidden>
+                    <p class="end-kicker" id="endKicker"></p>
+                    <div class="result-plate" id="resultPlate"></div>
+                    <p class="end-reason" id="endReason"></p>
+                    <div class="end-body">
+                        <table class="end-scores" id="endScores" aria-label="Final score"></table>
+                        <figure class="end-timeline">
+                            <svg id="endTimeline" viewBox="0 0 320 120" role="img" aria-label="Score by turn"></svg>
+                            <figcaption id="endMarks"></figcaption>
+                        </figure>
+                    </div>
+                    <div class="end-actions">
+                        <button type="button" class="end-btn primary" id="btnEndAgain">Play again</button>
+                        <button type="button" class="end-btn" id="btnEndExport">Export proofs</button>
+                        <button type="button" class="end-btn ghost" id="btnEndMap">See the map</button>
+                    </div>
+                </div>
+            </div>
         </section>
 
         <aside class="panel-drawer" id="panelDrawer" aria-label="Menu">
@@ -324,7 +390,8 @@
                         <p class="key-hint">Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.</p>
                         <p class="key-hint">Fights: hover an enemy next to your unit (or read its card on touch) to see what an attack would deal and take back. Hills, forest, a city, its Ramparts and a fortified defender (a unit that waited with all its moves) cut the damage; infantry beats mounted, mounted beats armor, armor beats infantry. A blow that destroys its target takes no counter. Units promote after a few fights; units left without orders fortify at End Turn, and rested units heal.</p>
                         <p class="key-hint">From turn 8 raider camps appear away from the capitals. Their raiders walk to the nearest city, raid it if nobody guards it (then ride home for a few turns) and fight anyone in the way. Clear a camp for +15 production in your nearest city. Iron, horses, gems and spices add yields to a city working their hex.</p>
-                        <p class="key-hint">Keys: Enter or E ends the turn, Space selects the next unit, B founds a city, C conquers a tile, I builds a farm or mine and R a road with a Worker, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, N faces north.</p>
+                        <p class="key-hint">Goals: the strip under the status line shows the race on every track for both sides (tap it for details). A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. Each turn opens with a briefing of up to three things that happened; tap one to look at it. The End turn button names what finishes next.</p>
+                        <p class="key-hint">Keys: Enter or E ends the turn, Space or N selects the next unit, B founds a city, C conquers a tile, I builds a farm or mine and R a road with a Worker, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, Shift + N faces north.</p>
                         <div class="contract-box">
                             <span>Testnet Hub Contract</span>
                             <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>

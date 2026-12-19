@@ -224,3 +224,27 @@ test('unitCardModel: a working worker shows its job and offers no orders', () =>
   const today = unitCardModel({ unit: { ...workerUnit, acted: true }, canPlay: true, task: { label: 'Road', turnsLeft: 1 } });
   assert.match(today.hint, /Building a road: 1 turn left\./);
 });
+
+
+// M9: the End turn payoff.
+import { payoffText } from './context-actions.js';
+
+test('payoffText names the soonest completions, one per label, at most two', () => {
+  assert.equal(payoffText([]), '');
+  assert.equal(payoffText([{ label: 'Archive', turns: 1 }]), 'Archive in 1');
+  assert.equal(payoffText([{ label: 'Smeltery', turns: 2 }, { label: 'Warrior', turns: 4 }, { label: 'Archive', turns: 1 }]), 'Archive in 1, Smeltery in 2');
+  // A build already paid for still finishes at the end of this turn.
+  assert.equal(payoffText([{ label: 'Archive', turns: 0 }]), 'Archive in 1');
+  assert.equal(payoffText([{ label: 'Warrior', turns: 3 }, { label: 'Warrior', turns: 1 }, { label: 'Grain Store', turns: 2 }]), 'Warrior in 1, Grain Store in 2');
+  assert.equal(payoffText([{ label: 'A', turns: 2 }, { label: 'B', turns: 2 }, { label: 'C', turns: 1 }], 3), 'C in 1, A in 2, B in 2');
+  assert.equal(payoffText([{ label: 'X', turns: null }, null, { turns: 1 }]), '');
+});
+
+test('turnButtonModel carries the payoff on End turn only; the label stays End turn', () => {
+  const model = turnButtonModel({ inMatch: true, phase: 'player', payoff: 'Archive in 1' });
+  assert.equal(model.label, 'End turn');
+  assert.equal(model.payoff, 'Archive in 1');
+  assert.equal(turnButtonModel({ inMatch: true, phase: 'player' }).payoff, '');
+  assert.equal(turnButtonModel({ inMatch: true, phase: 'bot', payoff: 'Archive in 1' }).payoff, undefined);
+  assert.equal(turnButtonModel({ inMatch: false, payoff: 'Archive in 1' }).payoff, undefined);
+});

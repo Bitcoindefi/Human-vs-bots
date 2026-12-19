@@ -32,6 +32,7 @@ export function updateOutcome(state, result, turn) {
 
 export function describeOutcome(state) {
   if (!state.outcome) return '';
-  const label = state.outcome.result === 'victory' ? 'Victory' : 'Defeat';
+  const result = state.outcome.result;
+  const label = result === 'victory' ? 'Victory' : result === 'draw' ? 'Draw' : 'Defeat';
   return `${label} on turn ${state.outcome.turn}`;
 }

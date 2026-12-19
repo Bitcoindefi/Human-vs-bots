@@ -4,6 +4,7 @@
 
 import { eraIndex } from './tech-tree.js';
 import { countWorks } from './terrain-work.js';
+import { scoreBoard } from './victory.js';
 
 // 0.5 (M5): movement points and multi-hex moves change which games are legal.
 // 0.6 (M6): workers, roads (road to road costs 1 third), farms and mines; the
@@ -18,7 +19,12 @@ import { countWorks } from './terrain-work.js';
 // healing); resources on the map; raider camps and raiders. The hash commits
 // to unit xp, level, attack, defence and fortify, to resources, to the
 // production a cleared camp left in a city, and to every raider and camp.
-export const RULES_VERSION = '0.8';
+// 0.9 (M9): matches end by Conquest, Dominion (60% held 3 turns), Science or
+// the score at the turn limit (60/75/90 by map size; score = pop + 2 per
+// tech + 3 per city + 10 per Beacon turn, fixed tie-break). The hash commits
+// to the turn limit, the victory toggles and the dominion streaks;
+// snapshots carry both scores and, once the match is over, its result.
+export const RULES_VERSION = '0.9';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -120,7 +126,13 @@ export function hashInput(state) {
     .sort((a, b) => a.id - b.id);
   const research = { human: researchOf(state, 'human'), bot: researchOf(state, 'bot') };
   const beacons = { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') };
-  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps };
+  // M9: what decides how the match ends.
+  const goals = {
+    turnLimit: state.turnLimit ?? null,
+    victories: state.victories ? { conquest: !!state.victories.conquest, dominion: !!state.victories.dominion, science: !!state.victories.science } : null,
+    dominion: { human: state.dominion?.human || 0, bot: state.dominion?.bot || 0 },
+  };
+  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals };
 }
 
 export function stateHash(state) {
@@ -147,6 +159,7 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
   const botTerritory = territory(state, 'bot');
   const humanCities = citiesOf(state, 'human');
   const botCities = citiesOf(state, 'bot');
+  const scores = scoreBoard(state);
   return {
     tag,
     turn: state.turn,
@@ -172,6 +185,11 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
     testFlags: state.testFlags?.length ? [...state.testFlags] : undefined,
     aiStats: aiStatsOf(state),
     handicap: state.handicap ? { ...state.handicap } : undefined,
+    // M9: both scores every turn, the turn limit, and the result once the
+    // match is over ({ winner, reason, turn }; winner null for a draw).
+    score: { human: scores.human.total, bot: scores.bot.total },
+    turnLimit: state.turnLimit ?? null,
+    victory: state.victory ? { winner: state.victory.winner ?? null, reason: state.victory.reason, turn: state.victory.turn } : null,
     rulesVersion: RULES_VERSION,
     stateHash: stateHash(state),
     timestamp,

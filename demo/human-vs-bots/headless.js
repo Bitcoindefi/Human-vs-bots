@@ -9,6 +9,12 @@
 // M8: combat through combat-model (state.rules.combat), resources on the map
 // from the start, and a barbarian phase after both sides each round (camps
 // from turn 8, raiders on a cadence); resting units heal as the round closes.
+//
+// M9: every victory goes through victory.js, as in the browser: Conquest
+// after each side's units and the raiders, then, as the round closes, the
+// dominion streaks and Beacons advance and Science, Dominion and the score at
+// the turn limit (60/75/90 by map size) are checked. match.reason says how
+// the match ended.
 
 import { generate } from './mapgen.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
@@ -20,7 +26,6 @@ import {
   beaconTaken,
   claimCityTerritory,
   FOUND_MIN_DISTANCE,
-  isSideEliminated,
   queueItem,
   refreshQueueOptions,
   startBeacon,
@@ -38,6 +43,7 @@ import {
 } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 import { createAIOpponentController } from './ai-opponent.js';
+import { evaluateVictory, nextDominion, turnLimitFor, victoryToggles } from './victory.js';
 
 export const SIDES = ['human', 'bot'];
 
@@ -135,7 +141,9 @@ function settlerHex(state, city, centre) {
 // finished roads, farms and mines per side, and the *By[turn] maps snapshot
 // them. opts.barbarians (default true) turns raiders and camps on;
 // match.barbs counts what they did.
-export function createMatch(seed, size = 'standard', { barbarians = true, difficulty = 'normal' } = {}) {
+// opts.victories: the victory toggles (all on by default); opts.turnLimit:
+// turns before the score decides (default by map size; 0 turns it off).
+export function createMatch(seed, size = 'standard', { barbarians = true, difficulty = 'normal', victories = null, turnLimit = undefined } = {}) {
   const map = generate(seed, size);
   const mapCells = map.cells.map(({ q, r, terrain }) => ({ q, r, terrain, owner: 'neutral' }));
   const mapByKey = {};
@@ -163,6 +171,10 @@ export function createMatch(seed, size = 'standard', { barbarians = true, diffic
     barbarianInfo: { planted: false },
     nextId: 1,
     fog: null,
+    dominion: { human: 0, bot: 0 },
+    scienceWinner: null,
+    victories: victoryToggles(victories),
+    turnLimit: turnLimit === undefined ? turnLimitFor(map.size) : turnLimit || null,
   };
   for (const side of SIDES) addCity(state, side, map.capitals[side].q, map.capitals[side].r, { capital: true, foundedTurn: 0 });
   placeResourcesHex(state);
@@ -193,6 +205,7 @@ export function createMatch(seed, size = 'standard', { barbarians = true, diffic
     difficulty,
     barbs: { camps: 0, spawned: 0, cleared: { human: 0, bot: 0 }, plundered: 0, kills: 0, lost: 0, firstCampTurn: null, raiderSteps: [] },
     winner: null,
+    reason: null,
     over: false,
   };
 }
@@ -336,12 +349,17 @@ export function runUnits(match, side) {
   }
 }
 
-function eliminated(state) {
-  const units = [...state.humans, ...state.bots];
-  const out = SIDES.filter(side => isSideEliminated(side, state.cities, units));
-  if (out.length === 2) return 'draw';
-  if (out.length === 1) return out[0] === 'human' ? 'bot' : 'human';
-  return null;
+// The match result now (victory.js), or null.
+function verdict(state) {
+  return evaluateVictory(state, { victories: state.victories, turnLimit: state.turnLimit });
+}
+
+// Records a result (the first one only); true when the match is over.
+function settle(match) {
+  const result = verdict(match.state);
+  if (!result) return false;
+  finish(match, result.winner ?? 'draw', result.reason);
+  return true;
 }
 
 // One full round. Returns the winner ('human', 'bot', 'draw') or null.
@@ -352,12 +370,10 @@ export function playRound(match, { keepPlaying = false } = {}) {
   for (const side of SIDES) {
     runCityPhase(match, side);
     runUnits(match, side);
-    const winner = eliminated(state);
-    if (winner && finish(match, winner) && !keepPlaying) return winner;
+    if (settle(match) && !keepPlaying) return match.winner;
   }
   runBarbarians(match);
-  const winner = eliminated(state);
-  if (winner && finish(match, winner) && !keepPlaying) return winner;
+  if (settle(match) && !keepPlaying) return match.winner;
   return closeRound(match);
 }
 
@@ -532,12 +548,10 @@ export async function playControlledRound(match, { controllerFor, keepPlaying = 
     runCityPhase(match, side, { autoBuild: false, pickResearch: false });
     await decideResearch(match, side, controller);
     await controlledUnits(match, side, controller, localControllerFor(match, side));
-    const winner = eliminated(state);
-    if (winner && finish(match, winner) && !keepPlaying) return winner;
+    if (settle(match) && !keepPlaying) return match.winner;
   }
   runBarbarians(match);
-  const winner = eliminated(state);
-  if (winner && finish(match, winner) && !keepPlaying) return winner;
+  if (settle(match) && !keepPlaying) return match.winner;
   return closeRound(match);
 }
 
@@ -548,15 +562,18 @@ function closeRound(match) {
   match.foundedBy[state.turn] = { ...match.founded };
   match.improvedBy[state.turn] = { ...match.improved };
   state.turn += 1;
+  state.dominion = nextDominion(state);
   const beacons = advanceBeacons(state.beacons, state.cities);
   state.beacons = beacons.beacons;
-  if (beacons.winners.length) finish(match, beacons.winners.length > 1 ? 'draw' : beacons.winners[0]);
+  if (beacons.winners.length && !state.scienceWinner) state.scienceWinner = beacons.winners.length > 1 ? 'draw' : beacons.winners[0];
+  settle(match);
   return match.over ? match.winner : null;
 }
 
-function finish(match, winner) {
+function finish(match, winner, reason = null) {
   if (!match.over) {
     match.winner = winner;
+    match.reason = reason;
     match.winnerTurn = match.state.turn;
     match.over = true;
   }

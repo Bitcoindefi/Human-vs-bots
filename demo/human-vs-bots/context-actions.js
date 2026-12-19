@@ -99,7 +99,27 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   };
 }
 
+// The nearest completions for the End turn button (M9): items are
+// [{ label, turns }] (builds and research); the `max` soonest, one per
+// label, as "Archive in 1, Smeltery in 2". Ties keep their order.
+export function payoffText(items = [], max = 2) {
+  const list = (items || [])
+    .filter(item => item && item.label && item.turns != null && Number.isFinite(Number(item.turns)))
+    .map((item, index) => ({ label: item.label, turns: Math.max(1, Math.ceil(Number(item.turns))), index }))
+    .sort((a, b) => a.turns - b.turns || a.index - b.index);
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (seen.has(item.label)) continue;
+    seen.add(item.label);
+    out.push(`${item.label} in ${item.turns}`);
+    if (out.length >= max) break;
+  }
+  return out.join(', ');
+}
+
 // The big button in the corner of the map, plus the line under it.
+// payoff (M9): the payoffText line, shown under the label on End turn.
 export function turnButtonModel({
   inMatch,
   matchOver = false,
@@ -109,6 +129,7 @@ export function turnButtonModel({
   startInFlight = false,
   idleUnits = 0,
   idleCities = 0,
+  payoff = '',
 }) {
   if (!inMatch) {
     return {
@@ -143,6 +164,7 @@ export function turnButtonModel({
     busy: false,
     tone: idleUnits > 0 || idleCities > 0 ? 'end' : 'end-ready',
     note,
+    payoff: payoff || '',
   };
 }
 

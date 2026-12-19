@@ -97,7 +97,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.8');
+  assert.equal(RULES_VERSION, '0.9');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);
@@ -185,4 +185,35 @@ test('M8 review: a promoted raider and the raid clocks change the hash', () => {
   const plundered = sampleState();
   plundered.cities[0].lastPlunderedTurn = 9;
   assert.notEqual(stateHash(plundered), stateHash(sampleState()));
+});
+
+
+test('M9: snapshots carry both scores, the turn limit and the result; the hash commits to the goals', () => {
+  const state = sampleState();
+  state.research = { human: { researched: ['tally_marks'] }, bot: { researched: [] } };
+  const snap = buildProofSnapshot(state, { timestamp: null });
+  // Humans: pop 3 + 2 x 1 tech + 3 x 1 city; Bots: pop 1 + 3 x 1 city.
+  assert.deepEqual(snap.score, { human: 8, bot: 4 });
+  assert.equal(snap.turnLimit, null);
+  assert.equal(snap.victory, null);
+  state.turnLimit = 75;
+  state.victory = { winner: 'human', reason: 'score', turn: 75, extra: 'ignored' };
+  const end = buildProofSnapshot(state, { tag: 'end', timestamp: null });
+  assert.equal(end.turnLimit, 75);
+  assert.deepEqual(end.victory, { winner: 'human', reason: 'score', turn: 75 });
+  const base = stateHash(sampleState());
+  const tweak = fn => { const s = sampleState(); fn(s); return stateHash(s); };
+  assert.notEqual(tweak(s => { s.turnLimit = 60; }), base);
+  assert.notEqual(tweak(s => { s.victories = { conquest: true, dominion: false, science: true }; }), base);
+  assert.notEqual(tweak(s => { s.dominion = { human: 1, bot: 0 }; }), base);
+  // Zero streaks hash like no streaks at all.
+  assert.equal(tweak(s => { s.dominion = { human: 0, bot: 0 }; }), base);
+});
+
+test('M9: victory.js, briefing.js and headless.js never read Math.random or Date.now', () => {
+  for (const file of ['victory.js', 'briefing.js', 'headless.js']) {
+    const src = readFileSync(new URL(file, here), 'utf8');
+    assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
+    assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);
+  }
 });

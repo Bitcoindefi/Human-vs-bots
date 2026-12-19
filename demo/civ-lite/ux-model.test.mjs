@@ -48,3 +48,10 @@ test('updateOutcome records a victory or defeat end screen state', () => {
   assert.equal(describeOutcome(victory), 'Victory on turn 8');
   assert.equal(describeOutcome(defeat), 'Defeat on turn 5');
 });
+
+
+test('describeOutcome reads a draw as a draw (M9, additive)', () => {
+  const state = updateOutcome(createUxState(), 'draw', 61);
+  assert.equal(describeOutcome(state), 'Draw on turn 61');
+  assert.equal(describeOutcome(updateOutcome(createUxState(), 'defeat', 5)), 'Defeat on turn 5');
+});

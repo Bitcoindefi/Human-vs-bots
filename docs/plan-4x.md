@@ -517,6 +517,34 @@ Guard test:
 
 ### M9: Goals and pacing: briefing, payoff End Turn, goals strip, turn limit, end screen
 
+**Status:** done (2026-12-19). rulesVersion is 0.9: matches end by Conquest, Dominion, Science or the score at the turn limit; the proof hash commits to the turn limit, the victory toggles and the dominion streaks, and snapshots carry both scores and the result.
+
+**What shipped:**
+
+- victory.js (pure): TURN_LIMITS (small 60, standard 75, large 90), victoryToggles(choice) through setup-model normalizeGameSetup (its domination, territory and science flags become Conquest, Dominion and Science), scoreOf/scoreBoard (pop + 2 per tech + 3 per city + 10 per Beacon turn transmitted), a fixed tie-break (score, then cities, techs, pop, Beacon turns, land share, then a draw), evaluateVictory (Conquest, then Science, then Dominion, then the score once the last turn has been played; disabled victories never fire), goalsModel for the strip, and timelineFrom(proofs) for the end screen. game.js checkVictory and headless.js both delegate to it, so the browser and the simulator end matches the same way.
+- briefing.js (pure): buildBriefing groups the turn's events into at most 3 lines, one per kind, by priority (city captured, city lost, raid, foe sighted, tech done, growth, build done), each with what it points at. game.js collects the events while the bots play and opens the card when the player's turn starts (Human vs LLM only); turn 1 has its own card (found a second city, pick a build, how the match is won). A line opens the city, selects the unit, opens the research menu, opens the goals details, or glides the camera to the hex and rings it in gold (2D and 3D). A quiet turn opens no card.
+- End turn button: the label stays "End turn", and a second line inside the button names the two soonest completions over the city builds and the research ("Archive in 1, Seed Saving in 7"), from context-actions payoffText. The chip reads "Next unit (k waiting)" ("Next unit (k)" on phones, so the chips keep to one row clear of the map tools); Space or N selects the next unit.
+- Goals strip under the status line: Conquest (cities), Dominion (land share against the 60% target, with the hold streak), Science (era, and the Beacon countdown when one transmits) and Score with "to turn N", for both sides; a tap opens one sentence per track. The turn pill reads "Turn x/limit" and glows for the last 5 turns, and the log warns at 5 turns left and on the last turn. Phones show a compact strip (values only); a landscape phone puts it at the bottom left with the briefing above it and messages beside it. On a phone an open unit or city card closes the briefing and hides the strip until the card closes, so the card keeps its room.
+- Setup: Victories toggles (Conquest, Dominion, Science) and a line with the map's turn limit and how the match can be won.
+- End screen: the result overlay became an end card: who won and when (ux-model updateOutcome/describeOutcome for the player), the headline, why ("Bots held 60% of the land inside their borders for 3 turns", "Turn 60 was the last: Humans led the score 61 to 58"), the score table, a timeline of both scores per turn drawn from the proof snapshots with era, Beacon and lost-city marks, and Play again, Export proofs and See the map. After See the map a Results chip brings it back.
+- end_game sends {winner, reason, turn, score} once for every finished wallet match (finishMatch). Walletless practice matches send nothing, as before; the hub bridge is unchanged (End Game and LLM vs LLM still do not count).
+- proof.js: RULES_VERSION 0.9; hashInput adds goals {turnLimit, victories, dominion streaks}; snapshots add score {human, bot}, turnLimit and victory {winner, reason, turn}. Every finished match ends with an 'end' snapshot. Export proofs adds seed, mapSize, rulesVersion, turnLimit, victories and the result at the top of the JSON.
+- headless.js: createMatch takes `victories` and `turnLimit` (default by map size, 0 for none); match.reason records how it ended.
+- sim.test pacing bands (seeds 1, 42 and 777, small map, heuristic both sides, every victory on): each match ends by the turn limit with a reason, each side has at least 2 cities by turn 15 and reaches the Foundry era by turn 25. No tuning was needed: on 8 seeds the small matches ended between turns 38 and 60 (4 Conquest, 2 Dominion, 1 Science, 1 score) with 3 cities each by turn 15.
+
+**Deviations and test hooks:**
+
+- Open decisions, plan defaults taken: Dominion stays at 60% held for 3 turns; the start stays a capital plus a settler and a few units; turn limits are 60/75/90, and phones (narrow or coarse-pointer screens) default to the small map when the URL names no size; the wallet gate stays (the walletless practice path is unchanged); the heuristic stays the public default.
+- Save and resume to localStorage was not added. It is not cheap or safe here: the match state holds Sets, maps keyed by position, the seeded RNG position, production queues, AI controllers with their budgets and the wallet session, all of which would need a versioned serializer and a restore path; and a saved game could be reloaded to replay a lost battle in a reward-eligible match. It fits better after M10 consolidates the engine.
+- Intel: under the fog the rival's city count and land share show "?" (they are not public); era, Beacon countdown, dominion streak and score are public, so the race toward the turn limit can be followed. When the match is over everything is shown.
+- Victory order when two fire on the same turn: Conquest, Science, Dominion, then the score. Two Beacons finishing together, or both sides losing everything, is a draw. The score settles when the last turn closes and reports the limit as the end turn.
+- Briefing kinds beyond the plan's three: captured, lost, raided and built, plus the turn 1 card.
+- The payoff sits on a second line inside the End turn button instead of in its label; tests read the label from `#btnTurn .turn-label`.
+- N now selects the next unit, so facing north in 3D moved to Shift + N (the N button on the map is unchanged).
+- Ending from the menu also opens the end card (reason "ended"): it names the side ahead but marks no winner.
+- ux-model describeOutcome reads "Draw on turn N" for a draw (additive; it said Defeat before).
+- Test copies: m3-accept, m4-accept and m7-accept expect rulesVersion 0.9; verify-controls and m55-accept read the End turn label from `#btnTurn .turn-label`, because the payoff line now sits inside the button. verify-controls and m5-accept close the turn 1 briefing before tapping the map (on a phone the card sits over the units they tap), and m3-accept counts the goals stack as HUD when it picks the fog and water pixels to compare. m9-accept stages an Archive through debug hooks (Tally Marks researched, the build nearly paid) so the payoff check does not depend on the turn count.
+
 **Goal:** Make every turn legible and make you want one more. Matches should finish in 20-40 minutes, with pacing enforced by the simulator.
 
 **Files:** `demo/human-vs-bots/victory.js`, `demo/human-vs-bots/victory.test.mjs`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/index.html`, `demo/human-vs-bots/styles.css`, `demo/human-vs-bots/proof.js`, `demo/human-vs-bots/sim.test.mjs`
@@ -532,9 +560,9 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] victory.test.mjs: each condition fires; disabled victories never fire; the score tie-break is deterministic.
-- [ ] sim.test pacing bands pass; full suite green.
-- [ ] Playwright at 1440x900 and at 390x844: the goals strip is visible without horizontal scroll; the End Turn label names a payoff after a library is queued; a small seeded match played by the heuristic in llm-vs-llm auto-play reaches the end screen with no console errors; Export Proofs JSON downloads and contains seed, rulesVersion and stateHash.
+- [x] victory.test.mjs: each condition fires; disabled victories never fire; the score tie-break is deterministic.
+- [x] sim.test pacing bands pass; full suite green.
+- [x] Playwright (m9-accept.mjs, 1440x900 in 2D and 3D, iPhone 13 portrait 3D and landscape 2D, the end card also at 390x844 and 844x390) at 1440x900 and at 390x844: the goals strip is visible without horizontal scroll; the End Turn label names a payoff after a library is queued; a small seeded match played by the heuristic in llm-vs-llm auto-play reaches the end screen with no console errors; Export Proofs JSON downloads and contains seed, rulesVersion and stateHash.
 
 **Playable after:** Complete matches with a visible race on every victory track, a clear end screen, and exportable, reproducible proofs.
 
@@ -564,10 +592,10 @@ Guard test:
 
 - Cloud LLM on the deployed site: the 'Cloud proxy' provider posts to /api/ai-opponent/decide, but the static Vercel deploy has no backend; scripts/ai-opponent-proxy.mjs is a local Node server. Option A: add a Vercel serverless function under api/. This bends the 'static only' rule and needs API keys in Vercel env plus rate limiting. Option B: keep cloud proxy as bring-your-own endpoint, with the heuristic as the public default.
 - Wallet gate: today Start requires Connect (game.js:1317-1320). Should a 'Play offline' path exist that tags proofs walletless:true and not reward-eligible, or must every match go through the (mocked) Stellar start_game for anti-farm reasons? The plan keeps the gate until you decide.
-- Dominion victory: keep a territory win at all? If yes, at what share of land inside city borders (65% today, 60% proposed), and must it be held for 3 turns? Painting tiles by walking onto them is removed in M1 either way.
+- Dominion victory (M9 kept the default: 60% held for 3 turns): keep a territory win at all? If yes, at what share of land inside city borders (65% today, 60% proposed), and must it be held for 3 turns? Painting tiles by walking onto them is removed in M1 either way.
 - Remove the per-model stat multipliers (LLM_MODELS atkMul/hpMul) in M7 so that 'which model plays better' is a fair comparison, replacing them with a disclosed difficulty handicap? Also: should the outdated model list (Claude 3.x, GPT-4o, o1-mini) become a free-form provider plus model string?
 - Default LLM budget per side per turn (proposed 12 calls, 20 s, 8 s per call). Is that acceptable for your API costs, and should LLM vs LLM on the public site default to the heuristic?
 - Flavour approval: era names (Frontier/Foundry/Circuit/Orbital), the tech names, the 'Beacon' science victory (hold for 5 turns), and side-specific display labels for the same unit stats (for example Pioneer vs Seeder, Rover vs Sentinel). Should the two sides feel more distinct (humans vs machines), or share one vocabulary?
-- Starting position: a capital plus settler plus a few military units (fast demo, as planned), or settlers only (purer 4X, slower first minutes)?
-- Match length: turn limits of 60/75/90 by map size, with small as the phone default, aiming at 20-40 minute matches. Should save/resume to localStorage be added so a phone reload does not lose the game?
+- Starting position (M9 kept the default: capital, settler and a few units): a capital plus settler plus a few military units (fast demo, as planned), or settlers only (purer 4X, slower first minutes)?
+- Match length: turn limits of 60/75/90 by map size, with small as the phone default, aiming at 20-40 minute matches. Should save/resume to localStorage be added so a phone reload does not lose the game? (M9 shipped the limits and the phone default; save/resume is not in, see M9's deviations.)
 - Can /demo/civ-lite/ be retired into a redirect in M10, or do you want the legacy prototype kept reachable as a separate link?

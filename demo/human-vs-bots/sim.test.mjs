@@ -165,3 +165,69 @@ test('LLM vs LLM with a random-legal mock provider plus 10% garbage: 60 turns, 0
   const researched = side => match.state.research[side].researched.length;
   assert.ok(researched('human') >= 3 && researched('bot') >= 3, `${researched('human')} / ${researched('bot')}`);
 });
+
+
+// M9: pacing bands on small ("compact") maps, heuristic vs heuristic, every
+// victory on: each match ends by the turn limit with a reason, each side has
+// at least 2 cities by turn 15 and reaches the Foundry era by turn 25.
+import { eraIndex } from './tech-tree.js';
+import { turnLimitFor } from './victory.js';
+
+const PACING_SEEDS = [1, 42, 777];
+
+function pace(seed) {
+  const match = createMatch(seed, 'small');
+  const limit = match.state.turnLimit;
+  const at = {};
+  for (let t = 0; t < limit + 5 && !match.over; t++) {
+    playRound(match);
+    const played = match.state.turn - 1;
+    const cities = side => match.state.cities.filter(c => c.owner === side).length;
+    const era = side => eraIndex(match.state.research[side].researched);
+    if (played === 15) at.cities15 = { human: cities('human'), bot: cities('bot') };
+    if (played === 25) at.era25 = { human: era('human'), bot: era('bot') };
+  }
+  return { match, limit, at };
+}
+
+const paced = new Map();
+function paceRun(seed) {
+  if (!paced.has(seed)) paced.set(seed, pace(seed));
+  return paced.get(seed);
+}
+
+test('M9 pacing: small matches end by the turn limit (60) with a reason', () => {
+  assert.equal(turnLimitFor('small'), 60);
+  for (const seed of PACING_SEEDS) {
+    const { match, limit } = paceRun(seed);
+    assert.equal(limit, 60);
+    assert.ok(match.over, `seed ${seed} still running at turn ${match.state.turn}`);
+    assert.ok(['conquest', 'dominion', 'science', 'score'].includes(match.reason), `seed ${seed}: reason ${match.reason}`);
+    // A score win is settled as turn 60 closes (the turn counter reads 61).
+    assert.ok(match.winnerTurn <= limit + 1, `seed ${seed} ended at ${match.winnerTurn}`);
+    if (match.reason === 'score') assert.equal(match.winnerTurn, limit + 1);
+  }
+});
+
+test('M9 pacing: each side has 2 cities by turn 15 and the Foundry era by turn 25 (or the match already ended)', () => {
+  const detail = PACING_SEEDS.map(seed => `${seed}: ${JSON.stringify({ ...paceRun(seed).at, end: paceRun(seed).match.winnerTurn, reason: paceRun(seed).match.reason })}`).join('; ');
+  for (const seed of PACING_SEEDS) {
+    const { at, match } = paceRun(seed);
+    if (match.winnerTurn > 15) assert.ok(at.cities15 && at.cities15.human >= 2 && at.cities15.bot >= 2, detail);
+    if (match.winnerTurn > 25) assert.ok(at.era25 && at.era25.human >= 1 && at.era25.bot >= 1, detail);
+  }
+});
+
+test('M9: a match with every victory off runs to the turn limit and ends on the score', () => {
+  const match = createMatch(42, 'small', { victories: { conquest: false, dominion: false, science: false } });
+  for (let t = 0; t < 70 && !match.over; t++) playRound(match);
+  assert.equal(match.reason, 'score');
+  assert.equal(match.winnerTurn, 61);
+  assert.ok(['human', 'bot', 'draw'].includes(match.winner));
+});
+
+test('M9: the same seed ends the same way twice (winner, reason, turn)', () => {
+  const again = pace(42).match;
+  const first = paceRun(42).match;
+  assert.deepEqual([again.winner, again.reason, again.winnerTurn], [first.winner, first.reason, first.winnerTurn]);
+});
