@@ -1,9 +1,9 @@
 // Headless heuristic-vs-heuristic games over mapgen, rules, empire, fog and
-// tech-tree (headless.js): 5 seeds, 80 turns each. Guards the rules engine.
+// tech-tree (turn.js, the pure turn engine): 5 seeds, 80 turns each. Guards the rules engine.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { boardProblems, createMatch, playRound } from './headless.js';
+import { boardProblems, createMatch, playRound } from './turn.js';
 import { stateHash } from './proof.js';
 
 const SEEDS = [1, 42, 777, 2024, 31337];
@@ -84,7 +84,7 @@ test('barbarians on: camps from turn 8 on every seed, raiders spawn and fight, c
 // error, a unit order for a city), every decision through the AI controller
 // with a 12-call turn budget. Nothing it returns may fail to apply.
 import { createAIOpponentController, createTurnBudget } from './ai-opponent.js';
-import { heuristicDecider, legalUnitActionsFor, playControlledRound } from './headless.js';
+import { heuristicDecider, legalUnitActionsFor, playControlledRound } from './turn.js';
 import { createSeededRng } from './rng.js';
 
 const GARBAGE = [

@@ -14,7 +14,7 @@ import {
 import { getLegalUnitActions } from './ai-opponent.js';
 import { createHexCity } from './empire.js';
 import { fogView } from './fog.js';
-import { createMatch, playRound } from './headless.js';
+import { createMatch, playRound } from './turn.js';
 import { key } from './hex.js';
 import { stateHash } from './proof.js';
 

@@ -121,12 +121,16 @@ test('every available model is a plain GLB under the size limit that GLTFLoader 
   assert.ok(total <= MAX_MODELS_TOTAL, `models total ${total} bytes, over 4 MB`);
 });
 
+// M10: game.js was split into game.js, render.js, ui.js and input.js.
+const PAGE_MODULES = ['game.js', 'render.js', 'ui.js', 'input.js'];
+const pageSource = () => PAGE_MODULES.map(file => readFileSync(new URL(file, here), 'utf8')).join('\n');
+
 const MILESTONE_FILES = [
-  'game.js', 'index.html', 'styles.css', 'camera.js', 'empire.js',
+  ...PAGE_MODULES, 'index.html', 'styles.css', 'camera.js', 'empire.js',
   'render2d.js', 'render3d.js', 'models3d.js', 'scene-layout.js', 'camera3d.js', 'pick3d.js',
   'gestures.js', 'frame-scheduler.js', 'model-manifest.js', 'audio-events.js', 'audio.js', 'settings.js',
   'context-actions.js', 'rng.js', 'mapgen.js', 'fog.js', 'proof.js', 'tech-tree.js',
-  'rules.js', 'ai-heuristic.js', 'headless.js', 'motion.js', 'chronicle.js',
+  'rules.js', 'ai-heuristic.js', 'turn.js', 'motion.js', 'chronicle.js',
   'terrain-work.js', 'works3d.js',
 ];
 
@@ -143,8 +147,8 @@ test('no em dashes and no non-ASCII glyphs in the milestone files', () => {
   }
 });
 
-test('game.js log strings never say Settler', () => {
-  const src = readFileSync(new URL('game.js', here), 'utf8');
+test('the page modules\' log strings never say Settler', () => {
+  const src = pageSource();
   const calls = src.match(/log\((`[^`]*`|'[^']*')/g) || [];
   assert.ok(calls.length > 20);
   for (const call of calls) {
@@ -156,16 +160,15 @@ test('game.js log strings never say Settler', () => {
   assert.ok(!/A settler/i.test(reasons));
 });
 
-test('game.js never imports three.js directly', () => {
-  const src = readFileSync(new URL('game.js', here), 'utf8');
-  assert.ok(!/from 'three/.test(src));
-  assert.ok(src.includes("import('./render3d.js')"));
+test('the page modules never import three.js directly; render.js loads render3d.js lazily', () => {
+  assert.ok(!/from 'three/.test(pageSource()));
+  assert.ok(readFileSync(new URL('render.js', here), 'utf8').includes("import('./render3d.js')"));
 });
 
 // M10: the Unciv sprites moved to demo/assets/unciv/ with an ATTRIBUTION.md
 // (MPL-2.0); every sprite the game loads must exist there.
 const uncivDir = new URL('../assets/unciv/', import.meta.url);
-const SPRITE_SOURCES = ['game.js'];
+const SPRITE_SOURCES = ['game.js', 'render.js'];
 
 test('M10: every Unciv sprite the game loads exists under demo/assets/unciv', () => {
   const code = SPRITE_SOURCES.map(file => readFileSync(new URL(file, here), 'utf8')).join('\n');

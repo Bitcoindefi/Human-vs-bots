@@ -1,6 +1,6 @@
 // The rules engine: movement points, reachable hexes, legal actions and
 // applying an action. Pure: no DOM, no randomness, no clock. The human click
-// path, every AI and the headless simulator all go through applyAction, so
+// path, every AI and the headless simulator (turn.js) all go through applyAction, so
 // they cannot disagree about what a move does.
 //
 // Movement is counted in thirds: plains and desert cost 3, forest and hill

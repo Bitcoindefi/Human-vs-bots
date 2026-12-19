@@ -34,6 +34,20 @@ test('M10: no id is used twice in index.html', () => {
   assert.deepEqual(twice, []);
 });
 
+test('M10: the page is split into game, render, ui and input over a pure turn.js', () => {
+  const code = Object.fromEntries(sources.map(({ file, code: text }) => [file, text]));
+  for (const file of ['game.js', 'render.js', 'ui.js', 'input.js', 'turn.js']) assert.ok(code[file], file);
+  for (const dep of ['./render.js', './ui.js', './input.js', './turn.js']) assert.ok(code['game.js'].includes(`from '${dep}'`), dep);
+  assert.ok(code['game.js'].split('\n').length < 3000, 'game.js stays the wiring and match flow');
+  // turn.js and the rules it runs touch no browser API and no page module.
+  for (const file of ['turn.js', 'rules.js', 'empire.js', 'victory.js']) {
+    assert.ok(!/\b(document|window|localStorage|navigator)\./.test(code[file]), `${file} uses a browser API`);
+    assert.ok(!/from '\.\/(game|render|ui|input)\.js'/.test(code[file]), `${file} imports a page module`);
+  }
+  // Listeners are registered once, by initInput() at boot.
+  assert.equal(code['game.js'].match(/^initInput\(\);$/gm)?.length, 1);
+});
+
 test('M10: the game page has its map, HUD, cards, panels and turn controls', () => {
   for (const id of [
     'arena', 'arenaWrap', 'mapLabels',

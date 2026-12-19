@@ -213,8 +213,8 @@ test('M9: snapshots carry both scores, the turn limit and the result; the hash c
   assert.deepEqual(buildProofSnapshot(state, { tag: 'end', timestamp: null }).victory, { winner: null, reason: 'ended', turn: 4, ahead: 'bot' });
 });
 
-test('M9: victory.js, briefing.js and headless.js never read Math.random or Date.now', () => {
-  for (const file of ['victory.js', 'briefing.js', 'headless.js']) {
+test('M9: victory.js, briefing.js and turn.js never read Math.random or Date.now', () => {
+  for (const file of ['victory.js', 'briefing.js', 'turn.js']) {
     const src = readFileSync(new URL(file, here), 'utf8');
     assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
     assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);

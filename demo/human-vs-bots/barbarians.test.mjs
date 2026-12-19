@@ -25,7 +25,7 @@ import {
   toGrid,
 } from './barbarians.js';
 import { cityEconomy, createHexCity } from './empire.js';
-import { boardProblems, createMatch, playRound } from './headless.js';
+import { boardProblems, createMatch, playRound } from './turn.js';
 import { hexDistance, key } from './hex.js';
 import { isOccupied } from './rules.js';
 

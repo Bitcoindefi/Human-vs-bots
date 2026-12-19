@@ -12,7 +12,7 @@ These override anything in the spec below that says otherwise.
 - **Starting position:** each side starts with a capital, one settler and a few military units.
 - **Victory conditions:** all three: Conquest (take every rival city), Science (research the four eras and keep the Beacon transmitting for 5 turns), and Dominion (60% of land tiles inside city borders, held for 3 turns). Painting tiles by walking onto them is removed.
 - **Cloud LLM:** no serverless backend. The public site defaults to the heuristic AI; real LLMs are bring-your-own endpoint (proxy, local OpenAI-compatible, or MCP). No API cost for the owner.
-- **Still open** (decide before the milestone that needs them): flavour names and side vocabularies (M4), turn limits and save/resume (M9), retiring /demo/civ-lite/ (M10). M7 shipped the proposed defaults, which the owner can still change: the per-model stat multipliers are removed (difficulty is a disclosed 0.85/1/1.15 production and science handicap), the model list stays as names without difficulty labels, and the LLM budget is 12 calls and 20 s per side per turn, editable in the AI panel.
+- **Still open** (decide before the milestone that needs them): flavour names and side vocabularies (M4), turn limits and save/resume (M9), retiring /demo/civ-lite/ (M10; M10 shipped the proposed default, a redirect to the game). M7 shipped the proposed defaults, which the owner can still change: the per-model stat multipliers are removed (difficulty is a disclosed 0.85/1/1.15 production and science handicap), the model list stays as names without difficulty labels, and the LLM budget is 12 calls and 20 s per side per turn, editable in the AI panel.
 
 ## Pitch
 
@@ -33,8 +33,8 @@ MODULES (milestone where each one appears):
 - rules.js and ai-heuristic.js (M5): the single pure legal-action generator and applier used by human clicks, the AI and the sim, plus the ported chooseHeuristicAction (game.js:565-594) with seeded rng. sim.test.mjs also lands in M5.
 - terrain-work.js (M6): improvements, roads, moveCost in thirds, composite yield keys.
 - barbarians.js (M8): grid adapter over barbarian-model and resource-model.
-- In M10, game.js is split into render.js, input.js, ui.js and turn.js. Reused models move to demo/engine/ (one level deep, so the glob still matches), and assets move to demo/assets/unciv/.
-- Until M10, demo/civ-lite/ must stay deployed, because models and assets (ASSET_BASE game.js:14) are imported from it.
+- In M10, game.js is split into render.js, input.js, ui.js and turn.js. Reused models move to demo/engine/ (one level deep, so the glob still matches), and assets move to demo/assets/unciv/. (Done: see M10.)
+- Until M10, demo/civ-lite/ must stay deployed, because models and assets (ASSET_BASE game.js:14) are imported from it. (Since M10 it is only a redirect.)
 
 MAP/HEX CONTRACT (unchanged, source of truth):
 - Cells are {q,r,x,y,terrain,owner} with terrain in plains|forest|hill|water|desert. Coordinates are axial pointy-top; mapByKey is keyed "q,r"; humansByPos and botsByPos map "q,r" to a unit id.
@@ -570,6 +570,27 @@ Guard test:
 
 ### M10: Consolidate: one page, one engine folder, legacy retired
 
+**Status:** done (2026-12-19), in four local commits (M10 (1/4) to (3/4), then "M10: ..."). No rule changed, so rulesVersion stays 0.9 and every proof hash is the same as at M9.
+
+**What shipped:**
+
+- Commit 1: the ten reused models and their tests (city, production, tech, combat, barbarian, resource, setup, ux, feedback, audio) moved with git mv to demo/engine/, one level deep. 400 tests before and after.
+- Commit 2: the Unciv sprites moved to demo/assets/unciv/ (next to audio/ and models/); ASSET_BASE is ../assets/unciv/. demo/assets/unciv/ATTRIBUTION.md names Unciv and MPL-2.0, lists the files the game draws, links THIRD_PARTY_UNCIV_LICENSE.txt and says how to keep a modified file; Credits link it ("Art: Unciv", with the MPL-2.0 license link kept). After this commit `grep -rn "civ-lite/" demo` returned nothing. 400 before, 402 after.
+- Commit 3: the legacy prototype retired. Deleted on purpose: civ-model.js and civ-model.test.mjs, civ-lite/game.js, sprites.js, styles.css and the 15 unused sprite sheets left in civ-lite/assets/. demo/civ-lite/index.html is a meta-refresh to ../human-vs-bots/ with a fallback link. The legacy tech tree is a test fixture (engine/tech-model.fixture.mjs) and tech-model ships no tree; setup-model CIV_PROFILES became FACTIONS (Humans and Bots, always at war; civCount is gone); production-model.evaluateVictory and its test are gone (victory.js decides every win); audio-model saves under hvb-audio-settings-v1 and still reads civ-lite-audio-settings-v1 when the new key is missing. markup.test.mjs replaces the deleted HUD-ids test: every id a game module looks up exists once in index.html, no id repeats, the core panels exist. 402 before, 400 after; the commit message names the 6 removed and 3 rewritten tests.
+- Commit 4: game.js (6174 lines) split into game.js (state, match lifecycle and wiring, about 2570 lines), render.js (map container, viewport and camera, sprites, the frame model, the 2D / 3D switch), ui.js (element map, log and toasts, status line, goals strip, briefing, end card, Opponent feed, research panel, turn dock, unit and city cards and their placement) and input.js (selection and the click path, pointer and touch gestures, keyboard, and every control listener, registered once by initInput() at boot). The split was mechanical: a scope-aware script moved whole top-level statements and generated the imports and exports, and refused any variable written from a module other than its own; the few such writes became small setters first (foldGoalsAndBriefing, uxReset / uxStart / uxOutcome, clearThinking, onFeedToggle, pickFeedSide, mountRenderer2D, probeWebGL), so the code inside every function is unchanged. headless.js became turn.js (git mv), the pure turn engine: the simulator runs on it (sim.test still plays its 5 seeds from it) and the browser game now takes its spawn placement (spawnHex, settlerHex) and the handicapped science (scaleScience) from it instead of its own copies. game.js uses hex.js for HEX_DIRS, key, hexDistance and neighbours. brand.test.mjs greps every text file under demo/ (license files excluded) for the legacy name, the series name and the historical city names. README describes the layout; scripts/serve-civ-lite.sh is gone and serve-demos.sh prints the game route. 400 before, 404 after.
+
+**Deviations and test hooks:**
+
+- Open decision, plan default taken: /demo/civ-lite/ is retired into a redirect to the game (the old link keeps working). The other open defaults stay as M9 left them: Dominion 60% held 3 turns; a capital plus a settler and a few units; turn limits 60/75/90 with small as the phone default; the wallet gate with the walletless practice path; the heuristic as the public default.
+- Save and resume to localStorage is still not in: M10 changed no state shape, and the reasons in M9's deviations (a versioned serializer for Sets, queues, RNG and AI budgets, and replaying a lost battle in a reward-eligible match) still hold. The consolidated engine makes it a contained follow-up.
+- game.js is not wiring only: it keeps the browser match flow (actions with their log and animation, the AI turn loop with its pacing, cities and research with their news and briefing notes, proofs, sound, boot), because every step of it threads a UI side effect; the pure part of a turn lives in turn.js, rules.js, empire.js and victory.js. Moving the city and research phases themselves into turn.js (events out, news in game.js) would change the order of log lines and animations and is left for later.
+- brand.test.mjs sits in demo/human-vs-bots/, not demo/, so the standard `node --test demo/*/*.test.mjs` runs it (a file at demo/ would be skipped silently). It checks the words case-insensitively and assembles them from parts so it passes its own grep; it also checks that civ-lite/ holds only the redirect and that the engine folder holds only the models, their tests and the fixture, with no import from outside it. empire.test builds its banned-name list from parts for the same reason, and the city-model and resource-model fixtures use the game's own city names (Haven, Node Prime).
+- The audio and tech markup tests were retargeted in commit 2 rather than 3 (so the civ-lite/ grep came back empty before the folder was emptied). They assert the ids the game page already has (Sound: soundGroup, btnMute, btnQuickMute, musicVolume, sfxVolume; Research: researchGroup, eraState, researchSelect, researchBar) instead of adding the legacy ids, which no code would read.
+- The 15 legacy sprite sheets (bases, cities, explosions, fh-plains, fog, grid, hills, mountains, ocean, select-alpha, terrain1, terrain2, tiles, units, water) were deleted instead of moved: nothing loaded them, not even the legacy page.
+- Test copies changed on purpose: assets.test reads the four page modules where it read game.js (the em dash and ASCII scan, "log strings never say Settler", and "never imports three.js directly", which now also checks that render.js loads render3d.js lazily); proof.test's Math.random / Date.now guard and the pure-module list name turn.js instead of headless.js; sim.test, rules.test and barbarians.test import from turn.js. New: assets.test checks every Unciv sprite the game loads exists under demo/assets/unciv and the attribution and license links; markup.test checks the split (game.js imports render, ui, input and turn; turn.js, rules.js, empire.js and victory.js use no browser API and import no page module; initInput() runs once). No Playwright regression script needed a change.
+- One behaviour change, found in the M10 phone screenshots: End Game is pressed inside the menu drawer, and on a phone the drawer stayed open over the end card (so it had been since M9). On phones (the compact HUD) End Game now closes the drawer; desktop keeps it beside the card.
+- m10-accept.mjs (desktop 1440x900 in 2D and 3D, iPhone 13 portrait and landscape in 2D and 3D) plays a short match with real taps and keys on each and checks the modules, the sprite paths, the redirects, 404s, horizontal scroll and console errors; see its header. Its route check waits for the 3D models to finish loading before it leaves a page: leaving mid-load makes GLTFLoader log a revoked texture blob, which is a navigation artifact, not a page error.
+
 **Goal:** Leave the same game on a maintainable codebase with no CIV Lite remnants, with every test change deliberate and documented.
 
 **Files:** `demo/engine/*`, `demo/assets/unciv/*`, `demo/assets/unciv/ATTRIBUTION.md`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/render.js`, `demo/human-vs-bots/input.js`, `demo/human-vs-bots/ui.js`, `demo/human-vs-bots/turn.js`, `demo/human-vs-bots/index.html`, `demo/civ-lite/index.html`, `demo/brand.test.mjs`, `README.md`, `scripts/serve-civ-lite.sh`, `scripts/serve-demos.sh`
@@ -583,10 +604,10 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] Each commit is green; the commit message records the test count before and after and names every removed test.
-- [ ] `grep -rn "civ-lite/" demo` returns nothing before the folder contents are deleted.
-- [ ] brand.test.mjs passes; sim.test passes from turn.js with 5 seeds.
-- [ ] Playwright regression at 1440x900 and 390x844 in both modes: no 404s in the network log, all sprites load from demo/assets, /demo/civ-lite/ redirects, no horizontal scroll, no console errors.
+- [x] Each commit is green; the commit message records the test count before and after and names every removed test.
+- [x] `grep -rn "civ-lite/" demo` returns nothing before the folder contents are deleted.
+- [x] brand.test.mjs passes; sim.test passes from turn.js with 5 seeds.
+- [x] Playwright regression at 1440x900 and 390x844 in both modes: no 404s in the network log, all sprites load from demo/assets, /demo/civ-lite/ redirects, no horizontal scroll, no console errors.
 
 **Playable after:** The same complete game, one route, one asset path, a pure engine folder, and no trademarked naming left.
 
@@ -600,4 +621,4 @@ Guard test:
 - Flavour approval: era names (Frontier/Foundry/Circuit/Orbital), the tech names, the 'Beacon' science victory (hold for 5 turns), and side-specific display labels for the same unit stats (for example Pioneer vs Seeder, Rover vs Sentinel). Should the two sides feel more distinct (humans vs machines), or share one vocabulary?
 - Starting position (M9 kept the default: capital, settler and a few units): a capital plus settler plus a few military units (fast demo, as planned), or settlers only (purer 4X, slower first minutes)?
 - Match length: turn limits of 60/75/90 by map size, with small as the phone default, aiming at 20-40 minute matches. Should save/resume to localStorage be added so a phone reload does not lose the game? (M9 shipped the limits and the phone default; save/resume is not in, see M9's deviations.)
-- Can /demo/civ-lite/ be retired into a redirect in M10, or do you want the legacy prototype kept reachable as a separate link?
+- Can /demo/civ-lite/ be retired into a redirect in M10, or do you want the legacy prototype kept reachable as a separate link? (M10 took the default: a redirect. The prototype stays in the git history before M10.)

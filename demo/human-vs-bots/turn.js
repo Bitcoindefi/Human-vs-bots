@@ -1,4 +1,6 @@
-// A headless heuristic-vs-heuristic match over the pure modules: mapgen,
+// The pure turn engine (M10: was headless.js). The browser game (game.js)
+// takes its spawn placement and the handicapped science from here, and a
+// headless heuristic-vs-heuristic match runs on it over the pure modules: mapgen,
 // rules, empire, fog, tech-tree, terrain-work and ai-heuristic. No DOM and no clock; the
 // only randomness is a generator seeded from the map seed, so the same seed
 // always plays the same game. sim.test.mjs runs it to guard the rules
@@ -107,7 +109,7 @@ export function spawnUnit(state, side, unitType, q, r) {
 
 // A free land hex next to the city (never inside a rival city), else the
 // city tile itself when empty (the game's availableSpawnHex).
-function spawnHex(state, city) {
+export function spawnHex(state, city) {
   for (const [dq, dr] of HEX_DIRS) {
     const q = city.q + dq;
     const r = city.r + dr;
@@ -120,8 +122,20 @@ function spawnHex(state, city) {
   return occupied(state, city.q, city.r) ? null : { q: city.q, r: city.r };
 }
 
-// The starting settler: 2 hexes from its capital, where the most room is.
-function settlerHex(state, city, centre) {
+// The science a side keeps after a handicap multiplier, in whole points; the
+// fraction carries over in state.scienceCarry to the next turn (like
+// production does). The browser game applies the difficulty handicap with it.
+export function scaleScience(state, side, science, multiplier = 1) {
+  if (multiplier === 1) return science;
+  const scaled = science * multiplier + (state.scienceCarry?.[side] || 0);
+  const whole = Math.floor(scaled + 1e-9);
+  state.scienceCarry = { ...state.scienceCarry, [side]: Math.max(0, scaled - whole) };
+  return whole;
+}
+
+// The starting settler: 2 hexes from its capital, where the most room is
+// (centre: the island centre, which breaks ties toward the middle).
+export function settlerHex(state, city, centre) {
   const candidates = state.mapCells
     .filter(c => c.terrain !== 'water' && !occupied(state, c.q, c.r) && hexDistance(city.q, city.r, c.q, c.r) === 2)
     .map(c => {

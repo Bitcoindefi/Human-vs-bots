@@ -33,9 +33,14 @@ Main game route:
 
 - `demo/human-vs-bots/index.html`
 
-Alternative prototype route:
+The old prototype route, `demo/civ-lite/`, was retired in M10 and now redirects to the game.
 
-- `demo/civ-lite/index.html`
+## Code layout
+
+- `demo/human-vs-bots/`: the game page. `game.js` holds the state, the match lifecycle and the wiring (actions with their log and animation, the AI turns, cities and research with their news, proofs, sound, boot); `render.js` the map container, camera, sprites, frame model and the 2D / 3D switch (`render2d.js`, `render3d.js`); `ui.js` the HUD, panels, cards, goals strip, briefing and end card; `input.js` selection, pointer, touch, keyboard and every control listener. The rules are pure modules next to them: `rules.js` (the one legal-action engine for taps, every AI and the simulator), `empire.js`, `victory.js`, `fog.js`, `terrain-work.js`, `barbarians.js`, `tech-tree.js`, and `turn.js`, the pure turn engine that the browser game shares and the headless simulator runs.
+- `demo/engine/`: the reused pure models (city, production, tech, combat, barbarian, resource, setup, ux, feedback, audio), each with its test. One level deep, so `demo/*/*.test.mjs` finds every test.
+- `demo/assets/`: `unciv/` (the Unciv sprites, MPL-2.0, see `demo/assets/unciv/ATTRIBUTION.md`), `models/` (the 3D models and their credits) and `audio/`.
+- `demo/vendor/three/`: three.js, vendored.
 
 ## Gameplay overview
 
@@ -105,10 +110,9 @@ and matches closed with End Game do not count. Opened on its own domain the brid
 
 ## Useful scripts
 
-- `node --test demo/*/*.test.mjs` runs every unit test, including `sim.test.mjs`, a headless heuristic-vs-heuristic simulation of 5 seeded matches of 80 turns each over the same rules engine (`rules.js`) that the human taps and every AI use, plus a 60-turn LLM vs LLM run where a mock provider answers random legal actions and 10% garbage through the AI controller and budget, with 0 illegal applications
+- `node --test demo/*/*.test.mjs scripts/*.test.mjs` runs every unit test, including `brand.test.mjs` (no legacy or trademarked naming under `demo/`) and `sim.test.mjs`, a headless heuristic-vs-heuristic simulation of 5 seeded matches of 80 turns each on the pure turn engine (`turn.js`) and the same rules engine (`rules.js`) that the human taps and every AI use, plus a 60-turn LLM vs LLM run where a mock provider answers random legal actions and 10% garbage through the AI controller and budget, with 0 illegal applications
 - `scripts/serve-demos.sh`
 - `scripts/serve-human-vs-bots.sh`
-- `scripts/serve-civ-lite.sh`
 - `scripts/game-studio.sh`
 - `scripts/ai-opponent-proxy.mjs`
 
@@ -154,7 +158,7 @@ source must be set to **GitHub Actions** under **Settings → Pages**.
 
 ## Third-party references and licenses
 
-- Unciv assets inspiration (visual assets used in demo pipeline)
+- Unciv art (MPL-2.0): the 2D terrain, city, camp and unit sprites in `demo/assets/unciv/`, listed with the license link in `demo/assets/unciv/ATTRIBUTION.md`
 - Stellar/Game Studio quickstart alignment
 - 3D units and cities (`demo/assets/models/unit-*.glb`, `city-*.glb`): generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service.
 - 3D terrain props (`demo/assets/models/prop-*.glb`): built from free [Polyfork](https://polyfork.dev) models under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), modified (placed together, scaled, joined, quantized). Not affiliated with or endorsed by Polyfork. Per-model credits:
