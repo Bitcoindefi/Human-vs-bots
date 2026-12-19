@@ -203,9 +203,11 @@ test('M9 pacing: small matches end by the turn limit (60) with a reason', () => 
     assert.equal(limit, 60);
     assert.ok(match.over, `seed ${seed} still running at turn ${match.state.turn}`);
     assert.ok(['conquest', 'dominion', 'science', 'score'].includes(match.reason), `seed ${seed}: reason ${match.reason}`);
-    // A score win is settled as turn 60 closes (the turn counter reads 61).
+    // winnerTurn is the turn victory.js reports (as the browser and the proof
+    // do): a score ending names the limit, the last turn played; a victory
+    // settled as the last turn closes may read limit + 1.
     assert.ok(match.winnerTurn <= limit + 1, `seed ${seed} ended at ${match.winnerTurn}`);
-    if (match.reason === 'score') assert.equal(match.winnerTurn, limit + 1);
+    if (match.reason === 'score') assert.equal(match.winnerTurn, limit);
   }
 });
 
@@ -222,7 +224,9 @@ test('M9: a match with every victory off runs to the turn limit and ends on the 
   const match = createMatch(42, 'small', { victories: { conquest: false, dominion: false, science: false } });
   for (let t = 0; t < 70 && !match.over; t++) playRound(match);
   assert.equal(match.reason, 'score');
-  assert.equal(match.winnerTurn, 61);
+  // The turn limit, as on the end card, not the counter after it (61).
+  assert.equal(match.winnerTurn, 60);
+  assert.equal(match.state.turn, 61);
   assert.ok(['human', 'bot', 'draw'].includes(match.winner));
 });
 

@@ -86,6 +86,7 @@ import {
   playerResult,
   REASON_LABELS,
   scoreBoard,
+  scoreLeader,
   timelineFrom,
   turnLimitFor,
   turnsLeft,
@@ -383,6 +384,7 @@ const ui = {
   briefingTitle: document.getElementById('briefingTitle'),
   briefingList: document.getElementById('briefingList'),
   btnBriefingClose: document.getElementById('btnBriefingClose'),
+  btnBriefingPeek: document.getElementById('btnBriefingPeek'),
   focusPing: document.getElementById('focusPing'),
   endCard: document.getElementById('endCard'),
   endKicker: document.getElementById('endKicker'),
@@ -2106,7 +2108,11 @@ function idleHumanCities() {
 function logIdleCities() {
   const idle = idleHumanCities();
   if (!idle.length) return;
-  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human' });
+  // An open briefing that already points at an idle city (the turn 1 card)
+  // says the same thing: the message goes to the log only, so no toast
+  // stacks over the map under the card.
+  const asked = briefingOpen && (state.briefing || []).some(item => item.focus === 'city' && idle.some(city => city.id === item.id));
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', toast: !asked });
 }
 
 function queueSuggestion(cityId) {
@@ -2833,7 +2839,7 @@ function scheduleAutoPlay() {
 // Every way a match ends comes through here: Conquest, Dominion, a draw or
 // a manual End Game. The phase becomes 'finished' and the banner always
 // shows the outcome until the arena is reset.
-function finishMatch(result, { winner = null, manual = false, reason = null, turn = null } = {}) {
+function finishMatch(result, { winner = null, manual = false, reason = null, turn = null, ahead = null } = {}) {
   if (!state.inMatch) return false;
   state.inMatch = false;
   state.matchOver = true;
@@ -2841,7 +2847,11 @@ function finishMatch(result, { winner = null, manual = false, reason = null, tur
   // M9: the result goes into the last proof snapshot (tag 'end') and the
   // end screen; ux-model keeps the player's outcome.
   const endTurn = turn ?? state.turn;
-  state.victory = { winner: winner ?? null, reason: reason || (manual ? 'ended' : 'conquest'), turn: endTurn };
+  const why = reason || (manual ? 'ended' : 'conquest');
+  // Ended from the menu: nobody won; `ahead` names the side leading on the
+  // score (the end card's table and tie-break), null when level.
+  if (why === 'ended') winner = null;
+  state.victory = { winner: winner ?? null, reason: why, turn: endTurn, ...(why === 'ended' ? { ahead: ahead ?? null } : {}) };
   state.score = scoreBoard(state);
   briefingOpen = false;
   briefingRound = null;
@@ -2901,6 +2911,9 @@ function hideBanner() {
 let uxState = createUxState();
 let goalsExpanded = false;
 let briefingOpen = false;
+// On a phone a new briefing opens as one line (the first item and how many
+// more) so the player's cities and units stay in view; a tap opens it all.
+let briefingCollapsed = false;
 // Events of the round in progress (End turn to the next player turn).
 let briefingRound = null;
 let endCardOpen = false;
@@ -2964,6 +2977,7 @@ function currentGoals() {
     turnLimit: matchTurnLimit(),
     victories: state.victories || victoryToggles(),
     intel: { human: !viewer || viewer === 'human', bot: !viewer || viewer === 'bot' },
+    sighted: { human: sideIntel('human', viewer).cities, bot: sideIntel('bot', viewer).cities },
   });
 }
 
@@ -3120,7 +3134,13 @@ function noteBriefing(event) {
 function setBriefing(items) {
   state.briefing = items;
   briefingOpen = items.length > 0;
+  briefingCollapsed = briefingOpen && compactHud();
   briefingSignature = '';
+}
+
+function setBriefingCollapsed(collapsed) {
+  briefingCollapsed = !!collapsed;
+  syncUi();
 }
 
 function finishBriefingRound() {
@@ -3171,10 +3191,22 @@ function renderBriefing() {
     briefingSignature = '';
     return;
   }
+  const collapsed = briefingCollapsed && compactHud();
+  ui.briefing.toggleAttribute('data-collapsed', collapsed);
+  ui.btnBriefingPeek.hidden = !collapsed;
+  ui.btnBriefingPeek.setAttribute('aria-expanded', String(!collapsed));
   const signature = JSON.stringify([state.turn, items]);
   if (signature === briefingSignature) return;
   briefingSignature = signature;
   ui.briefingTitle.textContent = state.turn <= 1 ? 'Your first turn' : `Turn ${state.turn}: since your last turn`;
+  const first = items[0];
+  ui.btnBriefingPeek.dataset.kind = first.kind === 'intro' ? `intro-${first.focus || 'info'}` : first.kind;
+  ui.btnBriefingPeek.querySelector('.brief-peek-text').textContent = first.text;
+  const more = ui.btnBriefingPeek.querySelector('.brief-peek-more');
+  more.textContent = items.length > 1 ? `+${items.length - 1}` : '';
+  more.hidden = items.length < 2;
+  ui.btnBriefingPeek.title = `${ui.briefingTitle.textContent}: show ${items.length > 1 ? `all ${items.length} lines` : 'the line'}`;
+  ui.btnBriefingPeek.setAttribute('aria-label', `${ui.briefingTitle.textContent}. ${first.text}${items.length > 1 ? `, and ${items.length - 1} more` : ''}. Show the briefing.`);
   ui.briefingList.replaceChildren(...items.map((item, index) => {
     const li = el('li');
     const button = el('button', 'brief-item');
@@ -3419,10 +3451,14 @@ function exportProofs() {
 }
 
 // end_game on the (mocked) hub contract for every match with a wallet.
+let lastEndGame = null;
 async function reportEndGame() {
   if (state.walletless || !state.victory) return;
   const score = state.score ? { human: state.score.human.total, bot: state.score.bot.total } : null;
-  const tx = await StellarGameService.end_game({ winner: state.victory.winner, reason: state.victory.reason, turn: state.victory.turn, score });
+  const payload = { winner: state.victory.winner, reason: state.victory.reason, turn: state.victory.turn, score };
+  if (state.victory.reason === 'ended') payload.ahead = state.victory.ahead ?? null;
+  const tx = await StellarGameService.end_game(payload);
+  lastEndGame = tx.result;
   log(`end_game sent: ${tx.txHash}`, 'ok');
   syncUi();
 }
@@ -4986,6 +5022,7 @@ function resetArena({ quiet = false } = {}) {
   state.victories = readVictoryToggles();
   state.victory = null;
   state.score = null;
+  lastEndGame = null;
   setBriefing([]);
   briefingRound = null;
   goalsExpanded = false;
@@ -5295,8 +5332,15 @@ document.addEventListener('keydown', event => {
       if (!event.repeat) selectNextUnit();
       return;
     case 'Escape':
+      // The topmost thing first: the drawer, the end card, the goals
+      // details, the briefing, capture mode, then the selection.
       if (aiPacing()) skipAnimation();
       else if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
+      else if (endCardOpen) {
+        hideBanner();
+        syncUi();
+      } else if (goalsExpanded) setGoalsExpanded(false);
+      else if (briefingOpen && !ui.briefing.hidden) closeBriefing();
       else if (state.captureMode) toggleConquer();
       else deselectAll();
       return;
@@ -5664,8 +5708,13 @@ ui.goalsStrip.addEventListener('click', () => setGoalsExpanded(!goalsExpanded));
 ui.btnBriefingClose.addEventListener('click', () => closeBriefing());
 ui.briefingList.addEventListener('click', event => {
   const item = event.target instanceof Element ? event.target.closest('[data-brief]') : null;
-  if (item) focusBriefingItem(Number(item.dataset.brief));
+  if (!item) return;
+  // On a phone the card folds back to one line so its subject shows.
+  if (compactHud()) briefingCollapsed = true;
+  focusBriefingItem(Number(item.dataset.brief));
+  syncUi();
 });
+ui.btnBriefingPeek.addEventListener('click', () => setBriefingCollapsed(false));
 ui.btnEndAgain.addEventListener('click', () => openSetup());
 ui.btnEndExport.addEventListener('click', () => exportProofs());
 ui.btnEndMap.addEventListener('click', () => {
@@ -5682,15 +5731,17 @@ ui.victoryToggles?.addEventListener('click', event => {
 
 ui.btnEnd.addEventListener('click', async () => {
   if (!state.inMatch || roundInFlight) return;
-  const humanCities = citiesOf('human').length;
-  const botCities = citiesOf('bot').length;
-  const winner = humanCities !== botCities
-    ? (humanCities > botCities ? 'human' : 'bot')
-    : (state.humans.filter(u => u.alive).length >= state.bots.filter(u => u.alive).length ? 'human' : 'bot');
+  // Nobody wins a match ended from the menu. The side ahead is the score
+  // leader with the same tie-break as the turn limit, so the plate agrees
+  // with the end card's score table.
+  const board = scoreBoard(state);
+  const ahead = scoreLeader(board, borderShares());
+  const tally = `score ${board.human.total} to ${board.bot.total}`;
   const practice = state.walletless ? 'Practice match ended' : 'Match ended';
+  const standing = ahead ? `${sideLabel(ahead)} ahead (${tally})` : `level (${tally})`;
   // finishMatch stores the 'end' proof and sends end_game (M9).
-  finishMatch(`${practice} at turn ${state.turn}: ${sideLabel(winner)} ahead (${humanCities} vs ${botCities} cities)`, { winner, manual: true, reason: 'ended' });
-  if (state.walletless) log(`Practice match ended (walletless): ${winner} ahead`, 'ok');
+  finishMatch(`${practice} at turn ${state.turn}: ${standing}`, { manual: true, reason: 'ended', ahead });
+  if (state.walletless) log(`Practice match ended (walletless): ${ahead ? `${ahead} ahead` : 'level'}`, 'ok');
 });
 
 ui.btnReset.addEventListener('click', () => {
@@ -6056,7 +6107,8 @@ globalThis.HumanVsBotsDebug = {
   // M9: the goals strip model, the briefing, the result, the scores, the
   // End turn payoff and the turn limit.
   getGoals: () => currentGoals(),
-  getBriefing: () => ({ open: !ui.briefing.hidden, items: (state.briefing || []).map(item => ({ ...item })) }),
+  getBriefing: () => ({ open: !ui.briefing.hidden, collapsed: !ui.briefing.hidden && ui.briefing.hasAttribute('data-collapsed'), items: (state.briefing || []).map(item => ({ ...item })) }),
+  getEndGame: () => (lastEndGame ? { ...lastEndGame } : null),
   getVictory: () => (state.victory ? { ...state.victory } : null),
   getScores: () => scoreBoard(state),
   getPayoff: () => payoffText(payoffItems()),

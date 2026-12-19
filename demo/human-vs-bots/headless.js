@@ -358,7 +358,7 @@ function verdict(state) {
 function settle(match) {
   const result = verdict(match.state);
   if (!result) return false;
-  finish(match, result.winner ?? 'draw', result.reason);
+  finish(match, result.winner ?? 'draw', result.reason, result.turn);
   return true;
 }
 
@@ -570,11 +570,14 @@ function closeRound(match) {
   return match.over ? match.winner : null;
 }
 
-function finish(match, winner, reason = null) {
+// winnerTurn is the turn victory.js reports, the one the browser shows on
+// the end card and puts in the proof: a score ending reports the turn limit
+// (the last turn played), not the turn counter after it closed.
+function finish(match, winner, reason = null, turn = null) {
   if (!match.over) {
     match.winner = winner;
     match.reason = reason;
-    match.winnerTurn = match.state.turn;
+    match.winnerTurn = turn ?? match.state.turn;
     match.over = true;
   }
   return true;

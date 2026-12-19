@@ -212,6 +212,30 @@ test('goalsModel: four tracks, hidden rival values behind the fog, public era, B
   assert.equal(score.left, 49);
 });
 
+test('goalsModel: the Conquest bar does not move when the hidden rival founds cities', () => {
+  const board = botCities => ({ human: { total: 10, cities: 2, techs: 1, pop: 3, beaconTurns: 0 }, bot: { total: 9, cities: botCities, techs: 1, pop: 3, beaconTurns: 0 } });
+  const fillFor = (botCities, sighted) => goalsModel({
+    scores: board(botCities),
+    shares: { human: 0.1, bot: 0.1 },
+    intel: { human: true, bot: false },
+    sighted: { human: 2, bot: sighted },
+  }).cells[0];
+  const one = fillFor(1, 0);
+  const four = fillFor(4, 0);
+  assert.equal(one.fill.human, four.fill.human);
+  assert.equal(one.fill.bot, null);
+  assert.equal(four.text.bot, '?');
+  // Unseen, the rival counts as one city (it is still in the match).
+  assert.equal(one.fill.human, 2 / 3);
+  // A rival city in sight counts; the hidden ones still do not.
+  assert.equal(fillFor(4, 2).fill.human, 2 / 4);
+  assert.equal(fillFor(9, 2).fill.human, 2 / 4);
+  // With full intel (match over, or LLM vs LLM) the true counts are used.
+  const open = goalsModel({ scores: board(4), shares: { human: 0.1, bot: 0.1 }, intel: { human: true, bot: true } }).cells[0];
+  assert.equal(open.fill.human, 2 / 6);
+  assert.equal(open.fill.bot, 4 / 6);
+});
+
 test('timelineFrom: one point per turn from the proofs, plus era, Beacon and lost-city marks', () => {
   const proofs = [
     { turn: 1, tag: 'turn', score: { human: 5, bot: 5 }, era: { human: 0, bot: 0 }, beacons: { human: null, bot: null }, humanCities: 1, botCities: 1 },

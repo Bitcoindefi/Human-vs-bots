@@ -208,6 +208,9 @@ test('M9: snapshots carry both scores, the turn limit and the result; the hash c
   assert.notEqual(tweak(s => { s.dominion = { human: 1, bot: 0 }; }), base);
   // Zero streaks hash like no streaks at all.
   assert.equal(tweak(s => { s.dominion = { human: 0, bot: 0 }; }), base);
+  // Ended from the menu: no winner, the side ahead on the score apart.
+  state.victory = { winner: null, reason: 'ended', turn: 4, ahead: 'bot' };
+  assert.deepEqual(buildProofSnapshot(state, { tag: 'end', timestamp: null }).victory, { winner: null, reason: 'ended', turn: 4, ahead: 'bot' });
 });
 
 test('M9: victory.js, briefing.js and headless.js never read Math.random or Date.now', () => {

@@ -189,7 +189,14 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
     // match is over ({ winner, reason, turn }; winner null for a draw).
     score: { human: scores.human.total, bot: scores.bot.total },
     turnLimit: state.turnLimit ?? null,
-    victory: state.victory ? { winner: state.victory.winner ?? null, reason: state.victory.reason, turn: state.victory.turn } : null,
+    // A match ended from the menu has no winner; `ahead` names the side
+    // leading on the score then (null when level).
+    victory: state.victory ? {
+      winner: state.victory.winner ?? null,
+      reason: state.victory.reason,
+      turn: state.victory.turn,
+      ...(state.victory.reason === 'ended' ? { ahead: state.victory.ahead ?? null } : {}),
+    } : null,
     rulesVersion: RULES_VERSION,
     stateHash: stateHash(state),
     timestamp,

@@ -175,9 +175,12 @@ export function playerResult(winner, matchMode = 'human-vs-llm') {
 // One cell per victory track, both sides each. intel[side] is false when
 // the viewer cannot see that side's cities and land (fog of war): those
 // values come back null and the UI shows them as hidden. Era, Beacon,
-// dominion streaks and score are public.
+// dominion streaks and score are public. sighted[side]: that side's cities
+// the viewer can see now; the Conquest bar of a viewer whose rival is hidden
+// counts only those (at least 1, since a side still in the match has a city
+// or a settler), so the bar never gives away the hidden total.
 // input: { scores, shares, streaks, eras, beacons, turn, turnLimit,
-//          victories, intel, hold, share }
+//          victories, intel, sighted, hold, share }
 export function goalsModel({
   scores,
   shares,
@@ -188,12 +191,14 @@ export function goalsModel({
   turnLimit = null,
   victories = null,
   intel = { human: true, bot: true },
+  sighted = null,
   hold = DOMINION_HOLD_TURNS,
   share = DOMINION_SHARE,
 }) {
   const on = victories || victoryToggles();
   const side = fn => ({ human: fn('human'), bot: fn('bot') });
-  const totalCities = (scores.human.cities || 0) + (scores.bot.cities || 0);
+  const knownCities = s => (intel[s] ? (scores[s].cities || 0) : Math.max(1, Number(sighted?.[s]) || 0));
+  const totalCities = knownCities('human') + knownCities('bot');
   const conquest = {
     id: 'conquest',
     label: 'Conquest',
