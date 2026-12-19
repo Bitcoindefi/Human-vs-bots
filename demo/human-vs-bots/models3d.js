@@ -214,6 +214,49 @@ const PROCEDURAL_BUILDERS = {
   ],
 };
 
+// M8: the neutral raider, an original low-poly shape: hooded rust cloak, a
+// fur mantle, a round hide shield and an axe in the swinging arm.
+const CLOAK = '#8a3412';
+const CLOAK_DARK = '#5e220c';
+const FUR = '#b08d5f';
+const LEATHER = '#4a3324';
+const HIDE = '#9c7448';
+const IRON = '#7b818b';
+
+PROCEDURAL_BUILDERS['unit-raider'] = () => [
+  { name: 'legL', at: [-0.065, 0.22, 0], parts: [
+    part(new THREE.BoxGeometry(0.075, 0.2, 0.085), LEATHER, { y: -0.1 }),
+    part(new THREE.BoxGeometry(0.09, 0.05, 0.125), '#2b1d14', { y: -0.2, z: 0.015 }),
+  ] },
+  { name: 'legR', at: [0.065, 0.22, 0], parts: [
+    part(new THREE.BoxGeometry(0.075, 0.2, 0.085), LEATHER, { y: -0.1 }),
+    part(new THREE.BoxGeometry(0.09, 0.05, 0.125), '#2b1d14', { y: -0.2, z: 0.015 }),
+  ] },
+  { name: 'body', at: [0, 0, 0], parts: [
+    part(new THREE.CylinderGeometry(0.115, 0.16, 0.3, 8), CLOAK, { y: 0.36 }),
+    part(new THREE.ConeGeometry(0.2, 0.26, 8, 1, true), CLOAK_DARK, { y: 0.33, z: -0.02, sz: 0.8 }),
+    part(new THREE.CylinderGeometry(0.165, 0.165, 0.03, 8), LEATHER, { y: 0.25 }),
+    part(new THREE.TorusGeometry(0.11, 0.045, 5, 10), FUR, { y: 0.5, rx: R90 }),
+    part(new THREE.SphereGeometry(0.085, 8, 6), SKIN, { y: 0.58, z: 0.01 }),
+    part(new THREE.SphereGeometry(0.1, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.62), CLOAK, { y: 0.585, z: -0.012 }),
+    part(new THREE.ConeGeometry(0.05, 0.12, 6), CLOAK, { y: 0.66, z: -0.07, rx: -0.9 }),
+    part(new THREE.BoxGeometry(0.11, 0.02, 0.02), '#1d140e', { y: 0.585, z: 0.08 }),
+    // The shield on the left arm, facing out.
+    part(new THREE.BoxGeometry(0.06, 0.2, 0.07), CLOAK, { x: -0.16, y: 0.37, rz: -0.15 }),
+    part(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 10), HIDE, { x: -0.22, y: 0.36, z: 0.04, rz: R90, ry: 0.35 }),
+    part(new THREE.TorusGeometry(0.15, 0.014, 4, 12), CLOAK_DARK, { x: -0.235, y: 0.36, z: 0.045, ry: R90 + 0.35 }),
+    part(new THREE.SphereGeometry(0.035, 6, 4), IRON, { x: -0.245, y: 0.36, z: 0.05 }),
+  ] },
+  // The axe arm: pivot at the shoulder.
+  { name: 'arm', at: [0.16, 0.45, 0], parts: [
+    part(new THREE.BoxGeometry(0.06, 0.19, 0.07), CLOAK, { y: -0.09 }),
+    part(new THREE.SphereGeometry(0.034, 6, 4), SKIN, { y: -0.2 }),
+    part(new THREE.CylinderGeometry(0.014, 0.014, 0.4, 5), HANDLE, { y: -0.2, z: 0.1, rx: R90 * 0.95 }),
+    part(new THREE.BoxGeometry(0.018, 0.12, 0.09), IRON, { y: -0.17, z: 0.28 }),
+    part(new THREE.ConeGeometry(0.06, 0.04, 3), IRON, { y: -0.17, z: 0.335, rx: R90, ry: R90 }),
+  ] },
+];
+
 export const PROCEDURAL_IDS = Object.freeze(Object.keys(PROCEDURAL_BUILDERS));
 
 export const PROP_PART_IDS = Object.freeze({ tree: 'prop-forest', rock: 'prop-hill', dune: 'prop-desert', pebble: 'prop-desert' });

@@ -5,10 +5,15 @@
 // engine; it follows the browser game's turn order (each side: cities, then
 // units; then the turn closes and Beacons count down). Workers' jobs count
 // down at the start of their side's city phase.
+//
+// M8: combat through combat-model (state.rules.combat), resources on the map
+// from the start, and a barbarian phase after both sides each round (camps
+// from turn 8, raiders on a cadence); resting units heal as the round closes.
 
 import { generate } from './mapgen.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { addCity, applyAction, getLegalCityActions, getLegalResearchActions, legalActionsFor, movePoints, refreshMoves } from './rules.js';
+import { addCity, applyAction, BARBARIAN, getLegalCityActions, getLegalResearchActions, healUnits, isOccupied, legalActionsFor, movePoints, refreshMoves } from './rules.js';
+import { placeResourcesHex, rebuildBarbarianIndex, runBarbarianPhase } from './barbarians.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -21,7 +26,7 @@ import {
   startBeacon,
 } from './empire.js';
 import { advanceResearch, chooseBotResearch, createResearchState, eraIndex, getAvailableTechs, selectResearch, sightBonus } from './tech-tree.js';
-import { computeVisible, fogView, mergeSeen, rememberWorks } from './fog.js';
+import { computeVisible, fogView, mergeSeen, rememberCamps, rememberWorks } from './fog.js';
 import { IMPROVEMENTS, isWorking, tickWork } from './terrain-work.js';
 import {
   chooseCityBuild,
@@ -56,14 +61,19 @@ function rosterOf(state, side) {
 }
 
 function occupied(state, q, r) {
-  return state.humansByPos[key(q, r)] != null || state.botsByPos[key(q, r)] != null;
+  return isOccupied(state, q, r);
 }
 
 export function refreshFog(state) {
   const next = {};
   for (const side of SIDES) {
     const visible = computeVisible(state, side);
-    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible), works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey) };
+    next[side] = {
+      visible,
+      seen: mergeSeen(state.fog?.[side]?.seen, visible),
+      works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey),
+      camps: rememberCamps(state.fog?.[side]?.camps, visible, state.camps),
+    };
   }
   state.fog = next;
 }
@@ -123,8 +133,9 @@ function settlerHex(state, city, centre) {
 // A fresh match: { state, rng, founded, foundedBy, improved, improvedBy }
 // where founded counts cities founded by settlers per side, improved counts
 // finished roads, farms and mines per side, and the *By[turn] maps snapshot
-// them.
-export function createMatch(seed, size = 'standard') {
+// them. opts.barbarians (default true) turns raiders and camps on;
+// match.barbs counts what they did.
+export function createMatch(seed, size = 'standard', { barbarians = true, difficulty = 'normal' } = {}) {
   const map = generate(seed, size);
   const mapCells = map.cells.map(({ q, r, terrain }) => ({ q, r, terrain, owner: 'neutral' }));
   const mapByKey = {};
@@ -144,11 +155,18 @@ export function createMatch(seed, size = 'standard') {
     research: { human: createResearchState(), bot: createResearchState() },
     sightBonus: { human: 0, bot: 0 },
     beacons: { human: null, bot: null },
-    rules: { improvements: IMPROVEMENTS },
+    rules: { improvements: IMPROVEMENTS, combat: true },
+    barbarians: [],
+    barbariansByPos: {},
+    camps: [],
+    campsByPos: {},
+    barbarianInfo: { planted: false },
     nextId: 1,
     fog: null,
   };
   for (const side of SIDES) addCity(state, side, map.capitals[side].q, map.capitals[side].r, { capital: true, foundedTurn: 0 });
+  placeResourcesHex(state);
+  rebuildBarbarianIndex(state);
   const land = mapCells.filter(c => c.terrain !== 'water');
   const centre = {
     q: Math.round(land.reduce((s, c) => s + c.q, 0) / land.length),
@@ -164,7 +182,65 @@ export function createMatch(seed, size = 'standard') {
     }
   }
   refreshFog(state);
-  return { state, rng: createSeededRng(`${state.seed}:play`), founded: { human: 0, bot: 0 }, foundedBy: {}, improved: { human: 0, bot: 0 }, improvedBy: {}, winner: null, over: false };
+  return {
+    state,
+    rng: createSeededRng(`${state.seed}:play`),
+    founded: { human: 0, bot: 0 },
+    foundedBy: {},
+    improved: { human: 0, bot: 0 },
+    improvedBy: {},
+    barbarians,
+    difficulty,
+    barbs: { camps: 0, spawned: 0, cleared: { human: 0, bot: 0 }, plundered: 0, kills: 0, lost: 0, firstCampTurn: null, raiderSteps: [] },
+    winner: null,
+    over: false,
+  };
+}
+
+// Every hex either side sees right now (camps are planted outside them).
+function seenNow(state) {
+  const out = new Set();
+  for (const side of SIDES) for (const k of state.fog?.[side]?.visible || []) out.add(k);
+  return out;
+}
+
+// The barbarian phase (M8): camps and raiders, then the fog. Tallies what
+// happened in match.barbs (raiderSteps: for each raider move, the distance to
+// its target city before and after).
+export function runBarbarians(match) {
+  const { state } = match;
+  if (!match.barbarians) return [];
+  const tally = match.barbs;
+  const events = runBarbarianPhase(state, {
+    turn: state.turn,
+    mapSize: state.mapSize,
+    difficulty: match.difficulty,
+    avoid: seenNow(state),
+    onAction: (action, evs, unit) => {
+      if (action.type === 'move') {
+        const moved = evs.find(ev => ev.type === 'moved');
+        if (moved && tally.raiderSteps.length < 400) tally.raiderSteps.push({ turn: state.turn, unitId: unit.id, from: moved.from, to: moved.to });
+      }
+    },
+  });
+  for (const ev of events) {
+    if (ev.type === 'camp_founded') {
+      tally.camps += 1;
+      if (tally.firstCampTurn == null) tally.firstCampTurn = state.turn;
+    } else if (ev.type === 'raider_spawned') tally.spawned += 1;
+    else if (ev.type === 'plundered') tally.plundered += 1;
+    else if (ev.type === 'destroyed' && ev.side !== BARBARIAN) tally.lost += 1;
+  }
+  refreshFog(state);
+  return events;
+}
+
+// Kills of raiders and camps cleared by the sides, from rules events.
+function tallyBarbarianEvents(match, events) {
+  for (const ev of events) {
+    if (ev.type === 'camp_cleared' && match.barbs.cleared[ev.side] != null) match.barbs.cleared[ev.side] += 1;
+    if (ev.type === 'destroyed' && ev.side === BARBARIAN) match.barbs.kills += 1;
+  }
 }
 
 // After research completes: new production options, sight and fog.
@@ -253,6 +329,7 @@ export function runUnits(match, side) {
       const result = applyAction(state, action, side);
       if (!result.ok) break;
       for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
+      tallyBarbarianEvents(match, result.events);
       refreshFog(state);
     }
     if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, side);
@@ -278,6 +355,9 @@ export function playRound(match, { keepPlaying = false } = {}) {
     const winner = eliminated(state);
     if (winner && finish(match, winner) && !keepPlaying) return winner;
   }
+  runBarbarians(match);
+  const winner = eliminated(state);
+  if (winner && finish(match, winner) && !keepPlaying) return winner;
   return closeRound(match);
 }
 
@@ -386,6 +466,7 @@ async function controlledUnits(match, side, controller, local) {
       if (why && decision.action) tally.local[why] = (tally.local[why] || 0) + 1;
       if (!decision.action || !result?.ok) break;
       for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
+      tallyBarbarianEvents(match, result.events);
       refreshFog(state);
     }
     if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, side);
@@ -454,11 +535,15 @@ export async function playControlledRound(match, { controllerFor, keepPlaying = 
     const winner = eliminated(state);
     if (winner && finish(match, winner) && !keepPlaying) return winner;
   }
+  runBarbarians(match);
+  const winner = eliminated(state);
+  if (winner && finish(match, winner) && !keepPlaying) return winner;
   return closeRound(match);
 }
 
 function closeRound(match) {
   const { state } = match;
+  if (state.rules?.combat) for (const side of SIDES) healUnits(state, side);
   for (const unit of [...state.humans, ...state.bots]) if (unit.alive) refreshMoves(unit);
   match.foundedBy[state.turn] = { ...match.founded };
   match.improvedBy[state.turn] = { ...match.improved };
@@ -500,6 +585,27 @@ export function boardProblems(state) {
       const cell = state.mapByKey[k];
       if (!cell || cell.terrain === 'water') problems.push(`unit ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
     }
+  }
+  // M8: raiders keep their own index, never share a hex with a unit or
+  // another raider, never stand on water or in a city; a camp holds at most
+  // its raider and never a unit.
+  const raiders = (state.barbarians || []).filter(u => u.alive);
+  const byPos = state.barbariansByPos || {};
+  if (Object.keys(byPos).length !== raiders.length) problems.push(`barbariansByPos has ${Object.keys(byPos).length} entries for ${raiders.length} raiders`);
+  for (const unit of raiders) {
+    const k = key(unit.q, unit.r);
+    if (byPos[k] !== unit.id) problems.push(`raider ${unit.id} at ${k} missing from barbariansByPos`);
+    if (seen.has(k)) problems.push(`raider ${unit.id} shares ${k} with ${seen.get(k)}`);
+    seen.set(k, unit.id);
+    const cell = state.mapByKey[k];
+    if (!cell || cell.terrain === 'water') problems.push(`raider ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
+    if (state.cities.some(c => c.q === unit.q && c.r === unit.r)) problems.push(`raider ${unit.id} stands in a city at ${k}`);
+  }
+  for (const camp of state.camps || []) {
+    const k = key(camp.q, camp.r);
+    const cell = state.mapByKey[k];
+    if (!cell || cell.terrain === 'water') problems.push(`camp ${camp.id} on ${cell ? 'water' : 'no hex'} at ${k}`);
+    if (state.humansByPos[k] != null || state.botsByPos[k] != null) problems.push(`a unit stands on camp ${camp.id} at ${k}`);
   }
   for (let i = 0; i < state.cities.length; i++) {
     for (let j = i + 1; j < state.cities.length; j++) {

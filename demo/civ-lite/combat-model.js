@@ -59,35 +59,37 @@ function terrainAt(map, x, y) {
   return map?.[y]?.[x] ?? 'plains';
 }
 
+// Square-grid (Chebyshev) distance: the default. Callers on other grids
+// pass opts.distance, e.g. a hex distance over axial x = q, y = r.
 function distance(a, b) {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 }
 
-function adjacent(a, b) {
-  return distance(a, b) === 1;
+function adjacent(a, b, measure = distance) {
+  return measure(a, b) === 1;
 }
 
 function rounded(value) {
   return Math.max(0, Math.round(value));
 }
 
-function collectAdjacentSupport(unit, target, units, owner) {
+function collectAdjacentSupport(unit, target, units, owner, measure = distance) {
   return units.filter(other =>
     other !== unit &&
     other !== target &&
     other.owner === owner &&
     other.hp > 0 &&
-    adjacent(other, target)
+    adjacent(other, target, measure)
   ).length;
 }
 
-function collectDefenderSupport(attacker, defender, units) {
+function collectDefenderSupport(attacker, defender, units, measure = distance) {
   return units.filter(other =>
     other !== attacker &&
     other !== defender &&
     other.owner === defender.owner &&
     other.hp > 0 &&
-    adjacent(other, defender)
+    adjacent(other, defender, measure)
   ).length;
 }
 
@@ -99,14 +101,20 @@ function hasDefenderTypeAdvantage(attackerFamily, defenderCounters) {
   return defenderCounters === attackerFamily;
 }
 
+// opts.distance (optional): how far apart two {x, y} points are; Chebyshev
+// by default. opts.extraDefense (optional): more defence bonuses for the
+// defender, [{ label, value }] with value a fraction (0.25 is +25%), such as
+// a city, walls or a fortified unit. Both default to the old behaviour.
 export function calculateCombatPreview(attacker, defender, {
   map,
   units = [],
   crossesRiver = false,
+  distance: measure = distance,
+  extraDefense = [],
 } = {}) {
   const attackerProfile = getUnitProfile(attacker);
   const defenderProfile = getUnitProfile(defender);
-  const attackDistance = distance(attacker, defender);
+  const attackDistance = measure(attacker, defender);
   const rangeKind = attackerProfile.range > 1 && attackDistance <= attackerProfile.range ? 'ranged' : 'melee';
   const inRange = attackDistance <= attackerProfile.range;
   const defenderTerrain = terrainAt(map, defender.x, defender.y);
@@ -135,14 +143,21 @@ export function calculateCombatPreview(attacker, defender, {
     modifiers.push({ label: 'River crossing', value: -0.15 });
   }
 
-  const flankers = collectAdjacentSupport(attacker, defender, units, attacker.owner);
+  for (const bonus of extraDefense || []) {
+    const value = Number(bonus?.value);
+    if (!Number.isFinite(value) || value === 0) continue;
+    defenseMultiplier += value;
+    modifiers.push({ label: String(bonus.label || 'Defense bonus'), value });
+  }
+
+  const flankers = collectAdjacentSupport(attacker, defender, units, attacker.owner, measure);
   if (flankers > 0) {
     const value = Math.min(0.2, flankers * 0.1);
     attackMultiplier += value;
     modifiers.push({ label: 'Flanking', value });
   }
 
-  const defenderSupport = collectDefenderSupport(attacker, defender, units);
+  const defenderSupport = collectDefenderSupport(attacker, defender, units, measure);
   if (defenderSupport > 0) {
     const value = Math.min(0.16, defenderSupport * 0.08);
     defenseMultiplier += value;

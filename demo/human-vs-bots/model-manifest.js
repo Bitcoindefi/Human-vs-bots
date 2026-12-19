@@ -106,6 +106,8 @@ export function modelIdFor(entity = {}) {
     case 'settler': return bot ? 'unit-seeder' : 'unit-pioneer';
     // Workers are procedural models (models3d.js PROCEDURAL_IDS), not GLBs.
     case 'worker': return bot ? 'unit-digger' : 'unit-worker';
+    // M8: neutral raiders, a procedural model (models3d.js).
+    case 'raider': return 'unit-raider';
     default: return bot ? 'unit-robot' : 'unit-warrior';
   }
 }

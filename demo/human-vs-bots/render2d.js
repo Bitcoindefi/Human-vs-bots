@@ -29,6 +29,11 @@ function sideColorOf(owner) {
   return owner === 'human' ? '#60a5fa' : '#f87171';
 }
 
+// M8: neutral raiders wear amber with a dark rim, apart from both sides.
+const RAIDER_COLOR = '#f59e0b';
+const RAIDER_RIM = '#431407';
+const RESOURCE_COLORS = { iron: '#c9d1d9', horses: '#d29554', gems: '#c084fc', spices: '#f59e0b' };
+
 // deps: { canvas, hexSize, getCamera, setCamera, getCameraLimits, getAssets,
 //         mapBounds, invalidate }
 export function createRenderer2D(deps) {
@@ -229,7 +234,77 @@ export function createRenderer2D(deps) {
     if (code.includes('r')) drawRoad(c, cell, works, cityKeys);
   }
 
-  function drawHexCell(c, cell, assets, fog = null, works = null, cityKeys = null) {
+  // M8: a resource badge in the hex's lower right: a dark disc rimmed in the
+  // resource's colour with a small glyph (ingot, horseshoe, gem, leaf).
+  function drawResource(c, cell, resource) {
+    const color = RESOURCE_COLORS[resource] || '#fbbf24';
+    const s = hexSize;
+    const x = cell.x + s * 0.43;
+    const y = cell.y + s * 0.4;
+    const rad = s * 0.21;
+    c.save();
+    c.fillStyle = 'rgba(11, 16, 32, 0.82)';
+    c.strokeStyle = color;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.arc(x, y, rad, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = color;
+    c.strokeStyle = color;
+    const u = rad * 0.55;
+    if (resource === 'iron') {
+      // Two stacked ingots.
+      for (const [dy, w] of [[0.35, 1], [-0.25, 0.75]]) {
+        c.beginPath();
+        c.moveTo(x - u * w, y + u * dy + u * 0.28);
+        c.lineTo(x + u * w, y + u * dy + u * 0.28);
+        c.lineTo(x + u * w * 0.7, y + u * dy - u * 0.28);
+        c.lineTo(x - u * w * 0.7, y + u * dy - u * 0.28);
+        c.closePath();
+        c.fill();
+      }
+    } else if (resource === 'horses') {
+      c.lineWidth = Math.max(1.4, u * 0.42);
+      c.lineCap = 'round';
+      c.beginPath();
+      c.arc(x, y + u * 0.2, u * 0.68, Math.PI * 0.82, Math.PI * 2.18, false);
+      c.stroke();
+      c.fillStyle = 'rgba(11, 16, 32, 0.8)';
+      for (const a of [1.05, 1.5, 1.95]) c.fillRect(x + Math.cos(Math.PI * a) * u * 0.68 - 0.7, y + u * 0.2 + Math.sin(Math.PI * a) * u * 0.68 - 0.7, 1.4, 1.4);
+    } else if (resource === 'gems') {
+      c.beginPath();
+      c.moveTo(x, y + u);
+      c.lineTo(x + u * 0.85, y - u * 0.15);
+      c.lineTo(x + u * 0.45, y - u * 0.7);
+      c.lineTo(x - u * 0.45, y - u * 0.7);
+      c.lineTo(x - u * 0.85, y - u * 0.15);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = 'rgba(11, 16, 32, 0.7)';
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.moveTo(x - u * 0.85, y - u * 0.15);
+      c.lineTo(x + u * 0.85, y - u * 0.15);
+      c.stroke();
+    } else {
+      // Spices: a leaf with its vein.
+      c.beginPath();
+      c.moveTo(x - u * 0.8, y + u * 0.7);
+      c.quadraticCurveTo(x - u * 0.7, y - u * 0.8, x + u * 0.8, y - u * 0.75);
+      c.quadraticCurveTo(x + u * 0.6, y + u * 0.6, x - u * 0.8, y + u * 0.7);
+      c.fill();
+      c.strokeStyle = 'rgba(11, 16, 32, 0.7)';
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.moveTo(x - u * 0.6, y + u * 0.5);
+      c.lineTo(x + u * 0.5, y - u * 0.5);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawHexCell(c, cell, assets, fog = null, works = null, cityKeys = null, resources = null) {
     const { x, y, terrain } = cell;
     const status = fogStatus(fog, cell.q, cell.r);
     if (status === 'unknown') {
@@ -258,6 +333,8 @@ export function createRenderer2D(deps) {
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
     }
     drawWorks(c, cell, works, cityKeys);
+    const resource = resources?.get(`${cell.q},${cell.r}`);
+    if (resource) drawResource(c, cell, resource);
     if (cell.owner === 'human') {
       c.fillStyle = 'rgba(96, 165, 250, 0.18)';
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
@@ -293,25 +370,31 @@ export function createRenderer2D(deps) {
     layerCtx.clearRect(0, 0, layer.width, layer.height);
     layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
     const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
-    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog, frame.works, cityKeys);
+    const resources = resourceMap(frame);
+    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog, frame.works, cityKeys, resources);
     Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
+  }
+
+  function resourceMap(frame) {
+    return new Map((frame.resources || []).map(item => [`${item.q},${item.r}`, item.resource]));
   }
 
   function drawTerrainLayer(frame, camera, assets) {
     const loaded = Object.values(assets.terrains).filter(Boolean).length;
-    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}`;
+    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.resourcesSignature || ''}`;
     if (signature !== terrainCache.signature || !terrainCache.canvas) rebuildTerrainCache(frame, signature, assets);
     const { canvas: layer, bounds } = terrainCache;
     // Zoomed in past the cache's density: draw only the visible hexes
     // straight from the sprites so the terrain stays sharp.
     if (camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
       const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
+      const resources = resourceMap(frame);
       const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
       const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
       for (const cell of frame.cells) {
         if (cell.x < topLeft.x - hexSize || cell.x > bottomRight.x + hexSize) continue;
         if (cell.y < topLeft.y - hexSize || cell.y > bottomRight.y + hexSize) continue;
-        drawHexCell(ctx, cell, assets, frame.fog, frame.works, cityKeys);
+        drawHexCell(ctx, cell, assets, frame.fog, frame.works, cityKeys, resources);
       }
       return;
     }
@@ -388,6 +471,97 @@ export function createRenderer2D(deps) {
     }
   }
 
+  // The fort sprite stained to rough timber (drawn once, then cached).
+  let campSpriteCache = null;
+  function campSprite(fort) {
+    if (!fort) return null;
+    if (campSpriteCache?.source === fort) return campSpriteCache.canvas;
+    const c = document.createElement('canvas');
+    c.width = fort.width * 4;
+    c.height = fort.height * 4;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(fort, 0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = 'rgba(146, 78, 30, 0.6)';
+    g.fillRect(0, 0, c.width, c.height);
+    campSpriteCache = { source: fort, canvas: c };
+    return c;
+  }
+
+  // M8: a raider camp: the Unciv fort sprite on a scorched patch, a fire
+  // with its glow at the front, a rust pennant, and its HP when hurt. A camp
+  // remembered from the fog is drawn faded, without fire.
+  function drawCamp(camp, assets) {
+    const pos = hexToPixel(camp.q, camp.r);
+    const s = hexSize;
+    ctx.save();
+    if (camp.remembered) ctx.globalAlpha = 0.55;
+    ctx.fillStyle = 'rgba(40, 20, 8, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(pos.x, pos.y + s * 0.12, s * 0.62, s * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const sprite = campSprite(assets.fort);
+    const size = s * 1.45;
+    if (sprite) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(sprite, pos.x - size / 2, pos.y - size / 2 - s * 0.05, size, size);
+    } else {
+      ctx.fillStyle = '#7c4a24';
+      for (let i = -3; i <= 3; i++) ctx.fillRect(pos.x + i * s * 0.12 - 2, pos.y - s * 0.3, 4, s * 0.5);
+    }
+    // Pennant on a pole.
+    const px = pos.x + s * 0.34;
+    const py = pos.y - s * 0.52;
+    ctx.strokeStyle = '#2b1d14';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(px, py + s * 0.5);
+    ctx.lineTo(px, py);
+    ctx.stroke();
+    ctx.fillStyle = '#b4410f';
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + s * 0.32, py + s * 0.09);
+    ctx.lineTo(px, py + s * 0.19);
+    ctx.closePath();
+    ctx.fill();
+    if (!camp.remembered) {
+      // The fire: a warm glow and a two-tone flame.
+      const fx = pos.x - s * 0.3;
+      const fy = pos.y + s * 0.34;
+      const glow = ctx.createRadialGradient(fx, fy, 1, fx, fy, s * 0.38);
+      glow.addColorStop(0, 'rgba(255, 170, 60, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(fx, fy, s * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(fx - s * 0.09, fy + s * 0.05);
+      ctx.quadraticCurveTo(fx - s * 0.1, fy - s * 0.12, fx, fy - s * 0.22);
+      ctx.quadraticCurveTo(fx + s * 0.1, fy - s * 0.1, fx + s * 0.09, fy + s * 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.moveTo(fx - s * 0.04, fy + s * 0.04);
+      ctx.quadraticCurveTo(fx - s * 0.04, fy - s * 0.05, fx, fy - s * 0.11);
+      ctx.quadraticCurveTo(fx + s * 0.05, fy - s * 0.04, fx + s * 0.04, fy + s * 0.04);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    if (!camp.remembered && camp.hpPct < 1) {
+      const pct = Math.max(0, Math.min(1, camp.hpPct));
+      ctx.fillStyle = 'rgba(0,0,0,.58)';
+      ctx.fillRect(pos.x - 16, pos.y + s * 0.62, 32, 5);
+      ctx.fillStyle = pct > 0.55 ? '#22c55e' : pct > 0.3 ? '#f59e0b' : '#ef4444';
+      ctx.fillRect(pos.x - 16, pos.y + s * 0.62, 32 * pct, 5);
+    }
+  }
+
   // Name plate, idle tag and pop badge: drawn after every unit so a unit on
   // or next to the city never covers them.
   function drawCityOverlay(city) {
@@ -441,11 +615,18 @@ export function createRenderer2D(deps) {
 
   function drawUnit(unit, assets) {
     const pos = hexToPixel(unit.q, unit.r);
-    const image = assets.units[unit.unitType];
-    ctx.fillStyle = unit.kind === 'human' ? '#60a5fa' : '#f87171';
+    const raider = unit.kind === 'barbarian';
+    const image = raider ? null : assets.units[unit.unitType];
+    ctx.fillStyle = raider ? RAIDER_COLOR : unit.kind === 'human' ? '#60a5fa' : '#f87171';
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
     ctx.fill();
+    if (raider) {
+      ctx.strokeStyle = RAIDER_RIM;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
     if (image) {
       ctx.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
@@ -465,6 +646,8 @@ export function createRenderer2D(deps) {
         ctx.stroke();
       }
       ctx.lineWidth = 1;
+    } else if (raider) {
+      drawRaiderGlyph(pos);
     } else {
       ctx.fillStyle = '#e5e7eb';
       ctx.font = '12px system-ui';
@@ -491,6 +674,93 @@ export function createRenderer2D(deps) {
     ctx.fillStyle = hpPct > 0.55 ? '#22c55e' : hpPct > 0.3 ? '#f59e0b' : '#ef4444';
     ctx.fillRect(pos.x - 16, pos.y - 22, 32 * hpPct, 5);
     if (unit.working) drawWorkPlate(unit, pos);
+    // M8: a resting soldier carries a small bronze shield; a promoted one
+    // a chevron per level past the first.
+    if (unit.fortified) {
+      const sx = pos.x - 15;
+      const sy = pos.y + 9;
+      ctx.fillStyle = '#c08a4a';
+      ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(sx - 5, sy - 5);
+      ctx.lineTo(sx + 5, sy - 5);
+      ctx.lineTo(sx + 5, sy);
+      ctx.quadraticCurveTo(sx + 4, sy + 5, sx, sy + 7);
+      ctx.quadraticCurveTo(sx - 4, sy + 5, sx - 5, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+    for (let i = 1; i < Math.min(4, unit.level || 1); i++) {
+      const cx = pos.x + 14;
+      const cy = pos.y + 13 - (i - 1) * 4;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 4, cy + 2);
+      ctx.lineTo(cx, cy - 1.5);
+      ctx.lineTo(cx + 4, cy + 2);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+
+  // M8: a raider on its amber disc: a hooded figure with an axe, an original
+  // vector glyph (no side colour, so it never reads as either side).
+  function drawRaiderGlyph(pos) {
+    const { x, y } = pos;
+    ctx.save();
+    // The axe behind the shoulder.
+    ctx.strokeStyle = '#5b3a1e';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + 3, y + 11);
+    ctx.lineTo(x + 9, y - 9);
+    ctx.stroke();
+    ctx.fillStyle = '#e5e7eb';
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 8, y - 10);
+    ctx.quadraticCurveTo(x + 16, y - 10, x + 14, y - 2);
+    ctx.lineTo(x + 7, y - 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Cloak and hood.
+    ctx.fillStyle = '#3b1a0a';
+    ctx.beginPath();
+    ctx.moveTo(x - 9, y + 12);
+    ctx.quadraticCurveTo(x - 8, y, x - 5, y - 2);
+    ctx.lineTo(x + 5, y - 2);
+    ctx.quadraticCurveTo(x + 8, y, x + 9, y + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y - 1);
+    ctx.quadraticCurveTo(x - 7, y - 12, x, y - 13);
+    ctx.quadraticCurveTo(x + 7, y - 12, x + 6, y - 1);
+    ctx.closePath();
+    ctx.fill();
+    // The face in the hood's shadow, two ember eyes.
+    ctx.fillStyle = '#7c2d12';
+    ctx.beginPath();
+    ctx.ellipse(x, y - 6, 3.6, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fdba74';
+    ctx.fillRect(x - 2.4, y - 7, 1.6, 1.4);
+    ctx.fillRect(x + 0.8, y - 7, 1.6, 1.4);
+    // A fur trim on the shoulders.
+    ctx.strokeStyle = '#c8a46e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - 6, y);
+    ctx.quadraticCurveTo(x, y + 2.5, x + 6, y);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Under a busy worker: what it builds, turns left and a progress bar,
@@ -572,6 +842,7 @@ export function createRenderer2D(deps) {
       drawTerrainLayer(frame, cam, assets);
       drawHighlights(frame.highlights);
       for (const city of frame.cities) drawCity(city, assets);
+      for (const camp of frame.camps || []) drawCamp(camp, assets);
       for (const unit of frame.units) drawUnit(unit, assets);
       for (const city of frame.cities) drawCityOverlay(city);
       ctx.setTransform(1, 0, 0, 1, 0, 0);

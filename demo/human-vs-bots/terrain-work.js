@@ -7,7 +7,11 @@
 // (composeKey, buildYieldTable). A worker's job is unit.task
 // { improvement, turnsLeft }; tickWork counts it down once per city phase of
 // its side and writes the result to the cell.
+//
+// M8: a resource (cell.resource, a resource-model key such as 'horses') adds
+// its yield through the same composite key: 'plains|farm@horses'.
 
+import { RESOURCE_DEFS } from '../civ-lite/resource-model.js';
 import { HEX_DIRS, key } from './hex.js';
 
 export const TERRAIN_YIELD = {
@@ -55,22 +59,38 @@ export function stepCost(from, to) {
 
 // ---- Yields --------------------------------------------------------------------
 
-// The yield key of a cell: the terrain, plus '|farm' or '|mine'. Water is
-// never improved, so its key stays 'water' (city-model tests for it).
+// The yield key of a cell: the terrain, plus '|farm' or '|mine', plus
+// '@<resource>' (M8). Water is never improved and never holds a resource,
+// so its key stays 'water' (city-model tests for it).
 export function composeKey(cell) {
-  return cell.improvement ? `${cell.terrain}|${cell.improvement}` : cell.terrain;
+  const base = cell.improvement ? `${cell.terrain}|${cell.improvement}` : cell.terrain;
+  return cell.resource && RESOURCE_DEFS[cell.resource] ? `${base}@${cell.resource}` : base;
 }
+
+const NO_YIELD = Object.freeze({ food: 0, prod: 0, sci: 0 });
 
 // { key: { food, prod, sci } } for the given composite keys.
 export function buildYieldTable(keys) {
   const out = {};
   for (const composite of keys) {
-    const [terrain, improvement] = composite.split('|');
-    const base = TERRAIN_YIELD[terrain] || { food: 0, prod: 0, sci: 0 };
-    const extra = IMPROVEMENTS[improvement]?.yields || { food: 0, prod: 0, sci: 0 };
-    out[composite] = { food: base.food + extra.food, prod: base.prod + extra.prod, sci: base.sci + extra.sci };
+    const [land, resource] = composite.split('@');
+    const [terrain, improvement] = land.split('|');
+    const base = TERRAIN_YIELD[terrain] || NO_YIELD;
+    const extra = IMPROVEMENTS[improvement]?.yields || NO_YIELD;
+    const bonus = RESOURCE_DEFS[resource]?.yield || NO_YIELD;
+    out[composite] = {
+      food: base.food + extra.food + bonus.food,
+      prod: base.prod + extra.prod + bonus.prod,
+      sci: base.sci + extra.sci + bonus.sci,
+    };
   }
   return out;
+}
+
+// '+2 production' for a resource key, '' when unknown.
+export function resourceYieldText(resource) {
+  const names = { food: 'food', prod: 'production', sci: 'science' };
+  return Object.entries(RESOURCE_DEFS[resource]?.yield || {}).filter(([, n]) => n > 0).map(([k, n]) => `+${n} ${names[k]}`).join(', ');
 }
 
 // '+1 food', '+1 prod', or '' for a road.

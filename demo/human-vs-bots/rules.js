@@ -19,7 +19,17 @@
 // game state, or a side's fogView (fog.js), which only holds the hexes that
 // side has seen and the enemies it sees now. applyAction always runs on the
 // full game state and checks everything again there.
+//
+// M8: neutral raiders (state.barbarians, kind 'barbarian') and their camps
+// (state.camps) stand on the map: they block hexes for everyone and can be
+// attacked by both sides. With state.rules.combat set, attacks resolve through
+// civ-lite's combat-model on the hex distance (terrain defence, unit-family
+// counters, flanking, counter-damage, XP and promotions, city, Ramparts,
+// fortify and camp bonuses); a military unit that waits with all its moves
+// fortifies. Older states without rules.combat fight exactly as before.
 
+import { CITY_BUILDINGS } from '../civ-lite/city-model.js';
+import { applyCombatResult, calculateCombatPreview, formatCombatPreview } from '../civ-lite/combat-model.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { improvementBlocker, IMPROVEMENT_IDS, startTask, stepCost } from './terrain-work.js';
 import {
@@ -38,6 +48,7 @@ import {
   queueItem,
   releaseCityTerritory,
   transferCityTerritory,
+  unitDisplayName,
 } from './empire.js';
 import { findTech, getAvailableTechs, selectResearch } from './tech-tree.js';
 
@@ -56,6 +67,7 @@ export const UNIT_MOVES = Object.freeze({
   robot_mk2: 2,
   tank: 2,
   sentinel: 2,
+  raider: 1,
 });
 
 // Legal move actions offered per unit: the nearest MOVE_CAP reachable hexes,
@@ -109,25 +121,65 @@ function cellAt(state, q, r) {
   return state.mapByKey?.[key(q, r)] || null;
 }
 
+export const BARBARIAN = 'barbarian';
+
 function rosterOf(state, side) {
+  if (side === BARBARIAN) return state.barbarians || [];
   return (side === 'human' ? state.humans : state.bots) || [];
+}
+
+function byPosOf(state, side) {
+  if (side === BARBARIAN) {
+    if (!state.barbariansByPos) state.barbariansByPos = {};
+    return state.barbariansByPos;
+  }
+  return side === 'human' ? state.humansByPos : state.botsByPos;
 }
 
 function unitById(state, id) {
   return rosterOf(state, 'human').find(unit => unit.id === id)
     || rosterOf(state, 'bot').find(unit => unit.id === id)
+    || rosterOf(state, BARBARIAN).find(unit => unit.id === id)
     || null;
 }
 
 export function unitAt(state, q, r, side) {
-  const id = (side === 'human' ? state.humansByPos : state.botsByPos)?.[key(q, r)];
+  const id = (side === BARBARIAN ? state.barbariansByPos : side === 'human' ? state.humansByPos : state.botsByPos)?.[key(q, r)];
   if (id == null) return null;
   const unit = rosterOf(state, side).find(candidate => candidate.id === id);
   return unit?.alive ? unit : null;
 }
 
+// A living raider on (q, r), or null.
+export function raiderAt(state, q, r) {
+  return unitAt(state, q, r, BARBARIAN);
+}
+
+// A raider camp on (q, r) (state.camps, or the camps a fogView knows), or null.
+export function campAt(state, q, r) {
+  const id = state.campsByPos?.[key(q, r)];
+  const list = state.camps || [];
+  if (id != null) return list.find(camp => camp.id === id && !camp.cleared) || null;
+  return list.find(camp => camp.q === q && camp.r === r && !camp.cleared) || null;
+}
+
+function campById(state, id) {
+  return (state.camps || []).find(camp => camp.id === id && !camp.cleared) || null;
+}
+
+// The single occupancy test (M8): a human, bot or raider unit, or a camp.
+export function isOccupied(state, q, r) {
+  return !!unitAt(state, q, r, 'human') || !!unitAt(state, q, r, 'bot') || !!raiderAt(state, q, r) || !!campAt(state, q, r);
+}
+
 function occupied(state, q, r) {
-  return !!unitAt(state, q, r, 'human') || !!unitAt(state, q, r, 'bot');
+  return isOccupied(state, q, r);
+}
+
+// What a soldier next to (q, r) may attack there that belongs to no side:
+// the raider standing on it, else the camp itself.
+export function barbarianTargetAt(state, q, r) {
+  return raiderAt(state, q, r) || campAt(state, q, r);
 }
 
 export function cityAt(state, q, r) {
@@ -167,6 +219,8 @@ export function reachable(state, unit) {
       const step = stepCost(here, cell);
       if (!Number.isFinite(step) || occupied(state, q, r)) continue;
       const city = cityAt(state, q, r);
+      // Raiders never enter a city (they plunder from next to it).
+      if (city && side === BARBARIAN) continue;
       const capture = !!city && city.owner !== side;
       if (capture && civilian) continue;
       let cost = cur.cost + step;
@@ -251,7 +305,7 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
     for (const [dq, dr] of HEX_DIRS) {
       const q = unit.q + dq;
       const r = unit.r + dr;
-      const target = unitAt(state, q, r, enemy);
+      const target = unitAt(state, q, r, enemy) || barbarianTargetAt(state, q, r);
       if (target) {
         actions.push({ type: 'attack', unitId: unit.id, targetId: target.id });
         continue;
@@ -321,6 +375,219 @@ function applyResearch(state, action, side) {
   return { ok: true, events: [{ type: 'research_set', side, techId: action.techId, name: findTech(action.techId)?.name || action.techId }] };
 }
 
+// ---- Combat (M8) -------------------------------------------------------------
+// Units are projected onto combat-model as { type, owner, x: q, y: r, atk,
+// def, hp, xp, level } and the results written back. Attack values in this
+// game are on a smaller scale than combat-model's strengths, so they are
+// multiplied by STRENGTH_SCALE (a warrior's 16 becomes 22.4, close to the
+// model's 22 to 28 range); defence values below are already on its scale.
+
+export const STRENGTH_SCALE = 1.4;
+
+// The unit families: infantry beats mounted, mounted beats armor, armor
+// beats infantry (combat-model's spear, cavalry and sword counters).
+export const UNIT_FAMILY = Object.freeze({
+  warrior: 'infantry', settler: 'infantry', worker: 'infantry', robot: 'infantry', raider: 'infantry',
+  car: 'mounted', robot_mk2: 'mounted',
+  tank: 'armor', sentinel: 'armor',
+  camp: 'fort',
+});
+export const FAMILY_LABEL = Object.freeze({ infantry: 'Infantry', mounted: 'Mounted', armor: 'Armor', fort: 'Camp' });
+const FAMILY_TYPE = { infantry: 'spearman', mounted: 'cavalry', armor: 'swordsman', fort: 'warrior' };
+
+export const UNIT_DEFENSE = Object.freeze({
+  warrior: 10, car: 11, tank: 18, robot: 12, robot_mk2: 13, sentinel: 18,
+  settler: 4, worker: 4, raider: 10, camp: 12,
+});
+
+export const CITY_DEFENSE = 0.25;
+export const FORTIFY_DEFENSE = 0.25;
+export const CAMP_DEFENSE = 0.25;
+// A camp hits back weakly (its watchmen), on the same scale as unit attack.
+export const CAMP_ATTACK = 9;
+// Clearing a camp: production for the nearest own city's next build.
+export const CAMP_REWARD = 15;
+// Rest: a unit that neither moved nor fought heals this share of its HP
+// each turn, more inside its own borders.
+export const HEAL_FIELD = 0.1;
+export const HEAL_HOME = 0.15;
+
+const MODIFIER_LABELS = { 'Type advantage': 'Counter', 'Defender type advantage': 'Defender counter' };
+
+export function defenseOf(unit) {
+  return Number.isFinite(unit?.def) ? unit.def : (UNIT_DEFENSE[unit?.unitType] ?? 10);
+}
+
+export function familyOf(unit) {
+  return UNIT_FAMILY[unit?.unitType] || 'infantry';
+}
+
+// A camp as a combatant (it is not a unit; it has hp and a fixed defence).
+function campCombatUnit(camp) {
+  return { id: camp.id, kind: BARBARIAN, unitType: 'camp', q: camp.q, r: camp.r, hp: camp.hp, hpMax: camp.hpMax, atk: CAMP_ATTACK, alive: true };
+}
+
+function project(unit) {
+  return {
+    id: unit.id,
+    type: FAMILY_TYPE[familyOf(unit)],
+    owner: unit.kind,
+    x: unit.q,
+    y: unit.r,
+    hp: unit.hp,
+    xp: unit.xp || 0,
+    level: unit.level || 1,
+    atk: (Number(unit.atk) || 0) * STRENGTH_SCALE,
+    def: defenseOf(unit),
+  };
+}
+
+const hexMeasure = (a, b) => hexDistance(a.x, a.y, b.x, b.y);
+
+// Defence bonuses on top of terrain: city (+25%) and its Ramparts
+// (city-model walls defense 15 = +15%) for a unit in its own city, fortified
+// (+25%) for a soldier that rested, camp (+25%) for a camp or a raider on it.
+export function defenseBonuses(state, defender) {
+  const out = [];
+  if (defender.unitType === 'camp') {
+    out.push({ label: 'Camp', value: CAMP_DEFENSE });
+    return out;
+  }
+  const city = cityAt(state, defender.q, defender.r);
+  if (city && city.owner === defender.kind) {
+    out.push({ label: 'City', value: CITY_DEFENSE });
+    const walls = (city.buildings || []).reduce((sum, id) => sum + (CITY_BUILDINGS[id]?.defense || 0), 0);
+    if (walls) out.push({ label: 'Ramparts', value: walls / 100 });
+  }
+  if (defender.fortified && !isCivilian(defender.unitType) && defender.kind !== BARBARIAN) out.push({ label: 'Fortified', value: FORTIFY_DEFENSE });
+  if (defender.kind === BARBARIAN && campAt(state, defender.q, defender.r)) out.push({ label: 'Camp', value: CAMP_DEFENSE });
+  return out;
+}
+
+function combatTarget(state, id) {
+  const unit = unitById(state, id);
+  if (unit) return unit;
+  const camp = campById(state, id);
+  return camp ? campCombatUnit(camp) : null;
+}
+
+function nameOf(unit) {
+  if (unit.unitType === 'camp') return 'Raider camp';
+  if (unit.kind === BARBARIAN) return 'Raider';
+  return unitDisplayName(unit.kind, unit.unitType);
+}
+
+// The fight `attacker` -> `defender` would give now: combat-model's preview
+// ({ attackerDamage, defenderDamage, modifiers, inRange, ... }) plus the
+// projected combatants and a one-line text (formatCombatPreview, with this
+// game's unit names). Reads the full state or a fogView.
+export function combatPreview(state, attacker, defender) {
+  const target = defender.unitType === 'camp' || defender.alive !== undefined ? defender : campCombatUnit(defender);
+  const a = project(attacker);
+  const d = project(target);
+  const others = [...rosterOf(state, 'human'), ...rosterOf(state, 'bot'), ...rosterOf(state, BARBARIAN)]
+    .filter(u => u.alive && u.id !== attacker.id && u.id !== target.id && hexDistance(u.q, u.r, target.q, target.r) <= 1)
+    .map(project);
+  const terrain = cellAt(state, target.q, target.r)?.terrain || 'plains';
+  const raw = calculateCombatPreview(a, d, {
+    map: { [target.r]: { [target.q]: terrain } },
+    units: [a, d, ...others],
+    distance: hexMeasure,
+    extraDefense: defenseBonuses(state, target),
+  });
+  const preview = {
+    ...raw,
+    modifiers: raw.modifiers.map(mod => ({ ...mod, label: MODIFIER_LABELS[mod.label] || mod.label })),
+    attackerLabel: nameOf(attacker),
+    defenderLabel: nameOf(target),
+  };
+  return { preview, a, d, text: formatCombatPreview(preview) };
+}
+
+// Short tags for the modifiers that mattered ('Hill defense', 'Counter').
+export function modifierLabels(preview) {
+  return (preview?.modifiers || []).map(mod => mod.label);
+}
+
+// The nearest city of `side` to (q, r) (ties: lower id), or null.
+function nearestOwnCity(state, side, q, r) {
+  let pick = null;
+  let best = Infinity;
+  for (const city of state.cities || []) {
+    if (city.owner !== side) continue;
+    const d = hexDistance(city.q, city.r, q, r);
+    if (d < best || (d === best && city.id < pick.id)) { pick = city; best = d; }
+  }
+  return pick;
+}
+
+function clearCamp(state, camp, side, events) {
+  camp.hp = 0;
+  camp.cleared = true;
+  state.camps = (state.camps || []).filter(other => other.id !== camp.id);
+  if (state.campsByPos && state.campsByPos[key(camp.q, camp.r)] === camp.id) delete state.campsByPos[key(camp.q, camp.r)];
+  const city = side === BARBARIAN ? null : nearestOwnCity(state, side, camp.q, camp.r);
+  if (city) city.prodBonus = (city.prodBonus || 0) + CAMP_REWARD;
+  events.push({ type: 'camp_cleared', side, campId: camp.id, q: camp.q, r: camp.r, cityId: city?.id ?? null, cityName: city?.name ?? null, reward: city ? CAMP_REWARD : 0 });
+}
+
+function resolveAttack(state, unit, target, side, events) {
+  const { preview, a, d } = combatPreview(state, unit, target);
+  const result = applyCombatResult(a, d, preview);
+  const camp = target.unitType === 'camp' ? campById(state, target.id) : null;
+  if (camp) camp.hp = d.hp;
+  else target.hp = d.hp;
+  unit.hp = a.hp;
+  unit.xp = a.xp;
+  unit.level = a.level;
+  unit.fortified = false;
+  events.push({
+    type: 'attacked',
+    unitId: unit.id,
+    targetId: target.id,
+    side,
+    targetSide: target.kind,
+    dmg: preview.attackerDamage,
+    counter: preview.defenderDamage,
+    modifiers: modifierLabels(preview),
+    text: formatCombatPreview(preview),
+  });
+  if (result.attackerPromoted) {
+    const def = defenseOf(unit);
+    unit.atk = Math.max((unit.atk || 0) + 1, Math.round((unit.atk || 0) * 1.08));
+    unit.def = Math.max(def + 1, Math.round(def * 1.06));
+  }
+  if (d.hp <= 0) {
+    if (camp) clearCamp(state, camp, side, events);
+    else {
+      killUnit(state, target);
+      events.push({ type: 'destroyed', unitId: target.id, side: target.kind, by: unit.id });
+    }
+  }
+  if (unit.hp <= 0) {
+    killUnit(state, unit);
+    events.push({ type: 'destroyed', unitId: unit.id, side: unit.kind, by: target.id, counter: true });
+  } else {
+    endTurn(unit);
+    if (result.attackerPromoted) events.push({ type: 'promoted', unitId: unit.id, side, level: unit.level });
+  }
+}
+
+// Rest (M8, with state.rules.combat): every living unit of `side` that
+// stayed fortified heals (HEAL_HOME inside its own borders, else
+// HEAL_FIELD). Call once per completed turn, before moves are refreshed.
+export function healUnits(state, side) {
+  const healed = [];
+  for (const unit of rosterOf(state, side)) {
+    if (!unit.alive || !unit.fortified || unit.hp >= unit.hpMax) continue;
+    const home = cellAt(state, unit.q, unit.r)?.owner === side;
+    const gain = Math.max(1, Math.round(unit.hpMax * (home ? HEAL_HOME : HEAL_FIELD)));
+    unit.hp = Math.min(unit.hpMax, unit.hp + gain);
+    healed.push({ unitId: unit.id, gain });
+  }
+  return healed;
+}
+
 // ---- Applying actions (full state only) ---------------------------------
 
 export function attackDamage(attacker, defenderCell) {
@@ -329,7 +596,7 @@ export function attackDamage(attacker, defenderCell) {
 }
 
 function setPos(state, unit, q, r) {
-  const byPos = unit.kind === 'human' ? state.humansByPos : state.botsByPos;
+  const byPos = byPosOf(state, unit.kind);
   delete byPos[key(unit.q, unit.r)];
   unit.q = q;
   unit.r = r;
@@ -339,7 +606,7 @@ function setPos(state, unit, q, r) {
 function killUnit(state, unit) {
   unit.alive = false;
   if (unit.task) unit.task = null;
-  const byPos = unit.kind === 'human' ? state.humansByPos : state.botsByPos;
+  const byPos = byPosOf(state, unit.kind);
   if (byPos[key(unit.q, unit.r)] === unit.id) delete byPos[key(unit.q, unit.r)];
 }
 
@@ -404,8 +671,12 @@ export function applyAction(state, action, side) {
   const events = [];
 
   if (action.type === 'wait') {
+    // M8: a unit that waits with all its moves rests (fortified): a soldier
+    // defends at +25%, and any unit heals at the end of the turn.
+    const rests = !!state.rules?.combat && side !== BARBARIAN && movesLeftOf(unit) >= mpMaxOf(unit);
+    if (rests) unit.fortified = true;
     endTurn(unit);
-    events.push({ type: 'waited', unitId: unit.id, side });
+    events.push(rests ? { type: 'waited', unitId: unit.id, side, fortified: true } : { type: 'waited', unitId: unit.id, side });
     return { ok: true, events };
   }
 
@@ -421,6 +692,7 @@ export function applyAction(state, action, side) {
       unit.task = null;
     }
     setPos(state, unit, dest.q, dest.r);
+    if (unit.fortified) unit.fortified = false;
     spend(unit, dest.cost);
     events.push({ type: 'moved', unitId: unit.id, side, from, to: { q: dest.q, r: dest.r }, cost: dest.cost });
     if (dest.capture) {
@@ -432,9 +704,15 @@ export function applyAction(state, action, side) {
 
   if (action.type === 'attack') {
     if (isCivilian(unit.unitType)) return fail(`${unit.unitType}-cannot-attack`);
-    const target = unitById(state, action.targetId);
+    const target = combatTarget(state, action.targetId);
     if (!target?.alive || target.kind === side) return fail('no-target');
     if (hexDistance(unit.q, unit.r, target.q, target.r) !== 1) return fail('not-adjacent');
+    // A camp is attacked only when no raider stands on it.
+    if (target.unitType === 'camp' && raiderAt(state, target.q, target.r)) return fail('camp-guarded');
+    if (state.rules?.combat) {
+      resolveAttack(state, unit, target, side, events);
+      return { ok: true, events };
+    }
     const dmg = attackDamage(unit, cellAt(state, target.q, target.r));
     target.hp -= dmg;
     endTurn(unit);

@@ -24,13 +24,27 @@ function getCellUnit(gameState, q, r, kind) {
   return id ? getUnitById(gameState, id) : null;
 }
 
+// M8 (optional): neutral raiders by hex (barbariansByPos) and raider camps
+// by hex (campsByPos). Both block a hex; a soldier may attack either (the
+// raider when one stands on the camp). States without them play as before.
+function getBarbarianTarget(gameState, q, r) {
+  const pos = key(q, r);
+  const raiderId = gameState.barbariansByPos?.[pos];
+  if (raiderId != null) {
+    const raider = (gameState.barbarians || []).find(unit => unit.id === raiderId);
+    if (!raider || raider.alive !== false) return { id: raiderId };
+  }
+  const campId = gameState.campsByPos?.[pos];
+  return campId != null ? { id: campId } : null;
+}
+
 function isPassable(gameState, q, r) {
   const cell = getMapCell(gameState, q, r);
   return !!cell && cell.terrain !== 'water';
 }
 
 function isOccupied(gameState, q, r) {
-  return !!getCellUnit(gameState, q, r, 'human') || !!getCellUnit(gameState, q, r, 'bot');
+  return !!getCellUnit(gameState, q, r, 'human') || !!getCellUnit(gameState, q, r, 'bot') || !!getBarbarianTarget(gameState, q, r);
 }
 
 function getNeighbors(gameState, q, r) {
@@ -54,6 +68,9 @@ function compactUnit(unit) {
   if (Number.isFinite(unit.mpMax)) out.mpMax = unit.mpMax;
   // A worker's job in progress, when it has one.
   if (unit.task) out.task = { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft };
+  // M8: promotions and a fortified soldier, when there are any.
+  if (Number(unit.level) > 1) out.level = unit.level;
+  if (unit.fortified) out.fortified = true;
   return out;
 }
 
@@ -206,6 +223,8 @@ export const PROVIDER_PROMPT = [
   'City action: {"type":"produce","cityId":N,"itemId":"..."} queues a unit, building or project in that city. Research action: {"type":"research","techId":"..."} picks the technology to study; progress is kept when you switch.',
   'gameState.myCities, myResearch, availableTechs and era describe your own empire only; you never see the rival\'s queues or research.',
   'Win by Conquest (take every rival city), Dominion (60% of the land inside your borders for 3 turns) or Science (research Deep Signal and keep a Beacon transmitting for 5 turns).',
+  'Neutral raiders (gameState.barbarians) and their camps (gameState.camps) attack both sides; attack actions list them like any enemy, and clearing a camp gives your nearest city 15 production.',
+  'Combat: the defender gains from hills, forests, its city, Ramparts and fortifying (a soldier that waits with all its moves), the attacker takes counter-damage, infantry beats mounted, mounted beats armor and armor beats infantry.',
   'You may add a short "reason" string (max 120 characters) next to the action fields; it is shown to the players.',
 ].join(' ');
 
@@ -318,6 +337,11 @@ export function getLegalUnitActions({ gameState, unit, teamKind }) {
       if (!isSettler) actions.push({ type: 'attack', unitId: unit.id, targetId: enemy.id });
       continue;
     }
+    const barbarian = getBarbarianTarget(gameState, pos.q, pos.r);
+    if (barbarian) {
+      if (!isSettler) actions.push({ type: 'attack', unitId: unit.id, targetId: barbarian.id });
+      continue;
+    }
 
     if (!isPassable(gameState, pos.q, pos.r) || isOccupied(gameState, pos.q, pos.r)) continue;
     // Civilians cannot capture, so they cannot enter an enemy city either.
@@ -424,6 +448,8 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
       // Roads and improvements, only where there are some.
       if (cell.road) out.road = true;
       if (cell.improvement) out.improvement = cell.improvement;
+      // M8: a resource on the hex (its yield goes to a city working it).
+      if (cell.resource) out.resource = cell.resource;
       return out;
     }),
     legalActions,
@@ -438,6 +464,15 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
       r: city.r,
       pop: city.pop,
     }));
+  }
+  // M8: raiders and camps the side knows, only when the state has them.
+  if (Array.isArray(gameState.barbarians)) {
+    serialized.barbarians = gameState.barbarians
+      .filter(raider => raider.alive !== false)
+      .map(raider => ({ id: raider.id, kind: 'barbarian', unitType: raider.unitType || 'raider', q: raider.q, r: raider.r, hp: raider.hp, hpMax: raider.hpMax }));
+  }
+  if (Array.isArray(gameState.camps)) {
+    serialized.camps = gameState.camps.map(camp => ({ id: camp.id, q: camp.q, r: camp.r, hp: camp.hp, hpMax: camp.hpMax }));
   }
   if (extra && typeof extra === 'object') Object.assign(serialized, ownEmpire(extra, teamKind));
   return serialized;

@@ -360,3 +360,173 @@ test('every generated action applies with ok:true with workers and roads on the 
   assert.ok(base.mapCells.some(c => c.road || c.improvement), 'the sim built something');
   assert.ok(improves >= 0);
 });
+
+// ---- M8: combat through combat-model -----------------------------------------
+
+import { advanceCity } from './empire.js';
+import { CAMP_REWARD, combatPreview, healUnits, isOccupied } from './rules.js';
+
+function combatBoard(rows) {
+  const s = board(rows);
+  s.rules = { combat: true };
+  s.barbarians = [];
+  s.barbariansByPos = {};
+  s.camps = [];
+  s.campsByPos = {};
+  return s;
+}
+
+function raider(s, q, r, extra = {}) {
+  const unit = { id: s.nextId++, kind: 'barbarian', unitType: 'raider', q, r, hp: 70, hpMax: 70, atk: 16, def: 10, mpMax: 3, movesLeft: 3, acted: false, alive: true, ...extra };
+  s.barbarians.push(unit);
+  s.barbariansByPos[key(q, r)] = unit.id;
+  return unit;
+}
+
+function camp(s, q, r, hp = 40) {
+  const c = { id: s.nextId++, q, r, hp, hpMax: 40, lastSpawnTurn: 8, cleared: false };
+  s.camps.push(c);
+  s.campsByPos[key(q, r)] = c.id;
+  return c;
+}
+
+test('M8: an attack deals combat-model damage, takes counter damage and earns xp', () => {
+  const s = combatBoard(['ppp']);
+  const a = put(s, 'human', 'warrior', 0, 0, { atk: 16, def: 10 });
+  const d = put(s, 'bot', 'robot', 1, 0, { atk: 16, def: 12 });
+  const { preview, text } = combatPreview(s, a, d);
+  assert.equal(preview.inRange, true);
+  assert.ok(preview.attackerDamage > 0 && preview.defenderDamage > 0);
+  assert.match(text, /^Warrior deals \d+, counter \d+/);
+  const res = applyAction(s, { type: 'attack', unitId: a.id, targetId: d.id }, 'human');
+  assert.equal(res.ok, true);
+  const ev = res.events.find(e => e.type === 'attacked');
+  assert.equal(ev.dmg, preview.attackerDamage);
+  assert.equal(ev.counter, preview.defenderDamage);
+  assert.equal(ev.text, text);
+  assert.equal(d.hp, 100 - preview.attackerDamage);
+  assert.equal(a.hp, 100 - preview.defenderDamage);
+  assert.equal(a.xp, 2);
+  assert.equal(a.acted, true);
+});
+
+test('M8: hills, a city, its Ramparts and a fortified defender each cut the damage', () => {
+  const open = combatBoard(['pp']);
+  const base = combatPreview(open, put(open, 'human', 'warrior', 0, 0, { atk: 16 }), put(open, 'bot', 'robot', 1, 0)).preview;
+  const hill = combatBoard(['ph']);
+  const onHill = combatPreview(hill, put(hill, 'human', 'warrior', 0, 0, { atk: 16 }), put(hill, 'bot', 'robot', 1, 0)).preview;
+  assert.ok(onHill.attackerDamage < base.attackerDamage);
+  assert.ok(onHill.modifiers.some(m => m.label === 'Hill defense'));
+
+  const town = combatBoard(['pp']);
+  const att = put(town, 'human', 'warrior', 0, 0, { atk: 16 });
+  const garrison = put(town, 'bot', 'robot', 1, 0);
+  const c = city(town, 'bot', 1, 0);
+  const inCity = combatPreview(town, att, garrison).preview;
+  assert.deepEqual(inCity.modifiers.map(m => m.label), ['City']);
+  c.buildings = ['walls'];
+  const walled = combatPreview(town, att, garrison).preview;
+  assert.deepEqual(walled.modifiers.map(m => [m.label, m.value]), [['City', 0.25], ['Ramparts', 0.15]]);
+  assert.ok(walled.attackerDamage < inCity.attackerDamage && inCity.attackerDamage < base.attackerDamage);
+
+  // Waiting with every move left fortifies; moving clears it.
+  const camp1 = combatBoard(['ppp']);
+  const a2 = put(camp1, 'human', 'warrior', 0, 0, { atk: 16 });
+  const d2 = put(camp1, 'bot', 'robot', 1, 0);
+  const w = applyAction(camp1, { type: 'wait', unitId: d2.id }, 'bot');
+  assert.equal(w.events[0].fortified, true);
+  assert.equal(d2.fortified, true);
+  const fort = combatPreview(camp1, a2, d2).preview;
+  assert.ok(fort.modifiers.some(m => m.label === 'Fortified'));
+  assert.ok(fort.attackerDamage < base.attackerDamage);
+  refreshMoves(d2);
+  applyAction(camp1, { type: 'move', unitId: d2.id, q: 2, r: 0 }, 'bot');
+  assert.equal(d2.fortified, false);
+});
+
+test('M8: unit families counter each other (infantry > mounted > armor > infantry)', () => {
+  const s = combatBoard(['pp']);
+  const warrior = put(s, 'human', 'warrior', 0, 0, { atk: 16 });
+  const car = put(s, 'bot', 'robot_mk2', 1, 0, { atk: 16 });
+  assert.ok(combatPreview(s, warrior, car).preview.modifiers.some(m => m.label === 'Counter'));
+  const s2 = combatBoard(['pp']);
+  const tank = put(s2, 'human', 'tank', 0, 0, { atk: 16 });
+  const robot = put(s2, 'bot', 'robot', 1, 0, { atk: 16 });
+  assert.ok(combatPreview(s2, tank, robot).preview.modifiers.some(m => m.label === 'Counter'));
+  assert.ok(combatPreview(s2, robot, tank).preview.modifiers.some(m => m.label === 'Defender counter'));
+});
+
+test('M8: ten xp promotes a unit; rested units heal, more at home', () => {
+  const s = combatBoard(['ppp']);
+  const a = put(s, 'human', 'warrior', 0, 0, { atk: 16, def: 10, xp: 8 });
+  const d = put(s, 'bot', 'robot', 1, 0, { atk: 16 });
+  const res = applyAction(s, { type: 'attack', unitId: a.id, targetId: d.id }, 'human');
+  assert.ok(res.events.some(e => e.type === 'promoted' && e.level === 2));
+  assert.equal(a.level, 2);
+  assert.equal(a.xp, 0);
+  assert.equal(a.atk, 17);
+  assert.equal(a.def, 11);
+  const hurt = put(s, 'human', 'warrior', 2, 0, { hp: 50 });
+  hurt.fortified = true;
+  s.mapByKey['2,0'].owner = 'human';
+  healUnits(s, 'human');
+  assert.equal(hurt.hp, 65);
+  s.mapByKey['2,0'].owner = 'neutral';
+  healUnits(s, 'human');
+  assert.equal(hurt.hp, 75);
+  // A unit that fought (not fortified) does not heal.
+  const before = a.hp;
+  healUnits(s, 'human');
+  assert.equal(a.hp, before);
+});
+
+test('M8: a raider occupies its hex, never enters a city, and is a legal target', () => {
+  const s = combatBoard(['pppp']);
+  city(s, 'human', 3, 0);
+  const r1 = raider(s, 1, 0);
+  assert.equal(isOccupied(s, 1, 0), true);
+  const w = put(s, 'human', 'warrior', 0, 0, { atk: 16 });
+  assert.ok(legalActionsFor(s, w, 'human').some(a => a.type === 'attack' && a.targetId === r1.id));
+  assert.equal(legalActionsFor(s, w, 'human').some(a => a.type === 'move' && a.q === 1), false);
+  assert.equal(reachable(s, r1).has('3,0'), false);
+  assert.equal(applyAction(s, { type: 'move', unitId: r1.id, q: 3, r: 0 }, 'barbarian').ok, false);
+});
+
+test('M8: a guarded camp cannot be hit; clearing it logs +15 production for the nearest own city', () => {
+  const s = combatBoard(['ppppppp']);
+  const near = city(s, 'human', 0, 0);
+  const far = city(s, 'human', 6, 0);
+  const c = camp(s, 2, 0, 1);
+  const guard = raider(s, 2, 0);
+  const w = put(s, 'human', 'warrior', 1, 0, { atk: 16 });
+  assert.equal(applyAction(s, { type: 'attack', unitId: w.id, targetId: c.id }, 'human').reason, 'camp-guarded');
+  guard.alive = false;
+  delete s.barbariansByPos['2,0'];
+  const camped = combatPreview(s, w, c).preview;
+  assert.ok(camped.modifiers.some(m => m.label === 'Camp'));
+  assert.equal(camped.defenderLabel, 'Raider camp');
+  const res = applyAction(s, { type: 'attack', unitId: w.id, targetId: c.id }, 'human');
+  assert.equal(res.ok, true);
+  const cleared = res.events.find(e => e.type === 'camp_cleared');
+  assert.deepEqual({ side: cleared.side, cityId: cleared.cityId, reward: cleared.reward }, { side: 'human', cityId: near.id, reward: CAMP_REWARD });
+  assert.equal(s.camps.length, 0);
+  assert.equal(s.campsByPos['2,0'], undefined);
+  assert.equal(near.prodBonus, 15);
+  assert.equal(far.prodBonus, undefined);
+  // The reward joins the next build, then is spent.
+  near.queue.items.push({ id: 'warrior', label: 'Warrior', cost: 40, kind: 'unit', unitType: 'warrior' });
+  const plain = advanceCity({ ...near, prodBonus: 0 }, s.mapByKey).city.queue.progress;
+  const next = advanceCity(near, s.mapByKey).city;
+  assert.equal(next.queue.progress, plain + 15);
+  assert.equal(next.prodBonus, 0);
+});
+
+test('M8: without state.rules.combat the legacy attack path is unchanged', () => {
+  const s = board(['pp']);
+  const a = put(s, 'human', 'warrior', 0, 0);
+  const d = put(s, 'bot', 'robot', 1, 0);
+  const res = applyAction(s, { type: 'attack', unitId: a.id, targetId: d.id }, 'human');
+  assert.deepEqual(res.events, [{ type: 'attacked', unitId: a.id, targetId: d.id, side: 'human', dmg: 20 }]);
+  assert.equal(a.hp, 100);
+  assert.equal(applyAction(s, { type: 'wait', unitId: d.id }, 'bot').events[0].fortified, undefined);
+});

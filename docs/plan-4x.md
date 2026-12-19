@@ -460,6 +460,37 @@ Guard test:
 
 ### M8: Barbarians, resources and terrain-aware combat
 
+**Status:** done (2026-12-19). rulesVersion is 0.8: attacks resolve through combat-model on hex distance with terrain, family counters, counter-damage, XP and promotions; neutral raider camps and raiders take part in every match; map resources add yields; and the proof hashes resources, unit combat stats, camps and raiders.
+
+**What shipped:**
+
+- combat-model.js: calculateCombatPreview takes optional `distance` (default Chebyshev, unchanged for CIV Lite) and `extraDefense` [{label, value}]. The old tests are untouched; a new test shows that axial (1,1) is in range under Chebyshev but not under hexDistance, and that extraDefense adds labelled defence.
+- rules.js: one `isOccupied` (humans, bots, raiders, camps). With `state.rules.combat` an attack runs combatPreview: hex distance, terrain defence (hills, forest), unit families (warrior/settler/worker/robot infantry, car and robot_mk2 mounted, tank and sentinel armor; infantry beats mounted beats armor beats infantry), flanking, counter-damage, XP and promotions (+1 attack and defence per level, Lv shown on the unit). A city adds +25% plus Ramparts (walls, +15%), a fortified unit +25%, a camp +25%. Events: `attacked` (damage, counter, modifiers, the preview text), `destroyed` (with `counter` when the attacker dies), `promoted`, `camp_cleared` (the reward goes to the nearest own city as a one-off +15 production into its next build). Waiting with full moves fortifies; moving ends it. Wounded fortified (rested) units heal when the round closes: 10% of their HP in the field, 15% on their own side's land. States without `rules.combat` resolve attacks exactly as before.
+- barbarians.js (pure): toGrid, planCampsHex (over-requests planBarbarianCamps, keeps land hexes at least 5 from every capital, 3 from any city and 4 apart, in hexes neither side sees; 2/3/4 camps by map size from turn 8), spawning by shouldSpawnFromCamp with cadence 6/5/4 by difficulty and at most 2 raiders per camp, raiders that walk toward the nearest city by travel cost (Dijkstra over move costs), attack the weakest adjacent unit, and plunder an undefended city they stand next to (8 production and 4 food, never entering it). placeResourcesHex runs generateResourceMap on the offset grid, maps the results back to `cell.resource`, and tops up so each capital has 2 resources within 2 hexes.
+- terrain-work.js / empire.js: resource yields enter through the composite key (`plains|farm@horses`), so a mine on iron stacks; `resourceYieldText` feeds the hover tips and the city card's Resources line.
+- fog.js: raiders show only in sight; camps are remembered once seen (a dim ghost until seen again).
+- ai-opponent.js: optional barbariansByPos and campsByPos count as occupancy and as attack targets; serialize adds `resource` on cells, the raiders and camps the side sees, and unit `level` and `fortified`; the provider and proxy prompts say so. ai-heuristic.js picks attacks by the combat preview (best damage for the counter), defends against adjacent raiders, values resources when settling and working.
+- headless.js: matches run with barbarians on (option `barbarians: false` turns them off); runBarbarians after both sides each round; match.barbs counts camps, spawns, clears, plunder and kills.
+- game.js: a barbarian phase after the bot phase (moves animate and log while in sight); camps drawn as a timber fort with a pennant, fire and HP bar in 2D and a palisade camp with tents, banner, fire and smoke in 3D; raiders as an amber disc with a hooded axe figure in 2D and a procedural raider model in 3D; resource badges in 2D and plinth glyphs in 3D (iron, horses, gems, spices). Hovering a foe shows "Attack Raider: Warrior deals 16, counter 8 (Hill defense)" by the cursor, and the unit card shows the same line on touch; the log repeats it after the attack. The city card lists its resources and the camp reward.
+- proof.js: RULES_VERSION 0.8; stateHash adds cell resources, unit atk/def/xp/level/fortified, city prodBonus, raiders and camps.
+
+**Deviations and test hooks:**
+
+- Combat is gated by `state.rules.combat` (set by every new match and by headless matches), so legacy fixtures and the 9 original AI tests keep their exact results.
+- STRENGTH_SCALE 1.4 maps the game's unit attack/defence onto combat-model strengths, so a warrior against a warrior on open ground still trades blows over several turns.
+- robot_mk2 counts as mounted (the plan's "rover").
+- Walls defenseBonus: the Ramparts building gives +15% (its defence value), shown as "Ramparts" in the preview.
+- Fortify has no own button: Wait with all moves left fortifies (the log and card say so).
+- Healing is new (not in the plan) so damaged units are not lost to attrition from counter-blows.
+- There is no ranged unit yet, so every attack is melee and always draws a counter.
+- Camps are attack targets (40 HP, defence 12, counter 9) rather than cleared by walking in; a raider on its camp must die first. The reward goes through city.prodBonus into the next build, not as stored production.
+- Raiders never enter cities; next to an undefended city they plunder it instead. Raider attack 16 is the 22 base divided by STRENGTH_SCALE.
+- Camps are planted once, during the barbarian phase of turn 8 (the log and the proof show them from turn 9, after the turn closes), counted by map size, each with its first raider.
+- Resources depend on the map, not on the seed alone (they use the offset grid), plus the capital top-up so starts are fair.
+- The preview and log use "Raider" in the singular.
+- m8-accept checks a staged warrior next to a raider so the hover, card and tap checks do not depend on where raiders wander; the camp clearing uses debug hooks to put a warrior next to it.
+- The M3, M4 and M7 Playwright copies now expect rulesVersion 0.8; proof.test's pure-module list adds barbarians.js, rules.js and terrain-work.js.
+
 **Goal:** A living world: neutral raiders force early defence, resources make city sites matter, and combat respects terrain, counters and promotions.
 
 **Files:** `demo/human-vs-bots/barbarians.js`, `demo/human-vs-bots/barbarians.test.mjs`, `demo/civ-lite/combat-model.js`, `demo/civ-lite/combat-model.test.mjs`, `demo/human-vs-bots/rules.js`, `demo/human-vs-bots/empire.js`, `demo/human-vs-bots/ai-opponent.js`, `demo/human-vs-bots/ai-opponent.test.mjs`, `demo/human-vs-bots/game.js`, `demo/human-vs-bots/sim.test.mjs`
@@ -475,11 +506,11 @@ Guard test:
 
 **Acceptance:**
 
-- [ ] barbarians.test.mjs: no camp on water or missing cells; every camp is at least 5 hexes from every capital by hexDistance; spawn cadence matches shouldSpawnFromCamp; a raider steps toward the nearest city; resources only on allowed terrain; a resource yield reaches cityEconomy.
-- [ ] combat-model.test.mjs: the old tests are unchanged plus the hex adjacency test.
-- [ ] ai-opponent.test.mjs: a barbarian adjacent to a bot unit yields an attack; old fixtures unchanged.
-- [ ] sim.test invariants hold with barbarians on; full suite green.
-- [ ] Playwright: by turn 12 a camp exists and raiders approach; hovering an enemy shows a combat preview string; killing a camp logs the reward.
+- [x] barbarians.test.mjs: no camp on water or missing cells; every camp is at least 5 hexes from every capital by hexDistance; spawn cadence matches shouldSpawnFromCamp; a raider steps toward the nearest city; resources only on allowed terrain; a resource yield reaches cityEconomy.
+- [x] combat-model.test.mjs: the old tests are unchanged plus the hex adjacency test.
+- [x] ai-opponent.test.mjs: a barbarian adjacent to a bot unit yields an attack; old fixtures unchanged.
+- [x] sim.test invariants hold with barbarians on; full suite green.
+- [x] Playwright (m8-accept.mjs, desktop 1440x900 2D and 3D, iPhone 13 portrait 3D and landscape 2D): by turn 12 a camp exists and raiders approach; hovering an enemy shows a combat preview string (and the unit card shows it on touch); killing a camp logs the reward; no sideways scroll, no console errors.
 
 **Playable after:** The full explore, expand, exploit and exterminate set, with a neutral threat, resources worth fighting over, and tactical combat.
 

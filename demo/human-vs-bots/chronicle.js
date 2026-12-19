@@ -37,6 +37,11 @@ export function kindForEvent(type) {
       return 'move';
     case 'attacked':
     case 'destroyed':
+    // M8: promotions, raider camps and plunder.
+    case 'promoted':
+    case 'camp_cleared':
+    case 'plundered':
+    case 'raider_spawned':
       return 'combat';
     case 'captured':
     case 'razed':

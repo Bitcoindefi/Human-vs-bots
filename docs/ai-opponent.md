@@ -17,6 +17,7 @@ Each decision is one request to the provider. The request carries a compact, fog
 - what the decision is for: `activeUnit` for a unit decision, `subject` for a city or research decision
 - the living units the side can see, the map cells it has seen (terrain, owner, and roads and improvements it knows of), and the cities it knows: `[{ id, owner, name, q, r, pop }]`
 - an explicit `legalActions` array
+- since M8, when the state has them: `resource` on cells, the neutral `barbarians` (raiders, `kind: "barbarian"`) the side can see and the raider `camps` it knows, and `level` and `fortified` on units. Raiders and camps block their hex and appear as `attack` targets for soldiers; clearing a camp gives the side's nearest city 15 production. A state without them serializes as before.
 - the side's own empire (only its own; never the rival's queues or research):
   - `myCities`: `[{ id, name, q, r, pop, queue: [itemId...], progress, yields: { food, prod, sci }, buildings }]`
   - `myResearch`: `{ current, progress, researched: [...] }`

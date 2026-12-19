@@ -6,10 +6,23 @@
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { beaconTaken, chooseAutoBuild, foundCityBlocker, isCivilian } from './empire.js';
 import { improvementBlocker, stepCost } from './terrain-work.js';
+import { combatPreview } from './rules.js';
 
 function enemyOf(side) {
   return side === 'human' ? 'bot' : 'human';
 }
+
+// M8: raiders the view shows (in sight) and raider camps it knows.
+function raidersIn(view) {
+  return (view?.barbarians || []).filter(u => u.alive !== false);
+}
+
+function campsIn(view) {
+  return (view?.camps || []).filter(camp => !camp.cleared);
+}
+
+// Soldiers go after raiders and camps this close to them or to an own city.
+export const BARBARIAN_REACH = 5;
 
 export function nearestOf(unit, targets) {
   let target = null;
@@ -54,9 +67,13 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   if (!moves.length) return wait;
 
   const enemy = enemyOf(side);
-  const enemies = ((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType));
+  const enemies = [...((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType)), ...raidersIn(view)];
   const knownCities = view.cities || [];
   const ownCities = knownCities.filter(city => city.owner === side);
+
+  // M8: a site with resources around it is worth more.
+  const resourcesNear = (q, r) => [{ q, r }, ...HEX_DIRS.map(([dq, dr]) => ({ q: q + dq, r: r + dr }))]
+    .filter(h => view.mapByKey?.[key(h.q, h.r)]?.resource).length;
 
   const score = (q, r) => {
     const nearestCity = knownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
@@ -64,7 +81,7 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
     const threat = enemies.filter(other => hexDistance(other.q, other.r, q, r) <= 1).length;
     const legalSite = !foundCityBlocker(view.mapByKey || {}, knownCities, q, r, side);
     let value = Math.min(nearestCity, 3) * 10 - threat * 25;
-    if (legalSite) value += 40;
+    if (legalSite) value += 40 + resourcesNear(q, r) * 6;
     if (Number.isFinite(nearestOwn)) value += nearestOwn <= 5 ? nearestOwn : 5 - (nearestOwn - 5) * 2;
     return value;
   };
@@ -176,8 +193,10 @@ export function workerJobs(view, side) {
     const improved = ring.filter(h => view.mapByKey?.[key(h.q, h.r)]?.improvement).length;
     const urgent = improved < Math.max(1, Math.min(city.pop, 3));
     for (const { q, r } of ring) {
-      add(q, r, 'mine', (urgent ? 60 : 30) + city.pop * 2);
-      add(q, r, 'farm', (urgent ? 56 : 26) + city.pop * 2);
+      // M8: improve a resource hex first (the city works it anyway).
+      const rich = view.mapByKey?.[key(q, r)]?.resource ? 4 : 0;
+      add(q, r, 'mine', (urgent ? 60 : 30) + city.pop * 2 + rich);
+      add(q, r, 'farm', (urgent ? 56 : 26) + city.pop * 2 + rich);
     }
   }
   const capital = own.find(city => city.capital) || own[0];
@@ -202,7 +221,7 @@ export function chooseWorkerAction(unit, side, legalActions, view) {
   if (unit.task) return wait;
   const moves = legalActions.filter(action => action.type === 'move');
   const enemy = enemyOf(side);
-  const threats = ((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType));
+  const threats = [...((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType)), ...raidersIn(view)];
   const near = nearestOf(unit, threats);
   if (near.target && near.dist <= 2 && moves.length) {
     const away = [...moves].sort((a, b) => nearestOf(b, threats).dist - nearestOf(a, threats).dist || a.r - b.r || a.q - b.q)[0];
@@ -250,13 +269,18 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
   const enemy = enemyOf(side);
   const enemies = ((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive);
   const enemyCities = (view.cities || []).filter(city => city.owner === enemy);
-  if (!enemies.length && !enemyCities.length) {
+  // M8: raiders and camps near the unit or near an own city are targets too.
+  const ownCities = (view.cities || []).filter(city => city.owner === side);
+  const close = target => hexDistance(unit.q, unit.r, target.q, target.r) <= BARBARIAN_REACH
+    || ownCities.some(city => hexDistance(city.q, city.r, target.q, target.r) <= BARBARIAN_REACH);
+  const barbarians = [...raidersIn(view), ...campsIn(view)].filter(close);
+  if (!enemies.length && !enemyCities.length && !barbarians.length) {
     // No enemy in sight: walk toward the nearest hex this side never saw.
     if (!explore || !moves.length) return wait;
     return closerOrWait(unit, [...moves].sort(byDistanceTo(explore))[0], explore, wait);
   }
 
-  const attack = legalActions.find(action => action.type === 'attack');
+  const attack = bestAttack(unit, legalActions, view);
   if (attack) return attack;
 
   // Walking into an empty enemy city captures it.
@@ -269,13 +293,53 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
 
   const { target: unitTarget, dist: unitDist } = nearestOf(unit, enemies);
   const { target: cityTarget, dist: cityDist } = nearestOf(unit, enemyCities);
-  const target = cityTarget && cityDist <= unitDist ? cityTarget : unitTarget || cityTarget;
+  const { target: barbTarget, dist: barbDist } = nearestOf(unit, barbarians);
+  let target = cityTarget && cityDist <= unitDist ? cityTarget : unitTarget || cityTarget;
+  if (barbTarget && (!target || barbDist < hexDistance(unit.q, unit.r, target.q, target.r))) target = barbTarget;
   if (!target || !moves.length) return wait;
 
   const toward = byDistanceTo(target);
   const sorted = [...moves].sort(style === 'defensive' ? (a, b) => toward(b, a) : toward);
   if (style === 'defensive') return sorted[0];
   return closerOrWait(unit, sorted[0], target, wait);
+}
+
+// The attack worth making (M8): the most damage dealt minus damage taken,
+// a kill counting double, never one the counter-blow would kill the unit
+// with unless it kills the target first. null when none is worth it.
+export function bestAttack(unit, legalActions, view) {
+  // Without the M8 combat rules there is no counter-blow: the first attack.
+  if (!view?.rules?.combat) return legalActions.find(action => action.type === 'attack') || null;
+  let pick = null;
+  let pickValue = -Infinity;
+  for (const action of legalActions) {
+    if (action.type !== 'attack') continue;
+    const target = targetIn(view, action.targetId);
+    if (!target) {
+      if (!pick) pick = action;
+      continue;
+    }
+    let value = 0;
+    try {
+      const { preview } = combatPreview(view, unit, target);
+      const kills = preview.attackerDamage >= target.hp;
+      if (!kills && preview.defenderDamage >= unit.hp) continue;
+      value = preview.attackerDamage * (kills ? 2 : 1) - preview.defenderDamage;
+    } catch {
+      value = 0;
+    }
+    if (value > pickValue) {
+      pick = action;
+      pickValue = value;
+    }
+  }
+  return pick;
+}
+
+function targetIn(view, id) {
+  return [...(view.humans || []), ...(view.bots || []), ...(view.barbarians || [])].find(u => u.id === id && u.alive !== false)
+    || (view.camps || []).find(camp => camp.id === id)
+    || null;
 }
 
 // A unit that already moved this turn stops rather than step to a hex no
@@ -290,7 +354,7 @@ function closerOrWait(unit, move, goal, wait) {
 // enemy first, then settlers, then the rest, each group in roster order.
 export function orderUnitsForAi(units, side, view) {
   const enemy = enemyOf(side);
-  const enemies = ((enemy === 'human' ? view?.humans : view?.bots) || []).filter(u => u.alive);
+  const enemies = [...((enemy === 'human' ? view?.humans : view?.bots) || []).filter(u => u.alive), ...raidersIn(view)];
   const rank = unit => {
     if (enemies.some(other => hexDistance(other.q, other.r, unit.q, unit.r) === 1)) return 0;
     return unit.unitType === 'settler' ? 1 : 2;

@@ -7,6 +7,9 @@
 // what a rival builds in the fog shows only once someone looks again.
 // fogView builds the state a side's AI is allowed to read, in the same shape
 // ai-opponent.js expects from the full game state.
+//
+// M8: raiders show only while in sight; raider camps are remembered where
+// the side last saw them (rememberCamps), like roads and farms.
 
 import { hexesInRadius, key } from './hex.js';
 import { decodeWork, workCode } from './terrain-work.js';
@@ -65,6 +68,20 @@ export function rememberWorks(prev, visible, mapByKey) {
   return out;
 }
 
+// { hexKey: { id, q, r } } of every raider camp the side has seen, as it
+// stood the last time the side looked at that hex. prev is the last memory.
+export function rememberCamps(prev, visible, camps) {
+  const out = { ...(prev || {}) };
+  const byKey = new Map();
+  for (const camp of camps || []) if (!camp.cleared) byKey.set(key(camp.q, camp.r), camp);
+  for (const k of visible || []) {
+    const camp = byKey.get(k);
+    if (camp) out[k] = { id: camp.id, q: camp.q, r: camp.r };
+    else delete out[k];
+  }
+  return out;
+}
+
 // The cell as the side knows it: the cell itself while in sight, else (only
 // when the memory differs) a copy with the remembered road and improvement.
 function knownCell(cell, k, visible, works) {
@@ -113,6 +130,26 @@ export function fogView(state, side, fog = null) {
   const cities = (state.cities || []).filter(city => shows(city.owner, city.q, city.r));
   const cityByPos = {};
   for (const city of cities) cityByPos[key(city.q, city.r)] = city.id;
+  // M8: raiders in sight; camps in sight or remembered (as last seen).
+  const barbarianPart = {};
+  if (Array.isArray(state.barbarians)) {
+    const barbarians = state.barbarians.filter(u => u.alive && visible.has(key(u.q, u.r)));
+    const live = new Map((state.camps || []).filter(camp => !camp.cleared).map(camp => [key(camp.q, camp.r), camp]));
+    const camps = [];
+    const known = new Set();
+    for (const [k, camp] of live) {
+      if (visible.has(k)) { camps.push(camp); known.add(k); }
+    }
+    for (const [k, memory] of Object.entries(fog?.camps || {})) {
+      if (known.has(k) || visible.has(k)) continue;
+      const camp = live.get(k);
+      camps.push(camp && camp.id === memory.id ? camp : { id: memory.id, q: memory.q, r: memory.r, hp: 0, hpMax: 0, remembered: true });
+    }
+    camps.sort((a, b) => a.id - b.id);
+    const campsByPos = {};
+    for (const camp of camps) campsByPos[key(camp.q, camp.r)] = camp.id;
+    Object.assign(barbarianPart, { barbarians, barbariansByPos: byPos(barbarians), camps, campsByPos });
+  }
   return {
     turn: state.turn,
     matchMode: state.matchMode,
@@ -125,6 +162,7 @@ export function fogView(state, side, fog = null) {
     botsByPos: byPos(bots),
     cities,
     cityByPos,
+    ...barbarianPart,
     ...(state.rules ? { rules: state.rules, research: { [side]: state.research?.[side] } } : {}),
   };
 }

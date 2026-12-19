@@ -51,7 +51,12 @@ import { hexToPixelRaw } from './hex.js';
 import {
   addCity as addRulesCity,
   applyAction,
+  BARBARIAN,
+  CAMP_ATTACK,
+  CAMP_REWARD,
+  combatPreview,
   getLegalCityActions,
+  healUnits,
   getLegalResearchActions,
   improveBlocker,
   legalActionsFor,
@@ -71,8 +76,10 @@ import {
 } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } from './mapgen.js';
-import { computeVisible, fogSignature, fogView, mergeSeen, rememberWorks } from './fog.js';
-import { IMPROVEMENT_IDS, IMPROVEMENTS, isWorking, tickWork, workCode, yieldText } from './terrain-work.js';
+import { computeVisible, fogSignature, fogView, mergeSeen, rememberCamps, rememberWorks } from './fog.js';
+import { IMPROVEMENT_IDS, IMPROVEMENTS, isWorking, resourceYieldText, tickWork, workCode, yieldText } from './terrain-work.js';
+import { placeResourcesHex, rebuildBarbarianIndex, runBarbarianPhase } from './barbarians.js';
+import { RESOURCE_DEFS } from '../civ-lite/resource-model.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
 import {
   boundsOf,
@@ -401,6 +408,12 @@ const state = {
   bots: [],
   cities: [],
   cityByPos: {},
+  // M8: raiders and their camps (barbarians.js), by hex too.
+  barbarians: [],
+  barbariansByPos: {},
+  camps: [],
+  campsByPos: {},
+  barbarianInfo: { planted: false },
   dominion: { human: 0, bot: 0 },
   // Research per side (tech-tree.js), extra sight from research, the
   // transmitting Beacons, and the Science winner once a countdown ends.
@@ -515,12 +528,44 @@ function isPassable(q, r) {
 
 function isOccupied(q, r) {
   const pos = key(q, r);
-  return !!state.humansByPos[pos] || !!state.botsByPos[pos];
+  return !!state.humansByPos[pos] || !!state.botsByPos[pos] || state.barbariansByPos?.[pos] != null || state.campsByPos?.[pos] != null;
 }
 
 function getCellUnit(q, r, kind) {
   const id = kind === 'human' ? state.humansByPos[key(q, r)] : state.botsByPos[key(q, r)];
   return id ? getUnitById(id) : null;
+}
+
+// M8: a raider or a camp on a hex (a guarded camp answers with its raider).
+function getRaiderAt(q, r) {
+  const id = state.barbariansByPos?.[key(q, r)];
+  return id != null ? state.barbarians.find(u => u.id === id && u.alive) || null : null;
+}
+
+function getCampAt(q, r) {
+  const id = state.campsByPos?.[key(q, r)];
+  return id != null ? state.camps.find(c => c.id === id) || null : null;
+}
+
+// A camp in the shape a fight reads (rules.combatPreview takes it as is).
+function campCombatant(camp) {
+  return camp ? { id: camp.id, kind: BARBARIAN, unitType: 'camp', q: camp.q, r: camp.r, hp: camp.hp, hpMax: camp.hpMax, atk: CAMP_ATTACK, alive: true } : null;
+}
+
+function barbarianTargetAt(q, r) {
+  return getRaiderAt(q, r) || campCombatant(getCampAt(q, r));
+}
+
+// Any unit, raider or camp by id (a cleared camp is gone: null).
+function combatantById(id) {
+  return getUnitById(id) || campCombatant(state.camps.find(c => c.id === id));
+}
+
+// "HUMAN Warrior", "Raider", "a raider camp".
+function combatantName(unit) {
+  if (!unit || unit.unitType === 'camp') return 'a raider camp';
+  if (unit.kind === BARBARIAN) return 'Raider';
+  return `${kindLabel(unit.kind)} ${unitName(unit)}`;
 }
 
 // ---- Viewport and camera ------------------------------------------------
@@ -683,13 +728,16 @@ async function loadAssets() {
   const unitPromises = Object.entries(UNIT_DEFS).map(async ([type, def]) => {
     state.assets.units[type] = await loadImage(ASSET_BASE + 'units/' + def.sprite);
   });
-  const [cityEras, crosshair] = await Promise.all([
+  const [cityEras, crosshair, fort] = await Promise.all([
     Promise.all(CITY_ERA_FILES.map(file => loadImage(ASSET_BASE + file))),
     loadImage(ASSET_BASE + 'Crosshair.png'),
+    // M8: raider camps (Unciv's fort, MPL-2.0 like the other sprites).
+    loadImage(ASSET_BASE + 'Fort.png'),
     ...unitPromises,
     ...terrainPromises,
   ]);
 
+  state.assets.fort = fort;
   state.assets.cityEras = cityEras;
   state.assets.city = cityEras[0];
   state.assets.uiCrosshair = crosshair;
@@ -948,8 +996,15 @@ function placeCapitals() {
 function initializeArena() {
   // Ids restart with every arena (Reset Arena and New Game).
   state.nextId = 1;
-  // Workers, roads, farms and mines (M6): rules.js reads this switch.
-  state.rules = { improvements: IMPROVEMENTS };
+  // Workers, roads, farms and mines (M6) and combat through combat-model
+  // (M8): rules.js reads these switches.
+  state.rules = { improvements: IMPROVEMENTS, combat: true };
+  state.barbarians = [];
+  state.barbariansByPos = {};
+  state.camps = [];
+  state.campsByPos = {};
+  state.barbarianInfo = { planted: false };
+  campsSighted.clear();
   state.research = { human: createResearchState(), bot: createResearchState() };
   state.sightBonus = { human: 0, bot: 0 };
   state.beacons = { human: null, bot: null };
@@ -969,6 +1024,9 @@ function initializeArena() {
     return false;
   }
   if (!placeCapitals()) return false;
+  // M8: resources (resource-model on the hex map), two near each capital.
+  placeResourcesHex(state);
+  rebuildBarbarianIndex(state);
   addInitialUnits();
   refreshFog();
   return true;
@@ -981,10 +1039,31 @@ function refreshFog() {
   const next = {};
   for (const side of ['human', 'bot']) {
     const visible = computeVisible(state, side);
-    // works: the roads, farms and mines this side last saw on each hex.
-    next[side] = { visible, seen: mergeSeen(state.fog?.[side]?.seen, visible), works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey) };
+    // works: the roads, farms and mines this side last saw on each hex;
+    // camps: the raider camps it found (M8), kept until it sees them gone.
+    next[side] = {
+      visible,
+      seen: mergeSeen(state.fog?.[side]?.seen, visible),
+      works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey),
+      camps: rememberCamps(state.fog?.[side]?.camps, visible, state.camps),
+    };
   }
   state.fog = next;
+  noteCampSightings();
+}
+
+// The first time the board's viewer sees a raider camp, the log says where.
+const campsSighted = new Set();
+function noteCampSightings() {
+  if (!state.inMatch) return;
+  const viewer = fogViewer();
+  for (const camp of state.camps || []) {
+    if (campsSighted.has(camp.id)) continue;
+    if (viewer && !state.fog?.[viewer]?.visible.has(key(camp.q, camp.r))) continue;
+    campsSighted.add(camp.id);
+    log(`Raider camp sighted at ${camp.q},${camp.r}: clear it for +${CAMP_REWARD} production`, 'warn', { kind: 'combat', side: null });
+    emitGameEvent('camp.sighted', { q: camp.q, r: camp.r });
+  }
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
@@ -1026,7 +1105,7 @@ function placeUnit(unit, q, r) {
 }
 
 function getUnitById(id) {
-  return state.humans.find(u => u.id === id) || state.bots.find(u => u.id === id);
+  return state.humans.find(u => u.id === id) || state.bots.find(u => u.id === id) || (state.barbarians || []).find(u => u.id === id);
 }
 
 // The same stats for both sides, every model and every difficulty (M7: the
@@ -1154,19 +1233,53 @@ function reportEvents(events, source) {
         // An enemy move is news only when the viewer saw it start or end.
         if (source === 'player') log(`Human ${unitName(unit)} moved`, '', { kind, side: ev.side });
         else if (seenBy(viewer, ev.side, ev.to.q, ev.to.r) || seenBy(viewer, ev.side, ev.from.q, ev.from.r)) {
-          log(`${kindLabel(ev.side)} ${unitName(unit)} moved`, '', { kind, side: ev.side });
+          if (ev.side === BARBARIAN) log(`A raider moved to ${ev.to.q},${ev.to.r}`, '', { kind, side: null });
+          else log(`${kindLabel(ev.side)} ${unitName(unit)} moved`, '', { kind, side: ev.side });
         }
         break;
       case 'attacked': {
-        const target = getUnitById(ev.targetId);
-        log(`${kindLabel(unit.kind)} ${unitName(unit)} hits ${kindLabel(target.kind)} ${unitName(target)} for ${ev.dmg}`, '', { kind, side: unit.kind });
-        emitGameEvent('unit.attacked', { side: unit.kind });
+        const target = combatantById(ev.targetId);
+        const at = target || unit;
+        // A fight between others is news only where the viewer sees it.
+        const mine = !viewer || ev.side === viewer || ev.targetSide === viewer;
+        if (mine || inSight(at.q, at.r) || inSight(unit.q, unit.r)) {
+          // M8: the combat-model preview line (damage, counter, modifiers).
+          const line = ev.text
+            ? `${combatantName(unit)} attacks ${combatantName(target)}: ${ev.text.replace(/^\S+( \S+)? deals /, 'deals ')}`
+            : `${combatantName(unit)} hits ${combatantName(target)} for ${ev.dmg}`;
+          log(line, '', { kind, side: unit.kind === BARBARIAN ? null : unit.kind });
+        }
+        emitGameEvent('unit.attacked', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
         break;
       }
-      case 'destroyed':
+      case 'destroyed': {
         if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
-        log(`${kindLabel(unit.kind)} ${unitName(unit)} destroyed`, 'ok', { kind, side: getUnitById(ev.by)?.kind || null });
-        emitGameEvent('unit.destroyed', { side: unit.kind });
+        const by = getUnitById(ev.by);
+        const mine = !viewer || ev.side === viewer || by?.kind === viewer;
+        if (mine || inSight(unit.q, unit.r)) {
+          const how = ev.counter ? ' by the counter-attack' : '';
+          log(`${combatantName(unit)} destroyed${how}`, 'ok', { kind, side: by?.kind === BARBARIAN ? null : by?.kind || null });
+        }
+        emitGameEvent('unit.destroyed', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
+        break;
+      }
+      case 'promoted':
+        if (!viewer || ev.side === viewer || inSight(unit.q, unit.r)) {
+          log(`${combatantName(unit)} promoted to level ${ev.level}: stronger attack and defence`, ev.side === 'bot' ? '' : 'ok', { kind: 'combat', side: ev.side });
+        }
+        break;
+      case 'camp_cleared':
+        if (!viewer || ev.side === viewer || inSight(ev.q, ev.r)) {
+          const reward = ev.cityName ? `: +${ev.reward} production for ${ev.cityName}` : '';
+          log(`${sideLabel(ev.side)} cleared a raider camp${reward}`, ev.side === 'bot' ? 'warn' : 'ok', { kind: 'combat', side: ev.side });
+        }
+        emitGameEvent('city.captured', { side: ev.side });
+        break;
+      case 'plundered':
+        if (!viewer || ev.side === viewer || inSight(ev.q, ev.r)) {
+          const loss = ev.prod ? `-${ev.prod} production` : ev.food ? `-${ev.food} food` : 'nothing left to take';
+          log(`Raiders plundered ${ev.cityName} (${sideLabel(ev.side)}): ${loss}`, ev.side === (viewer || 'human') ? 'warn' : '', { kind: 'combat', side: null });
+        }
         break;
       case 'beacon_lost':
         log(`${sideLabel(ev.side)} lost the Beacon in ${ev.cityName}: it went dark`, ev.side === 'human' ? 'warn' : 'ok', { kind, side: ev.side });
@@ -1270,12 +1383,24 @@ function queueActionFx(action, side, result, before) {
         break;
       }
       case 'attacked': {
-        const target = getUnitById(ev.targetId);
-        const killed = result.events.some(e => e.type === 'destroyed' && e.unitId === ev.targetId);
-        pushFx({ type: 'attack', unitId: ev.unitId, targetId: ev.targetId, to: { q: target.q, r: target.r }, dmg: ev.dmg, killed });
-        lastActionPace = { kind: 'attack', visible: inSight(target.q, target.r) || seenBy(viewer, side, before.q, before.r) };
+        const target = combatantById(ev.targetId);
+        const cleared = result.events.find(e => e.type === 'camp_cleared' && e.campId === ev.targetId);
+        const to = target ? { q: target.q, r: target.r } : cleared ? { q: cleared.q, r: cleared.r } : { q: before.q, r: before.r };
+        const killed = !!cleared || result.events.some(e => e.type === 'destroyed' && e.unitId === ev.targetId);
+        pushFx({ type: 'attack', unitId: ev.unitId, targetId: ev.targetId, to, dmg: ev.dmg, counter: ev.counter || 0, killed });
+        lastActionPace = { kind: 'attack', visible: inSight(to.q, to.r) || seenBy(viewer, side, before.q, before.r) };
         break;
       }
+      case 'camp_cleared':
+        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.5 });
+        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'dust', size: 1.1 });
+        break;
+      case 'plundered':
+        if (inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 1.2 });
+        break;
+      case 'promoted':
+        if (inSight(before.q, before.r)) pushFx({ type: 'pulse', q: before.q, r: before.r, tone: 'gold', size: 0.8 });
+        break;
       case 'destroyed':
         pushFx({ type: 'die', unitId: ev.unitId, afterHit: true });
         break;
@@ -1708,7 +1833,9 @@ function describeAction(action, side, from = null) {
     case 'research': return `study ${findTech(action.techId)?.name || action.techId}`;
     case 'move': return `move ${placeWords(from, action) || 'on'}`.trim();
     case 'attack': {
-      const target = getUnitById(action.targetId);
+      const target = combatantById(action.targetId);
+      if (target?.unitType === 'camp') return 'attack a raider camp';
+      if (target?.kind === BARBARIAN) return `attack raiders #${target.id}`;
       return target ? `attack ${unitName(target)} #${target.id}` : 'attack';
     }
     case 'conquer': {
@@ -2262,14 +2389,18 @@ function handlePlayerCellClick(cell) {
   }
 
   const dist = hexDistance(selected.q, selected.r, cell.q, cell.r);
-  const botSeen = botOnCell && (!state.fog || state.fog.human.visible.has(key(cell.q, cell.r))) ? botOnCell : null;
+  const inView = !state.fog || state.fog.human.visible.has(key(cell.q, cell.r));
+  const botSeen = botOnCell && inView ? botOnCell : null;
+  // M8: raiders and raider camps are targets too.
+  const wildSeen = !botSeen && inView ? barbarianTargetAt(cell.q, cell.r) : null;
+  const foe = botSeen || wildSeen;
 
-  if (botSeen && dist === 1) {
+  if (foe && dist === 1) {
     if (!canUnitAttack(selected)) {
       log(`${unitName(selected)}s cannot attack`, 'warn');
       return;
     }
-    playAction({ type: 'attack', unitId: selected.id, targetId: botSeen.id }, 'human', 'player');
+    playAction({ type: 'attack', unitId: selected.id, targetId: foe.id }, 'human', 'player');
   } else if (target) {
     // Any hex in the movement ring, several hexes away for fast units. The
     // unit stays selected while it has moves left.
@@ -2386,9 +2517,13 @@ function selectNextUnit() {
 function waitSelected() {
   const selected = getSelectedHuman();
   if (!selected || selected.acted || !canGiveOrders()) return;
-  playAction({ type: 'wait', unitId: selected.id }, 'human', 'player');
+  const result = playAction({ type: 'wait', unitId: selected.id }, 'human', 'player');
   state.captureMode = false;
-  log(`Human ${unitName(selected)} waits this turn`, '', { kind: 'move', side: 'human' });
+  // M8: waiting with every move left is resting: +25% defence, and it heals.
+  const rests = result.events?.some(ev => ev.type === 'waited' && ev.fortified);
+  log(rests
+    ? `Human ${unitName(selected)} fortifies: +25% defence, heals at the end of the turn`
+    : `Human ${unitName(selected)} waits this turn`, '', { kind: 'move', side: 'human' });
   if (idleHumanUnits().length) selectNextUnit();
   else deselectAll();
 }
@@ -2420,6 +2555,12 @@ function resetTurnActors() {
 }
 
 function completeTurnCycle(message) {
+  // A hover tip from before the turn would be stale now.
+  hidePathTip();
+  // M8: units that rested all turn (fortified) heal before moves refresh.
+  if (state.rules?.combat) {
+    for (const side of ['human', 'bot']) healUnits(state, side);
+  }
   resetTurnActors();
   state.turn += 1;
   updateDominion();
@@ -2500,6 +2641,7 @@ async function runSimulationRound() {
   if (await runAiSide('bot')) return;
 
   if (!state.inMatch) return;
+  if (runBarbarianTurn()) return;
   completeTurnCycle(proof => `Round ${state.turn}: ${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)} | ${proof.proofInputHash.slice(0, 14)}...`);
 }
 
@@ -2515,10 +2657,45 @@ async function runBotTurn() {
 
   if (await runAiSide('bot')) return;
   if (!state.inMatch) return;
+  if (runBarbarianTurn()) return;
 
   state.phase = 'player';
   completeTurnCycle(proof => `Turn ${state.turn} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
   if (state.inMatch) showTurnBanner(`Turn ${state.turn}: your move`, 'human');
+}
+
+// M8: the barbarian phase, after the AI side(s) each round. Camps plant once
+// from turn 8 (out of every side's sight when they can) and spawn raiders on
+// a cadence set by the difficulty; raiders walk toward the nearest city,
+// plunder an unguarded one and fight whoever stands next to them. Always
+// barbarians.js's heuristic, never a provider call. Returns true when the
+// match ended.
+function runBarbarianTurn() {
+  if (!state.inMatch || !state.rules?.combat) return false;
+  const avoid = new Set();
+  for (const side of ['human', 'bot']) for (const k of state.fog?.[side]?.visible || []) avoid.add(k);
+  runBarbarianPhase(state, {
+    turn: state.turn,
+    mapSize: state.mapSize,
+    difficulty: state.selectedDifficulty,
+    avoid,
+    onCamps: events => {
+      refreshFog();
+      for (const ev of events) {
+        if (ev.type !== 'raider_spawned' || !inSight(ev.q, ev.r)) continue;
+        pushFx({ type: 'spawn', unitId: ev.unitId });
+        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 0.9 });
+        log(`Raiders ride out of a camp at ${ev.q},${ev.r}`, 'warn', { kind: 'combat', side: null });
+      }
+    },
+    onAction: (action, events, unit) => {
+      reportEvents(events, 'barbarian');
+      refreshFog();
+      queueActionFx(action, BARBARIAN, { events }, { q: unit.q, r: unit.r, path: null });
+    },
+  });
+  invalidate();
+  return !state.inMatch || checkVictory();
 }
 
 async function endPlayerTurn() {
@@ -2682,7 +2859,7 @@ function computeHighlights() {
   const visible = state.fog?.human?.visible;
   for (const n of getNeighbors(sel.q, sel.r)) {
     const cell = state.mapByKey[key(n.q, n.r)];
-    const botThere = getCellUnit(n.q, n.r, 'bot');
+    const botThere = getCellUnit(n.q, n.r, 'bot') || barbarianTargetAt(n.q, n.r);
     const botSeen = botThere && (!visible || visible.has(key(n.q, n.r)));
     if (state.captureMode) {
       if (isCivilian(sel.unitType) || botThere) continue;
@@ -2726,9 +2903,35 @@ function buildFrame() {
       working: isWorking(unit)
         ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft, turns: IMPROVEMENTS[unit.task.improvement].turns }
         : null,
+      level: unit.level || 1,
+      fortified: !!unit.fortified,
+    });
+  }
+  // M8: raiders the viewer sees (neutral: kind 'barbarian').
+  for (const unit of state.barbarians || []) {
+    if (!unit.alive || !inSight(unit.q, unit.r)) continue;
+    units.push({
+      id: unit.id,
+      q: unit.q,
+      r: unit.r,
+      kind: BARBARIAN,
+      unitType: 'raider',
+      modelId: 'unit-raider',
+      label: 'Raider',
+      tier: 1,
+      hpPct: Math.max(0, unit.hp) / unit.hpMax,
+      damaged: unit.hp < unit.hpMax,
+      selected: false,
+      acted: false,
+      onCity: false,
+      working: null,
+      level: unit.level || 1,
+      fortified: false,
     });
   }
   const known = knownWorks(viewer);
+  const camps = knownCamps(viewer);
+  const resources = knownResources(fog);
   return {
     mapVersion: state.mapVersion,
     ownerSignature: ownerSignature(),
@@ -2753,10 +2956,46 @@ function buildFrame() {
     // out of sight): Map key -> work code ('r', 'f', 'm', 'rf', 'rm').
     works: known.works,
     worksSignature: known.signature,
+    // M8: raider camps as the viewer knows them (remembered ones dimmed) and
+    // resources on every hex it has seen.
+    camps,
+    campsSignature: camps.map(c => `${c.id}:${c.q},${c.r}:${c.remembered ? 'm' : Math.round(c.hpPct * 20)}:${c.guarded ? 1 : 0}`).join(';'),
+    resources: resources.list,
+    resourcesSignature: resources.signature,
     highlights: computeHighlights(),
     phase: state.phase,
     inMatch: state.inMatch,
   };
+}
+
+// M8: the camps the viewer knows: live ones in sight, remembered ones
+// (from its fog memory) where it saw them last.
+function knownCamps(viewer) {
+  const fog = viewer ? state.fog?.[viewer] : null;
+  const out = [];
+  const live = new Map((state.camps || []).map(c => [c.id, c]));
+  for (const camp of state.camps || []) {
+    if (fog && !fog.visible.has(key(camp.q, camp.r))) continue;
+    out.push({ id: camp.id, q: camp.q, r: camp.r, hpPct: camp.hp / camp.hpMax, remembered: false, guarded: !!getRaiderAt(camp.q, camp.r) });
+  }
+  if (fog?.camps) {
+    for (const memo of Object.values(fog.camps)) {
+      if (fog.visible.has(key(memo.q, memo.r))) continue;
+      out.push({ id: memo.id, q: memo.q, r: memo.r, hpPct: 1, remembered: true, guarded: false, live: live.has(memo.id) });
+    }
+  }
+  return out.sort((a, b) => a.id - b.id);
+}
+
+// M8: resources on every hex the viewer has seen (they never move).
+function knownResources(fog) {
+  const list = [];
+  for (const cell of state.mapCells) {
+    if (!cell.resource) continue;
+    if (fog && !fog.seen.has(key(cell.q, cell.r))) continue;
+    list.push({ q: cell.q, r: cell.r, resource: cell.resource, marker: RESOURCE_DEFS[cell.resource]?.marker || '#fbbf24' });
+  }
+  return { list, signature: list.map(item => `${item.q},${item.r}:${item.resource}`).join(';') };
 }
 
 // What the viewer knows of the land's works: the hex itself while in
@@ -3480,14 +3719,21 @@ function renderUnitCard() {
   ui.unitCard.dataset.status = model.status;
   ui.unitCardTitle.textContent = model.title;
   const movesNow = Math.round((movesLeftOf(unit) / THIRDS) * 10) / 10;
+  // M8: level and rest show next to HP.
+  const rank = [unit.level > 1 ? `Lv ${unit.level}` : '', unit.fortified ? 'fortified' : ''].filter(Boolean).join(', ');
   ui.unitCardState.textContent = model.status === 'working'
     ? `Working: ${task.label}, ${turnsLabel(task.turnsLeft)}`
     : model.status === 'done'
-      ? 'Done'
-      : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesNow}/${unit.mpMax / THIRDS}`;
+      ? (rank ? `Done, ${rank}` : 'Done')
+      : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesNow}/${unit.mpMax / THIRDS}${rank ? `, ${rank}` : ''}`;
   ui.unitCardHp.style.width = `${Math.round(model.hpPct * 100)}%`;
   ui.unitCardHp.className = model.hpPct > 0.55 ? 'ok' : model.hpPct > 0.3 ? 'mid' : 'low';
-  ui.unitCardHint.textContent = model.hint;
+  // M8: touch has no hover, so the card previews the fight next door.
+  const foe = !unit.acted && canGiveOrders() && canUnitAttack(unit)
+    ? getNeighbors(unit.q, unit.r).map(n => foeSeenAt(n.q, n.r)).find(Boolean)
+    : null;
+  ui.unitCardHint.textContent = foe ? attackPreviewText(unit, foe) : model.hint;
+  ui.unitCardHint.classList.toggle('combat', !!foe);
 
   const signature = JSON.stringify(model.actions);
   if (signature === unitCardSignature) return;
@@ -3528,6 +3774,17 @@ function cityWorks(city) {
   return out;
 }
 
+// M8: resources on the city hex and the 6 it works, with their yields.
+function cityResources(city) {
+  const out = [];
+  for (const n of [{ q: city.q, r: city.r }, ...getNeighbors(city.q, city.r)]) {
+    const cell = state.mapByKey[key(n.q, n.r)];
+    const def = cell?.resource ? RESOURCE_DEFS[cell.resource] : null;
+    if (def) out.push({ name: def.name, yield: resourceYieldText(cell.resource) });
+  }
+  return out;
+}
+
 function renderCityCard() {
   const city = state.cityCardId != null ? getCityById(state.cityCardId) : null;
   if (!city) {
@@ -3543,11 +3800,13 @@ function renderCityCard() {
   const suggestion = isIdleHumanCity(city) ? idleSuggestion(city) : null;
   if (ui.cityCard.hidden) ui.cityCard.style.visibility = 'hidden';
   ui.cityCard.hidden = false;
+  const resources = cityResources(city);
   const signature = JSON.stringify([
     city.id, city.owner, city.name, city.capital, city.pop, city.food, city.buildings,
     city.queue.items.map(item => item.id), city.queue.progress, economy.totalYields, economy.foodRequired,
     manageable, canPlay, state.inMatch, state.matchMode, suggestion && suggestion.itemId,
     city.queue.options.length, state.research.human, state.beacons, cityWorks(city),
+    resources, city.prodBonus || 0,
   ]);
   if (signature === cityCardSignature) return;
   cityCardSignature = signature;
@@ -3574,6 +3833,19 @@ function renderCityCard() {
     if (works.roads) bits.push(`${works.roads} ${works.roads === 1 ? 'road' : 'roads'}`);
     const node = el('div', 'stat wide works');
     node.append(el('span', '', 'Improved land'), el('strong', '', bits.join(', ')));
+    statNodes.push(node);
+  }
+  if (resources.length) {
+    const node = el('div', 'stat wide resources');
+    const text = resources.map(r => `${r.name} (${r.yield})`).join(', ');
+    node.title = `Resources: ${text}`;
+    node.append(el('span', '', 'Resources'), el('strong', '', text));
+    statNodes.push(node);
+  }
+  if (city.prodBonus > 0) {
+    const node = el('div', 'stat wide reward');
+    node.title = `Camp reward: +${city.prodBonus} production for the next build`;
+    node.append(el('span', '', 'Camp reward'), el('strong', '', `+${city.prodBonus} production for the next build`));
     statNodes.push(node);
   }
   if (city.buildings.length) {
@@ -4075,19 +4347,52 @@ function hidePathTip() {
   if (pathTip && !pathTip.hidden) pathTip.hidden = true;
 }
 
+// M8: what a hex holds that the player knows of, for the hover tip when no
+// order applies: a camp in sight or remembered, a resource on a seen hex.
+function hexInfoText(q, r) {
+  const fog = state.fog?.human;
+  const k = key(q, r);
+  if (fog && !fog.seen.has(k)) return '';
+  const visible = !fog || fog.visible.has(k);
+  const camp = visible ? getCampAt(q, r) : null;
+  if (camp) return `Raider camp, ${Math.max(0, Math.round(camp.hp))}/${camp.hpMax} HP${getRaiderAt(q, r) ? ', guarded' : ''}: clear it for +${CAMP_REWARD} production`;
+  if (!visible && fog?.camps?.[k]) return 'Raider camp (last seen here)';
+  const cell = state.mapByKey[k];
+  const def = cell?.resource ? RESOURCE_DEFS[cell.resource] : null;
+  if (def) return `${def.name}: ${resourceYieldText(cell.resource)} to a city working it`;
+  return '';
+}
+
+// The combat-model preview of `attacker` hitting the target at (q, r):
+// "Attack Robot: Warrior deals 18, counter 9 (Hill defense, City)".
+function attackPreviewText(attacker, target) {
+  const { text } = combatPreview(state, attacker, target);
+  const name = target.unitType === 'camp' ? 'raider camp' : target.kind === BARBARIAN ? 'Raider' : unitName(target);
+  return `Attack ${name}: ${text}`;
+}
+
+// A visible enemy, raider or camp on (q, r) for the human side, or null.
+function foeSeenAt(q, r) {
+  if (state.fog?.human && !state.fog.human.visible.has(key(q, r))) return null;
+  return getCellUnit(q, r, 'bot') || barbarianTargetAt(q, r);
+}
+
 function pathTipText(q, r) {
   const sel = getSelectedHuman();
-  if (!sel || sel.acted || !canGiveOrders() || state.captureMode) return '';
+  if (!sel || sel.acted || !canGiveOrders() || state.captureMode) return state.inMatch ? hexInfoText(q, r) : '';
   const hex = humanReach(sel).get(key(q, r));
   if (hex) {
     const left = movesLeftOf(sel);
     const ends = hex.cost >= left ? ', ends its move' : '';
     return `${movesText(hex.cost)} of ${movesText(left)}${hex.capture ? ', captures the city' : ends}`;
   }
-  const bot = getCellUnit(q, r, 'bot');
-  const seen = bot && state.fog?.human?.visible.has(key(q, r));
-  if (seen && canUnitAttack(sel) && hexDistance(sel.q, sel.r, q, r) === 1) return `Attack ${unitName(bot)}`;
-  return '';
+  const foe = foeSeenAt(q, r);
+  if (foe && canUnitAttack(sel)) {
+    if (hexDistance(sel.q, sel.r, q, r) === 1) return attackPreviewText(sel, foe);
+    const name = foe.unitType === 'camp' ? 'Raider camp' : foe.kind === BARBARIAN ? 'Raider' : unitName(foe);
+    return `${name}: move next to it to attack`;
+  }
+  return hexInfoText(q, r);
 }
 
 function updatePathTip(event) {
@@ -4109,7 +4414,27 @@ function updatePathTip(event) {
   const y = Math.max(4, event.clientY - box.top - 30);
   pathTip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
-arenaWrap.addEventListener('pointerup', event => applyIntents(gestures.up(gestureEvent(event))));
+// A touch tap on the map can open a card under the finger (a unit card with
+// a fight preview is tall on a landscape phone); the browser's follow-up
+// click must not press a button on that new card. Such a click comes within
+// a moment and a few px of the tap, which no real second tap does.
+let lastMapTouch = null;
+arenaWrap.addEventListener('pointerup', event => {
+  if (event.pointerType === 'touch' && !(event.target instanceof Element && event.target.closest('.hud-card'))) {
+    lastMapTouch = { x: event.clientX, y: event.clientY, t: performance.now() };
+  }
+  applyIntents(gestures.up(gestureEvent(event)));
+});
+document.addEventListener('click', event => {
+  const tap = lastMapTouch;
+  if (!tap) return;
+  lastMapTouch = null;
+  const ghost = performance.now() - tap.t < 500 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < 12;
+  if (ghost && event.target instanceof Element && event.target.closest('.hud-card')) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, true);
 arenaWrap.addEventListener('pointercancel', event => applyIntents(gestures.cancel(gestureEvent(event))));
 arenaWrap.addEventListener('lostpointercapture', event => applyIntents(gestures.cancel(gestureEvent(event))));
 arenaWrap.addEventListener('wheel', event => {
@@ -4922,6 +5247,22 @@ globalThis.HumanVsBotsDebug = {
     return { id: city.id, owner: city.owner, pop: city.pop, food: city.food, foodRequired: economy.foodRequired, yields: { ...economy.totalYields }, works: cityWorks(city) };
   },
   getFrameWorks: () => [...buildFrame().works.entries()],
+  // M8: raiders, camps and resources (the whole truth), what the frame
+  // shows, and the combat preview text between two combatants by id.
+  getBarbarians: () => (state.barbarians || []).filter(u => u.alive).map(u => ({ id: u.id, q: u.q, r: u.r, hp: u.hp, hpMax: u.hpMax, campId: u.campId ?? null })),
+  getCamps: () => (state.camps || []).map(c => ({ id: c.id, q: c.q, r: c.r, hp: c.hp, hpMax: c.hpMax, guarded: !!getRaiderAt(c.q, c.r) })),
+  getResources: () => state.mapCells.filter(c => c.resource).map(c => ({ q: c.q, r: c.r, terrain: c.terrain, resource: c.resource })),
+  getFrameBarbarians: () => {
+    const frame = buildFrame();
+    return { raiders: frame.units.filter(u => u.kind === BARBARIAN).map(u => ({ id: u.id, q: u.q, r: u.r })), camps: frame.camps.map(c => ({ ...c })), resources: frame.resources.length };
+  },
+  combatPreview: (attackerId, targetId) => {
+    const attacker = getUnitById(attackerId);
+    const target = combatantById(targetId);
+    return attacker && target ? attackPreviewText(attacker, target) : '';
+  },
+  rebuildBarbarianIndex: () => rebuildBarbarianIndex(state),
+  refreshView: () => { refreshFog(); syncUi(); invalidate(); },
   fastScience: FAST_SCIENCE,
   // M7: the AI feed per side (newest turn first), the last AI turn's budget
   // numbers, the budget, auto-play and the thinking indicator.

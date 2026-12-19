@@ -89,3 +89,25 @@ test('applies damage, xp, and promotion level from a preview result', () => {
   assert.equal(result.defenderDestroyed, true);
   assert.equal(result.attackerPromoted, true);
 });
+
+// M8: Human vs Bots fights on an axial hex map. With opts.distance set to the
+// hex distance (x = q, y = r), the square-grid diagonal (1, 1) is two hexes
+// away, so it is not adjacent and a melee unit cannot reach it.
+test('opts.distance: axial (1,1) is not adjacent under hexDistance; extraDefense adds labelled defence', () => {
+  const hexDistance = (a, b) => (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs((a.x + a.y) - (b.x + b.y))) / 2;
+  const attacker = { owner: 'player', type: 'swordsman', x: 0, y: 0, hp: 100, xp: 0 };
+  const diagonal = { owner: 'bot', type: 'spearman', x: 1, y: 1, hp: 100, xp: 0 };
+  const neighbour = { owner: 'bot', type: 'spearman', x: 1, y: -1, hp: 100, xp: 0 };
+  const map = { 0: { 0: 'plains', 1: 'plains' }, 1: { 1: 'plains' }, '-1': { 1: 'plains' } };
+
+  assert.equal(calculateCombatPreview(attacker, diagonal, { map }).inRange, true, 'Chebyshev default: diagonal is adjacent');
+  const hex = calculateCombatPreview(attacker, diagonal, { map, distance: hexDistance });
+  assert.equal(hex.inRange, false);
+  assert.equal(hex.attackerDamage, 0);
+  assert.equal(calculateCombatPreview(attacker, neighbour, { map, distance: hexDistance }).inRange, true);
+
+  const plain = calculateCombatPreview(attacker, neighbour, { map, distance: hexDistance });
+  const walled = calculateCombatPreview(attacker, neighbour, { map, distance: hexDistance, extraDefense: [{ label: 'City', value: 0.25 }, { label: 'Ramparts', value: 0.15 }] });
+  assert.deepEqual(walled.modifiers.filter(m => m.label === 'City' || m.label === 'Ramparts').map(m => m.value), [0.25, 0.15]);
+  assert.ok(walled.attackerDamage < plain.attackerDamage);
+});

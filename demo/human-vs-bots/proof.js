@@ -13,7 +13,12 @@ import { countWorks } from './terrain-work.js';
 // and science handicap on the bot side (no more per-model unit stats); proofs
 // carry aiStats (provider calls, fallbacks, timeouts, auto = budget overflows,
 // capped = unit orders past a unit's 3 provider asks).
-export const RULES_VERSION = '0.7';
+// 0.8 (M8): combat through combat-model (terrain, rivers, support, counters,
+// city, Ramparts, fortify and camp bonuses, counter damage, promotions,
+// healing); resources on the map; raider camps and raiders. The hash commits
+// to unit xp, level, attack, defence and fortify, to resources, to the
+// production a cleared camp left in a city, and to every raider and camp.
+export const RULES_VERSION = '0.8';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -61,11 +66,32 @@ function aiStatsOf(state) {
 // store them in never changes the hash.
 export function hashInput(state) {
   const cells = (state.mapCells || [])
-    .map(cell => ({ q: cell.q, r: cell.r, owner: cell.owner || 'neutral', cityId: cell.cityId ?? null, road: !!cell.road, improvement: cell.improvement ?? null }))
+    .map(cell => ({ q: cell.q, r: cell.r, owner: cell.owner || 'neutral', cityId: cell.cityId ?? null, road: !!cell.road, improvement: cell.improvement ?? null, resource: cell.resource ?? null }))
     .sort((a, b) => a.r - b.r || a.q - b.q);
   const units = [...(state.humans || []), ...(state.bots || [])]
     .filter(unit => unit.alive)
-    .map(unit => ({ id: unit.id, kind: unit.kind, unitType: unit.unitType, q: unit.q, r: unit.r, hp: unit.hp, hpMax: unit.hpMax, task: unit.task ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft } : null }))
+    .map(unit => ({
+      id: unit.id,
+      kind: unit.kind,
+      unitType: unit.unitType,
+      q: unit.q,
+      r: unit.r,
+      hp: unit.hp,
+      hpMax: unit.hpMax,
+      atk: unit.atk ?? null,
+      def: unit.def ?? null,
+      xp: unit.xp || 0,
+      level: unit.level || 1,
+      fortified: !!unit.fortified,
+      task: unit.task ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft } : null,
+    }))
+    .sort((a, b) => a.id - b.id);
+  const barbarians = (state.barbarians || [])
+    .filter(unit => unit.alive)
+    .map(unit => ({ id: unit.id, q: unit.q, r: unit.r, hp: unit.hp, xp: unit.xp || 0, campId: unit.campId ?? null }))
+    .sort((a, b) => a.id - b.id);
+  const camps = (state.camps || [])
+    .map(camp => ({ id: camp.id, q: camp.q, r: camp.r, hp: camp.hp, lastSpawnTurn: camp.lastSpawnTurn ?? null }))
     .sort((a, b) => a.id - b.id);
   const cities = (state.cities || [])
     .map(city => ({
@@ -76,11 +102,12 @@ export function hashInput(state) {
       r: city.r,
       pop: city.pop,
       buildings: [...(city.buildings || [])].sort(),
+      prodBonus: city.prodBonus || 0,
     }))
     .sort((a, b) => a.id - b.id);
   const research = { human: researchOf(state, 'human'), bot: researchOf(state, 'bot') };
   const beacons = { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') };
-  return { turn: state.turn, cells, units, cities, research, beacons };
+  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps };
 }
 
 export function stateHash(state) {

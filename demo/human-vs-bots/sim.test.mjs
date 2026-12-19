@@ -59,6 +59,26 @@ test('the heuristic finishes at least one road, farm or mine per side by turn 30
   }
 });
 
+// M8: the runs above play with barbarians on (createMatch's default).
+test('barbarians on: camps from turn 8 on every seed, raiders spawn and fight, camps get cleared', () => {
+  const detail = SEEDS.map(seed => {
+    const { barbs } = run(seed).match;
+    return `${seed}: ${JSON.stringify({ ...barbs, raiderSteps: barbs.raiderSteps.length })}`;
+  }).join('; ');
+  let cleared = 0;
+  let kills = 0;
+  for (const seed of SEEDS) {
+    const { barbs } = run(seed).match;
+    assert.equal(barbs.firstCampTurn, 8, detail);
+    assert.ok(barbs.camps >= 2 && barbs.spawned >= barbs.camps, detail);
+    assert.ok(barbs.raiderSteps.length >= 1, detail);
+    cleared += barbs.cleared.human + barbs.cleared.bot;
+    kills += barbs.kills;
+  }
+  assert.ok(cleared >= SEEDS.length, detail);
+  assert.ok(kills >= SEEDS.length, detail);
+});
+
 // M7: LLM vs LLM with a mock provider that answers a random legal action,
 // and garbage 10% of the time (bad JSON, unknown types, wrong ids, a thrown
 // error, a unit order for a city), every decision through the AI controller

@@ -97,7 +97,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.7');
+  assert.equal(RULES_VERSION, '0.8');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);
@@ -114,11 +114,24 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
 });
 
 test('the pure rules modules never read Math.random or Date.now', () => {
-  for (const file of ['hex.js', 'empire.js', 'mapgen.js', 'fog.js', 'proof.js', 'rng.js']) {
+  for (const file of ['hex.js', 'empire.js', 'mapgen.js', 'fog.js', 'proof.js', 'rng.js', 'barbarians.js', 'rules.js', 'terrain-work.js']) {
     const src = readFileSync(new URL(file, here), 'utf8');
     assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
     assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);
   }
+});
+
+test('M8: raiders, camps, resources, promotions, fortify and a camp reward are in the hash', () => {
+  const base = stateHash(sampleState());
+  const tweak = fn => { const s = sampleState(); fn(s); return stateHash(s); };
+  assert.notEqual(tweak(s => { s.barbarians = [{ id: 90, kind: 'barbarian', unitType: 'raider', q: 0, r: 0, hp: 70, alive: true, campId: 91 }]; }), base);
+  assert.notEqual(tweak(s => { s.camps = [{ id: 91, q: 1, r: 1, hp: 40 }]; }), base);
+  assert.notEqual(tweak(s => { s.mapCells[0].resource = 'iron'; }), base);
+  assert.notEqual(tweak(s => { s.humans[0].level = 2; }), base);
+  assert.notEqual(tweak(s => { s.humans[0].fortified = true; }), base);
+  assert.notEqual(tweak(s => { s.cities[0].prodBonus = 15; }), base);
+  // Dead raiders and empty lists hash like no raiders at all.
+  assert.equal(tweak(s => { s.barbarians = [{ id: 90, q: 0, r: 0, hp: 0, alive: false }]; s.camps = []; }), base);
 });
 
 test('research, era and a transmitting Beacon are in the hash and the snapshot', () => {

@@ -101,3 +101,8 @@ test('normalizeFit respects fit and maxHeight and grounds min.y', () => {
   close(turned.rotationY, Math.PI / 2);
   close(turned.offset[1], 0.1);
 });
+
+test('M8: raiders use the procedural raider model, outside the GLB manifest', () => {
+  assert.equal(modelIdFor({ kind: 'barbarian', unitType: 'raider' }), 'unit-raider');
+  assert.ok(!MODEL_IDS.includes('unit-raider'));
+});

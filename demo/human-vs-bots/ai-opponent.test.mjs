@@ -828,3 +828,48 @@ test('the heuristic pick becomes a legal produce or research action, else the fi
   assert.deepEqual(researchActionFor(research, null), research[0]);
   assert.equal(researchActionFor([{ type: 'wait', unitId: 1 }], 'surveying'), null);
 });
+
+// ---- M8: raiders and camps -------------------------------------------------
+
+test('M8: a raider adjacent to a bot unit yields an attack, and blocks the move there', () => {
+  const gameState = makeFixture();
+  gameState.barbarians = [{ id: 40, kind: 'barbarian', unitType: 'raider', q: 1, r: 0, hp: 70, hpMax: 70, alive: true }];
+  gameState.barbariansByPos = { '1,0': 40 };
+  const actions = getLegalUnitActions({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.deepEqual(actions, [
+    { type: 'attack', unitId: 3, targetId: 40 },
+    { type: 'attack', unitId: 3, targetId: 7 },
+    { type: 'wait', unitId: 3 },
+  ]);
+  assert.equal(isLegalAction({ type: 'attack', unitId: 3, targetId: 40 }, actions), true);
+});
+
+test('M8: an empty camp next to a soldier is a target; a settler never attacks one', () => {
+  const gameState = makeFixture();
+  gameState.campsByPos = { '1,0': 41 };
+  gameState.camps = [{ id: 41, q: 1, r: 0, hp: 40, hpMax: 40 }];
+  const soldier = getLegalUnitActions({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.ok(soldier.some(a => a.type === 'attack' && a.targetId === 41));
+  assert.equal(soldier.some(a => a.type === 'move' && a.q === 1 && a.r === 0), false);
+  gameState.bots[0].unitType = 'settler';
+  const settler = getLegalUnitActions({ gameState, unit: gameState.bots[0], teamKind: 'bot' });
+  assert.equal(settler.some(a => a.type === 'attack' && a.targetId === 41), false);
+  assert.equal(settler.some(a => a.type === 'move' && a.q === 1 && a.r === 0), false);
+});
+
+test('M8: serialize lists raiders, camps and resources only when the game has them', () => {
+  const plain = serializeGameStateForAI({ gameState: makeFixture(), unit: makeFixture().bots[0], teamKind: 'bot', legalActions: [] });
+  assert.equal('barbarians' in plain, false);
+  assert.equal('camps' in plain, false);
+  const gameState = makeFixture();
+  gameState.mapCells[1].resource = 'horses';
+  gameState.barbarians = [{ id: 40, kind: 'barbarian', unitType: 'raider', q: 1, r: 0, hp: 70, hpMax: 70, alive: true }];
+  gameState.barbariansByPos = { '1,0': 40 };
+  gameState.camps = [{ id: 41, q: 1, r: -1, hp: 40, hpMax: 40 }];
+  gameState.campsByPos = { '1,-1': 41 };
+  const out = serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions: [] });
+  assert.equal(out.barbarians.length, 1);
+  assert.equal(out.barbarians[0].id, 40);
+  assert.equal(out.camps.length, 1);
+  assert.ok(JSON.stringify(out).includes('horses'));
+});

@@ -46,6 +46,7 @@ import {
   workSwing,
 } from './motion.js';
 import { createWorksLayer } from './works3d.js';
+import { createBarbarianLayer } from './barbarians3d.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
 import {
   borderEdges,
@@ -90,6 +91,7 @@ const MIST_COLOR = '#b4c2d6';
 const CLOUD_COLOR = '#f4f7fc';
 const CLOUD_GLOW = '#b9c8de';
 const HAZE_COLOR = '#e6eef9';
+const RAIDER_COLOR = '#f59e0b';
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
 function chooseTier(override, viewport) {
@@ -188,6 +190,8 @@ export function createRenderer3D(deps) {
   let pulseGeometry = null;
   // Roads, farms, mines and work sites (works3d.js).
   let works = null;
+  // Raider camps and resource markers (barbarians3d.js, M8).
+  let barbs = null;
   let dustMaterial = null;
   let chipMaterial = null;
 
@@ -279,6 +283,9 @@ export function createRenderer3D(deps) {
       bot: track(new THREE.MeshLambertMaterial({ color: SIDE_COLORS.bot, emissive: SIDE_COLORS.bot, emissiveIntensity: 0.25 })),
       humanActed: track(new THREE.MeshLambertMaterial({ color: darken(SIDE_COLORS.human, 0.45) })),
       botActed: track(new THREE.MeshLambertMaterial({ color: darken(SIDE_COLORS.bot, 0.45) })),
+      // M8: neutral raiders stand on amber.
+      barbarian: track(new THREE.MeshLambertMaterial({ color: RAIDER_COLOR, emissive: RAIDER_COLOR, emissiveIntensity: 0.3 })),
+      barbarianActed: track(new THREE.MeshLambertMaterial({ color: darken(RAIDER_COLOR, 0.45) })),
     };
 
     const oceanGeometry = track(flatGeometry(new THREE.PlaneGeometry(400, 400)));
@@ -309,6 +316,7 @@ export function createRenderer3D(deps) {
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
     works = createWorksLayer({ scene });
+    barbs = createBarbarianLayer({ scene });
     dustMaterial = track(new THREE.MeshLambertMaterial({ color: '#dccaa4', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     chipMaterial = track(new THREE.MeshLambertMaterial({ color: '#7a5534', flatShading: true }));
   }
@@ -813,10 +821,14 @@ export function createRenderer3D(deps) {
   // way it faces (its group yaw, set by reconcileUnits).
   function propOccupants(frame) {
     const out = new Map();
+    // M8: a resource marker sits at the front: wild props step back.
+    for (const res of frame.resources || []) out.set(key(res.q, res.r), { facing: null });
     for (const u of frame.units) {
       const e = unitObjects.get(u.id);
       out.set(key(u.q, u.r), { facing: e ? e.group.rotation.y : null });
     }
+    // A camp, like a city, clears the wild dressing off its hex.
+    for (const camp of frame.camps || []) out.set(key(camp.q, camp.r), 'city');
     for (const c of frame.cities) out.set(key(c.q, c.r), 'city');
     return out;
   }
@@ -971,6 +983,10 @@ export function createRenderer3D(deps) {
     return Math.max(0.001, easeOutBack(Math.max(0, t)));
   }
 
+  function discKey(kind) {
+    return kind === 'bot' ? 'bot' : kind === 'barbarian' ? 'barbarian' : 'human';
+  }
+
   function reconcileUnits(frame) {
     const seen = new Set();
     const on = animOn();
@@ -987,7 +1003,7 @@ export function createRenderer3D(deps) {
       }
       if (!entry) {
         const group = new THREE.Group();
-        const disc = new THREE.Mesh(discGeometry, discMaterials[u.kind === 'bot' ? 'bot' : 'human']);
+        const disc = new THREE.Mesh(discGeometry, discMaterials[discKey(u.kind)]);
         disc.position.y = 0.02;
         disc.receiveShadow = true;
         group.add(disc);
@@ -1020,7 +1036,7 @@ export function createRenderer3D(deps) {
         entry.acted = u.acted;
         lib.setActed(entry.model, u.acted);
       }
-      entry.disc.material = discMaterials[(u.kind === 'bot' ? 'bot' : 'human') + (u.acted ? 'Acted' : '')];
+      entry.disc.material = discMaterials[discKey(u.kind) + (u.acted ? 'Acted' : '')];
       const terrain = cellAt(u.q, u.r)?.terrain || 'plains';
       const a = unitAnchor(u.q, u.r, terrain, { onCity: u.onCity });
       entry.anchor = a;
@@ -1176,6 +1192,9 @@ export function createRenderer3D(deps) {
     addPulse(lunge.to.q, lunge.to.r, 'hit', 0.75);
     const at = target?.anchor || anchorAt(lunge.to);
     addPop(at, `-${lunge.dmg}`, (target?.model?.height || 0.6) + 0.1);
+    // M8: the counter-attack's damage floats over the attacker.
+    const attacker = unitObjects.get(lunge.unitId);
+    if (lunge.counter > 0 && attacker?.anchor) addPop(attacker.anchor, `-${lunge.counter}`, attacker.model.height + 0.1);
     if (target && !lunge.killed) target.model.animator?.oneShot('hurt');
   }
 
@@ -1318,7 +1337,7 @@ export function createRenderer3D(deps) {
           }
           break;
         case 'attack': {
-          fx.lunges.set(e.unitId, { start: now, to: e.to, targetId: e.targetId, dmg: e.dmg, killed: !!e.killed, impacted: false });
+          fx.lunges.set(e.unitId, { start: now, unitId: e.unitId, to: e.to, targetId: e.targetId, dmg: e.dmg, counter: e.counter || 0, killed: !!e.killed, impacted: false });
           const entry = unitObjects.get(e.unitId);
           if (entry) entry.pendingClip = 'attack';
           break;
@@ -1552,6 +1571,20 @@ export function createRenderer3D(deps) {
       const at = e.group.position;
       placeNode(node, projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z }));
     }
+    // M8: a hurt camp shows its HP over the palisade.
+    for (const camp of barbs ? barbs.camps() : []) {
+      if (camp.remembered || !(camp.hpPct < 1)) continue;
+      seenUnits.add(camp.id);
+      const node = hpFor(camp);
+      const pct = Math.max(0, Math.min(1, camp.hpPct));
+      const width = `${Math.round(pct * 100)}%`;
+      if (node.width !== width) {
+        node.fill.style.width = width;
+        node.fill.className = pct > 0.55 ? 'ok' : pct > 0.3 ? 'mid' : 'low';
+        node.width = width;
+      }
+      placeNode(node, projectPoint(pose, viewport, { x: camp.at.x, y: camp.at.y + 0.85, z: camp.at.z }));
+    }
     for (const [id, node] of hpNodes) {
       if (!seenUnits.has(id)) {
         node.el.remove();
@@ -1742,6 +1775,8 @@ export function createRenderer3D(deps) {
     clearFx();
     works?.dispose();
     works = null;
+    barbs?.dispose();
+    barbs = null;
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
     for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
@@ -1829,6 +1864,8 @@ export function createRenderer3D(deps) {
     const on = animOn();
     works.update(frame, layout, { cellAt, statusOf, cityKeys, now, mode: motionMode, on });
     const worksGrowing = works.tick(now, on, motionMode);
+    barbs.update(frame, layout, { cellAt, statusOf, now, on });
+    barbs.tick(now, on);
     if (on) {
       placeClouds(now);
       if (sheenTexture) sheenTexture.offset.set((now / 90000) % 1, (now / 140000) % 1);
@@ -1843,7 +1880,7 @@ export function createRenderer3D(deps) {
     }
     updateHighlights(frame);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}`;
+    const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     const active = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.shakes.size > 0 || fx.dying.length > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
     if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || ((active || (on && workingInSight(frame))) && tierName === 'high'))) {
@@ -1948,6 +1985,7 @@ export function createRenderer3D(deps) {
         cities: cityObjects.size,
         modelHeights: lib ? lib.templateHeights() : {},
         works: works ? works.info() : null,
+        barbarians: barbs ? barbs.info() : null,
       };
     },
     get lastFrame() { return lastFrame; },

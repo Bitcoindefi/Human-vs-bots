@@ -2311,3 +2311,57 @@ input[type="number"]:disabled { opacity: .5; }
   .hud-status > .hud-handicap { font-size: 0 !important; }
   .hud-status > .hud-handicap::after { content: attr(data-short); font-size: .74rem; }
 }
+
+/* ---- M8: combat previews, camps and resources ---------------------------
+   The fight preview on a unit card replaces the how-to line (touch has no
+   hover), so it stays visible on phones too, in a bronze combat strip. */
+.unit-card .card-hint.combat {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(248, 113, 113, .45);
+  background: rgba(127, 29, 29, .28);
+  color: #fde2c4;
+  font-weight: 600;
+}
+@media (max-width: 480px), (max-height: 540px) {
+  .unit-card .card-hint.combat {
+    display: block;
+    margin-top: 6px;
+    font-size: .7rem;
+  }
+}
+/* A hover tip may carry a fight preview: wrap it rather than run off. */
+.path-tip {
+  max-width: min(360px, calc(100% - 12px));
+  white-space: normal;
+}
+.city-stats .stat.resources strong { color: #f3d9a4; }
+.city-stats .stat.reward {
+  border: 1px solid rgba(251, 191, 36, .35);
+  background: rgba(251, 191, 36, .08);
+}
+.city-stats .stat.reward strong { color: #fcd34d; }
+/* Short screens (landscape phones): the wide city rows (improved land,
+   resources, camp reward) take one line each and the stat tiles and the
+   research row are a little tighter, so the build buttons stay in view
+   without scrolling the card. The full text is in the row's title. */
+@media (max-height: 540px) {
+  .city-stats { margin: 4px 0; gap: 3px; }
+  .city-stats .stat { padding: 2px 6px; }
+  .city-research { margin-top: 4px; padding: 3px 8px; }
+  .city-stats .stat.wide {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    padding: 2px 6px;
+  }
+  .city-stats .stat.wide span { flex: 0 0 auto; }
+  .city-stats .stat.wide strong {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
+}
