@@ -144,7 +144,7 @@ const DEG = Math.PI / 180;
 const ROTATE_STEP = 15 * DEG;
 const TILT_STEP = 5 * DEG;
 
-const ASSET_BASE = '../civ-lite/assets/unciv/';
+const ASSET_BASE = '../assets/unciv/';
 const TERRAIN_FILES = {
   plains: 'Grassland.png',
   forest: 'Forest.png',

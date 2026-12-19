@@ -74,17 +74,18 @@ test('defines separate menu and gameplay music themes', () => {
   assert.notDeepEqual(MUSIC_THEMES.menu.progression, MUSIC_THEMES.game.progression);
 });
 
-test('renders audio controls in the sidebar', async () => {
-  const html = await readFile(new URL('../civ-lite/index.html', import.meta.url), 'utf8');
+// M10: retargeted from the retired legacy page to the game page, whose Sound
+// group (soundGroup) holds the mute button, the music and effects sliders,
+// and the quick mute in the top bar.
+test('renders audio controls in the game menu', async () => {
+  const html = await readFile(new URL('../human-vs-bots/index.html', import.meta.url), 'utf8');
 
   for (const id of [
-    'audioPanel',
+    'soundGroup',
     'btnMute',
-    'audioTheme',
-    'masterVolume',
+    'btnQuickMute',
     'musicVolume',
     'sfxVolume',
-    'audioState',
   ]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }

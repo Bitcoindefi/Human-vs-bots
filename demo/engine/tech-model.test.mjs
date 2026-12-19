@@ -71,10 +71,13 @@ test('unlocks and bot choice support the opponent research path', () => {
   assert.equal(botChoice, 'archery');
 });
 
-test('Civ Lite markup includes a technology panel for selectable research', async () => {
-  const html = await readFile(new URL('../civ-lite/index.html', import.meta.url), 'utf8');
+// M10: retargeted from the retired legacy page to the game page's Research
+// group (era, the research select and its progress bar).
+test('the game markup includes a research panel for selectable research', async () => {
+  const html = await readFile(new URL('../human-vs-bots/index.html', import.meta.url), 'utf8');
 
-  assert.match(html, /id="technology"/);
-  assert.match(html, /id="currentTech"/);
-  assert.match(html, /id="techList"/);
+  assert.match(html, /id="researchGroup"/);
+  assert.match(html, /id="eraState"/);
+  assert.match(html, /id="researchSelect"/);
+  assert.match(html, /id="researchBar"/);
 });

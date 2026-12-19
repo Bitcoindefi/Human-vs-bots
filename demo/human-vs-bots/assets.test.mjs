@@ -161,3 +161,28 @@ test('game.js never imports three.js directly', () => {
   assert.ok(!/from 'three/.test(src));
   assert.ok(src.includes("import('./render3d.js')"));
 });
+
+// M10: the Unciv sprites moved to demo/assets/unciv/ with an ATTRIBUTION.md
+// (MPL-2.0); every sprite the game loads must exist there.
+const uncivDir = new URL('../assets/unciv/', import.meta.url);
+const SPRITE_SOURCES = ['game.js'];
+
+test('M10: every Unciv sprite the game loads exists under demo/assets/unciv', () => {
+  const code = SPRITE_SOURCES.map(file => readFileSync(new URL(file, here), 'utf8')).join('\n');
+  assert.match(code, /const ASSET_BASE = '\.\.\/assets\/unciv\/';/);
+  const units = [...code.matchAll(/sprite: '([A-Za-z_]+\.png)'/g)].map(m => `units/${m[1]}`);
+  const others = [...code.matchAll(/'([A-Z][A-Za-z_-]+\.png)'/g)].map(m => m[1]).filter(f => !units.includes(`units/${f}`));
+  const files = [...new Set([...units, ...others])];
+  assert.ok(files.length >= 15, `found ${files.length} sprites`);
+  for (const file of files) assert.ok(existsSync(new URL(file, uncivDir)), file);
+});
+
+test('M10: the Unciv art carries its attribution and the license stays reachable', () => {
+  const note = readFileSync(new URL('ATTRIBUTION.md', uncivDir), 'utf8');
+  assert.match(note, /MPL-2\.0/);
+  assert.match(note, /THIRD_PARTY_UNCIV_LICENSE\.txt/);
+  assert.ok(existsSync(new URL('../../../THIRD_PARTY_UNCIV_LICENSE.txt', uncivDir)));
+  const html = readFileSync(new URL('index.html', here), 'utf8');
+  assert.match(html, /href="\.\.\/assets\/unciv\/ATTRIBUTION\.md"/);
+  assert.match(html, /href="\/THIRD_PARTY_UNCIV_LICENSE\.txt"/);
+});

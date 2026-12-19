@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────
    sprites.js – Real sprite loader + procedural fallback
-   Loads Unciv FantasyHex tileset PNGs from assets/unciv/
+   Loads Unciv FantasyHex tileset PNGs from ../assets/unciv/
    with automatic upscaling to game tile size and
    procedural generation as fallback if image fails.
    ───────────────────────────────────────────────────── */
@@ -431,7 +431,7 @@ function drawResourceIcon(type) {
 // MAIN ATLAS BUILDER – ASYNC with real sprites
 // =====================================================
 
-const UNCIV = './assets/unciv/';
+const UNCIV = '../assets/unciv/';
 
 /** Terrain type → Unciv sprite filename mapping (4 variants each) */
 export const TERRAIN_FILES = {
