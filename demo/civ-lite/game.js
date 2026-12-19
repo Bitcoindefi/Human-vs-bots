@@ -9,14 +9,14 @@ import {
   createGameSetup,
   getPersonalityPlan,
   getRelation,
-} from './setup-model.js';
+} from '../engine/setup-model.js';
 import {
   advanceFeedback,
   createCombatFeedback,
   createFloatingText,
   createScreenShake,
-} from './feedback-model.js';
-import { AUDIO_EVENTS, createAudioSystem } from './audio-model.js';
+} from '../engine/feedback-model.js';
+import { AUDIO_EVENTS, createAudioSystem } from '../engine/audio-model.js';
 import {
   CIV_COLORS,
   RESOURCE_TYPES,
@@ -36,7 +36,7 @@ import {
   calculateCombatPreview,
   formatCombatPreview,
   getUnitProfile,
-} from './combat-model.js';
+} from '../engine/combat-model.js';
 import { buildSpriteAtlas } from './sprites.js';
 import {
   createProductionQueue,
@@ -44,14 +44,14 @@ import {
   evaluateVictory,
   movementPlanForPath,
   progressProductionQueue,
-} from './production-model.js';
+} from '../engine/production-model.js';
 import {
   buildBuilding,
   calculateCityEconomy,
   CITY_BUILDINGS,
   createCity,
   progressCityTurn,
-} from './city-model.js';
+} from '../engine/city-model.js';
 import {
   activeTradeYield,
   advanceTradeRoutes,
@@ -61,7 +61,7 @@ import {
   generateResourceMap,
   resourceAt,
   summarizeResourceList,
-} from './resource-model.js';
+} from '../engine/resource-model.js';
 import {
   applyEventChoice,
   buildRandomEvent,
@@ -69,7 +69,7 @@ import {
   formatEventEffects,
   planBarbarianCamps,
   shouldSpawnFromCamp,
-} from './barbarian-model.js';
+} from '../engine/barbarian-model.js';
 import {
   TECH_TREE,
   advanceResearch,
@@ -80,14 +80,14 @@ import {
   getTechStatus,
   getUnlockedContent,
   selectResearch,
-} from './tech-model.js';
+} from '../engine/tech-model.js';
 import {
   createUxState,
   describeOutcome,
   startGame,
   toggleTutorial,
   updateOutcome,
-} from './ux-model.js';
+} from '../engine/ux-model.js';
 
 // ─── Constants ──────────────────────────────────────
 let MAP_W = 24, MAP_H = 16;

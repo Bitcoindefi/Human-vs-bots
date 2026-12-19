@@ -1,10 +1,10 @@
 // M8: raider camps, raiders and resources on the hex map (barbarians.js),
-// over civ-lite's barbarian-model and resource-model.
+// over the engine's barbarian-model and resource-model.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { shouldSpawnFromCamp } from '../civ-lite/barbarian-model.js';
-import { RESOURCE_DEFS } from '../civ-lite/resource-model.js';
+import { shouldSpawnFromCamp } from '../engine/barbarian-model.js';
+import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import {
   CAMP_MIN_CAPITAL_DISTANCE,
   CAPITAL_RESOURCE_RANGE,

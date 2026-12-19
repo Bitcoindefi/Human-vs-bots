@@ -1,5 +1,5 @@
 // Raider camps, raiders and resources on the axial hex map (M8). A thin
-// adapter over civ-lite's barbarian-model and resource-model, which are used
+// adapter over the engine's barbarian-model and resource-model, which are used
 // unchanged: they work on a square grid map[y][x], so toGrid lays the hex map
 // out as an offset grid (one row per r) with 'water' in every missing cell,
 // and the results are mapped back to q, r. Pure: no DOM, no clock; the only
@@ -9,8 +9,8 @@
 // raider move and attack goes through rules.applyAction with side
 // 'barbarian', so the same occupancy and combat rules hold for everyone.
 
-import { createBarbarianUnit, planBarbarianCamps, shouldSpawnFromCamp } from '../civ-lite/barbarian-model.js';
-import { generateResourceMap, RESOURCE_DEFS } from '../civ-lite/resource-model.js';
+import { createBarbarianUnit, planBarbarianCamps, shouldSpawnFromCamp } from '../engine/barbarian-model.js';
+import { generateResourceMap, RESOURCE_DEFS } from '../engine/resource-model.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { applyAction, BARBARIAN, cityAt, isOccupied, movePoints, raiderAt, reachable, STRENGTH_SCALE } from './rules.js';
 import { stepCost } from './terrain-work.js';

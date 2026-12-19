@@ -1,10 +1,10 @@
 // Cities on the axial hex map: founding, growth, production, borders and
 // the Dominion share. Pure module: no DOM, no randomness, no clock.
-// civ-lite's city-model and production-model are reused unchanged through
+// the engine's city-model and production-model are reused unchanged through
 // the thin adapters below.
 
-import { CITY_BUILDINGS, calculateCityEconomy, progressCityTurn } from '../civ-lite/city-model.js';
-import { createProductionQueue, enqueueProduction, progressProductionQueue } from '../civ-lite/production-model.js';
+import { CITY_BUILDINGS, calculateCityEconomy, progressCityTurn } from '../engine/city-model.js';
+import { createProductionQueue, enqueueProduction, progressProductionQueue } from '../engine/production-model.js';
 import { hexDistance, hexesInRadius, key, neighbors } from './hex.js';
 import { unlockedItemIds } from './tech-tree.js';
 import { buildYieldTable, composeKey } from './terrain-work.js';
@@ -31,7 +31,7 @@ const BUILDING_LABELS = {
   datahall: 'Datahall',
 };
 
-// Buildings added by the tech tree on top of civ-lite's CITY_BUILDINGS.
+// Buildings added by the tech tree on top of the engine's CITY_BUILDINGS.
 // Their yields are added in cityEconomy.
 export const EXTRA_BUILDINGS = {
   workshop: { name: 'Workshop', cost: 24, yields: { food: 0, prod: 2, sci: 0 } },
@@ -195,7 +195,7 @@ export function refreshQueueOptions(city, researched) {
   return { ...city, queue: { ...cloneQueue(city.queue), options: productionOptionsFor(city.owner, researched) } };
 }
 
-// civ-lite's economy over the composite yield keys, plus the tech-tree buildings and +1 science in a
+// the engine's economy over the composite yield keys, plus the tech-tree buildings and +1 science in a
 // capital (its school starts the research).
 export const CAPITAL_SCIENCE = 1;
 

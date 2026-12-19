@@ -14,7 +14,7 @@
 // victory never fires. Score at the limit is always on: it is what makes
 // every match end.
 
-import { normalizeGameSetup } from '../civ-lite/setup-model.js';
+import { normalizeGameSetup } from '../engine/setup-model.js';
 import {
   BEACON_TURNS,
   bordersShare,

@@ -75,7 +75,7 @@ test('defines separate menu and gameplay music themes', () => {
 });
 
 test('renders audio controls in the sidebar', async () => {
-  const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../civ-lite/index.html', import.meta.url), 'utf8');
 
   for (const id of [
     'audioPanel',

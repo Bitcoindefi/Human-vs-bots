@@ -23,13 +23,13 @@
 // M8: neutral raiders (state.barbarians, kind 'barbarian') and their camps
 // (state.camps) stand on the map: they block hexes for everyone and can be
 // attacked by both sides. With state.rules.combat set, attacks resolve through
-// civ-lite's combat-model on the hex distance (terrain defence, unit-family
+// the engine's combat-model on the hex distance (terrain defence, unit-family
 // counters, flanking, counter-damage, XP and promotions, city, Ramparts,
 // fortify and camp bonuses); a military unit that waits with all its moves
 // fortifies. Older states without rules.combat fight exactly as before.
 
-import { CITY_BUILDINGS } from '../civ-lite/city-model.js';
-import { applyCombatResult, calculateCombatPreview, formatCombatPreview } from '../civ-lite/combat-model.js';
+import { CITY_BUILDINGS } from '../engine/city-model.js';
+import { applyCombatResult, calculateCombatPreview, formatCombatPreview } from '../engine/combat-model.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { improvementBlocker, IMPROVEMENT_IDS, startTask, stepCost } from './terrain-work.js';
 import {

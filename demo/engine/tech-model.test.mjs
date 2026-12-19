@@ -72,7 +72,7 @@ test('unlocks and bot choice support the opponent research path', () => {
 });
 
 test('Civ Lite markup includes a technology panel for selectable research', async () => {
-  const html = await readFile(new URL('./index.html', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../civ-lite/index.html', import.meta.url), 'utf8');
 
   assert.match(html, /id="technology"/);
   assert.match(html, /id="currentTech"/);

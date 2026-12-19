@@ -11,7 +11,7 @@
 // M8: a resource (cell.resource, a resource-model key such as 'horses') adds
 // its yield through the same composite key: 'plains|farm@horses'.
 
-import { RESOURCE_DEFS } from '../civ-lite/resource-model.js';
+import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import { HEX_DIRS, key } from './hex.js';
 
 export const TERRAIN_YIELD = {

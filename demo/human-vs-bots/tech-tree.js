@@ -1,9 +1,9 @@
 // The Human vs Bots research tree: four original eras (Frontier, Foundry,
 // Circuit, Orbital), twelve techs, and the Beacon at the end of it. Pure
 // module: no DOM, no randomness, no clock. The research rules come from
-// civ-lite's tech-model through createTechModel.
+// the engine's tech-model through createTechModel.
 
-import { createTechModel } from '../civ-lite/tech-model.js';
+import { createTechModel } from '../engine/tech-model.js';
 
 export const ERAS = [
   { id: 'frontier', name: 'Frontier', cost: 14 },

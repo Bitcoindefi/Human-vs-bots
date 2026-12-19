@@ -77,7 +77,7 @@ import { generate as generateMap, MAP_SIZES, normalizeMapSize, normalizeSeed } f
 import { computeVisible, fogSignature, fogView, mergeSeen, rememberCamps, rememberWorks } from './fog.js';
 import { IMPROVEMENT_IDS, IMPROVEMENTS, isWorking, resourceYieldText, tickWork, workCode, yieldText } from './terrain-work.js';
 import { placeResourcesHex, rebuildBarbarianIndex, runBarbarianPhase } from './barbarians.js';
-import { RESOURCE_DEFS } from '../civ-lite/resource-model.js';
+import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
 import {
   evaluateVictory,
@@ -94,7 +94,7 @@ import {
   victoryToggles,
 } from './victory.js';
 import { buildBriefing, newlySighted } from './briefing.js';
-import { createUxState, describeOutcome, startGame as uxStartGame, updateOutcome } from '../civ-lite/ux-model.js';
+import { createUxState, describeOutcome, startGame as uxStartGame, updateOutcome } from '../engine/ux-model.js';
 import {
   boundsOf,
   clampPan,
