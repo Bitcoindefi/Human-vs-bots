@@ -88,7 +88,19 @@ export function hashInput(state) {
     .sort((a, b) => a.id - b.id);
   const barbarians = (state.barbarians || [])
     .filter(unit => unit.alive)
-    .map(unit => ({ id: unit.id, q: unit.q, r: unit.r, hp: unit.hp, xp: unit.xp || 0, campId: unit.campId ?? null }))
+    .map(unit => ({
+      id: unit.id,
+      q: unit.q,
+      r: unit.r,
+      hp: unit.hp,
+      hpMax: unit.hpMax ?? null,
+      atk: unit.atk ?? null,
+      def: unit.def ?? null,
+      xp: unit.xp || 0,
+      level: unit.level || 1,
+      campId: unit.campId ?? null,
+      homeUntil: unit.homeUntil ?? null,
+    }))
     .sort((a, b) => a.id - b.id);
   const camps = (state.camps || [])
     .map(camp => ({ id: camp.id, q: camp.q, r: camp.r, hp: camp.hp, lastSpawnTurn: camp.lastSpawnTurn ?? null }))
@@ -103,6 +115,7 @@ export function hashInput(state) {
       pop: city.pop,
       buildings: [...(city.buildings || [])].sort(),
       prodBonus: city.prodBonus || 0,
+      lastPlunderedTurn: city.lastPlunderedTurn ?? null,
     }))
     .sort((a, b) => a.id - b.id);
   const research = { human: researchOf(state, 'human'), bot: researchOf(state, 'bot') };

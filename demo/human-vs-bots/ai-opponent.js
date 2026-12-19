@@ -223,8 +223,8 @@ export const PROVIDER_PROMPT = [
   'City action: {"type":"produce","cityId":N,"itemId":"..."} queues a unit, building or project in that city. Research action: {"type":"research","techId":"..."} picks the technology to study; progress is kept when you switch.',
   'gameState.myCities, myResearch, availableTechs and era describe your own empire only; you never see the rival\'s queues or research.',
   'Win by Conquest (take every rival city), Dominion (60% of the land inside your borders for 3 turns) or Science (research Deep Signal and keep a Beacon transmitting for 5 turns).',
-  'Neutral raiders (gameState.barbarians) and their camps (gameState.camps) attack both sides; attack actions list them like any enemy, and clearing a camp gives your nearest city 15 production.',
-  'Combat: the defender gains from hills, forests, its city, Ramparts and fortifying (a soldier that waits with all its moves), the attacker takes counter-damage, infantry beats mounted, mounted beats armor and armor beats infantry.',
+  'Neutral raiders (gameState.barbarians) and their camps (gameState.camps) attack both sides; attack actions list them like any enemy, and clearing a camp gives your nearest city 15 production. A camp marked remembered: true is out of sight: it is where you last saw it, and its HP is unknown.',
+  'Combat: the defender gains from hills, forests, its city, Ramparts and fortifying (a soldier that waits with all its moves), the attacker takes counter-damage unless its blow destroys the defender, infantry beats mounted, mounted beats armor and armor beats infantry.',
   'You may add a short "reason" string (max 120 characters) next to the action fields; it is shown to the players.',
 ].join(' ');
 
@@ -472,7 +472,11 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
       .map(raider => ({ id: raider.id, kind: 'barbarian', unitType: raider.unitType || 'raider', q: raider.q, r: raider.r, hp: raider.hp, hpMax: raider.hpMax }));
   }
   if (Array.isArray(gameState.camps)) {
-    serialized.camps = gameState.camps.map(camp => ({ id: camp.id, q: camp.q, r: camp.r, hp: camp.hp, hpMax: camp.hpMax }));
+    // A camp out of sight is a memory (fogView marks it remembered): where
+    // the side last saw it, with no HP it could know.
+    serialized.camps = gameState.camps.map(camp => (camp.remembered
+      ? { id: camp.id, q: camp.q, r: camp.r, remembered: true }
+      : { id: camp.id, q: camp.q, r: camp.r, hp: camp.hp, hpMax: camp.hpMax }));
   }
   if (extra && typeof extra === 'object') Object.assign(serialized, ownEmpire(extra, teamKind));
   return serialized;

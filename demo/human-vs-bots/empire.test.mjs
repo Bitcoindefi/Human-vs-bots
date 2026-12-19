@@ -470,3 +470,44 @@ test('production menu labels never say settler', () => {
     for (const label of labels) assert.ok(!/settler/i.test(label), label);
   }
 });
+
+// ---- M8 review: the camp reward is not lost to a nearly finished build ---------
+
+function plainsAround(q, r) {
+  const mapByKey = {};
+  for (const [dq, dr] of [[0, 0], [1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]) {
+    mapByKey[key(q + dq, r + dr)] = { q: q + dq, r: r + dr, terrain: 'plains', owner: 'human' };
+  }
+  return mapByKey;
+}
+
+const WARRIOR_ITEM = { id: 'warrior', label: 'Warrior', cost: 10, kind: 'unit', unitType: 'warrior' };
+
+test('M8 review: a nearly finished build takes only what it needs from a camp reward; the rest waits', () => {
+  const mapByKey = plainsAround(2, 2);
+  const base = createHexCity({ id: 1, owner: 'human', name: 'A', q: 2, r: 2, pop: 1, capital: true });
+  const withQueue = (progress, prodBonus) => ({ ...base, prodBonus, queue: { ...base.queue, items: [{ ...WARRIOR_ITEM }], progress } });
+  const production = advanceCity(withQueue(0, 0), mapByKey).city.queue.progress;
+  assert.ok(production >= 1 && production < 10, `production ${production}`);
+  // Warrior at 9 of 10: this turn's production finishes it; all 15 wait.
+  const nearly = advanceCity(withQueue(9, 15), mapByKey);
+  assert.equal(nearly.completed.length, 1);
+  assert.equal(nearly.city.queue.items.length, 0);
+  assert.equal(nearly.city.prodBonus, 15);
+  // From scratch the Warrior takes only what it still needs; the rest waits.
+  const fresh = advanceCity(withQueue(0, 15), mapByKey);
+  assert.equal(fresh.completed.length, 1);
+  assert.equal(fresh.city.prodBonus, 15 - (10 - production));
+  // With an empty queue the whole reward waits, and the next build gets it.
+  const idle = advanceCity({ ...base, prodBonus: 15 }, mapByKey);
+  assert.equal(idle.city.prodBonus, 15);
+  const big = { ...idle.city, queue: { ...idle.city.queue, items: [{ ...WARRIOR_ITEM, cost: 40 }], progress: 0 } };
+  const next = advanceCity(big, mapByKey).city;
+  assert.equal(next.queue.progress, production + 15);
+  assert.equal(next.prodBonus, 0);
+});
+
+test('M8 review: a captured city does not hand its camp reward to the captor', () => {
+  const city = { ...createHexCity({ id: 3, owner: 'human', name: 'C', q: 4, r: 2, pop: 3 }), prodBonus: 15 };
+  assert.equal(captureCity(city, 'bot').city.prodBonus, 0);
+});

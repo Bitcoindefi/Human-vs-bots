@@ -27,10 +27,18 @@ export const CAMP_COUNT = Object.freeze({ small: 2, standard: 3, large: 4 });
 export const SPAWN_CADENCE = Object.freeze({ easy: 6, normal: 5, hard: 4 });
 export const RAIDERS_PER_CAMP = 2;
 export const CAMP_HP = 40;
-// Plunder: a raider next to an undefended city takes production in
-// progress (or food when there is none).
+// Plunder is a raid, not a siege: a raider next to an undefended city takes
+// up to PLUNDER_PROD of the build in progress but never more than half of it
+// (or PLUNDER_FOOD food when nothing is in production). The city cannot be
+// plundered again for PLUNDER_COOLDOWN turns, and the raider rides back
+// toward its camp for as long, so the build always gets out.
 export const PLUNDER_PROD = 8;
 export const PLUNDER_FOOD = 4;
+export const PLUNDER_COOLDOWN = 3;
+
+export function canPlunder(city, turn) {
+  return city.lastPlunderedTurn == null || turn - city.lastPlunderedTurn >= PLUNDER_COOLDOWN;
+}
 
 export function campCount(mapSize) {
   return CAMP_COUNT[mapSize] ?? CAMP_COUNT.standard;
@@ -313,17 +321,29 @@ function adjacentVictims(state, unit) {
   return out.sort((a, b) => (a.hp / a.hpMax) - (b.hp / b.hpMax) || a.id - b.id);
 }
 
-// The order one raider gets: attack the weakest adjacent unit; plunder its
-// target city when it stands next to it and nobody guards it; else step
-// toward that city; else wait.
-export function raiderAction(state, unit, costCache = new Map()) {
+// The order one raider gets: attack the weakest adjacent unit; after a raid
+// (until unit.homeUntil) ride back toward its camp; plunder its target city
+// when it stands next to it, nobody guards it and it was not plundered in
+// the last PLUNDER_COOLDOWN turns (else that raid is over: ride home until
+// the city can be raided again, action.homeUntil); else step toward that
+// city; else wait.
+export function raiderAction(state, unit, costCache = new Map(), turn = state.turn ?? 0) {
   const victims = adjacentVictims(state, unit);
   if (victims.length) return { type: 'attack', unitId: unit.id, targetId: victims[0].id };
+  if (unit.homeUntil != null && turn < unit.homeUntil) return rideHome(state, unit, costCache, null);
   const city = raiderTarget(state, unit);
   if (!city) return { type: 'wait', unitId: unit.id };
-  if (hexDistance(unit.q, unit.r, city.q, city.r) === 1) return { type: 'plunder', unitId: unit.id, cityId: city.id };
-  if (!costCache.has(city.id)) costCache.set(city.id, costsTo(state, city));
-  const costs = costCache.get(city.id);
+  if (hexDistance(unit.q, unit.r, city.q, city.r) === 1) {
+    if (canPlunder(city, turn)) return { type: 'plunder', unitId: unit.id, cityId: city.id };
+    return { ...rideHome(state, unit, costCache, city), homeUntil: city.lastPlunderedTurn + PLUNDER_COOLDOWN };
+  }
+  return stepToward(state, unit, city, `city:${city.id}`, costCache);
+}
+
+// One step that lowers the travel cost to `goal` (ties: lower r, then q), or wait.
+function stepToward(state, unit, goal, cacheKey, costCache) {
+  if (!costCache.has(cacheKey)) costCache.set(cacheKey, costsTo(state, goal));
+  const costs = costCache.get(cacheKey);
   const here = costs.get(key(unit.q, unit.r)) ?? Infinity;
   let pick = null;
   for (const hex of reachable(state, unit).values()) {
@@ -334,30 +354,50 @@ export function raiderAction(state, unit, costCache = new Map()) {
   return pick ? { type: 'move', unitId: unit.id, q: pick.q, r: pick.r } : { type: 'wait', unitId: unit.id };
 }
 
-function plunder(state, unit, cityId) {
+// Back toward the raider's camp; with its camp gone, away from `from` (the
+// city it raided, else the nearest city).
+function rideHome(state, unit, costCache, from) {
+  const camp = (state.camps || []).find(c => c.id === unit.campId && !c.cleared);
+  if (camp) return stepToward(state, unit, camp, `camp:${camp.id}`, costCache);
+  const away = from || raiderTarget(state, unit);
+  if (!away) return { type: 'wait', unitId: unit.id };
+  const here = hexDistance(unit.q, unit.r, away.q, away.r);
+  let pick = null;
+  for (const hex of reachable(state, unit).values()) {
+    const d = hexDistance(hex.q, hex.r, away.q, away.r);
+    if (d <= here) continue;
+    if (!pick || d > pick.d || (d === pick.d && (hex.r - pick.r || hex.q - pick.q) < 0)) pick = { ...hex, d };
+  }
+  return pick ? { type: 'move', unitId: unit.id, q: pick.q, r: pick.r } : { type: 'wait', unitId: unit.id };
+}
+
+function plunder(state, unit, cityId, turn) {
   const city = (state.cities || []).find(c => c.id === cityId);
   if (!city) return null;
   let prod = 0;
   let food = 0;
   if (city.queue?.items?.length && city.queue.progress > 0) {
-    prod = Math.min(PLUNDER_PROD, city.queue.progress);
+    prod = Math.min(PLUNDER_PROD, Math.ceil(city.queue.progress / 2));
     city.queue = { ...city.queue, progress: city.queue.progress - prod };
   } else {
     food = Math.min(PLUNDER_FOOD, city.food || 0);
     city.food = (city.food || 0) - food;
   }
+  city.lastPlunderedTurn = turn;
+  unit.homeUntil = turn + PLUNDER_COOLDOWN;
   unit.movesLeft = 0;
   unit.acted = true;
   return { type: 'plundered', unitId: unit.id, cityId: city.id, cityName: city.name, side: city.owner, q: city.q, r: city.r, prod, food };
 }
 
 // One raider's whole turn. Returns { action, events }.
-export function playRaider(state, unit, costCache = new Map()) {
+export function playRaider(state, unit, costCache = new Map(), turn = state.turn ?? 0) {
   unit.movesLeft = unit.mpMax ?? movePoints('raider');
   unit.acted = false;
-  const action = raiderAction(state, unit, costCache);
+  const { homeUntil, ...action } = raiderAction(state, unit, costCache, turn);
+  if (homeUntil != null) unit.homeUntil = homeUntil;
   if (action.type === 'plunder') {
-    const ev = plunder(state, unit, action.cityId);
+    const ev = plunder(state, unit, action.cityId, turn);
     return { action, events: ev ? [ev] : [] };
   }
   const result = applyAction(state, action, BARBARIAN);
@@ -379,7 +419,7 @@ export function runBarbarianPhase(state, { turn = state.turn, mapSize = state.ma
   const costCache = new Map();
   for (const unit of [...(state.barbarians || [])]) {
     if (!unit.alive) continue;
-    const played = playRaider(state, unit, costCache);
+    const played = playRaider(state, unit, costCache, turn);
     events.push(...played.events);
     if (onAction) onAction(played.action, played.events, unit);
   }

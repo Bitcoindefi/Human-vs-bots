@@ -480,7 +480,9 @@ function nameOf(unit) {
 // The fight `attacker` -> `defender` would give now: combat-model's preview
 // ({ attackerDamage, defenderDamage, modifiers, inRange, ... }) plus the
 // projected combatants and a one-line text (formatCombatPreview, with this
-// game's unit names). Reads the full state or a fogView.
+// game's unit names). A blow that destroys the defender draws no
+// counter-blow: preview.kills is true and defenderDamage is 0. Reads the
+// full state or a fogView.
 export function combatPreview(state, attacker, defender) {
   const target = defender.unitType === 'camp' || defender.alive !== undefined ? defender : campCombatUnit(defender);
   const a = project(attacker);
@@ -495,13 +497,24 @@ export function combatPreview(state, attacker, defender) {
     distance: hexMeasure,
     extraDefense: defenseBonuses(state, target),
   });
+  const kills = !!raw.inRange && raw.attackerDamage >= target.hp;
   const preview = {
     ...raw,
+    defenderDamage: kills ? 0 : raw.defenderDamage,
+    kills,
     modifiers: raw.modifiers.map(mod => ({ ...mod, label: MODIFIER_LABELS[mod.label] || mod.label })),
     attackerLabel: nameOf(attacker),
     defenderLabel: nameOf(target),
   };
-  return { preview, a, d, text: formatCombatPreview(preview) };
+  return { preview, a, d, text: previewText(preview) };
+}
+
+// formatCombatPreview, saying so when the blow destroys the target:
+// "Warrior deals 16 and destroys it, no counter (Hill defense)".
+function previewText(preview) {
+  const text = formatCombatPreview(preview);
+  if (!preview.kills) return text;
+  return text.replace(`deals ${preview.attackerDamage}, no counter`, `deals ${preview.attackerDamage} and destroys it, no counter`);
 }
 
 // Short tags for the modifiers that mattered ('Hill defense', 'Counter').
@@ -532,7 +545,7 @@ function clearCamp(state, camp, side, events) {
 }
 
 function resolveAttack(state, unit, target, side, events) {
-  const { preview, a, d } = combatPreview(state, unit, target);
+  const { preview, a, d, text } = combatPreview(state, unit, target);
   const result = applyCombatResult(a, d, preview);
   const camp = target.unitType === 'camp' ? campById(state, target.id) : null;
   if (camp) camp.hp = d.hp;
@@ -550,7 +563,7 @@ function resolveAttack(state, unit, target, side, events) {
     dmg: preview.attackerDamage,
     counter: preview.defenderDamage,
     modifiers: modifierLabels(preview),
-    text: formatCombatPreview(preview),
+    text,
   });
   if (result.attackerPromoted) {
     const def = defenseOf(unit);

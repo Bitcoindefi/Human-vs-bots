@@ -2528,6 +2528,25 @@ function waitSelected() {
   else deselectAll();
 }
 
+// End Turn (M8): every human unit that was given no order this turn waits,
+// as the AI's idle units do, so one left with all its moves fortifies
+// (+25% defence) and heals when the round closes. The log names only the
+// units that start resting now, not the ones still dug in.
+function restIdleHumans() {
+  if (!state.rules?.combat) return;
+  let rested = 0;
+  for (const unit of state.humans) {
+    if (!unit.alive || unit.acted) continue;
+    const already = !!unit.fortified;
+    const result = applyAction(state, { type: 'wait', unitId: unit.id }, 'human');
+    if (!already && result.events?.some(ev => ev.type === 'waited' && ev.fortified)) rested += 1;
+  }
+  if (rested) {
+    const units = rested === 1 ? '1 idle unit fortifies' : `${rested} idle units fortify`;
+    log(`${units}: +25% defence, heals at the end of the turn`, '', { toast: false, kind: 'move', side: 'human' });
+  }
+}
+
 function currentAntiFarm() {
   return getAntiFarmMetadata({
     matchMode: state.matchMode,
@@ -2710,6 +2729,7 @@ async function endPlayerTurn() {
       return;
     }
     if (state.phase !== 'player') return;
+    restIdleHumans();
     runCityPhase('human');
     await runBotTurn();
   } finally {
@@ -3728,12 +3748,19 @@ function renderUnitCard() {
       : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesNow}/${unit.mpMax / THIRDS}${rank ? `, ${rank}` : ''}`;
   ui.unitCardHp.style.width = `${Math.round(model.hpPct * 100)}%`;
   ui.unitCardHp.className = model.hpPct > 0.55 ? 'ok' : model.hpPct > 0.3 ? 'mid' : 'low';
-  // M8: touch has no hover, so the card previews the fight next door.
-  const foe = !unit.acted && canGiveOrders() && canUnitAttack(unit)
-    ? getNeighbors(unit.q, unit.r).map(n => foeSeenAt(n.q, n.r)).find(Boolean)
-    : null;
-  ui.unitCardHint.textContent = foe ? attackPreviewText(unit, foe) : model.hint;
-  ui.unitCardHint.classList.toggle('combat', !!foe);
+  // M8: touch has no hover, so the card previews the fights next door: the
+  // full line for one foe, a short line each for up to three (a tap on a
+  // foe attacks it at once, so every one must be readable first).
+  const foes = !unit.acted && canGiveOrders() && canUnitAttack(unit)
+    ? getNeighbors(unit.q, unit.r).map(n => foeSeenAt(n.q, n.r)).filter(Boolean)
+    : [];
+  ui.unitCardHint.textContent = foes.length === 1
+    ? attackPreviewText(unit, foes[0])
+    : foes.length
+      ? foes.slice(0, 3).map(foe => attackPreviewShort(unit, foe)).join('\n')
+      : model.hint;
+  ui.unitCardHint.classList.toggle('combat', foes.length > 0);
+  ui.unitCardHint.dataset.foes = String(foes.length);
 
   const signature = JSON.stringify(model.actions);
   if (signature === unitCardSignature) return;
@@ -4120,6 +4147,60 @@ function positionCards() {
     const cityPlacement = placementFor('city', r, ctx);
     if (cityPlacement) applyPlacement(cityPlacement);
   }
+  dodgeToasts();
+}
+
+// Phones show one message at the top of the map, right where a unit card
+// often opens. While a card is up the message steps aside: held sideways
+// (short screens) it moves beside the card, on the side with more room and
+// clear of the map tools; upright it moves just below a card that covers
+// its band, if that leaves it above the turn dock. Recomputed only when the
+// card moves.
+const TOAST_DODGE_MIN_PX = 180;
+const TOAST_BAND_PX = 56;
+let toastDodgeKey = '';
+
+function dodgeToasts() {
+  if (!ui.toasts) return;
+  const card = ui.unitCard;
+  const open = phoneToasts() && !card.hidden && card.style.visibility !== 'hidden';
+  const box = open ? card.getBoundingClientRect() : null;
+  const dodgeKey = box ? [box.left, box.top, box.right, box.bottom, innerWidth, innerHeight].map(Math.round).join(',') : '';
+  if (dodgeKey === toastDodgeKey) return;
+  toastDodgeKey = dodgeKey;
+  const style = ui.toasts.style;
+  style.left = '';
+  style.top = '';
+  style.transform = '';
+  style.maxWidth = '';
+  style.alignItems = '';
+  delete ui.toasts.dataset.dodge;
+  if (!box) return;
+  const host = (ui.toasts.offsetParent || arenaWrap).getBoundingClientRect();
+  let short = false;
+  try { short = window.matchMedia('(max-height: 540px)').matches; } catch { short = false; }
+  if (short) {
+    const tools = ui.mapTools?.getBoundingClientRect();
+    const rightEdge = (tools && tools.width ? tools.left : host.right) - host.left - 8;
+    const rightStart = box.right - host.left + 8;
+    const rightRoom = rightEdge - rightStart;
+    const leftRoom = box.left - host.left - 16;
+    if (Math.max(rightRoom, leftRoom) < TOAST_DODGE_MIN_PX) return;
+    const [left, width] = rightRoom >= leftRoom ? [rightStart, rightRoom] : [8, leftRoom];
+    style.left = `${Math.round(left)}px`;
+    style.transform = 'none';
+    style.maxWidth = `${Math.round(width)}px`;
+    style.alignItems = 'flex-start';
+    ui.toasts.dataset.dodge = 'card';
+    return;
+  }
+  const bandTop = ui.toasts.getBoundingClientRect().top;
+  if (box.bottom <= bandTop || box.top >= bandTop + TOAST_BAND_PX) return;
+  const dock = ui.turnDock?.getBoundingClientRect();
+  const below = box.bottom + 8;
+  if (dock && dock.height && below + TOAST_BAND_PX > dock.top) return;
+  style.top = `${Math.round(below - host.top)}px`;
+  ui.toasts.dataset.dodge = 'card';
 }
 
 // Moves the map by dx, dy CSS px; (x, y) is where the moved point ends up,
@@ -4367,8 +4448,19 @@ function hexInfoText(q, r) {
 // "Attack Robot: Warrior deals 18, counter 9 (Hill defense, City)".
 function attackPreviewText(attacker, target) {
   const { text } = combatPreview(state, attacker, target);
-  const name = target.unitType === 'camp' ? 'raider camp' : target.kind === BARBARIAN ? 'Raider' : unitName(target);
-  return `Attack ${name}: ${text}`;
+  return `Attack ${foeName(target)}: ${text}`;
+}
+
+// The short form, one per foe when several are next to the unit:
+// "Attack Raider: deals 16, counter 8".
+function attackPreviewShort(attacker, target) {
+  const { preview } = combatPreview(state, attacker, target);
+  const back = preview.kills ? 'destroys it' : preview.defenderDamage > 0 ? `counter ${preview.defenderDamage}` : 'no counter';
+  return `Attack ${foeName(target)}: deals ${preview.attackerDamage}, ${back}`;
+}
+
+function foeName(target) {
+  return target.unitType === 'camp' ? 'raider camp' : target.kind === BARBARIAN ? 'Raider' : unitName(target);
 }
 
 // A visible enemy, raider or camp on (q, r) for the human side, or null.

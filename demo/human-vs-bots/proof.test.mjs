@@ -167,3 +167,22 @@ test('aiStats and the handicap go into the snapshot but never into the hash (M7)
   assert.deepEqual(snap.handicap, { side: 'bot', multiplier: 1.15, difficulty: 'hard' });
   assert.equal('aiStats' in buildProofSnapshot({ turn: 1 }) && buildProofSnapshot({ turn: 1 }).aiStats !== undefined, false);
 });
+
+test('M8 review: a promoted raider and the raid clocks change the hash', () => {
+  const raider = { id: 90, kind: 'barbarian', unitType: 'raider', q: 0, r: 0, hp: 70, hpMax: 70, atk: 16, def: 10, xp: 2, level: 1, alive: true, campId: 91 };
+  const withRaider = extra => {
+    const s = sampleState();
+    s.barbarians = [{ ...raider, ...extra }];
+    return stateHash(s);
+  };
+  const base = withRaider({});
+  assert.notEqual(withRaider({ level: 2, atk: 17, def: 11 }), base);
+  assert.notEqual(withRaider({ level: 2 }), base);
+  assert.notEqual(withRaider({ atk: 17 }), base);
+  assert.notEqual(withRaider({ def: 11 }), base);
+  assert.notEqual(withRaider({ hpMax: 80 }), base);
+  assert.notEqual(withRaider({ homeUntil: 12 }), base);
+  const plundered = sampleState();
+  plundered.cities[0].lastPlunderedTurn = 9;
+  assert.notEqual(stateHash(plundered), stateHash(sampleState()));
+});

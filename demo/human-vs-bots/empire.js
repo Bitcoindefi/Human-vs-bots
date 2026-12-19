@@ -228,7 +228,9 @@ function cloneQueue(queue) {
 // through the queue (the only path production takes), then zero city.prod so
 // nothing is counted twice. Returns a new city plus the completed items.
 // M8: city.prodBonus (production won by clearing a raider camp) joins the
-// queue with this turn's production; it waits while the queue is empty.
+// queue with this turn's production, but only the part the queued items can
+// still take; the rest stays in prodBonus for the next build (and waits
+// while the queue is empty).
 export function advanceCity(city, mapByKey, { empireCityCount = 1, prodMultiplier = 1 } = {}) {
   const economy = cityEconomy(city, mapByKey, empireCityCount);
   const grown = progressCityTurn(city, economy);
@@ -237,7 +239,8 @@ export function advanceCity(city, mapByKey, { empireCityCount = 1, prodMultiplie
   const scaled = grown.prod * prodMultiplier + (city.prodCarry || 0);
   const production = Math.floor(scaled + 1e-9);
   const carry = prodMultiplier === 1 ? 0 : Math.max(0, scaled - production);
-  const bonus = city.queue.items.length ? Math.max(0, city.prodBonus || 0) : 0;
+  const stillNeeded = city.queue.items.reduce((sum, item) => sum + item.cost, 0) - (city.queue.progress || 0);
+  const bonus = Math.min(Math.max(0, city.prodBonus || 0), Math.max(0, stillNeeded - production));
 
   const { queue, completed } = progressProductionQueue(city.queue, production + bonus);
   const next = { ...grown, queue: cloneQueue(queue), prod: 0, buildings: [...grown.buildings] };
@@ -377,6 +380,8 @@ export function captureCity(city, newOwner, researched = null) {
       pop,
       food: 0,
       prod: 0,
+      // A camp reward was won by the old owner: it does not change hands.
+      prodBonus: 0,
       capital: false,
       queue: createProductionQueue(productionOptionsFor(newOwner, researched)),
     },

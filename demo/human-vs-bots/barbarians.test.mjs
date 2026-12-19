@@ -238,3 +238,88 @@ test('a played match: camps by turn 12 and raiders that close in on cities', () 
     assert.deepEqual(boardProblems(match.state), []);
   }
 });
+
+// ---- M8 review: a raid, not a siege --------------------------------------------
+
+import { canPlunder, PLUNDER_COOLDOWN } from './barbarians.js';
+
+// The human capital of seed 42 with nobody within 2 hexes, a camp 4 hexes
+// out and `count` raiders of that camp on free hexes next to the capital.
+function raidSetup(count) {
+  const { state } = createMatch(42, 'standard');
+  const cap = state.cities.find(c => c.owner === 'human' && c.capital);
+  for (const u of [...state.humans, ...state.bots]) if (u.alive && hexDistance(u.q, u.r, cap.q, cap.r) <= 2) {
+    u.alive = false;
+    delete (u.kind === 'human' ? state.humansByPos : state.botsByPos)[key(u.q, u.r)];
+  }
+  const free = cell => cell && cell.terrain !== 'water' && !isOccupied(state, cell.q, cell.r) && !state.cities.some(c => c.q === cell.q && c.r === cell.r);
+  const campHex = state.mapCells.find(cell => free(cell) && hexDistance(cell.q, cell.r, cap.q, cap.r) === 4);
+  const camp = { id: state.nextId++, q: campHex.q, r: campHex.r, hp: 40, hpMax: 40, lastSpawnTurn: 0, cleared: false };
+  state.camps.push(camp);
+  const ring = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]
+    .map(([dq, dr]) => state.mapByKey[key(cap.q + dq, cap.r + dr)])
+    .filter(free);
+  const raiders = ring.slice(0, count).map(at => {
+    const unit = { id: state.nextId++, kind: 'barbarian', unitType: 'raider', q: at.q, r: at.r, hp: 70, hpMax: 70, atk: 16, def: 10, mpMax: 3, movesLeft: 3, alive: true, campId: camp.id };
+    state.barbarians.push(unit);
+    return unit;
+  });
+  rebuildBarbarianIndex(state);
+  cap.queue = { ...cap.queue, items: [{ id: 'warrior', label: 'Warrior', cost: 10, kind: 'unit', unitType: 'warrior' }], progress: 0 };
+  return { state, cap, camp, raiders };
+}
+
+test('M8 review: an undefended city at 3 production with a raider next door still builds a 10-cost Warrior within 6 turns', () => {
+  const { state, cap, camp, raiders } = raidSetup(1);
+  const [unit] = raiders;
+  let builtOn = null;
+  const plunders = [];
+  for (let turn = 1; turn <= 12; turn++) {
+    // The city adds its production before the barbarian phase, as in a round.
+    cap.queue.progress += 3;
+    if (cap.queue.progress >= 10) {
+      builtOn = turn;
+      break;
+    }
+    const before = cap.queue.progress;
+    const toCamp = hexDistance(unit.q, unit.r, camp.q, camp.r);
+    const played = playRaider(state, unit, new Map(), turn);
+    for (const ev of played.events.filter(e => e.type === 'plundered')) {
+      plunders.push(turn);
+      assert.ok(ev.prod <= Math.ceil(before / 2), `turn ${turn}: took ${ev.prod} of ${before}`);
+    }
+    if (plunders.at(-1) === turn - 1) {
+      // The turn after a raid the raider rides off toward its camp.
+      assert.equal(played.action.type, 'move', `turn ${turn}: the raider stayed`);
+      assert.ok(hexDistance(unit.q, unit.r, camp.q, camp.r) < toCamp, `turn ${turn}: not toward its camp`);
+    }
+  }
+  assert.ok(plunders.length >= 1, 'the raider plundered at least once');
+  assert.ok(builtOn != null && builtOn <= 6, `Warrior built on turn ${builtOn}`);
+  for (let i = 1; i < plunders.length; i++) assert.ok(plunders[i] - plunders[i - 1] >= PLUNDER_COOLDOWN);
+});
+
+test('M8 review: a city plundered this turn is not plundered again by a second raider; that one rides off', () => {
+  const { state, cap, raiders } = raidSetup(2);
+  assert.equal(raiders.length, 2);
+  cap.queue.progress = 9;
+  const turn = 20;
+  const first = playRaider(state, raiders[0], new Map(), turn);
+  assert.equal(first.action.type, 'plunder');
+  assert.equal(cap.lastPlunderedTurn, turn);
+  assert.equal(canPlunder(cap, turn + PLUNDER_COOLDOWN - 1), false);
+  assert.equal(canPlunder(cap, turn + PLUNDER_COOLDOWN), true);
+  const progress = cap.queue.progress;
+  const second = playRaider(state, raiders[1], new Map(), turn);
+  assert.notEqual(second.action.type, 'plunder');
+  assert.equal(second.events.some(e => e.type === 'plundered'), false);
+  assert.equal(cap.queue.progress, progress);
+  assert.equal(raiders[1].homeUntil, turn + PLUNDER_COOLDOWN);
+  // Both stay away until the city can be raided again.
+  for (let t = turn + 1; t < turn + PLUNDER_COOLDOWN; t++) {
+    for (const unit of raiders) {
+      const played = playRaider(state, unit, new Map(), t);
+      assert.notEqual(played.action.type, 'plunder', `turn ${t}`);
+    }
+  }
+});

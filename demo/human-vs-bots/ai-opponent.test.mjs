@@ -873,3 +873,11 @@ test('M8: serialize lists raiders, camps and resources only when the game has th
   assert.equal(out.camps.length, 1);
   assert.ok(JSON.stringify(out).includes('horses'));
 });
+
+test('M8 review: a camp out of sight is serialized as a memory, without HP', () => {
+  const gameState = makeFixture();
+  gameState.camps = [{ id: 41, q: 1, r: -1, hp: 40, hpMax: 40 }, { id: 42, q: 3, r: 0, hp: 0, hpMax: 0, remembered: true }];
+  gameState.campsByPos = { '1,-1': 41, '3,0': 42 };
+  const out = serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions: [] });
+  assert.deepEqual(out.camps, [{ id: 41, q: 1, r: -1, hp: 40, hpMax: 40 }, { id: 42, q: 3, r: 0, remembered: true }]);
+});

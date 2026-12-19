@@ -2317,6 +2317,7 @@ input[type="number"]:disabled { opacity: .5; }
    hover), so it stays visible on phones too, in a bronze combat strip. */
 .unit-card .card-hint.combat {
   display: block;
+  white-space: pre-line;
   padding: 5px 8px;
   border-radius: 7px;
   border: 1px solid rgba(248, 113, 113, .45);

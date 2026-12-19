@@ -305,8 +305,9 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
 }
 
 // The attack worth making (M8): the most damage dealt minus damage taken,
-// a kill counting double, never one the counter-blow would kill the unit
-// with unless it kills the target first. null when none is worth it.
+// a kill counting double (a kill draws no counter-blow). Never one whose
+// counter-blow would kill the unit, nor one that costs more HP than it
+// deals. null when none is worth it.
 export function bestAttack(unit, legalActions, view) {
   // Without the M8 combat rules there is no counter-blow: the first attack.
   if (!view?.rules?.combat) return legalActions.find(action => action.type === 'attack') || null;
@@ -322,9 +323,10 @@ export function bestAttack(unit, legalActions, view) {
     let value = 0;
     try {
       const { preview } = combatPreview(view, unit, target);
-      const kills = preview.attackerDamage >= target.hp;
+      const kills = !!preview.kills;
       if (!kills && preview.defenderDamage >= unit.hp) continue;
       value = preview.attackerDamage * (kills ? 2 : 1) - preview.defenderDamage;
+      if (value <= 0) continue;
     } catch {
       value = 0;
     }

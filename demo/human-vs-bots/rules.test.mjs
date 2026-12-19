@@ -530,3 +530,53 @@ test('M8: without state.rules.combat the legacy attack path is unchanged', () =>
   assert.equal(a.hp, 100);
   assert.equal(applyAction(s, { type: 'wait', unitId: d.id }, 'bot').events[0].fortified, undefined);
 });
+
+// ---- M8 review: kills, counters and the heuristic's trades --------------------
+
+import { bestAttack } from './ai-heuristic.js';
+
+test('M8 review: a blow that destroys the defender draws no counter-blow', () => {
+  const s = combatBoard(['ppp']);
+  const w = put(s, 'human', 'warrior', 0, 0, { atk: 16, def: 10, hp: 5 });
+  const rd = raider(s, 1, 0, { hp: 5 });
+  const { preview, text } = combatPreview(s, w, rd);
+  assert.equal(preview.kills, true);
+  assert.equal(preview.defenderDamage, 0);
+  assert.match(text, /^Warrior deals \d+ and destroys it, no counter/);
+  const res = applyAction(s, { type: 'attack', unitId: w.id, targetId: rd.id }, 'human');
+  assert.equal(res.ok, true);
+  assert.equal(rd.alive, false);
+  assert.equal(w.alive, true);
+  assert.equal(w.hp, 5);
+  assert.equal(res.events.find(e => e.type === 'attacked').counter, 0);
+  assert.equal(res.events.some(e => e.type === 'destroyed' && e.unitId === w.id), false);
+  // A blow that does not kill still meets the counter.
+  const t = combatBoard(['ppp']);
+  const a = put(t, 'human', 'warrior', 0, 0, { atk: 16, def: 10 });
+  const d = raider(t, 1, 0);
+  const hit = combatPreview(t, a, d).preview;
+  assert.equal(hit.kills, false);
+  assert.ok(hit.defenderDamage > 0);
+});
+
+test('M8 review: the heuristic takes a kill, never a losing trade or a lethal counter', () => {
+  const s = combatBoard(['ppp', 'ppp']);
+  const w = put(s, 'human', 'warrior', 0, 0, { atk: 16, def: 10, hp: 5 });
+  const rd = raider(s, 1, 0, { hp: 5 });
+  // The 5 HP warrior next to a 5 HP raider: the kill draws no counter, so it is taken.
+  assert.equal(bestAttack(w, legalActionsFor(s, w, 'human'), s)?.targetId, rd.id);
+  // Against a tank (armor beats infantry) a full-health warrior would take
+  // more than it deals: no attack is worth it.
+  const t = combatBoard(['ppp']);
+  const a = put(t, 'human', 'warrior', 0, 0, { atk: 16, def: 10 });
+  const tank = put(t, 'bot', 'tank', 1, 0, { atk: 30, def: 30 });
+  const { preview } = combatPreview(t, a, tank);
+  assert.ok(!preview.kills && preview.defenderDamage >= preview.attackerDamage, JSON.stringify(preview));
+  assert.equal(bestAttack(a, legalActionsFor(t, a, 'human'), t), null);
+  // A counter-blow that would kill the attacker is never taken either.
+  const u = combatBoard(['ppp']);
+  const weak = put(u, 'human', 'warrior', 0, 0, { atk: 16, def: 10, hp: 4 });
+  const healthy = raider(u, 1, 0);
+  assert.ok(combatPreview(u, weak, healthy).preview.defenderDamage >= 4);
+  assert.equal(bestAttack(weak, legalActionsFor(u, weak, 'human'), u), null);
+});
