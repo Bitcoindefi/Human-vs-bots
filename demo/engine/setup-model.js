@@ -4,34 +4,22 @@ export const MAP_SIZES = {
   wide: { width: 30, height: 18, label: 'Wide' },
 };
 
-export const CIV_PROFILES = [
+// M10: the two original factions of Human vs Bots (the legacy prototype's
+// historical city profiles are gone).
+export const FACTIONS = [
   {
-    id: 'player',
-    name: 'Athens',
-    owner: 'player',
+    id: 'human',
+    name: 'Humans',
+    owner: 'human',
     personality: 'human',
     color: '#44aaff',
   },
   {
-    id: 'bot1',
-    name: 'Babylon',
+    id: 'bot',
+    name: 'Bots',
     owner: 'bot',
     personality: 'aggressive',
     color: '#ff5555',
-  },
-  {
-    id: 'bot2',
-    name: 'Memphis',
-    owner: 'bot',
-    personality: 'expansive',
-    color: '#ffb84d',
-  },
-  {
-    id: 'bot3',
-    name: 'Uruk',
-    owner: 'bot',
-    personality: 'scientific',
-    color: '#b388ff',
   },
 ];
 
@@ -70,36 +58,36 @@ export function normalizeGameSetup(options = {}) {
   const mapSize = MAP_SIZES[options.mapSize] ? options.mapSize : 'standard';
   const difficulty = DIFFICULTIES.has(options.difficulty) ? options.difficulty : 'normal';
   const seed = normalizeSeed(options.seed);
-  const civCount = Math.max(2, Math.min(4, Number.parseInt(options.civCount, 10) || 2));
   const victories = options.victories
     ? { ...DEFAULT_VICTORIES, ...options.victories }
     : { ...DEFAULT_VICTORIES };
 
-  return { mapSize, difficulty, seed, civCount, victories };
+  return { mapSize, difficulty, seed, victories };
 }
 
 export function createGameSetup(options = {}) {
   const normalized = normalizeGameSetup(options);
-  const civs = CIV_PROFILES.slice(0, normalized.civCount).map(civ => ({ ...civ }));
+  const factions = FACTIONS.map(faction => ({ ...faction }));
   return {
     ...normalized,
     map: MAP_SIZES[normalized.mapSize],
-    civs,
-    diplomacy: createDiplomacy(civs),
+    factions,
+    diplomacy: createDiplomacy(factions),
   };
 }
 
-export function createDiplomacy(civs) {
+// Humans and Bots are always at war; any other pair starts at peace.
+export function createDiplomacy(factions) {
   const relations = {};
-  for (let i = 0; i < civs.length; i++) {
-    for (let j = i + 1; j < civs.length; j++) {
-      const a = civs[i];
-      const b = civs[j];
-      const touchesPlayer = a.id === 'player' || b.id === 'player';
+  for (let i = 0; i < factions.length; i++) {
+    for (let j = i + 1; j < factions.length; j++) {
+      const a = factions[i];
+      const b = factions[j];
+      const rivals = a.owner !== b.owner;
       relations[relationKey(a.id, b.id)] = {
         a: a.id,
         b: b.id,
-        status: touchesPlayer ? 'war' : 'peace',
+        status: rivals ? 'war' : 'peace',
         provoked: false,
       };
     }

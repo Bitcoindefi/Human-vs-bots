@@ -73,34 +73,3 @@ export function movementPlanForPath(path, options) {
 
   return { steps, movementLeft, stopReason };
 }
-
-export function evaluateVictory(state) {
-  const playerPieces = countOwnedPieces(state, 'player');
-  const botPieces = countOwnedPieces(state, 'bot');
-  const playerCities = state.cities.filter(city => city.owner === 'player').length;
-  const botCities = state.cities.filter(city => city.owner === 'bot').length;
-
-  if (botPieces === 0 && playerPieces > 0) {
-    return { phase: 'gameover', winner: 'player', reason: 'conquest' };
-  }
-
-  if (playerPieces === 0 && botPieces > 0) {
-    return { phase: 'gameover', winner: 'bot', reason: 'conquest' };
-  }
-
-  if (botCities === 0 && playerCities > 0) {
-    return { phase: 'gameover', winner: 'player', reason: 'domination' };
-  }
-
-  if (playerCities === 0 && botCities > 0) {
-    return { phase: 'gameover', winner: 'bot', reason: 'domination' };
-  }
-
-  return { phase: 'active', winner: null, reason: null };
-}
-
-function countOwnedPieces(state, owner) {
-  const units = state.units.filter(unit => unit.owner === owner).length;
-  const cities = state.cities.filter(city => city.owner === owner).length;
-  return units + cities;
-}

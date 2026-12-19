@@ -4,8 +4,11 @@ import { readFile } from 'node:fs/promises';
 
 import {
   AUDIO_EVENTS,
+  AUDIO_STORAGE_KEY,
+  LEGACY_AUDIO_STORAGE_KEY,
   MUSIC_THEMES,
   createAudioSettings,
+  createAudioSystem,
   describeSoundCue,
   normalizeAudioSettings,
   parseAudioSettings,
@@ -89,4 +92,32 @@ test('renders audio controls in the game menu', async () => {
   ]) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
+});
+
+function memoryStorage(entries = {}) {
+  const data = new Map(Object.entries(entries));
+  return {
+    getItem: key => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => data.set(key, String(value)),
+    data,
+  };
+}
+
+test('M10: audio settings use the new key and fall back to the legacy key', () => {
+  assert.equal(AUDIO_STORAGE_KEY, 'hvb-audio-settings-v1');
+  const legacy = serializeAudioSettings(normalizeAudioSettings({ muted: true, sfxVolume: 0.3 }));
+  const storage = memoryStorage({ [LEGACY_AUDIO_STORAGE_KEY]: legacy });
+  const system = createAudioSystem({ storage, AudioContextCtor: null });
+  assert.equal(system.getSettings().muted, true);
+  assert.equal(system.getSettings().sfxVolume, 0.3);
+  system.updateSettings({ musicVolume: 0.2 });
+  const saved = parseAudioSettings(storage.data.get(AUDIO_STORAGE_KEY));
+  assert.equal(saved.muted, true);
+  assert.equal(saved.musicVolume, 0.2);
+  // The new key wins once it exists.
+  const both = memoryStorage({
+    [AUDIO_STORAGE_KEY]: serializeAudioSettings(normalizeAudioSettings({ muted: false })),
+    [LEGACY_AUDIO_STORAGE_KEY]: legacy,
+  });
+  assert.equal(createAudioSystem({ storage: both, AudioContextCtor: null }).getSettings().muted, false);
 });

@@ -1,53 +1,6 @@
-export const TECH_TREE = [
-  {
-    id: 'mining',
-    name: 'Mining',
-    cost: 10,
-    prereqs: [],
-    unlocks: { units: [], buildings: [], improvements: ['mine'] },
-    flavor: 'Reveals productive hills and enables mine improvements.',
-  },
-  {
-    id: 'archery',
-    name: 'Archery',
-    cost: 12,
-    prereqs: [],
-    unlocks: { units: ['archer'], buildings: [], improvements: [] },
-    flavor: 'Unlocks ranged city defense and early skirmishers.',
-  },
-  {
-    id: 'writing',
-    name: 'Writing',
-    cost: 14,
-    prereqs: [],
-    unlocks: { units: [], buildings: ['library'], improvements: [] },
-    flavor: 'Turns science income into a focused research economy.',
-  },
-  {
-    id: 'bronze_working',
-    name: 'Bronze Working',
-    cost: 16,
-    prereqs: ['mining'],
-    unlocks: { units: ['swordsman'], buildings: [], improvements: [] },
-    flavor: 'Unlocks swordsmen for stronger melee assaults.',
-  },
-  {
-    id: 'horseback_riding',
-    name: 'Horseback Riding',
-    cost: 18,
-    prereqs: ['archery'],
-    unlocks: { units: ['horseman'], buildings: [], improvements: ['pasture'] },
-    flavor: 'Unlocks fast cavalry and pasture economies.',
-  },
-  {
-    id: 'engineering',
-    name: 'Engineering',
-    cost: 22,
-    prereqs: ['bronze_working', 'writing'],
-    unlocks: { units: [], buildings: ['walls'], improvements: ['road'] },
-    flavor: 'Adds defensive infrastructure and strategic movement.',
-  },
-];
+// M10: the engine ships no tree of its own. The game binds its original tree
+// (demo/human-vs-bots/tech-tree.js) through createTechModel; the legacy
+// tree used by the model tests lives in tech-model.fixture.mjs.
 
 const EMPTY_UNLOCKS = { units: [], buildings: [], improvements: [] };
 
@@ -161,26 +114,3 @@ function mergeUnlocks(target, incoming) {
     }
   }
 }
-
-// The named exports below are the classic civ-lite tree bound through
-// createTechModel; their behaviour is unchanged.
-const DEFAULT_MODEL = createTechModel(TECH_TREE, {
-  baseUnlocks: { units: ['warrior'], buildings: [], improvements: [] },
-  researchOrder: {
-    military: ['archery', 'bronze_working', 'horseback_riding', 'engineering', 'mining', 'writing'],
-    science: ['writing', 'mining', 'engineering', 'archery', 'bronze_working', 'horseback_riding'],
-    expansion: ['mining', 'horseback_riding', 'writing', 'archery', 'bronze_working', 'engineering'],
-    balanced: ['mining', 'writing', 'archery', 'bronze_working', 'horseback_riding', 'engineering'],
-  },
-});
-
-export const {
-  getTech,
-  isResearched,
-  getTechStatus,
-  getAvailableTechs,
-  selectResearch,
-  advanceResearch,
-  getUnlockedContent,
-  chooseBotResearch,
-} = DEFAULT_MODEL;

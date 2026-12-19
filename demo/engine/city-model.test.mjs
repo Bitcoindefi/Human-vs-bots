@@ -24,7 +24,7 @@ const map = [
 ];
 
 test('calculateCityEconomy works the city center plus best population tiles', () => {
-  const city = createCity({ owner: 'player', x: 1, y: 1, name: 'Athens', pop: 2 });
+  const city = createCity({ owner: 'player', x: 1, y: 1, name: 'Haven', pop: 2 });
   const economy = calculateCityEconomy(city, map, terrainYield, 1);
 
   assert.equal(economy.workedTiles.length, 3);
@@ -37,7 +37,7 @@ test('building effects improve city yields and defense', () => {
     owner: 'player',
     x: 1,
     y: 1,
-    name: 'Athens',
+    name: 'Haven',
     pop: 1,
     buildings: ['granary', 'library', 'walls'],
   });
@@ -53,7 +53,7 @@ test('happiness accounts for population pressure, expansion, and amenities', () 
     owner: 'player',
     x: 1,
     y: 1,
-    name: 'Athens',
+    name: 'Haven',
     pop: 6,
     amenities: 0,
   });
@@ -61,7 +61,7 @@ test('happiness accounts for population pressure, expansion, and amenities', () 
     owner: 'player',
     x: 1,
     y: 1,
-    name: 'Athens',
+    name: 'Haven',
     pop: 6,
     amenities: 2,
     buildings: ['market'],
@@ -72,7 +72,7 @@ test('happiness accounts for population pressure, expansion, and amenities', () 
 });
 
 test('progressCityTurn accumulates food and grows when food reaches threshold', () => {
-  const city = createCity({ owner: 'player', x: 1, y: 1, name: 'Athens', pop: 1, food: 5, prod: 0 });
+  const city = createCity({ owner: 'player', x: 1, y: 1, name: 'Haven', pop: 1, food: 5, prod: 0 });
   const economy = calculateCityEconomy(city, map, terrainYield, 1);
   const next = progressCityTurn(city, economy);
 
@@ -82,7 +82,7 @@ test('progressCityTurn accumulates food and grows when food reaches threshold', 
 });
 
 test('buildBuilding spends production and prevents duplicate buildings', () => {
-  const city = createCity({ owner: 'player', x: 1, y: 1, name: 'Athens', prod: 12 });
+  const city = createCity({ owner: 'player', x: 1, y: 1, name: 'Haven', prod: 12 });
   const built = buildBuilding(city, 'granary');
   const duplicate = buildBuilding(built.city, 'granary');
 

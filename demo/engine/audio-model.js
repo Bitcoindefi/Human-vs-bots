@@ -1,4 +1,6 @@
-export const AUDIO_STORAGE_KEY = 'civ-lite-audio-settings-v1';
+export const AUDIO_STORAGE_KEY = 'hvb-audio-settings-v1';
+// M10: settings saved under the legacy prototype's key are still read once.
+export const LEGACY_AUDIO_STORAGE_KEY = 'civ-lite-audio-settings-v1';
 
 export const DEFAULT_AUDIO_SETTINGS = Object.freeze({
   muted: false,
@@ -166,7 +168,7 @@ export function createAudioSystem({
   AudioContextCtor = resolveAudioContextCtor(),
   onSettingsChange = () => {},
 } = {}) {
-  let settings = parseAudioSettings(storage?.getItem?.(AUDIO_STORAGE_KEY));
+  let settings = parseAudioSettings(storage?.getItem?.(AUDIO_STORAGE_KEY) ?? storage?.getItem?.(LEGACY_AUDIO_STORAGE_KEY));
   let context = null;
   let masterGain = null;
   let musicGain = null;

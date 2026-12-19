@@ -33,8 +33,8 @@ function makeMap(width = 8, height = 6) {
 test('generateResourceMap places deterministic strategic and luxury resources on valid non-city tiles', () => {
   const map = makeMap();
   const cities = [
-    { owner: 'player', x: 2, y: 2, name: 'Athens' },
-    { owner: 'bot', x: 6, y: 4, name: 'Babylon' },
+    { owner: 'player', x: 2, y: 2, name: 'Haven' },
+    { owner: 'bot', x: 6, y: 4, name: 'Node Prime' },
   ];
 
   const resourcesA = generateResourceMap({ map, cities, width: 8, height: 6 });
@@ -56,7 +56,7 @@ test('generateResourceMap places deterministic strategic and luxury resources on
 
 test('collectEmpireResources adds controlled resource yields and stock counts', () => {
   const map = makeMap();
-  const cities = [{ owner: 'player', x: 2, y: 2, name: 'Athens' }];
+  const cities = [{ owner: 'player', x: 2, y: 2, name: 'Haven' }];
   const resources = [
     { id: 'iron-1', key: 'iron', name: 'Iron', category: 'strategic', x: 3, y: 2, yield: { food: 0, prod: 2, sci: 0 } },
     { id: 'gems-1', key: 'gems', name: 'Gems', category: 'luxury', x: 1, y: 2, yield: { food: 0, prod: 0, sci: 2 } },

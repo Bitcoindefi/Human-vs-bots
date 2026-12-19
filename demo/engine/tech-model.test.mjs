@@ -2,16 +2,18 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-import {
-  TECH_TREE,
+import { createResearchState } from './tech-model.js';
+import { LEGACY_MODEL, TECH_TREE } from './tech-model.fixture.mjs';
+
+// M10: the legacy tree is a test fixture bound through createTechModel.
+const {
   advanceResearch,
   chooseBotResearch,
-  createResearchState,
   getAvailableTechs,
   getTechStatus,
   getUnlockedContent,
   selectResearch,
-} from './tech-model.js';
+} = LEGACY_MODEL;
 
 test('tech tree defines prerequisites, costs, and concrete gameplay unlocks', () => {
   assert.ok(TECH_TREE.length >= 6);

@@ -6,8 +6,11 @@ import {
   enqueueProduction,
   progressProductionQueue,
   movementPlanForPath,
-  evaluateVictory,
 } from './production-model.js';
+
+// M10: evaluateVictory and its test ("victory evaluation reports conquest and
+// domination states") are removed; every win goes through
+// demo/human-vs-bots/victory.js and victory.test.mjs.
 
 test('production queue completes the front item and carries overflow into the next item', () => {
   const queue = createProductionQueue([
@@ -49,46 +52,4 @@ test('movement plan spends terrain costs without entering blocked or unaffordabl
   assert.deepEqual(plan.steps, [{ x: 2, y: 1 }, { x: 3, y: 1 }]);
   assert.equal(plan.movementLeft, 0);
   assert.equal(plan.stopReason, 'blocked');
-});
-
-test('victory evaluation reports conquest and domination states', () => {
-  assert.deepEqual(
-    evaluateVictory({
-      units: [{ owner: 'player' }],
-      cities: [{ owner: 'player' }],
-    }),
-    { phase: 'gameover', winner: 'player', reason: 'conquest' },
-  );
-
-  assert.deepEqual(
-    evaluateVictory({
-      units: [{ owner: 'bot' }],
-      cities: [{ owner: 'bot' }],
-    }),
-    { phase: 'gameover', winner: 'bot', reason: 'conquest' },
-  );
-
-  assert.deepEqual(
-    evaluateVictory({
-      units: [{ owner: 'player' }, { owner: 'bot' }],
-      cities: [{ owner: 'player' }],
-    }),
-    { phase: 'gameover', winner: 'player', reason: 'domination' },
-  );
-
-  assert.deepEqual(
-    evaluateVictory({
-      units: [{ owner: 'player' }, { owner: 'bot' }],
-      cities: [{ owner: 'bot' }],
-    }),
-    { phase: 'gameover', winner: 'bot', reason: 'domination' },
-  );
-
-  assert.deepEqual(
-    evaluateVictory({
-      units: [{ owner: 'player' }, { owner: 'bot' }],
-      cities: [{ owner: 'player' }, { owner: 'bot' }],
-    }),
-    { phase: 'active', winner: null, reason: null },
-  );
 });
