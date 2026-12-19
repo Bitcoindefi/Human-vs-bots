@@ -5,6 +5,7 @@ import {
   chooseInitialRenderer,
   loadAudioSettings,
   loadFallbackFlag,
+  LEGACY_AUDIO_KEY,
   loadRenderer,
   parseUrlOptions,
   safeStorage,
@@ -12,6 +13,7 @@ import {
   saveFallbackFlag,
   saveRenderer,
   SETTINGS_KEYS,
+  translateLegacyAudio,
 } from './settings.js';
 
 function fakeStorage() {
@@ -73,6 +75,33 @@ test('invalid JSON and invalid renderer values fall back', () => {
   assert.equal(loadRenderer(store), null);
   assert.equal(loadFallbackFlag(store), null);
   assert.equal(saveRenderer(store, 'vr'), false);
+});
+
+test('M10: the prototype sound preference is read when hvb-audio-v1 is missing', () => {
+  assert.equal(LEGACY_AUDIO_KEY, 'civ-lite-audio-settings-v1');
+  const raw = fakeStorage();
+  raw.setItem(LEGACY_AUDIO_KEY, JSON.stringify({ muted: true, musicEnabled: true, masterVolume: 0.5, musicVolume: 0.6, sfxVolume: 0.8 }));
+  const store = safeStorage(() => raw);
+  assert.deepEqual(loadAudioSettings(store), { muted: true, music: 0.3, sfx: 0.4 });
+  // Read only: the old key is neither removed nor rewritten.
+  assert.equal(raw.map.size, 1);
+  // The first save writes the new key, which wins from then on.
+  saveAudioSettings(store, { ...loadAudioSettings(store), muted: false });
+  assert.deepEqual(loadAudioSettings(store), { muted: false, music: 0.3, sfx: 0.4 });
+  assert.ok(raw.map.has(LEGACY_AUDIO_KEY));
+  // A present but broken new key does not fall back to the old one.
+  raw.setItem(SETTINGS_KEYS.audio, '{not json');
+  assert.deepEqual(loadAudioSettings(store), { muted: false, music: 0.5, sfx: 0.8 });
+});
+
+test('M10: translating the prototype sound settings', () => {
+  assert.deepEqual(translateLegacyAudio({ musicEnabled: false, masterVolume: 1, musicVolume: 0.9, sfxVolume: 0.25 }), { muted: false, music: 0, sfx: 0.25 });
+  assert.deepEqual(translateLegacyAudio({ muted: true }), { muted: true, music: 0.5, sfx: 0.8 });
+  assert.deepEqual(translateLegacyAudio({ masterVolume: 7, musicVolume: -1, sfxVolume: 'loud' }), { muted: false, music: 0, sfx: 0.8 });
+  for (const bad of [null, 'x', 3]) assert.deepEqual(translateLegacyAudio(bad), { muted: false, music: 0.5, sfx: 0.8 });
+  const raw = fakeStorage();
+  raw.setItem(LEGACY_AUDIO_KEY, '{broken');
+  assert.deepEqual(loadAudioSettings(safeStorage(() => raw)), { muted: false, music: 0.5, sfx: 0.8 });
 });
 
 test('chooseInitialRenderer priority order', () => {

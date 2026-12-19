@@ -12,6 +12,11 @@ export const SETTINGS_KEYS = Object.freeze({
   motion: 'hvb-motion-v1',
 });
 
+// The retired prototype saved its sound settings here as
+// { muted, musicEnabled, masterVolume, musicVolume, sfxVolume }. It is read
+// (never written or removed) only while hvb-audio-v1 does not exist yet.
+export const LEGACY_AUDIO_KEY = 'civ-lite-audio-settings-v1';
+
 const RENDERERS = ['2d', '3d'];
 
 // getStorage: () => Storage-like object ({ getItem, setItem, removeItem }).
@@ -83,9 +88,32 @@ export function saveFallbackFlag(store, flag) {
 
 export function loadAudioSettings(store) {
   const raw = store.get(SETTINGS_KEYS.audio);
-  if (!raw) return { ...DEFAULT_AUDIO_SETTINGS };
+  if (!raw) return loadLegacyAudioSettings(store);
   try {
     return normalizeAudioSettings(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_AUDIO_SETTINGS };
+  }
+}
+
+// The prototype's master volume scaled both buses and musicEnabled: false
+// silenced the music; the game has no master, so it is folded into each bus.
+export function translateLegacyAudio(old) {
+  if (!old || typeof old !== 'object') return { ...DEFAULT_AUDIO_SETTINGS };
+  const vol = (v, fallback) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
+  const master = vol(old.masterVolume, 1);
+  return normalizeAudioSettings({
+    muted: old.muted === true,
+    music: old.musicEnabled === false ? 0 : master * vol(old.musicVolume, DEFAULT_AUDIO_SETTINGS.music),
+    sfx: master * vol(old.sfxVolume, DEFAULT_AUDIO_SETTINGS.sfx),
+  });
+}
+
+function loadLegacyAudioSettings(store) {
+  const raw = store.get(LEGACY_AUDIO_KEY);
+  if (!raw) return { ...DEFAULT_AUDIO_SETTINGS };
+  try {
+    return translateLegacyAudio(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_AUDIO_SETTINGS };
   }

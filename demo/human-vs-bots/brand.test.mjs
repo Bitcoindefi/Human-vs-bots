@@ -37,14 +37,21 @@ test('M10: no legacy or trademarked naming under demo/ (license files excluded)'
 
 test('M10: the legacy route only redirects to the game', () => {
   const html = readFileSync(join(demo, 'civ-lite', 'index.html'), 'utf8');
-  assert.match(html, /http-equiv="refresh" content="0; url=\.\.\/human-vs-bots\/"/);
+  assert.match(html, /http-equiv="refresh" content="0; url=\/demo\/human-vs-bots\/"/);
+  // Every link resolves to the game with or without the trailing slash
+  // (the host serves /demo/civ-lite as the page itself, without a redirect).
+  const targets = [...html.matchAll(/(?:url=|href=")(\/demo\/[^"]*|\.\.?\/[^"]*)"/g)].map(m => m[1]);
+  assert.equal(targets.length, 3, targets.join(' '));
+  for (const base of ['https://example.test/demo/civ-lite', 'https://example.test/demo/civ-lite/', 'https://example.test/demo/civ-lite/index.html']) {
+    for (const t of targets) assert.equal(new URL(t, base).pathname, '/demo/human-vs-bots/', `${t} from ${base}`);
+  }
   assert.deepEqual(readdirSync(join(demo, 'civ-lite')), ['index.html']);
 });
 
 test('M10: the engine folder holds only the reused models, their tests and fixtures', () => {
   const files = readdirSync(join(demo, 'engine')).sort();
   for (const file of files) assert.match(file, /^[a-z]+-model(\.test|\.fixture)?\.m?js$/, file);
-  for (const name of ['city', 'production', 'tech', 'combat', 'barbarian', 'resource', 'setup', 'ux', 'feedback', 'audio']) {
+  for (const name of ['city', 'production', 'tech', 'combat', 'barbarian', 'resource', 'setup', 'ux']) {
     assert.ok(files.includes(`${name}-model.js`), name);
     assert.ok(files.includes(`${name}-model.test.mjs`), `${name} test`);
   }

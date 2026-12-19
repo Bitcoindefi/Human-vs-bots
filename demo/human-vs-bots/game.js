@@ -736,8 +736,6 @@ function createUnit(kind, unitType) {
   };
 }
 
-// A free hex next to the city (never inside an enemy city), else the city
-// tile itself when it is empty.
 // A free land hex next to the city, never inside a rival city, else the
 // city tile itself when empty (turn.js, shared with the simulator).
 function availableSpawnHex(city) {

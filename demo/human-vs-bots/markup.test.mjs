@@ -48,6 +48,12 @@ test('M10: the page is split into game, render, ui and input over a pure turn.js
   assert.equal(code['game.js'].match(/^initInput\(\);$/gm)?.length, 1);
 });
 
+test('M10: the Sound group has its mute buttons and both volume sliders', () => {
+  for (const id of ['soundGroup', 'btnMute', 'btnQuickMute', 'musicVolume', 'sfxVolume']) {
+    assert.equal(idCount(id), 1, id);
+  }
+});
+
 test('M10: the game page has its map, HUD, cards, panels and turn controls', () => {
   for (const id of [
     'arena', 'arenaWrap', 'mapLabels',

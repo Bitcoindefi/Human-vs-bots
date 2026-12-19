@@ -38,7 +38,7 @@ The old prototype route, `demo/civ-lite/`, was retired in M10 and now redirects 
 ## Code layout
 
 - `demo/human-vs-bots/`: the game page. `game.js` holds the state, the match lifecycle and the wiring (actions with their log and animation, the AI turns, cities and research with their news, proofs, sound, boot); `render.js` the map container, camera, sprites, frame model and the 2D / 3D switch (`render2d.js`, `render3d.js`); `ui.js` the HUD, panels, cards, goals strip, briefing and end card; `input.js` selection, pointer, touch, keyboard and every control listener. The rules are pure modules next to them: `rules.js` (the one legal-action engine for taps, every AI and the simulator), `empire.js`, `victory.js`, `fog.js`, `terrain-work.js`, `barbarians.js`, `tech-tree.js`, and `turn.js`, the pure turn engine that the browser game shares and the headless simulator runs.
-- `demo/engine/`: the reused pure models (city, production, tech, combat, barbarian, resource, setup, ux, feedback, audio), each with its test. One level deep, so `demo/*/*.test.mjs` finds every test.
+- `demo/engine/`: the reused pure models the game imports (city, production, tech, combat, barbarian, resource, setup, ux), each with its test. Sound lives in the game folder (`audio-events.js`, saved by `settings.js` under `hvb-audio-v1`). One level deep, so `demo/*/*.test.mjs` finds every test.
 - `demo/assets/`: `unciv/` (the Unciv sprites, MPL-2.0, see `demo/assets/unciv/ATTRIBUTION.md`), `models/` (the 3D models and their credits) and `audio/`.
 - `demo/vendor/three/`: three.js, vendored.
 

@@ -616,7 +616,7 @@ failures return defaults and writes become no-ops.
 | hvb-audio-v1 | JSON {muted, music, sfx}, volumes 0..1 rounded to 0.01 | any sound control change | {muted:false, music:0.5, sfx:0.8} |
 
 URL parameters (never persisted): ?view=2d|3d, ?quality=low|high, ?perf=off.
-The legacy civ-lite key civ-lite-audio-settings-v1 is untouched.
+The legacy prototype key civ-lite-audio-settings-v1 is never written or removed; since M10, loadAudioSettings reads it (muted, the master volume folded into each bus, musicEnabled false as music 0) only while hvb-audio-v1 does not exist.
 
 ## 8. Vendoring Three.js
 
