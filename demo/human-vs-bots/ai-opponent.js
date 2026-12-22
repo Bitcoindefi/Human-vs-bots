@@ -540,7 +540,7 @@ export function createTurnBudget({ maxCalls = DEFAULT_BUDGET.maxCalls, maxMs = D
     auto: 0,
     now,
     canCall() {
-      return budget.calls < budget.maxCalls && budget.ms < budget.maxMs;
+      return budget.calls < budget.maxCalls && budget.maxMs - budget.ms >= 1;
     },
     remainingMs() {
       return Math.max(0, budget.maxMs - budget.ms);
