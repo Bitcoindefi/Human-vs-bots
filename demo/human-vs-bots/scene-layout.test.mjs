@@ -12,9 +12,9 @@ import {
   createLayout,
   glbPropPlacement,
   HEX_INRADIUS,
-  PRISM_SCALE,
   PROP_EDGE_GAP,
   layoutCells,
+  markerSpot,
   mixColor,
   propsFor,
   PROP_MAX_OFFSET,
@@ -60,7 +60,7 @@ test('terrain heights are ordered and unknown terrain falls back to plains', () 
   assert.equal(cell.terrain, 'plains');
 });
 
-test('layoutCells keeps index order so an instance id maps back to q, r', () => {
+test('layoutCells keeps index order so an entry maps back to q, r', () => {
   const cells = grid(5, 4, (q, r) => (q + r) % 2 ? 'hill' : 'water');
   const laid = layoutCells(cells);
   laid.forEach((c, i) => {
@@ -129,7 +129,7 @@ test('propsFor is deterministic and stays inside 0.6 of the inradius', () => {
 // Every edge of a pointy-top hex faces 60 i degrees: a patch fits when its
 // centre's distance to each edge line covers its reach.
 function patchInsideHex(p, reach) {
-  const inner = PRISM_SCALE * HEX_INRADIUS - PROP_EDGE_GAP;
+  const inner = HEX_INRADIUS - PROP_EDGE_GAP;
   for (let i = 0; i < 6; i++) {
     const a = (Math.PI / 3) * i;
     if (p.dx * Math.cos(a) + p.dz * Math.sin(a) + reach * p.scale > inner + 1e-9) return false;
@@ -189,4 +189,16 @@ test('scene-layout.js uses no Math.random or Date.now', () => {
   const src = readFileSync(new URL('./scene-layout.js', import.meta.url), 'utf8');
   assert.ok(!src.includes('Math.random'));
   assert.ok(!src.includes('Date.now'));
+});
+
+test('a resource marker takes the front right corner, unless high ground hides it', () => {
+  const cell = { x: 4, z: 6 };
+  const flat = markerSpot(cell, () => 0.25, 1.4);
+  assert.deepEqual([flat.x, flat.y, flat.z], [4.52, 0.25, 6.3]);
+  // A peak right in front of that corner.
+  const peak = (x, z) => (x > 4.2 && z > 6.7 ? 1.6 : 0.25);
+  assert.ok(markerSpot(cell, peak, 1.4).x < 4);
+  // Hidden from every corner: still inside the hex, at the least hidden one.
+  const wall = markerSpot(cell, (x, z) => (z > 6.7 ? 9 : 0.25), 1.4);
+  assert.ok(Math.hypot(wall.x - 4, wall.z - 6) < 0.7);
 });

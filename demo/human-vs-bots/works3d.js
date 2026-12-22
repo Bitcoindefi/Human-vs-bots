@@ -11,12 +11,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { cellHash, cellPosition3d, PRISM_SCALE, HEX_INRADIUS, SIDE_COLORS } from './scene-layout.js';
+import { cellHash, cellPosition3d, HEX_INRADIUS, SIDE_COLORS } from './scene-layout.js';
 import { buildGrow } from './motion.js';
 import { HEX_DIRS } from './hex.js';
 import { roadLinks } from './terrain-work.js';
 
-const EDGE = PRISM_SCALE * HEX_INRADIUS;
+const EDGE = HEX_INRADIUS;
+// Pieces of road from the middle of a hex to its side, laid on the ground.
+const ROAD_STEPS = 6;
 const DEG = Math.PI / 180;
 const SEEN_DIM = 0.55;
 
@@ -218,12 +220,12 @@ export function createWorksLayer({ scene, dress = m => m }) {
       if (!n) continue;
       const p = cellPosition3d(q + dq, r + dr);
       const len = Math.hypot(p.x - x, p.z - z);
-      links.push({ dx: (p.x - x) / len, dz: (p.z - z) / len, dh: n.top - top });
+      links.push({ dx: (p.x - x) / len, dz: (p.z - z) / len });
     }
     if (!links.length) {
       const a = cellHash(q, r, 91) * Math.PI;
-      links.push({ dx: Math.cos(a), dz: Math.sin(a), dh: 0, stub: 0.36 });
-      links.push({ dx: -Math.cos(a), dz: -Math.sin(a), dh: 0, stub: 0.36 });
+      links.push({ dx: Math.cos(a), dz: Math.sin(a), stub: 0.36 });
+      links.push({ dx: -Math.cos(a), dz: -Math.sin(a), stub: 0.36 });
     }
     const city = ctx.cityKeys.has(`${q},${r}`);
     const segment = (yaw, from, len, y, pitch, w, h, color) => {
@@ -231,17 +233,18 @@ export function createWorksLayer({ scene, dress = m => m }) {
     };
     for (const link of links) {
       const yaw = yawToward(link.dx, link.dz);
-      const higher = link.dh > 0.02;
-      const len = link.stub || (higher ? EDGE - 0.08 : EDGE + 0.03);
-      segment(yaw, 0, len, 0.004, 0, 0.3, 0.026, COLORS.earthDark);
-      segment(yaw, 0, len, 0.012, 0, 0.2, 0.026, COLORS.earth);
-      if (higher) {
-        // A ramp up the step to the higher neighbour.
-        const run = 0.16;
-        const rampLen = Math.hypot(run, link.dh);
-        const pitch = -Math.atan2(link.dh, run);
-        segment(yaw, EDGE - 0.08, rampLen, 0.004, pitch, 0.3, 0.026, COLORS.earthDark);
-        segment(yaw, EDGE - 0.08, rampLen, 0.012, pitch, 0.2, 0.026, COLORS.earth);
+      const len = link.stub || EDGE;
+      const rise = d => ctx.heightAt(x + link.dx * d, z + link.dz * d) - top;
+      for (let i = 0; i < ROAD_STEPS; i++) {
+        const from = (len * i) / ROAD_STEPS;
+        const run = len / ROAD_STEPS;
+        const low = rise(from);
+        const climb = rise(from + run) - low;
+        // A touch longer than the way it covers, so the pieces overlap.
+        const reach = Math.hypot(run, climb) + 0.012;
+        const pitch = -Math.atan2(climb, run);
+        segment(yaw, from, reach, low + 0.004, pitch, 0.3, 0.026, COLORS.earthDark);
+        segment(yaw, from, reach, low + 0.012, pitch, 0.2, 0.026, COLORS.earth);
       }
       if (city) continue;
       // Kerb stones along both sides.
@@ -250,7 +253,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
         for (const side of [-1, 1]) {
           const lateral = turn(side * 0.17, t * EDGE, yaw);
           const s = 0.035 + cellHash(q, r, 92 + Math.round(t * 10) + side) * 0.02;
-          out.push({ part: 'stone', site, cx: x, cy: top, cz: z, dx: lateral.x, dy: 0.012, dz: lateral.z, yaw: t * 7 + side, pitch: 0, sx: s * 1.3, sy: s, sz: s, color: side > 0 ? COLORS.stone : COLORS.stone2, dim, grow: 'all' });
+          out.push({ part: 'stone', site, cx: x, cy: top, cz: z, dx: lateral.x, dy: rise(t * EDGE) + 0.012, dz: lateral.z, yaw: t * 7 + side, pitch: 0, sx: s * 1.3, sy: s, sz: s, color: side > 0 ? COLORS.stone : COLORS.stone2, dim, grow: 'all' });
         }
       }
     }
@@ -406,6 +409,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
       mesh.receiveShadow = flatPart;
       mesh.computeBoundingSphere();
       mesh.frustumCulled = false;
+      mesh.userData.layer = 'works';
       mesh.userData.items = items;
       mesh.userData.moving = items.some(p => p.spin);
       scene.add(mesh);
@@ -415,7 +419,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
 
   return {
     // Rebuilds the parts when the known works, the fog, the borders or the
-    // jobs in sight changed. ctx: { cellAt, statusOf, cityKeys, now, mode }.
+    // jobs in sight changed. ctx: { cellAt, heightAt, statusOf, cityKeys, now, mode }.
     update(frame, layout, ctx) {
       tmp.now = ctx.now;
       motionMode = ctx.mode;
@@ -434,7 +438,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
         if (!cell || cell.terrain === 'water') continue;
         const status = ctx.statusOf(frame, q, r);
         if (status === 'unknown') continue;
-        const c = { works, cellAt: ctx.cellAt, cityKeys: ctx.cityKeys, dim: status === 'seen' };
+        const c = { works, cellAt: ctx.cellAt, heightAt: ctx.heightAt, cityKeys: ctx.cityKeys, dim: status === 'seen' };
         const owner = frame.mapByKey?.[k]?.owner || null;
         if (code.includes('f')) {
           farmParts(list, cell, c, owner);

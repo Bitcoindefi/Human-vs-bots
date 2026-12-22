@@ -14,8 +14,7 @@ Human vs Bots is not affiliated with or endorsed by the Unciv project.
 Only file names are reused as asset ids; every name shown in the game is
 original. The 2D map draws:
 
-- terrain: `Grassland.png` (plains), `Forest.png`, `Hill.png`, `Coast.png`
-  (water), `Desert.png`
+- terrain: `Forest.png`, the trees over the painted ground
 - cities by era: `City_center-Ancient_era.png`, `City_center-Medieval_era.png`,
   `City_center-Industrial_era.png`, `City_center-Modern_era.png`
 - raider camps: `Fort.png`; the attack marker: `Crosshair.png`

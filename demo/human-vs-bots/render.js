@@ -72,13 +72,6 @@ export const ROTATE_STEP = 15 * DEG;
 export const TILT_STEP = 5 * DEG;
 
 const ASSET_BASE = '../assets/unciv/';
-const TERRAIN_FILES = {
-  plains: 'Grassland.png',
-  forest: 'Forest.png',
-  hill: 'Hill.png',
-  water: 'Coast.png',
-  desert: 'Desert.png',
-};
 
 // City art by era (Frontier, Foundry, Circuit, Orbital).
 const CITY_ERA_FILES = [
@@ -289,23 +282,20 @@ function loadImage(src) {
 }
 
 export async function loadAssets() {
-  const terrainPromises = Object.entries(TERRAIN_FILES).map(async ([type, file]) => {
-    state.assets.terrains[type] = await loadImage(ASSET_BASE + file);
-  });
-
   const unitPromises = Object.entries(UNIT_DEFS).map(async ([type, def]) => {
     state.assets.units[type] = await loadImage(ASSET_BASE + 'units/' + def.sprite);
   });
-  const [cityEras, crosshair, fort] = await Promise.all([
+  const [forest, cityEras, crosshair, fort] = await Promise.all([
+    loadImage(ASSET_BASE + 'Forest.png'),
     Promise.all(CITY_ERA_FILES.map(file => loadImage(ASSET_BASE + file))),
     loadImage(ASSET_BASE + 'Crosshair.png'),
     // M8: raider camps (Unciv's fort, MPL-2.0 like the other sprites).
     loadImage(ASSET_BASE + 'Fort.png'),
     ...unitPromises,
-    ...terrainPromises,
   ]);
 
   state.assets.fort = fort;
+  state.assets.forest = forest;
   state.assets.cityEras = cityEras;
   state.assets.city = cityEras[0];
   state.assets.uiCrosshair = crosshair;

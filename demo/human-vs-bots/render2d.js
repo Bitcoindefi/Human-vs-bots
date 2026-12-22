@@ -13,10 +13,11 @@ import {
 import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
 import { buildFogField, FOG_TILE, fogCoverPixels, fogNoise, fogSheetTile, SEEN_WASH } from './fog-field.js';
+import { groundOf } from './ground.js';
+import { createGroundPicture } from './terrain2d.js';
 import { roadLinks } from './terrain-work.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
-const GROUND = { forest: '#4f8f3a', hill: '#83775f' };
 const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
 
 // A small stable number per hex, so fields and stones vary but never flicker.
@@ -41,6 +42,8 @@ export function createRenderer2D(deps) {
   const { canvas, hexSize } = deps;
   const ctx = canvas.getContext('2d');
   const viewport = { width: 1, height: 1, dpr: 1 };
+  const ground = createGroundPicture();
+  let groundVersion = -1;
   const terrainCache = { canvas: null, signature: '', bounds: null, scale: 1, dpr: 0 };
 
   const hexToPixel = (q, r) => hexToPixelRaw(q, r, hexSize);
@@ -276,9 +279,9 @@ export function createRenderer2D(deps) {
     const y = cell.y + s * 0.4;
     const rad = s * 0.21;
     c.save();
-    c.fillStyle = 'rgba(11, 16, 32, 0.82)';
+    c.fillStyle = 'rgba(11, 16, 32, 0.94)';
     c.strokeStyle = color;
-    c.lineWidth = 1.4;
+    c.lineWidth = 1.8;
     c.beginPath();
     c.arc(x, y, rad, 0, Math.PI * 2);
     c.fill();
@@ -341,55 +344,39 @@ export function createRenderer2D(deps) {
     const { x, y, terrain } = cell;
     const status = fogStatus(fog, cell.q, cell.r);
     if (status === 'unknown') return;
-    const sprite = assets.terrains[terrain];
     c.save();
     hexPath(c, x, y);
     c.clip();
-    if (sprite) {
+    // The woods stand on the painted ground; turned over on some hexes, and
+    // never quite the same size, so they do not repeat in rows.
+    if (terrain === 'forest' && assets.forest) {
       c.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
-      const terrainSize = hexSize * 2.16;
-      // The woods and the rocks are see-through pictures: they need ground.
-      if (GROUND[terrain]) {
-        c.fillStyle = GROUND[terrain];
-        c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
-      }
-      c.drawImage(sprite, x - terrainSize / 2, y - terrainSize / 2, terrainSize, terrainSize);
-    } else {
-      c.fillStyle = terrain === 'water'
-        ? '#1e3a8a'
-        : terrain === 'forest'
-          ? '#14532d'
-          : terrain === 'hill'
-            ? '#6b7280'
-            : terrain === 'desert'
-              ? '#a16207'
-              : '#166534';
-      c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
+      const h = hexHash(cell.q, cell.r);
+      const size = hexSize * (2.02 + h * 0.2);
+      c.save();
+      c.translate(x, y);
+      if (h * 7 % 1 < 0.5) c.scale(-1, 1);
+      c.drawImage(assets.forest, -size / 2, -size / 2, size, size);
+      c.restore();
     }
     drawWorks(c, cell, works, cityKeys);
     const resource = resources?.get(`${cell.q},${cell.r}`);
     if (resource) drawResource(c, cell, resource);
-    if (cell.owner === 'human') {
-      c.fillStyle = 'rgba(96, 165, 250, 0.18)';
-      c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
-    } else if (cell.owner === 'bot') {
-      c.fillStyle = 'rgba(248, 113, 113, 0.18)';
-      c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
-    }
     if (status === 'seen') {
       c.fillStyle = SEEN_WASH;
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
     }
     c.restore();
-    c.strokeStyle = 'rgba(255,255,255,0.14)';
+    // As on the 3D board: a quiet line, dark on land and pale on the sea.
+    c.strokeStyle = terrain === 'water' ? 'rgba(244, 241, 220, 0.1)' : 'rgba(23, 35, 28, 0.065)';
     c.lineWidth = 1;
     hexPath(c, x, y);
     c.stroke();
   }
 
-  // Terrain, border tint and grid lines are pre-rendered into an offscreen
-  // canvas and rebuilt only when the map, the borders, the sprites or the
+  // The ground, what stands on it and the hex lines are pre-rendered into an
+  // offscreen canvas and rebuilt only when the map, the borders, the sprites or the
   // screen density change.
   function rebuildTerrainCache(frame, signature, assets) {
     const bounds = deps.mapBounds();
@@ -406,6 +393,7 @@ export function createRenderer2D(deps) {
     layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
     const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
     const resources = resourceMap(frame);
+    ground.draw(layerCtx, hexSize);
     for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog, frame.works, cityKeys, resources);
     Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
   }
@@ -415,10 +403,11 @@ export function createRenderer2D(deps) {
   }
 
   function drawTerrainLayer(frame, camera, assets) {
-    const loaded = Object.values(assets.terrains).filter(Boolean).length;
-    const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.resourcesSignature || ''}`;
+    const signature = `${frame.mapVersion}|${assets.forest ? 1 : 0}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     if (signature !== terrainCache.signature || !terrainCache.canvas) {
       rebuildFogLayer(frame);
+      ground.update(frame.cells, groundOf(frame), frame.mapVersion !== groundVersion);
+      groundVersion = frame.mapVersion;
       rebuildTerrainCache(frame, signature, assets);
     }
     if (fogLayer.box) {
@@ -433,13 +422,14 @@ export function createRenderer2D(deps) {
       ctx.fill('evenodd');
     }
     const { canvas: layer, bounds } = terrainCache;
-    // Zoomed in past the cache's density: draw only the visible hexes
-    // straight from the sprites so the terrain stays sharp.
+    // Zoomed in past the cache's density: what stands on the visible hexes
+    // is drawn straight, so it stays sharp.
     if (camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
       const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
       const resources = resourceMap(frame);
       const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
       const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
+      ground.draw(ctx, hexSize);
       for (const cell of frame.cells) {
         if (cell.x < topLeft.x - hexSize || cell.x > bottomRight.x + hexSize) continue;
         if (cell.y < topLeft.y - hexSize || cell.y > bottomRight.y + hexSize) continue;
@@ -478,14 +468,18 @@ export function createRenderer2D(deps) {
   function drawHighlights(h) {
     for (const m of h.move) {
       const p = hexToPixel(m.q, m.r);
-      ctx.fillStyle = m.capture ? 'rgba(251, 191, 36, 0.4)' : 'rgba(167, 243, 208, 0.32)';
+      ctx.fillStyle = m.capture ? 'rgba(251, 191, 36, 0.46)' : 'rgba(167, 243, 208, 0.4)';
       hexPath(ctx, p.x, p.y, 0.82);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(23, 35, 28, 0.55)';
+      ctx.lineWidth = 1.2;
+      hexPath(ctx, p.x, p.y);
+      ctx.stroke();
     }
     ctx.lineWidth = 3;
     for (const a of h.attack) {
       const p = hexToPixel(a.q, a.r);
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+      ctx.strokeStyle = '#ff4d4d';
       ctx.beginPath();
       ctx.arc(p.x, p.y, hexSize * 0.62, 0, Math.PI * 2);
       ctx.stroke();
@@ -698,16 +692,14 @@ export function createRenderer2D(deps) {
     const pos = hexToPixel(unit.q, unit.r);
     const raider = unit.kind === 'barbarian';
     const image = raider ? null : assets.units[unit.unitType];
-    ctx.fillStyle = raider ? RAIDER_COLOR : unit.kind === 'human' ? '#60a5fa' : '#f87171';
+    ctx.fillStyle = raider ? RAIDER_COLOR : unit.kind === 'human' ? '#2f7af0' : '#de3434';
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
     ctx.fill();
-    if (raider) {
-      ctx.strokeStyle = RAIDER_RIM;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.lineWidth = 1;
-    }
+    ctx.strokeStyle = raider ? RAIDER_RIM : 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = raider ? 2.5 : 1.5;
+    ctx.stroke();
+    ctx.lineWidth = 1;
     if (image) {
       ctx.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
@@ -737,7 +729,7 @@ export function createRenderer2D(deps) {
     }
     if (unit.selected) {
       if (assets.uiCrosshair) {
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = 0.62;
         ctx.drawImage(assets.uiCrosshair, pos.x - 30, pos.y - 28, 60, 54);
         ctx.globalAlpha = 1;
       } else {

@@ -110,13 +110,15 @@ function hexAt(layout, p) {
 function under(layout, ray, t) {
   const p = pointAt(ray, t);
   const { cell } = hexAt(layout, p);
-  return { p, cell, below: !!cell && p.y <= cell.top };
+  if (!cell) return { p, cell, below: false };
+  return { p, cell, below: p.y <= (layout.heightAt ? layout.heightAt(p.x, p.z) : cell.top) };
 }
 
 // The hex a ray hits. Occupant cylinders (units, cities) win when they are
 // hit first, so tapping a tall model selects its own hex. Otherwise the ray
-// is marched down through the prism layer; the first sample below the top of
-// the hex under it is the hit, which also catches hill side faces. A short
+// is marched down through the land; the first sample below the ground
+// (layout.heightAt when there is one, else the flat top of each hex) is the
+// hit, which also catches the slopes of high ground. A short
 // bisection then pins the exact crossing.
 // How much of an occupant's tap cylinder counts for this ray. Looking
 // straight down the full radius applies; at a grazing angle (low camera

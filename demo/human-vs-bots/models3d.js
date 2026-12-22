@@ -131,17 +131,6 @@ const PROP_BUILDERS = {
   rock: () => merged([part(new THREE.DodecahedronGeometry(0.2, 0), '#8a7d68', { y: 0.05, sy: 0.6 })]),
   dune: () => merged([part(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), '#e2c27e', { sy: 0.4 })]),
   pebble: () => merged([part(new THREE.DodecahedronGeometry(0.05, 0), '#8d8d8d', { y: 0.025 })]),
-  // A small massif for hill hexes: three rock peaks, the two tallest capped
-  // with snow. Original low-poly shape; reaches about 0.36 from its centre.
-  peak: () => merged([
-    part(new THREE.ConeGeometry(0.36, 1.0, 6), '#7a7166', { y: 0.5, ry: 0.3 }),
-    part(new THREE.ConeGeometry(0.155, 0.43, 6), '#eef2f6', { y: 0.785, ry: 0.3 }),
-    part(new THREE.ConeGeometry(0.27, 0.7, 5), '#6b645a', { x: 0.24, y: 0.35, z: 0.12, ry: 1.1 }),
-    part(new THREE.ConeGeometry(0.105, 0.27, 5), '#e6ebf0', { x: 0.24, y: 0.565, z: 0.12, ry: 1.1 }),
-    part(new THREE.ConeGeometry(0.22, 0.48, 5), '#857b6d', { x: -0.24, y: 0.24, z: 0.1, ry: 0.6 }),
-    part(new THREE.ConeGeometry(0.07, 0.15, 5), '#e2e7ec', { x: -0.24, y: 0.405, z: 0.1, ry: 0.6 }),
-    part(new THREE.DodecahedronGeometry(0.12, 0), '#6f675c', { x: 0.04, y: 0.04, z: 0.28, sy: 0.6 }),
-  ]),
 };
 
 // Workers (M6): procedural models with moving parts, built once as a
@@ -258,8 +247,6 @@ PROCEDURAL_BUILDERS['unit-raider'] = () => [
 ];
 
 export const PROCEDURAL_IDS = Object.freeze(Object.keys(PROCEDURAL_BUILDERS));
-
-export const PROP_PART_IDS = Object.freeze({ tree: 'prop-forest', rock: 'prop-hill', dune: 'prop-desert', pebble: 'prop-desert' });
 
 // Model files that failed this session are not requested again when the 3D
 // view is mounted a second time (the module stays cached between mounts).

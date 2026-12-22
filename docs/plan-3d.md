@@ -45,6 +45,10 @@ Math.random, no Date.now, importable by node --test.
 | models3d.js | no | Three.js placeholder builders per model id, GLTFLoader loading, template cache, instancing of props. Imported only by render3d.js. |
 | scene-layout.js | yes | 3D world layout: hex size 1, cell positions, terrain heights and colours, prop placement, border edges, unit anchor heights. |
 | camera3d.js | yes | Orbit rig math: rig <-> pose, 2D camera <-> 3D rig conversion, pan, zoomAt, rotate, tilt, clamp, fit. |
+| ground.js | yes | The land as one surface: height, colour and light of every point from the hexes the viewer knows, plus how far the sea is from the land. Used by terrain3d.js and terrain2d.js. |
+| rivers.js | yes | Rivers from high ground to the sea, for the eye only: no rule reads them. |
+| terrain3d.js | no | Meshes of the ground: low and high land, sea, rivers and the marks that lie on the land. Imported only by render3d.js. |
+| terrain2d.js | no | The same ground painted from above into one picture, for render2d.js. |
 | pick3d.js | yes | Screen ray from a pose, ray/plane, ray/cylinder, ray-march hex picking, point projection. Used by render3d.js for picking, labels and hexToClient. |
 | gestures.js | yes | Pointer gesture recognizer: raw pointer and wheel events in, intents out (tap, pan, zoom, rotate, tilt). Shared by both renderers. |
 | frame-scheduler.js | yes | Render-on-demand scheduler: invalidate() coalesces into one requestAnimationFrame; injectable raf for tests. |
@@ -102,7 +106,7 @@ are separate; the inactive one carries the hidden attribute. A ResizeObserver wa
 - 2D pickClient keeps today's math: clientToScreen -> screenToWorld -> pixelToHex.
 - 3D pickClient: pick3d.screenRay(pose, viewport, point) -> pick3d.pickHex(ray, layout,
   occupants), all pure. It first tests unit and city proxy cylinders (so tapping a tall
-  model's head selects its hex, not the hex behind it), then ray-marches the terrain prisms.
+  model's head selects its hex, not the hex behind it), then ray-marches the ground.
   No THREE.Raycaster, so node tests exercise exactly the code the browser runs.
 
 ### 1.4 State that both renderers read
@@ -206,9 +210,11 @@ Browsers without import maps (Safari before 16.4) fail the dynamic import and st
 - 3D unit = hex circumradius 1. Cell centre: `{x, z} = hexToPixelRaw(q, r, 1)` (2D y becomes
   3D z). Conversion to 2D world px is a factor of HEX_SIZE (34). Same axial math as hex.js,
   so pixelToHex(x, z, 1) is the inverse.
-- Prisms: one InstancedMesh of CylinderGeometry(1, 1, 1, 6) (its first vertex points to +z,
-  which is pointy-top in this mapping; verify visually once), scaled to 0.97 for a hairline
-  gap, bottom at y = -0.4, top at the terrain height:
+- Ground: one surface, no prisms (ground.js, drawn by terrain3d.js). Each hex keeps a level
+  spot in the middle, at the height below, where units, cities and markers stand. Around a
+  shared side the two hexes flow into each other in height and colour (BLEND 0.25); at the
+  sea the land runs out into a beach; at the end of the known land it breaks off under the
+  fog sheet, the same way whatever lies beyond:
 
 | terrain | top y | colour (top) | notes |
 | --- | --- | --- | --- |
@@ -216,18 +222,26 @@ Browsers without import maps (Safari before 16.4) fail the dynamic import and st
 | desert | 0.22 | #d8b56d | prop-desert |
 | plains | 0.25 | #6fae4f | |
 | forest | 0.28 | #3f7d3a | prop-forest (trees) |
-| hill | 0.55 | #8c8270 | prop-hill (rock) |
+| hill | 0.55 | #8c8270 | relief in ground.js, plus a small rock |
 
-  Unknown terrain falls back to plains. Side faces use the top colour darkened 25% through a
-  second material group or vertex colour; keep it to one draw call.
-- Ownership tint: instance colour = mix(terrain colour, side colour, 0.18), updated only when
+  Unknown terrain falls back to plains. Two meshes share one set of points with vertex
+  colours: the low land, smooth, and the high land, in flat faces, which alone casts shadows.
+  Each hex owns a fixed slot, so a change of fog, owner, road or site reshapes and uploads
+  only that hex, its neighbours and the hexes of a river that grew.
+- Mountains stand behind the level spot in six forms (hillForm); neighbours never share one.
+- Hex lines: drawn by the shader of the land and of the sea, thin and quiet, stronger while a
+  unit is selected.
+- Rivers (rivers.js): from some hills down to the sea, worked out from known hexes only. They
+  only grow as the map opens up, and they change no rule.
+- Ownership tint: ground colour = mix(terrain colour, side colour, 0.18), updated only when
   ownerSignature changes.
 - Borders: borderEdges(cells, mapByKey) returns {q, r, edge, owner} for every edge of an owned
   hex whose neighbour has a different owner (or none). render3d builds one merged ribbon
-  geometry per side: a 0.08-wide strip inset 0.06 from the edge, at top + 0.012.
-- Ocean: one large plane at y = 0.02, colour #1d4f78, under and around the map. Scene
+  geometry per side: a 0.08-wide strip inset 0.08 from the edge, laid on the ground in pieces.
+- Sea: one large plane at y = 0.05. Its shader reads the distance to the known land from a
+  small texture (createSeaField) for the depth, the foam and the glints. Scene
   background FOG_SHEET_DEEP with THREE.Fog starting beyond the map so the edge fades.
-- Fog of war: no mesh of its own. The sea, the tiles and the props read a small map of what
+- Fog of war: no mesh of its own. The sea, the land and the props read a small map of what
   the player knows (fog-field.js) in their shader (fog3d.js) and turn into the dark chart
   sheet where nothing is known.
 - Props: deterministic per cell from (q, r) with a small integer hash (no Math.random):
@@ -242,7 +256,7 @@ Browsers without import maps (Safari before 16.4) fail the dynamic import and st
 - One DirectionalLight #fff1d6, intensity about 2.0, fixed in world space from (-0.5, 1, 0.35)
   so shadows do not swim when the camera rotates. Its orthographic shadow camera is fitted
   once to the map bounds.
-- Only units, cities and props cast; land prisms receive; water does not.
+- Units, cities, props and the high land cast; the land and the rivers receive; the sea does not.
 - renderer.shadowMap.type = PCFShadowMap (not Soft). shadowMap.autoUpdate = false and
   shadowMap.needsUpdate = true only when units, cities or props change (cheap with on-demand
   rendering).
@@ -327,8 +341,8 @@ pickHex(ray, layout, occupants)         // -> {q, r} | null
 
 pickHex: (1) nearest hit among occupant cylinders (units radius 0.45, height = model height;
 cities radius 0.7); (2) otherwise march the ray from y = maxTop down to y = -0.4 in steps of
-0.05 world units; at each sample, the hex under (x, z) by pixelToHex(x, z, 1); the first
-sample with y <= that hex's top height is the hit (this catches hill side faces). Off-map
+0.05 world units; the first sample at or under the ground (layout.heightAt, or the flat top
+of the hex when there is none) is the hit, so slopes and peaks can be tapped. Off-map
 returns null. The math matches PerspectiveCamera.lookAt with up (0,1,0); pitch never reaches
 90deg, so the basis is never degenerate.
 
@@ -356,9 +370,10 @@ keep working.
 - Highlights: selected unit ring (RingGeometry, #fde68a, MeshBasicMaterial), move targets
   (flat hexagon CircleGeometry(0.82, 6), #a7f3d0 at 35% opacity; capture moves #fbbf24),
   attack targets (ring #f87171), conquer targets (hex outline #fbbf24), selected city ring.
-  All at top + 0.015 with polygonOffset to avoid z-fighting.
-- Expected draw calls: terrain 1, props 3 to 6, ocean 1, borders 2, highlights up to 4,
-  units and cities about 30. Under 50.
+  All but the unit ring lie on the ground: they draw its own triangles again and cut the
+  shape in the shader (mark in terrain3d.js), with polygonOffset to avoid z-fighting.
+- Expected draw calls: land 2, sea 1, rivers 1, props 3 to 6, borders 2, highlights up to 4,
+  then the units and cities.
 
 ### 2.7 Disposal
 

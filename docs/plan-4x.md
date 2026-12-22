@@ -627,6 +627,17 @@ Guard test:
 - City tags in 3D go above, in front of or over the city, wherever they hide the least of the units around it (map-tags.js), and shrink with the hexes. The 2D view draws units trimmed and centred on a disc, and puts ground under forest and hill tiles.
 - Test copies: m3-accept, m9-accept and m10-accept press End Game twice. m10-accept opens the menu on phones to see the goals strip and the Opponent feed; verify-controls closes the menu on phones with the Menu button (it reads Close), because the drawer's own header is hidden there, and takes Next unit from the bottom bar, because the unit card leaves it out when the bar offers it. m8-accept accepts the side of the foe in the preview lines, as in "Attack Raider (left): deals 16, counter 8".
 
+## After M10, step 3: the ground
+
+- Looks only: no rule, cost, yield, AI choice, seed or proof changed.
+- The hex prisms are gone. ground.js works out one surface (height, colour, light) from the hexes the viewer knows; terrain3d.js draws it in 3D and terrain2d.js paints the same land into one picture for the 2D view. No gaps between hexes, colours that mix over a narrow band, a beach at the coast, and thin hex lines that get clearer while a unit is selected.
+- Hills are mountains with rock and snow in six forms that rise behind the level spot where units stand. Picking, walking units, borders, roads, markers and highlights follow the height of the ground.
+- The sea is lighter near the land and has calm foam. It keeps still with reduced motion.
+- Rivers (rivers.js) run from some hills to the sea. They cost nothing to cross and are drawn only from known hexes, so they stop where the known land ends and never move later.
+- On the calmer ground the 2D units got stronger discs with a pale rim and the move marks a little more colour. In 3D a resource marker picks a corner of its hex that no mountain hides from the opening camera (markerSpot in scene-layout.js), and loose rocks lie at the foot of a mountain.
+- Removed units now free the texture of their skeleton: about ten textures per match used to stay on the graphics card.
+- Two looks were compared on a real graphics card: smooth mountains with pale hex lines, and mountains in flat faces with thin dark lines on land. The second one stayed: rock reads as rock next to the low-poly models, and the lines are quieter on grass and still show on sand.
+
 ## Decisions that were open in the spec
 
 - Cloud LLM on the deployed site: the 'Cloud proxy' provider posts to /api/ai-opponent/decide, but the static Vercel deploy has no backend; scripts/ai-opponent-proxy.mjs is a local Node server. Option A: add a Vercel serverless function under api/. This bends the 'static only' rule and needs API keys in Vercel env plus rate limiting. Option B: keep cloud proxy as bring-your-own endpoint, with the heuristic as the public default.

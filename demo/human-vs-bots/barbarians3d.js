@@ -7,17 +7,19 @@
 // A camp is a palisade ring open toward the camera, two hide tents, a rust
 // banner and a campfire whose flame flickers and whose smoke rises while
 // motion is on. A resource is a small dark plinth rimmed in its colour at
-// the hex's front right corner, with a glyph on it: iron ingots, a
+// a front corner of the hex, with a glyph on it: iron ingots, a
 // horseshoe, a slowly turning gem, spice sacks.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { DEFAULT_PITCH } from './camera3d.js';
+import { markerSpot } from './scene-layout.js';
 
 const SEEN_DIM = 0.55;
 const R90 = Math.PI / 2;
-// Where a resource marker sits: along the hex corner at 30 degrees (front
-// right as the default camera looks north), inside the tile.
-const MARKER_AT = { x: Math.cos(Math.PI / 6) * 0.6, z: Math.sin(Math.PI / 6) * 0.6 };
+// How steeply the opening camera looks at the far rows of the board, flatter
+// than at the middle of the screen: a marker keeps clear of mountains there too.
+const VIEW_SLOPE = Math.tan(DEFAULT_PITCH - Math.PI / 12);
 const FIRE_AT = { x: -0.36, z: 0.2 };
 // Markers read at the fitted zoom: the parts below are drawn this much larger.
 const MARKER_SCALE = 1.55;
@@ -212,6 +214,7 @@ export function createBarbarianLayer({ scene }) {
       }
       if (!entry) {
         entry = makeCamp(!!camp.remembered);
+        entry.group.userData.layer = 'camps';
         camps.set(camp.id, entry);
       }
       entry.group.position.set(cell.x, cell.top, cell.z);
@@ -248,6 +251,7 @@ export function createBarbarianLayer({ scene }) {
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     mesh.userData.items = items;
+    mesh.userData.layer = 'resources';
     mesh.computeBoundingSphere();
     scene.add(mesh);
     resourceMeshes.push(mesh);
@@ -255,7 +259,7 @@ export function createBarbarianLayer({ scene }) {
   }
 
   function updateResources(frame, ctx) {
-    const next = `${frame.mapVersion}|${frame.resourcesSignature || ''}|${frame.fogSignature || ''}`;
+    const next = `${frame.mapVersion}|${frame.resourcesSignature || ''}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}`;
     if (next === resourceSignature) return;
     resourceSignature = next;
     clearResources();
@@ -267,14 +271,13 @@ export function createBarbarianLayer({ scene }) {
       const status = ctx.statusOf(frame, item.q, item.r);
       if (status === 'unknown') continue;
       const dim = status === 'seen';
-      const x = cell.x + MARKER_AT.x;
-      const z = cell.z + MARKER_AT.z;
+      const { x, y, z } = markerSpot(cell, ctx.heightAt, VIEW_SLOPE);
       const baseId = `base:${RESOURCE_COLORS[item.resource]}`;
       if (!bases.has(baseId)) bases.set(baseId, []);
-      bases.get(baseId).push({ x, y: cell.top, z, dim });
+      bases.get(baseId).push({ x, y, z, dim });
       if (!glyphs.has(item.resource)) glyphs.set(item.resource, []);
       const lift = item.resource === 'gems' ? GEM_LIFT * MARKER_SCALE : 0;
-      glyphs.get(item.resource).push({ x, y: cell.top + lift, z, dim, yaw: ((item.q * 7 + item.r * 13) % 6) * 0.5, phase: (item.q * 0.37 + item.r * 0.61) % 1 });
+      glyphs.get(item.resource).push({ x, y: y + lift, z, dim, yaw: ((item.q * 7 + item.r * 13) % 6) * 0.5, phase: (item.q * 0.37 + item.r * 0.61) % 1 });
     }
     for (const [id, items] of bases) addInstanced(id, items, { castShadow: false });
     for (const [id, items] of glyphs) {
@@ -285,7 +288,7 @@ export function createBarbarianLayer({ scene }) {
   }
 
   return {
-    // ctx: { cellAt, statusOf, now, on }
+    // ctx: { cellAt, heightAt, statusOf, now, on }
     update(frame, layout, ctx) {
       if (!layout) return;
       updateCamps(frame, ctx);

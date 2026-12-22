@@ -28,7 +28,7 @@ import { FOG_SHEET_DEEP } from './fog-field.js';
 import { createFogLayer } from './fog3d.js';
 import { pickTagSpot } from './map-tags.js';
 import { hexDistance, key } from './hex.js';
-import { createModelLibrary, PROP_PART_IDS } from './models3d.js';
+import { createModelLibrary } from './models3d.js';
 import {
   animates,
   deathPose,
@@ -50,6 +50,8 @@ import {
   workPhase,
   workSwing,
 } from './motion.js';
+import { createTerrainLayer } from './terrain3d.js';
+import { groundOf } from './ground.js';
 import { createWorksLayer } from './works3d.js';
 import { createBarbarianLayer } from './barbarians3d.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
@@ -64,11 +66,8 @@ import {
   darken,
   glbPropPlacement,
   GROUND_Y,
-  cellColor,
   propsFor,
   PROP_MAX_OFFSET,
-  PRISM_BOTTOM,
-  PRISM_SCALE,
   SIDE_COLORS,
   sideColor,
   unitAnchor,
@@ -78,15 +77,11 @@ const OVERLAY_Y = 0.015;
 const UNIT_RADIUS = 0.45;
 const UNIT_SCALE = 1.25;
 const CITY_RADIUS = 0.6;
-// Fast units on a road chain reach many hexes (M6), so the pools are large.
-const HIGHLIGHT_CAPACITY = 96;
 const SPAWN_YAW = Math.PI / 4;
-const PEAK_RADIUS = 0.5;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
-// Hex prism with a bevelled top rim (radius 1, height 1, centred).
-const BEVEL_X = 0.075;
-const BEVEL_Y = 0.07;
+// Pieces per side of a border line, so it follows the ground.
+const BORDER_STEPS = 8;
 const RAIDER_COLOR = '#f59e0b';
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
@@ -102,8 +97,8 @@ function chooseTier(override, viewport) {
 }
 
 const TIERS = {
-  high: { pixelRatioCap: 2, antialias: true, shadowSize: 2048 },
-  low: { pixelRatioCap: 1.5, antialias: false, shadowSize: 1024 },
+  high: { pixelRatioCap: 2, antialias: true, shadowSize: 2048, rings: 9 },
+  low: { pixelRatioCap: 1.5, antialias: false, shadowSize: 1024, rings: 6 },
 };
 
 // deps: { container, labels, hexSize, getCamera, setCamera, getView3d,
@@ -133,14 +128,11 @@ export function createRenderer3D(deps) {
   let fogSig = null;
   let propsVersion = -1;
   let propSignature = '';
-  let landMesh = null;
-  let waterMesh = null;
-  let landIndex = [];
-  let waterIndex = [];
+  let terrain = null; // the land, the sea and the rivers (terrain3d.js)
+  let groundSignature = null;
   let borderMeshes = [];
   let propMeshes = [];
   let propMaterial = null;
-  let ocean = null;
   let sun = null;
   let shadowSignature = '';
   const unitObjects = new Map();
@@ -169,8 +161,6 @@ export function createRenderer3D(deps) {
   let cityKeys = new Set();
   let glide = null;
   // Ambient life.
-  let sheen = null;
-  let foamMesh = null;
   let smokeGeometry = null;
   let smokeMaterial = null;
   let beaconMaterial = null;
@@ -185,41 +175,17 @@ export function createRenderer3D(deps) {
   let chipMaterial = null;
 
   // Shared geometries and materials.
-  let prismGeometry;
   let discGeometry;
   let discMaterials;
-  let hl;
+  let selectedRing = null;
+  let cityMark = null;
 
   function disposeObjectTree(object) {
     object.traverse(node => {
       if (node.isInstancedMesh) node.dispose();
+      // Every copy of a rigged model has a skeleton of its own, with a texture.
+      if (node.isSkinnedMesh) node.skeleton.dispose();
     });
-  }
-
-  // A hex prism turned from a profile (LatheGeometry with 6 sides puts its
-  // corners where CylinderGeometry did): bottom, side, a bevelled rim, top.
-  // Profile points are doubled at each corner so every face keeps its own
-  // vertex shade: top full, rim a touch darker, sides darker, bottom darkest.
-  function makePrismGeometry() {
-    const profile = [
-      [0, -0.5, 0.55], [1, -0.5, 0.55],
-      [1, -0.5, 0.74], [1, 0.5 - BEVEL_Y, 0.74],
-      [1, 0.5 - BEVEL_Y, 0.88], [1 - BEVEL_X, 0.5, 0.88],
-      [1 - BEVEL_X, 0.5, 1], [0, 0.5, 1],
-    ];
-    const g = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 6);
-    const pos = g.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const shade = profile[i % profile.length][2];
-      colors[i * 3] = shade;
-      colors[i * 3 + 1] = shade;
-      colors[i * 3 + 2] = shade;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    g.deleteAttribute('uv');
-    g.clearGroups();
-    return g;
   }
 
   function flatGeometry(g) {
@@ -227,6 +193,7 @@ export function createRenderer3D(deps) {
     return g;
   }
 
+  // A see-through mark over the ground.
   function overlayMaterial(color, opacity) {
     return track(new THREE.MeshBasicMaterial({
       color,
@@ -238,15 +205,6 @@ export function createRenderer3D(deps) {
       polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     }));
-  }
-
-  function makeHighlightPool(geometry, material) {
-    const mesh = new THREE.InstancedMesh(geometry, material, HIGHLIGHT_CAPACITY);
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 2;
-    scene.add(mesh);
-    return mesh;
   }
 
   function buildStatic() {
@@ -266,7 +224,6 @@ export function createRenderer3D(deps) {
     scene.add(sun);
     scene.add(sun.target);
 
-    prismGeometry = track(makePrismGeometry());
     discGeometry = track(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 16));
     discMaterials = {
       human: track(new THREE.MeshLambertMaterial({ color: SIDE_COLORS.human, emissive: SIDE_COLORS.human, emissiveIntensity: 0.25 })),
@@ -278,29 +235,18 @@ export function createRenderer3D(deps) {
       barbarianActed: track(new THREE.MeshLambertMaterial({ color: darken(RAIDER_COLOR, 0.45) })),
     };
 
-    const oceanGeometry = track(flatGeometry(new THREE.PlaneGeometry(400, 400)));
-    ocean = new THREE.Mesh(oceanGeometry, fogLayer.dress(track(new THREE.MeshLambertMaterial({ color: '#1d4f78' })), { dims: true }));
-    ocean.position.y = 0.02;
-    scene.add(ocean);
-
-    const hexFill = track(flatGeometry(new THREE.CircleGeometry(0.82, 6, Math.PI / 6)));
-    const hexOutline = track(flatGeometry(new THREE.RingGeometry(0.72, 0.84, 6, 1, Math.PI / 6)));
-    const attackRing = track(flatGeometry(new THREE.RingGeometry(0.55, 0.7, 24)));
-    const selectRing = track(flatGeometry(new THREE.RingGeometry(0.46, 0.56, 24)));
-    const cityRing = track(flatGeometry(new THREE.RingGeometry(0.76, 0.88, 32)));
-    hl = {
-      move: makeHighlightPool(hexFill, overlayMaterial('#a7f3d0', 0.38)),
-      capture: makeHighlightPool(hexFill, overlayMaterial('#fbbf24', 0.5)),
-      attack: makeHighlightPool(attackRing, overlayMaterial('#f87171', 0.95)),
-      conquer: makeHighlightPool(hexOutline, overlayMaterial('#fbbf24', 0.95)),
-      selected: new THREE.Mesh(selectRing, overlayMaterial('#fde68a', 0.95)),
-      city: new THREE.Mesh(cityRing, overlayMaterial(SIDE_COLORS.human, 0.95)),
-    };
-    for (const m of [hl.selected, hl.city]) {
-      m.visible = false;
-      m.renderOrder = 2;
-      scene.add(m);
-    }
+    terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
+    terrain.mark('move', { color: '#a7f3d0', opacity: 0.43, to: 0.83 });
+    terrain.mark('capture', { color: '#fbbf24', opacity: 0.5, to: 0.83 });
+    terrain.mark('attack', { color: '#ff5555', opacity: 1, from: 0.55, to: 0.7, round: true });
+    terrain.mark('conquer', { color: '#fbbf24', opacity: 0.95, from: 0.72, to: 0.84 });
+    cityMark = terrain.mark('city', { color: SIDE_COLORS.human, opacity: 0.95, from: 0.75, to: 0.87, round: true });
+    // The ring of the selected unit follows it while it walks.
+    selectedRing = new THREE.Mesh(track(flatGeometry(new THREE.RingGeometry(0.46, 0.56, 24))), overlayMaterial('#fde68a', 0.95));
+    selectedRing.visible = false;
+    selectedRing.renderOrder = 2;
+    selectedRing.userData.layer = 'highlights';
+    scene.add(selectedRing);
     pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
@@ -355,51 +301,12 @@ export function createRenderer3D(deps) {
   }
 
   function buildTerrain(frame) {
-    for (const mesh of [landMesh, waterMesh]) {
-      if (mesh) {
-        scene.remove(mesh);
-        mesh.dispose();
-      }
-    }
     layout = createLayout(frame.cells);
-    const land = layout.cells.filter(c => c.terrain !== 'water');
-    const water = layout.cells.filter(c => c.terrain === 'water');
-    const landMaterial = fogLayer.dress(track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), { dims: true });
-    const waterMaterial = fogLayer.dress(track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), { dims: true });
-    landMesh = new THREE.InstancedMesh(prismGeometry, landMaterial, Math.max(1, land.length));
-    waterMesh = new THREE.InstancedMesh(prismGeometry, waterMaterial, Math.max(1, water.length));
-    landMesh.receiveShadow = true;
-    waterMesh.receiveShadow = false;
-    const m = new THREE.Matrix4();
-    const place = (mesh, list) => {
-      list.forEach((c, i) => {
-        const h = c.top - PRISM_BOTTOM;
-        m.compose(
-          new THREE.Vector3(c.x, PRISM_BOTTOM + h / 2, c.z),
-          new THREE.Quaternion(),
-          new THREE.Vector3(PRISM_SCALE, h, PRISM_SCALE),
-        );
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, new THREE.Color(c.color));
-      });
-      mesh.count = list.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    };
-    place(landMesh, land);
-    place(waterMesh, water);
-    landIndex = land;
-    waterIndex = water;
-    scene.add(landMesh);
-    scene.add(waterMesh);
-
-    // Ocean, fog and the sun's shadow box are fitted once per map.
+    // The fog and the sun's shadow box are fitted once per map.
     const b = layout.bounds;
     const cx = (b.minX + b.maxX) / 2;
     const cz = (b.minZ + b.maxZ) / 2;
     const radius = Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + 1;
-    ocean.position.set(cx, 0.02, cz);
     sun.target.position.set(cx, 0, cz);
     const dir = new THREE.Vector3(-0.5, 1, 0.35).normalize();
     sun.position.set(cx + dir.x * 40, dir.y * 40, cz + dir.z * 40);
@@ -413,58 +320,31 @@ export function createRenderer3D(deps) {
     sc.updateProjectionMatrix();
     layout.radius = radius;
     layout.centre = { x: cx, z: cz };
+    terrain.build(layout);
+    layout.heightAt = terrain.heightAt;
+    groundSignature = null;
     ownerSignature = null;
     propsVersion = -1;
-
-    // Water sheen: just above the water prism tops and under every land
-    // top; it fades out under the fog, so it only shows on known water.
-    if (sheen) {
-      scene.remove(sheen);
-      sheen.geometry.dispose();
-    }
-    const span = radius * 2 + 8;
-    if (!sheenTexture) sheenTexture = track(makeSheenTexture());
-    sheenTexture.repeat.set(span / 2.6, span / 2.6);
-    sheen = new THREE.Mesh(flatGeometry(new THREE.PlaneGeometry(span, span)), sheenMaterial || (sheenMaterial = fogLayer.dress(track(new THREE.MeshBasicMaterial({ map: sheenTexture, transparent: true, opacity: 0.32, depthWrite: false })), { fades: true })));
-    sheen.position.set(cx, 0.056, cz);
-    sheen.renderOrder = 1;
-    scene.add(sheen);
   }
-  let sheenTexture = null;
-  let sheenMaterial = null;
 
   function statusOf(frame, q, r) {
     return frame.fog ? fogStatus(frame.fog, q, r) : 'visible';
   }
 
-  // Colours (owner tint) and prisms. An unknown hex draws nothing at all: the
-  // fog layer's sheet stands in for it. The same layer dims the seen ones.
-  function tintTerrain(frame) {
-    if (!landMesh) return;
-    const c = new THREE.Color();
-    const m = new THREE.Matrix4();
-    const pos = new THREE.Vector3();
-    const rot = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-    const paint = (mesh, list) => {
-      list.forEach((cell, i) => {
-        const src = frame.mapByKey?.[key(cell.q, cell.r)];
-        // A small fixed brightness change per hex so the board reads as
-        // ground, not as a flat grid of tiles.
-        const jitter = 0.93 + cellHash(cell.q, cell.r, 7) * 0.13;
-        c.set(cellColor({ terrain: cell.terrain, owner: src?.owner })).multiplyScalar(jitter);
-        mesh.setColorAt(i, c);
-        const h = cell.top - PRISM_BOTTOM;
-        if (statusOf(frame, cell.q, cell.r) === 'unknown') m.compose(pos.set(cell.x, PRISM_BOTTOM, cell.z), rot, scale.set(0, 0, 0));
-        else m.compose(pos.set(cell.x, PRISM_BOTTOM + h / 2, cell.z), rot, scale.set(PRISM_SCALE, h, PRISM_SCALE));
-        mesh.setMatrixAt(i, m);
-      });
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.instanceMatrix.needsUpdate = true;
-    };
-    paint(landMesh, landIndex);
-    if (waterMesh) paint(waterMesh, waterIndex);
+  // The land as the viewer knows it.
+  function updateGround(frame) {
+    const known = groundOf(frame);
+    if (known.signature === groundSignature) return;
+    groundSignature = known.signature;
+    const reshaped = terrain.update(known);
+    if (!reshaped) return;
+    layout.maxTop = 0;
+    for (const cell of layout.cells) layout.maxTop = Math.max(layout.maxTop, cell.top, terrain.peakOf(cell.q, cell.r));
+    propsVersion = -1;
+  }
 
+  // The lines around each side's land, laid on the ground.
+  function buildBorders(frame) {
     for (const mesh of borderMeshes) {
       scene.remove(mesh);
       mesh.geometry.dispose();
@@ -480,63 +360,34 @@ export function createRenderer3D(deps) {
     for (const owner of ['human', 'bot']) {
       const mine = edges.filter(e => e.owner === owner);
       if (!mine.length) continue;
-      const positions = new Float32Array(mine.length * 6 * 3);
-      let o = 0;
+      const positions = [];
+      const put = (a, b, t) => {
+        const x = a.x + (b.x - a.x) * t;
+        const z = a.z + (b.z - a.z) * t;
+        positions.push(x, terrain.heightAt(x, z) + 0.014, z);
+      };
       for (const e of mine) {
-        const top = (cellAt(e.q, e.r)?.top ?? 0.25) + 0.012;
         const [a0, b0, b1, a1] = borderQuad(e.q, e.r, e.edge);
-        for (const p of [a0, b0, b1, a0, b1, a1]) {
-          positions[o++] = p.x;
-          positions[o++] = top;
-          positions[o++] = p.z;
+        for (let i = 0; i < BORDER_STEPS; i++) {
+          const t0 = i / BORDER_STEPS;
+          const t1 = (i + 1) / BORDER_STEPS;
+          put(a0, b0, t0);
+          put(a0, b0, t1);
+          put(a1, b1, t1);
+          put(a0, b0, t0);
+          put(a1, b1, t1);
+          put(a1, b1, t0);
         }
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      const material = owner === 'human' ? borderMaterial('human') : borderMaterial('bot');
-      const mesh = new THREE.Mesh(g, material);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      const mesh = new THREE.Mesh(g, borderMaterial(owner));
       mesh.renderOrder = 1;
+      mesh.userData.layer = `border-${owner}`;
       scene.add(mesh);
       borderMeshes.push(mesh);
     }
-    buildFoam(frame);
-    fogLayer.update(layout.cells, frame.fog ? (q, r) => statusOf(frame, q, r) : null);
   }
-
-  // Shore foam: a pale strip on every known water hex edge that meets known
-  // land (a strip against an unknown hex would give its terrain away).
-  function buildFoam(frame) {
-    if (foamMesh) {
-      scene.remove(foamMesh);
-      foamMesh.geometry.dispose();
-      foamMesh = null;
-    }
-    const quads = [];
-    for (const cell of waterIndex) {
-      if (statusOf(frame, cell.q, cell.r) === 'unknown') continue;
-      EDGE_DIRS.forEach(([dq, dr], edge) => {
-        const other = cellAt(cell.q + dq, cell.r + dr);
-        if (other && other.terrain !== 'water' && statusOf(frame, other.q, other.r) !== 'unknown') quads.push(borderQuad(cell.q, cell.r, edge, { inset: 0, width: 0.11 }));
-      });
-    }
-    if (!quads.length) return;
-    const positions = new Float32Array(quads.length * 18);
-    let o = 0;
-    for (const [a0, b0, b1, a1] of quads) {
-      for (const p of [a0, b0, b1, a0, b1, a1]) {
-        positions[o++] = p.x;
-        positions[o++] = 0.062;
-        positions[o++] = p.z;
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    if (!foamMaterial) foamMaterial = fogLayer.dress(track(new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })), { fades: true });
-    foamMesh = new THREE.Mesh(g, foamMaterial);
-    foamMesh.renderOrder = 1;
-    scene.add(foamMesh);
-  }
-  let foamMaterial = null;
 
   const borderMaterials = {};
   function borderMaterial(owner) {
@@ -574,17 +425,11 @@ export function createRenderer3D(deps) {
     return parts.sort().join(';');
   }
 
-  // Procedural dressing on top of the props: a snowy massif on every hill
-  // (moved to a back corner next to a unit), and on free hexes a ring of
-  // extra pines in forests and low dunes in deserts.
+  // Procedural dressing on top of the props, on free hexes: a ring of extra
+  // pines in forests and low dunes in deserts.
   function extraParts(cell, occupant) {
     const out = [];
     const { q, r } = cell;
-    if (cell.terrain === 'hill') {
-      const place = glbPropPlacement(cell, PEAK_RADIUS, occupant);
-      if (place) out.push({ part: 'peak', ...place, dz: occupant ? place.dz : place.dz - 0.16, yaw: cellHash(q, r, 61) * 0.8 - 0.4 });
-      return out;
-    }
     if (occupant) return out;
     if (cell.terrain === 'forest') {
       const base = cellHash(q, r, 62) * Math.PI * 2;
@@ -629,7 +474,7 @@ export function createRenderer3D(deps) {
         if (!byPart.has(extra.part)) byPart.set(extra.part, []);
         byPart.get(extra.part).push({ cell, p: extra });
       }
-      const glbId = cell.terrain === 'forest' ? 'prop-forest' : cell.terrain === 'hill' ? 'prop-hill' : cell.terrain === 'desert' ? 'prop-desert' : null;
+      const glbId = cell.terrain === 'forest' ? 'prop-forest' : cell.terrain === 'desert' ? 'prop-desert' : null;
       if (glbId && lib.hasTemplate(glbId)) {
         const place = glbPropPlacement(cell, lib.propTemplate(glbId).radius, occupant);
         if (!place) continue;
@@ -642,7 +487,14 @@ export function createRenderer3D(deps) {
         const d = Math.hypot(p.dx, p.dz);
         const k = occupant && d > 0 ? PROP_MAX_OFFSET / d : 1;
         if (!byPart.has(p.part)) byPart.set(p.part, []);
-        byPart.get(p.part).push({ cell, p: { ...p, dx: p.dx * k, dz: p.dz * k } });
+        const at = { dx: p.dx * k, dz: p.dz * k };
+        // Loose rocks lie at the foot of the mountain, never on its peaks, and
+        // keep off the front right corner when something stands on the hex.
+        if (cell.terrain === 'hill') {
+          at.dz = Math.abs(at.dz);
+          if (occupant) at.dx = -Math.abs(at.dx);
+        }
+        byPart.get(p.part).push({ cell, p: { ...p, ...at } });
       }
     }
     const m = new THREE.Matrix4();
@@ -655,10 +507,11 @@ export function createRenderer3D(deps) {
       const mesh = new THREE.InstancedMesh(lib.propGeometry(partId), propMaterial, list.length);
       list.forEach(({ cell, p }, i) => {
         q.setFromAxisAngle(up, p.yaw);
-        m.compose(new THREE.Vector3(cell.x + p.dx, cell.top, cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale));
+        m.compose(new THREE.Vector3(cell.x + p.dx, terrain.heightAt(cell.x + p.dx, cell.z + p.dz), cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale));
         mesh.setMatrixAt(i, m);
       });
       mesh.castShadow = true;
+      mesh.userData.layer = 'props';
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
       scene.add(mesh);
@@ -674,10 +527,11 @@ export function createRenderer3D(deps) {
         const mesh = new THREE.InstancedMesh(node.geometry, node.material, list.length);
         list.forEach(({ cell, p }, i) => {
           q.setFromAxisAngle(up, p.yaw);
-          m.compose(new THREE.Vector3(cell.x + p.dx, cell.top, cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(local);
+          m.compose(new THREE.Vector3(cell.x + p.dx, terrain.heightAt(cell.x + p.dx, cell.z + p.dz), cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(local);
           mesh.setMatrixAt(i, m);
         });
         mesh.castShadow = true;
+        mesh.userData.layer = 'props';
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
         scene.add(mesh);
@@ -742,6 +596,7 @@ export function createRenderer3D(deps) {
       }
       if (!entry) {
         const group = new THREE.Group();
+        group.userData.layer = 'units';
         const disc = new THREE.Mesh(discGeometry, discMaterials[discKey(u.kind)]);
         disc.position.y = 0.02;
         disc.receiveShadow = true;
@@ -776,8 +631,8 @@ export function createRenderer3D(deps) {
         lib.setActed(entry.model, u.acted);
       }
       entry.disc.material = discMaterials[discKey(u.kind) + (u.acted ? 'Acted' : '')];
-      const terrain = cellAt(u.q, u.r)?.terrain || 'plains';
-      const a = unitAnchor(u.q, u.r, terrain, { onCity: u.onCity });
+      const under = cellAt(u.q, u.r)?.terrain || 'plains';
+      const a = unitAnchor(u.q, u.r, under, { onCity: u.onCity });
       entry.anchor = a;
 
       // Where the model is drawn this frame: the anchor, or on its way there.
@@ -799,8 +654,8 @@ export function createRenderer3D(deps) {
           const p0 = anchorAt(walk.path[s.i]);
           const p1 = anchorAt(walk.path[s.i + 1]);
           px = p0.x + (p1.x - p0.x) * s.f;
-          py = p0.y + (p1.y - p0.y) * s.f + s.hop;
           pz = p0.z + (p1.z - p0.z) * s.f;
+          py = Math.max(terrain.heightAt(px, pz), Math.min(p0.y, p1.y)) + s.hop;
           yaw = yawBetween(p0, p1);
         }
       }
@@ -969,6 +824,7 @@ export function createRenderer3D(deps) {
     const mesh = new THREE.Mesh(pulseGeometry, material);
     mesh.position.set(p.x, (cell?.top ?? 0.25) + 0.03, p.z);
     mesh.renderOrder = 3;
+    mesh.userData.layer = 'fx';
     mesh.scale.setScalar(0.001);
     scene.add(mesh);
     fx.pulses.push({ mesh, start: now, size, puff: tone === 'dust' });
@@ -1155,6 +1011,7 @@ export function createRenderer3D(deps) {
       }
       if (!entry) {
         const group = new THREE.Group();
+        group.userData.layer = 'cities';
         const model = lib.createObject(modelId);
         group.add(model.object);
         scene.add(group);
@@ -1174,37 +1031,22 @@ export function createRenderer3D(deps) {
 
   function updateHighlights(frame) {
     const h = frame.highlights;
-    const m = new THREE.Matrix4();
-    const fill = (mesh, list) => {
-      const n = Math.min(list.length, HIGHLIGHT_CAPACITY);
-      for (let i = 0; i < n; i++) {
-        const c = cellAt(list[i].q, list[i].r);
-        const p = cellPosition3d(list[i].q, list[i].r);
-        m.makeTranslation(p.x, (c?.top ?? 0.25) + OVERLAY_Y, p.z);
-        mesh.setMatrixAt(i, m);
-      }
-      mesh.count = n;
-      mesh.instanceMatrix.needsUpdate = true;
-    };
-    fill(hl.move, h.move.filter(x => !x.capture));
-    fill(hl.capture, h.move.filter(x => x.capture));
-    fill(hl.attack, h.attack);
-    fill(hl.conquer, h.conquer);
+    terrain.setMarks('move', h.move.filter(x => !x.capture));
+    terrain.setMarks('capture', h.move.filter(x => x.capture));
+    terrain.setMarks('attack', h.attack);
+    terrain.setMarks('conquer', h.conquer);
     const sel = frame.units.find(u => u.selected);
-    hl.selected.visible = !!sel;
+    terrain.setChoosing(!!sel);
+    selectedRing.visible = !!sel;
     if (sel) {
       const e = unitObjects.get(sel.id);
       // The ring follows the model (also while it walks) and breathes.
-      if (e?.anchor) hl.selected.position.set(e.group.position.x, e.anchor.y + OVERLAY_Y + 0.03, e.group.position.z);
-      hl.selected.scale.setScalar(animOn() ? selectionPulse(now) : 1);
+      if (e?.anchor) selectedRing.position.set(e.group.position.x, e.anchor.y + OVERLAY_Y + 0.03, e.group.position.z);
+      selectedRing.scale.setScalar(animOn() ? selectionPulse(now) : 1);
     }
     const city = frame.cities.find(c => c.selected);
-    hl.city.visible = !!city;
-    if (city) {
-      const e = cityObjects.get(city.id);
-      if (e?.anchor) hl.city.position.set(e.anchor.x, e.anchor.y + OVERLAY_Y, e.anchor.z);
-      hl.city.material.color.set(sideColor(city.owner));
-    }
+    terrain.setMarks('city', city ? [city] : []);
+    if (city) cityMark.color.set(sideColor(city.owner));
   }
 
   function updateOccupants(frame) {
@@ -1583,24 +1425,15 @@ export function createRenderer3D(deps) {
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
     for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
-    for (const mesh of [landMesh, waterMesh, ...propMeshes, hl?.move, hl?.capture, hl?.attack, hl?.conquer]) {
-      if (mesh) mesh.dispose();
-    }
+    for (const mesh of propMeshes) mesh.dispose();
+    terrain?.dispose();
+    terrain = null;
     for (const mesh of borderMeshes) mesh.geometry.dispose();
     borderMeshes = [];
-    if (foamMesh) foamMesh.geometry.dispose();
-    if (sheen) sheen.geometry.dispose();
-    foamMesh = null;
-    sheen = null;
-    sheenTexture = null;
-    sheenMaterial = null;
-    foamMaterial = null;
     for (const k of Object.keys(borderMaterials)) delete borderMaterials[k];
     propMeshes = [];
     propMaterial = null;
     fogLayer = null;
-    landMesh = null;
-    waterMesh = null;
     for (const obj of owned) obj.dispose?.();
     owned.clear();
     lib?.dispose();
@@ -1646,8 +1479,10 @@ export function createRenderer3D(deps) {
       mapVersion = frame.mapVersion;
     }
     const nextFog = frame.fogSignature || '';
+    updateGround(frame);
     if (frame.ownerSignature !== ownerSignature || nextFog !== fogSig) {
-      tintTerrain(frame);
+      buildBorders(frame);
+      fogLayer.update(layout.cells, frame.fog ? (q, r) => statusOf(frame, q, r) : null);
       ownerSignature = frame.ownerSignature;
       fogSig = nextFog;
     }
@@ -1656,14 +1491,13 @@ export function createRenderer3D(deps) {
     updateDying();
     updatePulses();
     const on = animOn();
-    works.update(frame, layout, { cellAt, statusOf, cityKeys, now, mode: motionMode, on });
+    works.update(frame, layout, { cellAt, heightAt: terrain.heightAt, statusOf, cityKeys, now, mode: motionMode, on });
     const worksGrowing = works.tick(now, on, motionMode);
-    barbs.update(frame, layout, { cellAt, statusOf, now, on });
+    barbs.update(frame, layout, { cellAt, heightAt: terrain.heightAt, statusOf, now, on });
     barbs.tick(now, on);
     if (on) {
       fogLayer.drift(now);
-      if (sheenTexture) sheenTexture.offset.set((now / 90000) % 1, (now / 140000) % 1);
-      if (foamMaterial) foamMaterial.opacity = 0.42 + 0.16 * Math.sin(now / 900);
+      terrain.drift(now / 1000);
     }
     const occupants = propOccupants(frame);
     // Props follow what is known (not what is visible this turn).

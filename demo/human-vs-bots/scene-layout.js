@@ -9,13 +9,14 @@ import { HEX_DIRS, hexToPixelRaw, key, pixelToHex } from './hex.js';
 
 export const SQRT3 = Math.sqrt(3);
 export const HEX_INRADIUS = SQRT3 / 2;
-export const PRISM_BOTTOM = -0.4;
-export const PRISM_SCALE = 0.97;
+// Under everything on the board: where picking stops looking.
+const BOTTOM_Y = -0.4;
+export const WATER_Y = 0.05;
 // Mean land height: the 3D camera target and the pan plane.
 export const GROUND_Y = 0.25;
 
 export const TERRAIN_STYLE = Object.freeze({
-  water: Object.freeze({ top: 0.05, color: '#2b6f9e' }),
+  water: Object.freeze({ top: WATER_Y, color: '#2b6f9e' }),
   desert: Object.freeze({ top: 0.22, color: '#d8b56d' }),
   plains: Object.freeze({ top: 0.25, color: '#6fae4f' }),
   forest: Object.freeze({ top: 0.28, color: '#3f7d3a' }),
@@ -92,8 +93,8 @@ export function cellColor(cell) {
   return base;
 }
 
-// One entry per map cell, in the same order as `cells`, so an instance id
-// maps straight back to q, r.
+// One entry per map cell, in the same order as `cells`. `top` is the level
+// spot in the middle of the hex, where things stand (ground.js shapes the rest).
 export function layoutCells(cells) {
   return (cells || []).map((cell, index) => {
     const { x, z } = cellPosition3d(cell.q, cell.r);
@@ -131,7 +132,7 @@ export function createLayout(cells) {
     cells: list,
     byKey,
     maxTop,
-    bottom: PRISM_BOTTOM,
+    bottom: BOTTOM_Y,
     bounds: boundsOfPoints(list),
     landBounds: boundsOfPoints(land.length ? land : list),
   };
@@ -156,11 +157,11 @@ export function borderEdges(cells, mapByKey) {
 }
 
 // Quad of a border ribbon: a strip `width` wide, inset `inset` from the
-// drawn prism edge, in hex units. Returns four {x, z} points (outer a, outer
+// hex side, in hex units. Returns four {x, z} points (outer a, outer
 // b, inner b, inner a).
-export function borderQuad(q, r, edge, { inset = 0.06, width = 0.08 } = {}) {
+export function borderQuad(q, r, edge, { inset = 0.08, width = 0.08 } = {}) {
   const { x, z } = cellPosition3d(q, r);
-  const outer = PRISM_SCALE - inset / HEX_INRADIUS;
+  const outer = 1 - inset / HEX_INRADIUS;
   const inner = outer - width / HEX_INRADIUS;
   const a0 = hexCorner(x, z, edge, outer);
   const b0 = hexCorner(x, z, (edge + 1) % 6, outer);
@@ -239,8 +240,7 @@ export function glbPropPlacement(cell, radius, occupant = null) {
   const { q, r } = cell;
   const yaw = cellHash(q, r, 43) * Math.PI * 2;
   const reach = Math.max(1e-6, Number(radius) || 0);
-  // Distance from the hex centre to its drawn edge, minus a small gap.
-  const inner = PRISM_SCALE * HEX_INRADIUS - PROP_EDGE_GAP;
+  const inner = HEX_INRADIUS - PROP_EDGE_GAP;
   if (!occupant) {
     const scale = Math.min(1, inner / reach) * (0.9 + cellHash(q, r, 42) * 0.1);
     const room = Math.max(0, inner - reach * scale);
@@ -275,6 +275,26 @@ export function glbPropPlacement(cell, radius, occupant = null) {
 
 // Where a unit stands. A unit on a city hex is offset toward the south-east
 // so the unit and the city both stay visible.
+// Where a resource marker sits in its hex: along the front right corner, or
+// the first of these spots that no high ground hides from the opening camera
+// (it looks north, `slope` down per unit of way). heightAt(x, z): the ground.
+const MARKER_SPOTS = Object.freeze([[0.52, 0.3], [-0.52, 0.3], [0.52, -0.3], [-0.52, -0.3]]);
+const MARKER_TALL = 0.1;
+
+export function markerSpot(cell, heightAt, slope) {
+  let best = null;
+  for (const [dx, dz] of MARKER_SPOTS) {
+    const x = cell.x + dx;
+    const z = cell.z + dz;
+    const y = heightAt(x, z);
+    let hidden = 0;
+    for (let d = 0.1; d < 1.6; d += 0.1) hidden = Math.max(hidden, heightAt(x, z + d) - y - d * slope);
+    if (!best || hidden < best.hidden - 0.01) best = { x, y, z, hidden };
+    if (hidden <= MARKER_TALL) break;
+  }
+  return best;
+}
+
 export const UNIT_ON_CITY_OFFSET = 0.35;
 
 export function unitAnchor(q, r, terrain, { onCity = false } = {}) {
