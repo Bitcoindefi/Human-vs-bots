@@ -138,6 +138,67 @@ export function tapFriendlyFit(fit, viewport, {
   };
 }
 
+// The largest part of the view free of `obstacles` (rects { left, top, right,
+// bottom } in CSS px of the view, for example the panels over the board) for
+// something `want.width` by `want.height` in shape: the rect that lets it be
+// drawn biggest, and of those the one with the most room. `gap` px stay clear
+// around it. The whole view comes back when the best rect would be a sliver.
+export function freeRect(viewport, obstacles, want, { gap = 10, minShare = 0.4 } = {}) {
+  const { width, height } = viewport;
+  const whole = { left: gap, top: gap, right: width - gap, bottom: height - gap };
+  const taken = (obstacles || [])
+    .map(o => ({ left: Math.max(0, o.left), top: Math.max(0, o.top), right: Math.min(width, o.right), bottom: Math.min(height, o.bottom) }))
+    .filter(o => o.right > o.left && o.bottom > o.top);
+  const edges = (size, a, b) => [...new Set([0, size, ...taken.flatMap(o => [o[a], o[b]])])].sort((m, n) => m - n);
+  const xs = edges(width, 'left', 'right');
+  const ys = edges(height, 'top', 'bottom');
+  let best = null;
+  for (const left of xs) for (const right of xs) {
+    const w = right - left - 2 * gap;
+    if (w < width * minShare) continue;
+    for (const top of ys) for (const bottom of ys) {
+      const h = bottom - top - 2 * gap;
+      if (h < height * minShare) continue;
+      if (taken.some(o => o.left < right && o.right > left && o.top < bottom && o.bottom > top)) continue;
+      const scale = Math.min(w / want.width, h / want.height);
+      if (!best || scale > best.scale + 1e-9 || (scale > best.scale - 1e-9 && w * h > best.area)) {
+        best = { scale, area: w * h, rect: { left: left + gap, top: top + gap, right: right - gap, bottom: bottom - gap } };
+      }
+    }
+  }
+  return best ? best.rect : whole;
+}
+
+// The camera that shows in the middle of `rect` what `camera` shows in the
+// middle of the view.
+export function shiftToRect(camera, viewport, rect) {
+  return {
+    ...camera,
+    x: camera.x - ((rect.left + rect.right) / 2 - viewport.width / 2) / camera.zoom,
+    y: camera.y - ((rect.top + rect.bottom) / 2 - viewport.height / 2) / camera.zoom,
+  };
+}
+
+// The small shift (px) of the picture that leaves the most `points` in view
+// and clear of `panels`. Every 24 px of travel has to earn one more point, so
+// a view that is already good stays put.
+export function clearestShift(points, panels, viewport, { reach = 72, step = 6, edge = 6, pxPerPoint = 24 } = {}) {
+  let best = { x: 0, y: 0, score: -Infinity };
+  for (let y = -reach; y <= reach; y += step) {
+    for (let x = -reach; x <= reach; x += step) {
+      let score = -Math.hypot(x, y) / pxPerPoint;
+      for (const p of points) {
+        const px = p.x + x;
+        const py = p.y + y;
+        if (px < edge || py < edge || px > viewport.width - edge || py > viewport.height - edge) continue;
+        if (!panels.some(o => px > o.left - edge && px < o.right + edge && py > o.top - edge && py < o.bottom + edge)) score += 1;
+      }
+      if (score > best.score) best = { x, y, score };
+    }
+  }
+  return { x: best.x, y: best.y };
+}
+
 export function centerOn(camera, point) {
   return { ...camera, x: point.x, y: point.y };
 }

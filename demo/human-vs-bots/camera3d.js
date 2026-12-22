@@ -144,34 +144,46 @@ export function centerRigOn(rig, x, z) {
   return { ...rig, tx: x, tz: z };
 }
 
-function cornersOf(bounds, heights) {
-  const out = [];
-  for (const x of [bounds.minX, bounds.maxX]) {
-    for (const z of [bounds.minZ, bounds.maxZ]) {
-      for (const y of heights) out.push({ x, y, z });
+// Screen box of world points { x, y, z }, or null when one of them is behind
+// the camera.
+export function screenBoxOf(rig, viewport, points) {
+  const pose = poseOf(rig);
+  const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+  for (const point of points) {
+    const p = projectPoint(pose, viewport, point);
+    if (!(p.depth > 0)) return null;
+    box.left = Math.min(box.left, p.x);
+    box.right = Math.max(box.right, p.x);
+    box.top = Math.min(box.top, p.y);
+    box.bottom = Math.max(box.bottom, p.y);
+  }
+  return box;
+}
+
+// Fit, wide screens: keep the yaw and pitch, and find the distance and the
+// focus that draw `bounds` (ground box, hex units) as large as `rect` allows
+// (CSS px of the view), centred in it.
+export function fitRigToRect(rig, viewport, bounds, rect, limits = {}, steps = 10) {
+  const minD = limits.minDistance ?? 0.5;
+  const maxD = limits.maxDistance ?? 200;
+  const mid = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+  const corners = [bounds.minX, bounds.maxX].flatMap(x => [bounds.minZ, bounds.maxZ].flatMap(z => [0, 0.55].map(y => ({ x, y, z }))));
+  let out = { ...rig, tx: (bounds.minX + bounds.maxX) / 2, tz: (bounds.minZ + bounds.maxZ) / 2 };
+  for (let i = 0; i < steps; i++) {
+    const box = screenBoxOf(out, viewport, corners);
+    if (!box) {
+      out = { ...out, distance: Math.min(maxD, out.distance * 2) };
+      continue;
     }
+    const grow = Math.max((box.right - box.left) / (rect.right - rect.left), (box.bottom - box.top) / (rect.bottom - rect.top));
+    out = { ...out, distance: Math.min(maxD, Math.max(minD, out.distance * grow)) };
+    const now = screenBoxOf(out, viewport, corners);
+    if (now) out = panRig(out, viewport, { x: (now.left + now.right) / 2, y: (now.top + now.bottom) / 2 }, mid);
   }
   return out;
 }
 
-export function cornersInside(rig, viewport, bounds, margin = 16, heights = [0, 0.55]) {
-  const pose = poseOf(rig);
-  return cornersOf(bounds, heights).every(c => {
-    const p = projectPoint(pose, viewport, c);
-    return p.depth > 0 && p.x >= margin && p.x <= viewport.width - margin && p.y >= margin && p.y <= viewport.height - margin;
-  });
-}
-
-// Fit: start from a 2D fit camera, keep the yaw, set the default pitch, then
-// grow the distance in 10% steps until the land corners sit inside the
-// viewport minus the margin (only when `bounds` is given: the phone fit
-// frames the capital on purpose).
-export function fitRig(fit2d, view3d, viewport, hexSize, { bounds = null, margin = 16, maxSteps = 24 } = {}) {
-  let rig = rigFrom2D(fit2d, { yaw: view3d?.yaw ?? 0, pitch: DEFAULT_PITCH }, viewport, hexSize);
-  if (!bounds) return rig;
-  rig = { ...rig, tx: (bounds.minX + bounds.maxX) / 2, tz: (bounds.minZ + bounds.maxZ) / 2 };
-  for (let i = 0; i < maxSteps && !cornersInside(rig, viewport, bounds, margin); i++) {
-    rig = { ...rig, distance: rig.distance * 1.1 };
-  }
-  return rig;
+// Moves the view so the ground point (x, z) is drawn at `point` on screen.
+export function placeRigAt(rig, viewport, x, z, point) {
+  return panRig(centerRigOn(rig, x, z), viewport, { x: viewport.width / 2, y: viewport.height / 2 }, point);
 }

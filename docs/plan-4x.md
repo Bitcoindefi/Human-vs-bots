@@ -615,6 +615,12 @@ Guard test:
 
 **Playable after:** The same complete game, one route, one asset path, a pure engine folder, and no trademarked naming left.
 
+## After M10, step 1: let the board be seen
+
+- Fog look: the white cloud bank of the 3D board is gone. Both views draw the unexplored area as one dark, warm chart sheet with faint contour lines (FOG_SHEET in fog-field.js), with a soft, slightly rough edge inside the rim of the known hexes and a darker sea beyond the map. The sheet's tone drifts very slowly, and not at all with reduced motion. Seen hexes keep about 60% of their lightness and lose part of their colour, trees and peaks included.
+- What it hides is unchanged: nothing of an unknown hex is drawn. Shore foam is now left out against an unknown hex; the clouds used to cover that strip.
+- Opening view and Fit: computeFit (render.js) measures the panels over the board, takes the largest free rectangle for the shape of the explored area (freeRect in camera.js) and frames that area in it. Phones keep hexes at the tappable size. The view is framed again right after Start, once the match panels are up; it never moves by itself later.
+
 ## Decisions that were open in the spec
 
 - Cloud LLM on the deployed site: the 'Cloud proxy' provider posts to /api/ai-opponent/decide, but the static Vercel deploy has no backend; scripts/ai-opponent-proxy.mjs is a local Node server. Option A: add a Vercel serverless function under api/. This bends the 'static only' rule and needs API keys in Vercel env plus rate limiting. Option B: keep cloud proxy as bring-your-own endpoint, with the heuristic as the public default.

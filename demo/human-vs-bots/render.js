@@ -13,9 +13,14 @@ import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import {
   boundsOf,
   clampPan,
+  clearestShift,
   fitToView,
+  freeRect,
+  shiftToRect,
   tapFriendlyFit,
+  worldToScreen,
 } from './camera.js';
+import { DEFAULT_PITCH } from './camera3d.js';
 import { createFrameScheduler } from './frame-scheduler.js';
 import { createRenderer2D } from './render2d.js';
 import { modelIdFor } from './model-manifest.js';
@@ -101,20 +106,21 @@ function landBounds() {
 }
 
 // Smallest window Fit frames, in hexes: on turn 1 the explored patch is
-// tiny, and this keeps some unexplored ground in view around it.
-const FRAME_MIN_COLS = 15;
-const FRAME_MIN_ROWS = 10;
+// tiny, and this keeps a ring of unexplored ground in view around it.
+const FRAME_MIN_COLS = 10;
+const FRAME_MIN_ROWS = 7.5;
 
 // What Fit frames: the hexes the viewer has explored, grown evenly to at
 // least FRAME_MIN_COLS x FRAME_MIN_ROWS so the explored patch sits in the
 // middle with some unknown ground around it. With the fog off (match over,
-// or "Whole map" in LLM vs LLM) the whole island.
+// or "Whole map" in LLM vs LLM) the whole island. Returns { frame, known }:
+// known is the centres of the explored hexes.
 function frameBounds() {
   const land = landBounds();
   const viewer = fogViewer();
   const seen = viewer ? state.fog?.[viewer]?.seen : null;
   const cells = seen ? state.mapCells.filter(cell => seen.has(key(cell.q, cell.r))) : [];
-  if (!cells.length) return land;
+  if (!cells.length) return { frame: land, known: [] };
   const known = boundsOf(cells, HEX_SIZE);
   const grow = (lo, hi, min) => {
     const extra = Math.max(0, min - (hi - lo)) / 2;
@@ -122,7 +128,7 @@ function frameBounds() {
   };
   const [minX, maxX] = grow(known.minX, known.maxX, FRAME_MIN_COLS * Math.sqrt(3) * HEX_SIZE);
   const [minY, maxY] = grow(known.minY, known.maxY, FRAME_MIN_ROWS * 1.5 * HEX_SIZE);
-  return { minX, minY, maxX, maxY };
+  return { frame: { minX, minY, maxX, maxY }, known: cells };
 }
 
 function updateZoomLabel() {
@@ -132,7 +138,7 @@ function updateZoomLabel() {
 // clamp: false is used by the 3D view, which keeps its own limits.
 // Player moves (touched) clamp softly against the current camera: a view
 // the 3D renderer left outside the 2D limits keeps its focus instead of
-// snapping, and can only move back toward the map. Fits clamp hard.
+// snapping, and can only move back toward the map.
 export function setCamera(next, { touched = true, clamp = true } = {}) {
   const keep = touched && state.camera ? state.camera : null;
   state.camera = clamp ? clampPan(next, mapBounds(), viewport, CAMERA_MARGIN_PX, keep) : { x: next.x, y: next.y, zoom: next.zoom };
@@ -146,33 +152,58 @@ function setView3d(next) {
   invalidate();
 }
 
-// The 2D fit of the explored area (frameBounds), with the phone rule: on
-// narrow screens hexes are at least 44 CSS px wide and the view centres on
-// the human capital.
+// What stays over the board all through a match. Toasts pass, and cards and
+// the drawer are opened by the player, so the view does not make room for them.
+function panelRects() {
+  const wrap = arenaWrap.getBoundingClientRect();
+  return [ui.hudStatus, ui.goalsStrip, ui.briefing, ui.mapTools, ui.turnDock, ui.viewNote].map(el => el.getBoundingClientRect())
+    .filter(r => r.width > 0 && r.height > 0)
+    .map(r => ({ left: r.left - wrap.left, top: r.top - wrap.top, right: r.right - wrap.left, bottom: r.bottom - wrap.top }));
+}
+
+// The fit of the explored area (frameBounds) into the part of the board the
+// interface leaves free, with the phone rule: on narrow screens hexes are at
+// least 44 CSS px wide and the view keeps the human capital in sight.
+// Returns { camera, wide, frame, known, panels, rect, focus }: camera is the 2D
+// answer; the 3D view works its own out from the rest.
 function computeFit() {
   const land = landBounds();
   const landFit = fitToView(land, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
   // The player can always zoom back out to the whole island.
   state.cameraLimits = { minZoom: Math.min(0.35, landFit.zoom * 0.9), maxZoom: 2.5 };
-  const frame = frameBounds();
-  const fit = fitToView(frame, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
+  const { frame, known } = frameBounds();
+  // A tilted board is drawn less tall than it is.
+  const tall = activeRenderer?.kind === '3d' ? Math.sin(DEFAULT_PITCH) : 1;
+  const panels = panelRects();
+  const rect = freeRect(viewport, panels, { width: frame.maxX - frame.minX, height: (frame.maxY - frame.minY) * tall });
+  const room = { width: rect.right - rect.left, height: rect.bottom - rect.top };
+  const fit = fitToView(frame, room, 0, state.cameraLimits);
   const capital = humanCapital();
-  const camera = tapFriendlyFit(fit, viewport, {
+  const centred = tapFriendlyFit(fit, room, {
     // 44 CSS px touch targets, plus a pixel of headroom for rounding.
     minHexCss: 45,
     hexWidthWorld: Math.sqrt(3) * HEX_SIZE,
-    narrowMaxWidth: 700,
+    narrowMaxWidth: viewport.width <= 700 ? Infinity : 0,
     focus: capital ? hexToPixel(capital.q, capital.r) : null,
-    bounds: land,
+    bounds: frame,
     limits: state.cameraLimits,
   });
-  return { camera, wide: camera === fit, frame };
+  const camera = shiftToRect(centred, viewport, rect);
+  // Hexes at the tappable size may need more than the free part: shift the
+  // view a little so most of the known ones stay clear.
+  const wide = centred === fit;
+  if (!wide) {
+    const by = clearestShift(known.map(cell => worldToScreen(cell, camera, { ...viewport, dpr: 1 })), panels, viewport);
+    camera.x -= by.x / camera.zoom;
+    camera.y -= by.y / camera.zoom;
+  }
+  return { camera, wide, frame, known, panels, rect, focus: { x: centred.x, y: centred.y } };
 }
 
 export function fitCamera() {
-  const { camera, wide, frame } = computeFit();
-  if (activeRenderer) activeRenderer.camera.fit(camera, { wide, frame });
-  else setCamera(camera, { touched: false });
+  const fit = computeFit();
+  if (activeRenderer) activeRenderer.camera.fit(fit);
+  else setCamera(fit.camera, { touched: false });
   state.cameraTouched = false;
 }
 

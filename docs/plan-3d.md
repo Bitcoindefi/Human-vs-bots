@@ -226,7 +226,10 @@ Browsers without import maps (Safari before 16.4) fail the dynamic import and st
   hex whose neighbour has a different owner (or none). render3d builds one merged ribbon
   geometry per side: a 0.08-wide strip inset 0.06 from the edge, at top + 0.012.
 - Ocean: one large plane at y = 0.02, colour #1d4f78, under and around the map. Scene
-  background #0b2a47 with THREE.Fog starting beyond the map so the edge fades.
+  background FOG_BEYOND with THREE.Fog starting beyond the map so the edge fades.
+- Fog of war: no mesh of its own. The sea, the tiles and the props read a small map of what
+  the player knows (fog-field.js) in their shader (fog3d.js) and turn into the dark chart
+  sheet where nothing is known.
 - Props: deterministic per cell from (q, r) with a small integer hash (no Math.random):
   forest 3 trees, hill 1 rock, desert 1 or 2 dunes, all inside 0.6 of the inradius so they
   never cover the unit spot at the centre. One InstancedMesh per prop part.

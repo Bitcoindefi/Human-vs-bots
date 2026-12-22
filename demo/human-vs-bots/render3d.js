@@ -12,7 +12,8 @@ import {
   DEFAULT_PITCH,
   distanceLimits,
   FOV_DEG,
-  fitRig,
+  fitRigToRect,
+  placeRigAt,
   panRig,
   poseOf,
   rigFrom2D,
@@ -22,6 +23,9 @@ import {
   zoomRigAt,
 } from './camera3d.js';
 import { fogStatus } from './fog.js';
+import { clearestShift } from './camera.js';
+import { FOG_BEYOND } from './fog-field.js';
+import { createFogLayer } from './fog3d.js';
 import { key } from './hex.js';
 import { createModelLibrary, PROP_PART_IDS } from './models3d.js';
 import {
@@ -57,9 +61,9 @@ import {
   createLayout,
   EDGE_DIRS,
   darken,
-  fogCellLook,
   glbPropPlacement,
-  hexCorner,
+  GROUND_Y,
+  cellColor,
   propsFor,
   PROP_MAX_OFFSET,
   PRISM_BOTTOM,
@@ -82,15 +86,6 @@ const POP_MS = 1000;
 // Hex prism with a bevelled top rim (radius 1, height 1, centred).
 const BEVEL_X = 0.075;
 const BEVEL_Y = 0.07;
-// The unknown reads as a sea of cloud: no hex prisms, a flat unlit mist
-// floor with soft noise (no hex borders), smooth glowing cloud puffs that
-// merge into one bank, and soft haze sprites that feather the island edge.
-// 2D keeps its parchment colour.
-const MIST_Y = 0.12;
-const MIST_COLOR = '#b4c2d6';
-const CLOUD_COLOR = '#f4f7fc';
-const CLOUD_GLOW = '#b9c8de';
-const HAZE_COLOR = '#e6eef9';
 const RAIDER_COLOR = '#f59e0b';
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
@@ -143,6 +138,7 @@ export function createRenderer3D(deps) {
   let waterIndex = [];
   let borderMeshes = [];
   let propMeshes = [];
+  let propMaterial = null;
   let ocean = null;
   let sun = null;
   let shadowSignature = '';
@@ -174,22 +170,14 @@ export function createRenderer3D(deps) {
   // Ambient life.
   let sheen = null;
   let foamMesh = null;
-  let cloudMesh = null;
-  let cloudSlots = [];
-  let hazeMesh = null;
-  let hazeSlots = [];
-  let mistFloor = null;
-  let cloudMaterial = null;
-  let hazeMaterial = null;
-  let mistMaterial = null;
-  let cloudGeometry = null;
-  let hazeGeometry = null;
   let smokeGeometry = null;
   let smokeMaterial = null;
   let beaconMaterial = null;
   let pulseGeometry = null;
   // Roads, farms, mines and work sites (works3d.js).
   let works = null;
+  // The dark sheet over the unexplored area (fog3d.js).
+  let fogLayer = null;
   // Raider camps and resource markers (barbarians3d.js, M8).
   let barbs = null;
   let dustMaterial = null;
@@ -262,8 +250,9 @@ export function createRenderer3D(deps) {
 
   function buildStatic() {
     scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0b2a47');
-    scene.fog = new THREE.Fog('#0b2a47', 40, 90);
+    fogLayer = track(createFogLayer());
+    scene.background = new THREE.Color(FOG_BEYOND);
+    scene.fog = new THREE.Fog(FOG_BEYOND, 40, 90);
     camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 0.1, 200);
 
     const hemi = new THREE.HemisphereLight('#dbeafe', '#4a4232', 1.4);
@@ -289,7 +278,7 @@ export function createRenderer3D(deps) {
     };
 
     const oceanGeometry = track(flatGeometry(new THREE.PlaneGeometry(400, 400)));
-    ocean = new THREE.Mesh(oceanGeometry, track(new THREE.MeshLambertMaterial({ color: '#1d4f78' })));
+    ocean = new THREE.Mesh(oceanGeometry, fogLayer.dress(track(new THREE.MeshLambertMaterial({ color: '#1d4f78' })), { dims: true }));
     ocean.position.y = 0.02;
     scene.add(ocean);
 
@@ -315,7 +304,7 @@ export function createRenderer3D(deps) {
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
-    works = createWorksLayer({ scene });
+    works = createWorksLayer({ scene, dress: fogLayer.dress });
     barbs = createBarbarianLayer({ scene });
     dustMaterial = track(new THREE.MeshLambertMaterial({ color: '#dccaa4', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     chipMaterial = track(new THREE.MeshLambertMaterial({ color: '#7a5534', flatShading: true }));
@@ -374,8 +363,8 @@ export function createRenderer3D(deps) {
     layout = createLayout(frame.cells);
     const land = layout.cells.filter(c => c.terrain !== 'water');
     const water = layout.cells.filter(c => c.terrain === 'water');
-    const landMaterial = track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    const waterMaterial = track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    const landMaterial = fogLayer.dress(track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), { dims: true });
+    const waterMaterial = fogLayer.dress(track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), { dims: true });
     landMesh = new THREE.InstancedMesh(prismGeometry, landMaterial, Math.max(1, land.length));
     waterMesh = new THREE.InstancedMesh(prismGeometry, waterMaterial, Math.max(1, water.length));
     landMesh.receiveShadow = true;
@@ -426,8 +415,8 @@ export function createRenderer3D(deps) {
     ownerSignature = null;
     propsVersion = -1;
 
-    // Water sheen: just above the water prism tops, under every land top
-    // and under the mist floor (MIST_Y), so it only shows on known water.
+    // Water sheen: just above the water prism tops and under every land
+    // top; it fades out under the fog, so it only shows on known water.
     if (sheen) {
       scene.remove(sheen);
       sheen.geometry.dispose();
@@ -435,7 +424,7 @@ export function createRenderer3D(deps) {
     const span = radius * 2 + 8;
     if (!sheenTexture) sheenTexture = track(makeSheenTexture());
     sheenTexture.repeat.set(span / 2.6, span / 2.6);
-    sheen = new THREE.Mesh(flatGeometry(new THREE.PlaneGeometry(span, span)), sheenMaterial || (sheenMaterial = track(new THREE.MeshBasicMaterial({ map: sheenTexture, transparent: true, opacity: 0.32, depthWrite: false }))));
+    sheen = new THREE.Mesh(flatGeometry(new THREE.PlaneGeometry(span, span)), sheenMaterial || (sheenMaterial = fogLayer.dress(track(new THREE.MeshBasicMaterial({ map: sheenTexture, transparent: true, opacity: 0.32, depthWrite: false })), { fades: true })));
     sheen.position.set(cx, 0.056, cz);
     sheen.renderOrder = 1;
     scene.add(sheen);
@@ -447,8 +436,8 @@ export function createRenderer3D(deps) {
     return frame.fog ? fogStatus(frame.fog, q, r) : 'visible';
   }
 
-  // Colours (owner tint, fog) and prism heights: an unknown hex is a flat
-  // dark prism, a seen one is dimmed.
+  // Colours (owner tint) and prisms. An unknown hex draws nothing at all: the
+  // fog layer's sheet stands in for it. The same layer dims the seen ones.
   function tintTerrain(frame) {
     if (!landMesh) return;
     const c = new THREE.Color();
@@ -459,17 +448,13 @@ export function createRenderer3D(deps) {
     const paint = (mesh, list) => {
       list.forEach((cell, i) => {
         const src = frame.mapByKey?.[key(cell.q, cell.r)];
-        const status = statusOf(frame, cell.q, cell.r);
-        const look = fogCellLook({ terrain: cell.terrain, owner: src?.owner }, status);
         // A small fixed brightness change per hex so the board reads as
         // ground, not as a flat grid of tiles.
-        const unknown = status === 'unknown';
         const jitter = 0.93 + cellHash(cell.q, cell.r, 7) * 0.13;
-        c.set(look.color).multiplyScalar(jitter);
+        c.set(cellColor({ terrain: cell.terrain, owner: src?.owner })).multiplyScalar(jitter);
         mesh.setColorAt(i, c);
-        const h = look.top - PRISM_BOTTOM;
-        // An unknown hex draws no prism: the mist floor stands in for it.
-        if (unknown) m.compose(pos.set(cell.x, PRISM_BOTTOM, cell.z), rot, scale.set(0, 0, 0));
+        const h = cell.top - PRISM_BOTTOM;
+        if (statusOf(frame, cell.q, cell.r) === 'unknown') m.compose(pos.set(cell.x, PRISM_BOTTOM, cell.z), rot, scale.set(0, 0, 0));
         else m.compose(pos.set(cell.x, PRISM_BOTTOM + h / 2, cell.z), rot, scale.set(PRISM_SCALE, h, PRISM_SCALE));
         mesh.setMatrixAt(i, m);
       });
@@ -508,10 +493,11 @@ export function createRenderer3D(deps) {
       borderMeshes.push(mesh);
     }
     buildFoam(frame);
-    buildClouds(frame);
+    fogLayer.update(layout.cells, frame.fog ? (q, r) => statusOf(frame, q, r) : null);
   }
 
-  // Shore foam: a pale strip on every known water hex edge that meets land.
+  // Shore foam: a pale strip on every known water hex edge that meets known
+  // land (a strip against an unknown hex would give its terrain away).
   function buildFoam(frame) {
     if (foamMesh) {
       scene.remove(foamMesh);
@@ -523,7 +509,7 @@ export function createRenderer3D(deps) {
       if (statusOf(frame, cell.q, cell.r) === 'unknown') continue;
       EDGE_DIRS.forEach(([dq, dr], edge) => {
         const other = cellAt(cell.q + dq, cell.r + dr);
-        if (other && other.terrain !== 'water') quads.push(borderQuad(cell.q, cell.r, edge, { inset: 0, width: 0.11 }));
+        if (other && other.terrain !== 'water' && statusOf(frame, other.q, other.r) !== 'unknown') quads.push(borderQuad(cell.q, cell.r, edge, { inset: 0, width: 0.11 }));
       });
     }
     if (!quads.length) return;
@@ -538,270 +524,12 @@ export function createRenderer3D(deps) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    if (!foamMaterial) foamMaterial = track(new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    if (!foamMaterial) foamMaterial = fogLayer.dress(track(new THREE.MeshBasicMaterial({ color: '#f4fbff', transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide })), { fades: true });
     foamMesh = new THREE.Mesh(g, foamMaterial);
     foamMesh.renderOrder = 1;
     scene.add(foamMesh);
   }
   let foamMaterial = null;
-
-  // Soft noise for the mist floor (seamless, seeded, generated in code).
-  function makeMistTexture() {
-    const size = 256;
-    const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
-    const ctx = c.getContext('2d');
-    let seed = 11;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 70; i++) {
-      const x = rnd() * size;
-      const y = rnd() * size;
-      const r = 14 + rnd() * 46;
-      const light = rnd() < 0.5;
-      const alpha = 0.05 + rnd() * 0.09;
-      for (const ox of [-size, 0, size]) {
-        for (const oy of [-size, 0, size]) {
-          const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-          const tone = light ? '255, 255, 255' : '150, 165, 190';
-          g.addColorStop(0, `rgba(${tone}, ${alpha})`);
-          g.addColorStop(1, `rgba(${tone}, 0)`);
-          ctx.fillStyle = g;
-          ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
-        }
-      }
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  // A round sprite: opaque centre fading smoothly to nothing at the rim.
-  function makePuffTexture() {
-    const size = 128;
-    const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
-    const ctx = c.getContext('2d');
-    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    g.addColorStop(0.35, 'rgba(255, 255, 255, 0.75)');
-    g.addColorStop(0.7, 'rgba(255, 255, 255, 0.25)');
-    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  // Hex steps from each unknown hex to the nearest known one (capped).
-  function mistDepth(frame, cap) {
-    const depth = new Map();
-    let ring = [];
-    for (const cell of layout.cells) {
-      if (statusOf(frame, cell.q, cell.r) === 'unknown') continue;
-      for (const [dq, dr] of EDGE_DIRS) {
-        const other = cellAt(cell.q + dq, cell.r + dr);
-        if (!other || depth.has(key(other.q, other.r))) continue;
-        if (statusOf(frame, other.q, other.r) !== 'unknown') continue;
-        depth.set(key(other.q, other.r), 1);
-        ring.push(other);
-      }
-    }
-    for (let d = 2; d <= cap && ring.length; d++) {
-      const next = [];
-      for (const cell of ring) {
-        for (const [dq, dr] of EDGE_DIRS) {
-          const other = cellAt(cell.q + dq, cell.r + dr);
-          if (!other || depth.has(key(other.q, other.r))) continue;
-          if (statusOf(frame, other.q, other.r) !== 'unknown') continue;
-          depth.set(key(other.q, other.r), d);
-          next.push(other);
-        }
-      }
-      ring = next;
-    }
-    return depth;
-  }
-
-  // The cloud sea over the unknown. Three instanced layers, one material
-  // each: a flat mist floor, smooth glowing puffs (fewer and smaller near
-  // known land, so the island edge thins out) and soft haze sprites that
-  // overlap their neighbours and spill a little over the shore.
-  function buildClouds(frame) {
-    for (const mesh of [cloudMesh, hazeMesh]) {
-      if (!mesh) continue;
-      scene.remove(mesh);
-      mesh.dispose();
-    }
-    if (mistFloor) {
-      scene.remove(mistFloor);
-      mistFloor.geometry.dispose();
-    }
-    cloudMesh = null;
-    hazeMesh = null;
-    mistFloor = null;
-    cloudSlots = [];
-    hazeSlots = [];
-    if (!frame.fog || !layout) return;
-    const low = tierName === 'low';
-    const depth = mistDepth(frame, 3);
-    const unknownCells = layout.cells.filter(cell => statusOf(frame, cell.q, cell.r) === 'unknown');
-    if (!unknownCells.length) return;
-
-    // Mist floor: one flat hexagon per unknown hex, a hair wider than the
-    // hex so neighbours overlap, world-space UVs so the noise runs across
-    // hex lines, unlit so no border ever shows.
-    const positions = new Float32Array(unknownCells.length * 18 * 3);
-    const uvs = new Float32Array(unknownCells.length * 18 * 2);
-    let p = 0;
-    let u = 0;
-    for (const cell of unknownCells) {
-      for (let i = 0; i < 6; i++) {
-        const a0 = hexCorner(cell.x, cell.z, i, 1.03);
-        const a1 = hexCorner(cell.x, cell.z, (i + 1) % 6, 1.03);
-        for (const pt of [{ x: cell.x, z: cell.z }, a1, a0]) {
-          positions[p++] = pt.x;
-          positions[p++] = MIST_Y;
-          positions[p++] = pt.z;
-          uvs[u++] = pt.x / 7;
-          uvs[u++] = pt.z / 7;
-        }
-      }
-    }
-    const floorGeometry = new THREE.BufferGeometry();
-    floorGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    floorGeometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    if (!mistMaterial) {
-      const tex = track(makeMistTexture());
-      mistMaterial = track(new THREE.MeshBasicMaterial({ color: MIST_COLOR, map: tex }));
-    }
-    mistFloor = new THREE.Mesh(floorGeometry, mistMaterial);
-    scene.add(mistFloor);
-
-    // Puffs: depth 1 gets one small puff on some hexes, depth 2 one or two
-    // mid ones, the open sea two or three big ones that merge.
-    for (const cell of unknownCells) {
-      const d = depth.get(key(cell.q, cell.r)) || 4;
-      const plan = d === 1 ? { n: cellHash(cell.q, cell.r, 60) < 0.55 ? 1 : 0, min: 0.42, span: 0.18, reach: 0.25 }
-        : d === 2 ? { n: 2, min: 0.6, span: 0.25, reach: 0.4 }
-          : { n: 2, min: 0.85, span: 0.4, reach: 0.5 };
-      for (let k = 0; k < plan.n; k++) {
-        const a = cellHash(cell.q, cell.r, 61 + k) * Math.PI * 2;
-        const reach = plan.reach * (0.4 + cellHash(cell.q, cell.r, 64 + k) * 0.6);
-        const size = plan.min + cellHash(cell.q, cell.r, 67 + k) * plan.span;
-        cloudSlots.push({
-          x: cell.x + Math.cos(a) * reach,
-          z: cell.z + Math.sin(a) * reach,
-          size,
-          flat: 0.38 + cellHash(cell.q, cell.r, 70 + k) * 0.12,
-          yaw: cellHash(cell.q, cell.r, 73 + k) * Math.PI * 2,
-          phase: cellHash(cell.q, cell.r, 76 + k) * Math.PI * 2,
-          tone: 0.94 + cellHash(cell.q, cell.r, 79 + k) * 0.06,
-        });
-      }
-    }
-    if (cloudSlots.length) {
-      if (!cloudMaterial) {
-        cloudMaterial = track(new THREE.MeshLambertMaterial({
-          color: CLOUD_COLOR,
-          emissive: CLOUD_GLOW,
-          emissiveIntensity: 0.7,
-        }));
-      }
-      if (!cloudGeometry) cloudGeometry = track(new THREE.IcosahedronGeometry(1, low ? 1 : 2));
-      cloudMesh = new THREE.InstancedMesh(cloudGeometry, cloudMaterial, cloudSlots.length);
-      cloudMesh.castShadow = false;
-      cloudMesh.receiveShadow = false;
-      cloudMesh.frustumCulled = false;
-      // Solid and drawn first: whatever they cover is never shaded.
-      cloudMesh.renderOrder = -1;
-      const tint = new THREE.Color();
-      cloudSlots.forEach((s, i) => cloudMesh.setColorAt(i, tint.setScalar(s.tone)));
-      scene.add(cloudMesh);
-    }
-
-    // Haze: one soft sprite per unknown hex lying flat over the floor. On
-    // the edge it sits a little higher so it drifts over the shore.
-    for (const cell of unknownCells) {
-      const d = depth.get(key(cell.q, cell.r)) || 4;
-      // Out at sea the solid puffs hide the low haze, so only the edge has it.
-      if (d <= 2) hazeSlots.push({
-        x: cell.x,
-        z: cell.z,
-        y: d === 1 ? 0.27 : MIST_Y + 0.1 + cellHash(cell.q, cell.r, 83) * 0.08,
-        size: d === 1 ? 2.3 : 2.7 + cellHash(cell.q, cell.r, 84) * 0.5,
-        yaw: cellHash(cell.q, cell.r, 85) * Math.PI * 2,
-        phase: cellHash(cell.q, cell.r, 86) * Math.PI * 2,
-      });
-      // A thin upper layer over the open sea blends the puffs into one bank.
-      if (d >= 2 && cellHash(cell.q, cell.r, 87) < (low ? 0.3 : 0.6)) {
-        hazeSlots.push({
-          x: cell.x + (cellHash(cell.q, cell.r, 88) - 0.5) * 0.8,
-          z: cell.z + (cellHash(cell.q, cell.r, 89) - 0.5) * 0.8,
-          y: MIST_Y + 0.42 + cellHash(cell.q, cell.r, 90) * 0.1,
-          size: 3 + cellHash(cell.q, cell.r, 91) * 0.8,
-          yaw: cellHash(cell.q, cell.r, 92) * Math.PI * 2,
-          phase: cellHash(cell.q, cell.r, 93) * Math.PI * 2,
-        });
-      }
-    }
-    if (hazeSlots.length) {
-      if (!hazeMaterial) {
-        hazeMaterial = track(new THREE.MeshBasicMaterial({
-          color: HAZE_COLOR,
-          map: track(makePuffTexture()),
-          transparent: true,
-          opacity: 0.5,
-          depthWrite: false,
-        }));
-      }
-      if (!hazeGeometry) hazeGeometry = track(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
-      hazeMesh = new THREE.InstancedMesh(hazeGeometry, hazeMaterial, hazeSlots.length);
-      hazeMesh.frustumCulled = false;
-      hazeMesh.renderOrder = 3;
-      scene.add(hazeMesh);
-    }
-    placeClouds(0);
-  }
-
-  const cloudMatrix = new THREE.Matrix4();
-  const cloudQuat = new THREE.Quaternion();
-  const cloudPos = new THREE.Vector3();
-  const cloudScale = new THREE.Vector3();
-  const UP = new THREE.Vector3(0, 1, 0);
-  // Slow drift and a gentle bob; the haze turns very slowly.
-  function placeClouds(t) {
-    if (cloudMesh) {
-      cloudSlots.forEach((s, i) => {
-        const w = t / 6400 + s.phase;
-        cloudQuat.setFromAxisAngle(UP, s.yaw + Math.sin(w * 0.4) * 0.1);
-        const breathe = 1 + Math.sin(w * 0.9) * 0.03;
-        cloudPos.set(s.x + Math.sin(w) * 0.09, MIST_Y + 0.06 + s.size * s.flat * 0.35 + Math.sin(w * 1.3) * 0.03, s.z + Math.cos(w * 0.8) * 0.07);
-        cloudMatrix.compose(cloudPos, cloudQuat, cloudScale.set(s.size * breathe, s.size * s.flat, s.size * breathe));
-        cloudMesh.setMatrixAt(i, cloudMatrix);
-      });
-      cloudMesh.instanceMatrix.needsUpdate = true;
-    }
-    if (hazeMesh) {
-      hazeSlots.forEach((s, i) => {
-        const w = t / 9000 + s.phase;
-        cloudQuat.setFromAxisAngle(UP, s.yaw + w * 0.05);
-        cloudPos.set(s.x + Math.sin(w) * 0.12, s.y, s.z + Math.cos(w * 0.7) * 0.1);
-        cloudMatrix.compose(cloudPos, cloudQuat, cloudScale.set(s.size, 1, s.size));
-        hazeMesh.setMatrixAt(i, cloudMatrix);
-      });
-      hazeMesh.instanceMatrix.needsUpdate = true;
-    }
-  }
 
   const borderMaterials = {};
   function borderMaterial(owner) {
@@ -913,8 +641,11 @@ export function createRenderer3D(deps) {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    // Its own material: the library's one is shared with the units, which the
+    // fog never touches.
+    if (byPart.size && !propMaterial) propMaterial = fogLayer.dress(track(lib.propMaterial().clone()), { dims: true });
     for (const [partId, list] of byPart) {
-      const mesh = new THREE.InstancedMesh(lib.propGeometry(partId), lib.propMaterial(), list.length);
+      const mesh = new THREE.InstancedMesh(lib.propGeometry(partId), propMaterial, list.length);
       list.forEach(({ cell, p }, i) => {
         q.setFromAxisAngle(up, p.yaw);
         m.compose(new THREE.Vector3(cell.x + p.dx, cell.top, cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale));
@@ -932,6 +663,7 @@ export function createRenderer3D(deps) {
       template.object.traverse(node => {
         if (!node.isMesh) return;
         const local = node.matrixWorld.clone();
+        for (const material of [node.material].flat()) fogLayer.dress(material, { dims: true });
         const mesh = new THREE.InstancedMesh(node.geometry, node.material, list.length);
         list.forEach(({ cell, p }, i) => {
           q.setFromAxisAngle(up, p.yaw);
@@ -1688,16 +1420,24 @@ export function createRenderer3D(deps) {
       glide = null;
       commit({ ...currentRig(), yaw: 0, pitch: DEFAULT_PITCH });
     },
-    // frame: 2D world bounds to keep in view (the explored area); without
-    // it a wide fit frames the whole island.
-    fit(fit2d, { wide = true, frame = null } = {}) {
+    // One answer of computeFit in render.js. wide: draw `frame` (2D world
+    // bounds) as large as `rect`, the free part of the view, allows. Phones
+    // keep the tappable size instead, put `focus` in the middle of it and shift
+    // a little to clear the known hexes (`known`) of the `panels`.
+    fit({ camera: fit2d, wide, frame, known, panels, rect, focus }) {
       glide = null;
-      const framed = frame
-        ? { minX: frame.minX / hexSize, maxX: frame.maxX / hexSize, minZ: frame.minY / hexSize, maxZ: frame.maxY / hexSize }
-        : layout?.landBounds;
-      let rig = fitRig(fit2d, deps.getView3d(), viewport, hexSize, { bounds: wide ? framed : null, margin: 16 });
-      // Phones: a touch closer than the 2D fit so tilted hexes stay tappable.
-      if (!wide) rig = { ...rig, distance: rig.distance / 1.1 };
+      let rig = { ...rigFrom2D(fit2d, deps.getView3d(), viewport, hexSize), pitch: DEFAULT_PITCH };
+      if (wide) {
+        rig = fitRigToRect(rig, viewport, { minX: frame.minX / hexSize, maxX: frame.maxX / hexSize, minZ: frame.minY / hexSize, maxZ: frame.maxY / hexSize }, rect, limits());
+      } else {
+        // A touch closer than the 2D fit so tilted hexes stay tappable.
+        const middle = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+        rig = placeRigAt({ ...rig, distance: rig.distance / 1.1 }, viewport, focus.x / hexSize, focus.y / hexSize, middle);
+        const pose = poseOf(rig);
+        const spots = known.map(p => projectPoint(pose, viewport, { x: p.x / hexSize, y: GROUND_Y, z: p.y / hexSize })).filter(p => p.visible);
+        const by = clearestShift(spots, panels, viewport);
+        rig = panRig(rig, viewport, middle, { x: middle.x + by.x, y: middle.y + by.y });
+      }
       commit(rig, { touched: false });
     },
     centerOnHex(q, r) {
@@ -1780,7 +1520,7 @@ export function createRenderer3D(deps) {
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
     for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
-    for (const mesh of [landMesh, waterMesh, cloudMesh, hazeMesh, ...propMeshes, hl?.move, hl?.capture, hl?.attack, hl?.conquer]) {
+    for (const mesh of [landMesh, waterMesh, ...propMeshes, hl?.move, hl?.capture, hl?.attack, hl?.conquer]) {
       if (mesh) mesh.dispose();
     }
     for (const mesh of borderMeshes) mesh.geometry.dispose();
@@ -1789,22 +1529,13 @@ export function createRenderer3D(deps) {
     if (sheen) sheen.geometry.dispose();
     foamMesh = null;
     sheen = null;
-    if (mistFloor) mistFloor.geometry.dispose();
-    cloudMesh = null;
-    cloudSlots = [];
-    hazeMesh = null;
-    hazeSlots = [];
-    mistFloor = null;
-    cloudMaterial = null;
-    hazeMaterial = null;
-    mistMaterial = null;
-    cloudGeometry = null;
-    hazeGeometry = null;
     sheenTexture = null;
     sheenMaterial = null;
     foamMaterial = null;
     for (const k of Object.keys(borderMaterials)) delete borderMaterials[k];
     propMeshes = [];
+    propMaterial = null;
+    fogLayer = null;
     landMesh = null;
     waterMesh = null;
     for (const obj of owned) obj.dispose?.();
@@ -1867,7 +1598,7 @@ export function createRenderer3D(deps) {
     barbs.update(frame, layout, { cellAt, statusOf, now, on });
     barbs.tick(now, on);
     if (on) {
-      placeClouds(now);
+      fogLayer.drift(now);
       if (sheenTexture) sheenTexture.offset.set((now / 90000) % 1, (now / 140000) % 1);
       if (foamMaterial) foamMaterial.opacity = 0.42 + 0.16 * Math.sin(now / 900);
     }
@@ -2018,7 +1749,6 @@ export function createRenderer3D(deps) {
         pulses: fx.pulses.length,
         pops: fx.pops.length,
         gliding: !!glide,
-        clouds: cloudSlots.length,
         positions,
       };
     },

@@ -6,10 +6,13 @@ import {
   centerOn,
   clampPan,
   clampZoom,
+  clearestShift,
   DEFAULT_LIMITS,
   fitToView,
+  freeRect,
   panBy,
   screenToWorld,
+  shiftToRect,
   tapFriendlyFit,
   worldToScreen,
   zoomAt,
@@ -168,4 +171,40 @@ test('tapFriendlyFit with land bounds pulls a coastal capital toward the island,
   assert.ok(Math.abs(focus.x - out.x) <= halfW);
   // On the short axis the island is smaller than the view: centred.
   assert.ok(Math.abs(out.y - 300) < 1e-9 || bounds.maxY - bounds.minY > viewport.height / out.zoom);
+});
+
+test('freeRect finds the best room between the panels for the shape asked for', () => {
+  const view = { width: 1345, height: 740 };
+  const status = { left: 9, top: 8, right: 1015, bottom: 35 };
+  const briefing = { left: 9, top: 110, right: 348, bottom: 309 };
+  const tools = { left: 1283, top: 8, right: 1336, bottom: 486 };
+  const dock = { left: 960, top: 610, right: 1336, bottom: 732 };
+  const panels = [status, briefing, tools, dock];
+  const rect = freeRect(view, panels, { width: 600, height: 330 }, { gap: 10 });
+  assert.deepEqual(rect, { left: 358, top: 45, right: 1273, bottom: 600 });
+  for (const p of panels) assert.ok(p.left >= rect.right || p.right <= rect.left || p.top >= rect.bottom || p.bottom <= rect.top);
+  // Nothing in the way: the whole view. Hardly any room: also the whole view.
+  const whole = { left: 10, top: 10, right: 1335, bottom: 730 };
+  assert.deepEqual(freeRect(view, [], { width: 1, height: 1 }), whole);
+  assert.deepEqual(freeRect(view, [{ left: 100, top: 100, right: 1245, bottom: 640 }], { width: 1, height: 1 }), whole);
+});
+
+test('shiftToRect moves what the view centre showed to the middle of the rect', () => {
+  const view = { width: 1000, height: 600, dpr: 2 };
+  const rect = { left: 300, top: 100, right: 900, bottom: 500 };
+  const moved = shiftToRect({ x: 50, y: 70, zoom: 1.5 }, view, rect);
+  const at = worldToScreen({ x: 50, y: 70 }, moved, view);
+  close(at.x / 2, 600);
+  close(at.y / 2, 300);
+});
+
+test('clearestShift moves only as far as it pays off', () => {
+  const view = { width: 390, height: 700 };
+  const tools = { left: 320, top: 0, right: 390, bottom: 400 };
+  const row = y => [40, 100, 160, 220, 280, 340].map(x => ({ x, y }));
+  // The last column sits under the tools: a few px to the left clears it.
+  assert.deepEqual(clearestShift([...row(200), ...row(260)], [tools], view), { x: -30, y: 0 });
+  // Nothing covered: stay.
+  assert.deepEqual(clearestShift(row(500), [tools], view), { x: 0, y: 0 });
+  assert.deepEqual(clearestShift([], [tools], view), { x: 0, y: 0 });
 });

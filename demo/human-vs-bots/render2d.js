@@ -12,7 +12,7 @@ import {
 } from './camera.js';
 import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
-import { FOG_SEEN_DIM, FOG_UNKNOWN_COLOR } from './scene-layout.js';
+import { buildFogField, FOG_BEYOND, fogCoverPixels, fogNoise, fogSheetPixels, SEEN_WASH } from './fog-field.js';
 import { roadLinks } from './terrain-work.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
@@ -61,27 +61,46 @@ export function createRenderer2D(deps) {
     c.closePath();
   }
 
-  // An unknown hex: opaque dark parchment with a faint hatch, so it never
-  // reads as water and gives no terrain away.
-  function drawUnknownCell(c, x, y) {
-    c.save();
-    hexPath(c, x, y);
-    c.clip();
-    c.fillStyle = FOG_UNKNOWN_COLOR;
-    c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
-    c.strokeStyle = 'rgba(214, 190, 140, 0.1)';
-    c.lineWidth = 1.5;
-    c.beginPath();
-    for (let d = -hexSize * 2; d <= hexSize * 2; d += 9) {
-      c.moveTo(x + d - hexSize, y - hexSize);
-      c.lineTo(x + d + hexSize, y + hexSize);
+  // The sheet over the unexplored area (fog-field.js): one picture of the
+  // whole map in the same tones as the 3D board, cut out by what is known.
+  const fogLayer = { canvas: null, sheet: null, sheetMap: null, noise: null, box: null };
+
+  function pictureOf(width, height, data) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    c.getContext('2d').putImageData(new ImageData(data, width, height), 0, 0);
+    return c;
+  }
+
+  function rebuildFogLayer(frame) {
+    const field = frame.fog ? buildFogField(frame.cells, (q, r) => fogStatus(frame.fog, q, r)) : null;
+    fogLayer.box = field && {
+      x: field.minX * hexSize,
+      y: field.minZ * hexSize,
+      w: field.spanX * hexSize,
+      h: field.spanZ * hexSize,
+    };
+    if (!field) return;
+    if (!fogLayer.noise) fogLayer.noise = fogNoise();
+    if (!fogLayer.sheet || fogLayer.sheetMap !== frame.mapVersion) {
+      const sheet = fogSheetPixels(field, fogLayer.noise);
+      fogLayer.sheet = pictureOf(sheet.width, sheet.height, sheet.data);
+      fogLayer.sheetMap = frame.mapVersion;
     }
-    c.stroke();
-    c.restore();
-    c.strokeStyle = 'rgba(214, 190, 140, 0.12)';
-    c.lineWidth = 1;
-    hexPath(c, x, y);
-    c.stroke();
+    const { width, height } = fogLayer.sheet;
+    if (!fogLayer.canvas) fogLayer.canvas = document.createElement('canvas');
+    fogLayer.canvas.width = width;
+    fogLayer.canvas.height = height;
+    const c = fogLayer.canvas.getContext('2d');
+    c.drawImage(pictureOf(field.width, field.height, fogCoverPixels(field, fogLayer.noise)), 0, 0, width, height);
+    c.globalCompositeOperation = 'source-in';
+    c.drawImage(fogLayer.sheet, 0, 0);
+  }
+
+  function drawFogLayer(c) {
+    const { canvas: layer, box } = fogLayer;
+    if (box) c.drawImage(layer, box.x, box.y, box.w, box.h);
   }
 
   // Roads: packed earth from the hex centre to the middle of every edge it
@@ -307,10 +326,7 @@ export function createRenderer2D(deps) {
   function drawHexCell(c, cell, assets, fog = null, works = null, cityKeys = null, resources = null) {
     const { x, y, terrain } = cell;
     const status = fogStatus(fog, cell.q, cell.r);
-    if (status === 'unknown') {
-      drawUnknownCell(c, x, y);
-      return;
-    }
+    if (status === 'unknown') return;
     const sprite = assets.terrains[terrain];
     c.save();
     hexPath(c, x, y);
@@ -343,7 +359,7 @@ export function createRenderer2D(deps) {
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
     }
     if (status === 'seen') {
-      c.fillStyle = `rgba(6, 8, 14, ${FOG_SEEN_DIM})`;
+      c.fillStyle = SEEN_WASH;
       c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
     }
     c.restore();
@@ -382,7 +398,22 @@ export function createRenderer2D(deps) {
   function drawTerrainLayer(frame, camera, assets) {
     const loaded = Object.values(assets.terrains).filter(Boolean).length;
     const signature = `${frame.mapVersion}|${loaded}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.resourcesSignature || ''}`;
-    if (signature !== terrainCache.signature || !terrainCache.canvas) rebuildTerrainCache(frame, signature, assets);
+    if (signature !== terrainCache.signature || !terrainCache.canvas) {
+      rebuildFogLayer(frame);
+      rebuildTerrainCache(frame, signature, assets);
+    }
+    if (fogLayer.box) {
+      // Past the edge of the sheet nothing is known: the dark sea beyond the
+      // chart, all the way out.
+      const { x, y, w, h } = fogLayer.box;
+      const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
+      const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
+      ctx.fillStyle = FOG_BEYOND;
+      ctx.beginPath();
+      ctx.rect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+      ctx.rect(x + 1, y + 1, w - 2, h - 2);
+      ctx.fill('evenodd');
+    }
     const { canvas: layer, bounds } = terrainCache;
     // Zoomed in past the cache's density: draw only the visible hexes
     // straight from the sprites so the terrain stays sharp.
@@ -396,11 +427,13 @@ export function createRenderer2D(deps) {
         if (cell.y < topLeft.y - hexSize || cell.y > bottomRight.y + hexSize) continue;
         drawHexCell(ctx, cell, assets, frame.fog, frame.works, cityKeys, resources);
       }
+      drawFogLayer(ctx);
       return;
     }
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(layer, bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+    drawFogLayer(ctx);
   }
 
   function drawBackground() {
@@ -802,8 +835,10 @@ export function createRenderer2D(deps) {
     rotate() {},
     tilt() {},
     north() {},
-    fit(fit2d) {
-      deps.setCamera(fit2d, { touched: false });
+    // A fit may look past the map edge: the frame is centred in the part of
+    // the board the interface leaves free (see computeFit in render.js).
+    fit({ camera: next }) {
+      deps.setCamera(next, { touched: false, clamp: false });
     },
     centerOnHex(q, r) {
       deps.setCamera(centerOn(deps.getCamera(), hexToPixel(q, r)));

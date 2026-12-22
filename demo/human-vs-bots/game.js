@@ -2328,6 +2328,9 @@ export async function startGame() {
   } finally {
     startInFlight = false;
     syncUi();
+    // Again now that the match panels are up: the opening view makes room
+    // for them.
+    if (state.inMatch && !state.cameraTouched) fitCamera();
   }
 }
 

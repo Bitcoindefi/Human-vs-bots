@@ -181,9 +181,9 @@ function turn(x, z, yaw) {
   return { x: x * c + z * s, z: -x * s + z * c };
 }
 
-export function createWorksLayer({ scene }) {
+export function createWorksLayer({ scene, dress = m => m }) {
   const geometries = new Map();
-  const material = new THREE.MeshLambertMaterial({ flatShading: true });
+  const material = dress(new THREE.MeshLambertMaterial({ flatShading: true }));
   let meshes = [];
   let signature = null;
   let counts = { roads: 0, farms: 0, mines: 0, sites: 0 };
