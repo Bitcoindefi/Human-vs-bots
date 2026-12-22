@@ -237,8 +237,27 @@ html, body { overflow-x: clip; }
   color: #1f1500;
   font-size: 9px;
 }
+.map-labels[data-size="m"] .idle-tag,
+.map-labels[data-size="s"] .idle-tag {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+}
+.map-labels[data-size="s"] .city-label {
+  gap: 3px;
+  padding: 1px 4px 1px 1px;
+  border-bottom-width: 1.5px;
+  font-size: 10px;
+}
+.map-labels[data-size="s"] .pop {
+  min-width: 13px;
+  height: 13px;
+  font-size: 9px;
+}
 .map-hp {
-  width: 30px;
+  width: var(--hp-w, 30px);
   height: 5px;
   background: rgba(0, 0, 0, 0.6);
   border-radius: 2px;
@@ -578,8 +597,9 @@ button[class*="action-"]::before {
 }
 .card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
   min-height: 24px;
 }
 .card-dot {
@@ -601,7 +621,9 @@ button[class*="action-"]::before {
   white-space: nowrap;
 }
 .card-state {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  margin-left: auto;
+  text-align: right;
   font-size: .72rem;
   color: var(--muted);
 }
@@ -758,6 +780,7 @@ button[class*="action-"]::before {
   overflow-wrap: anywhere;
 }
 .city-now {
+  margin-top: 8px;
   padding: 6px 8px;
   border: 1px solid rgba(200, 184, 147, .25);
   border-radius: 8px;
@@ -860,6 +883,8 @@ button[class*="action-"]::before {
   font-weight: 500;
   color: var(--muted);
 }
+
+.build-why { display: none; }
 
 /* Narrow maps: the city card is a sheet along the bottom edge. */
 .city-card.sheet {
@@ -1046,6 +1071,8 @@ button[class*="action-"]::before {
 .setup-grid .field-label { margin-bottom: 6px; }
 .setup-card .setup-llm-a { display: none; }
 .setup-card.llm-mode .setup-llm-a { display: block; }
+/* A language model plays both sides: there is one to pick. */
+.setup-card.one-model .setup-llm-a { display: none; }
 .setup-wallet { margin-top: 4px; }
 /* Start stays in view at the bottom of the card even when the card scrolls. */
 .setup-actions {
@@ -1252,7 +1279,7 @@ input[type="text"] {
   overflow-wrap: anywhere;
 }
 .wallet-hint {
-  margin: -2px 0 8px;
+  margin: 4px 0 8px;
   font-size: .72rem;
   line-height: 1.35;
   color: var(--muted);
@@ -1813,7 +1840,7 @@ body[data-motion="off"] *::after {
 /* The feed pill sits at the end of the status line and opens into a panel
    under it. The status line lets taps through; the feed catches them. */
 :is(.hud, .phone-panel) .hud-status .ai-feed { pointer-events: auto; position: relative; }
-.hud-status.feed-open { z-index: 6; }
+.hud-status.feed-open { z-index: 7; }
 .ai-feed > summary {
   list-style: none;
   display: inline-flex;
@@ -1886,6 +1913,7 @@ body[data-motion="off"] *::after {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
+  flex: 0 0 auto;
   background: var(--idle);
   color: #241a05;
   font-size: .68rem;
@@ -2905,6 +2933,7 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
    between. ui.js moves the goals, briefing, status, feed, map controls and
    event log into the menu (.phone-panel). phone-hud.js has the same query. */
 .bar-status { display: flex; align-items: center; min-width: 0; }
+.board-alert { display: none; }
 .phone-panel { display: grid; gap: 8px; margin-bottom: 8px; }
 .phone-panel > :empty { display: none; }
 
@@ -2999,6 +3028,65 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
   }
   .map-tools .tool-btn { width: 44px !important; height: 44px; }
 
+  /* A rival (or the player) about to win. The button is 44 px tall, the
+     plate inside it less. */
+  .board-alert:not([hidden]) {
+    position: absolute;
+    top: 2px;
+    left: max(8px, var(--safe-l));
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: auto;
+  }
+  .board-alert > span {
+    padding: 5px 11px;
+    border: 1px solid #8fb8ee;
+    border-radius: 999px;
+    background: rgba(12, 30, 56, .95);
+    color: #e6f0ff;
+    font-size: .8rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .board-alert[data-side="bot"] > span {
+    border-color: #ff9a90;
+    background: rgba(74, 18, 20, .95);
+    color: #ffe2dd;
+  }
+
+  /* The unit card is a head and one row of orders. */
+  .unit-card .card-head { padding-right: 34px; min-height: 32px; }
+  .unit-card .card-btn.act-close {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px !important;
+    min-height: 44px;
+    margin: 0;
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+  }
+  .unit-card .card-state { margin-left: 0; text-align: left; }
+  .unit-card .card-hp { margin: 4px 0 6px; }
+  .unit-card .card-btn { min-height: 44px; padding: 6px 8px; }
+  .unit-card[data-bar="next"] .act-next,
+  .unit-card[data-bar="wait"] .act-wait { display: none; }
+  .unit-card .card-hint.why { display: block; margin-top: 6px; }
+  .build-why {
+    display: block;
+    font-size: .66rem;
+    font-weight: 500;
+    line-height: 1.25;
+    color: #f0c9a0;
+  }
+
   /* Bottom bar. */
   .turn-dock {
     left: 0;
@@ -3025,6 +3113,26 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
     overflow-wrap: break-word;
   }
   .chip-auto { justify-content: center; }
+  /* A city with nothing to build: its icon and how many. */
+  .turn-dock .chip-city {
+    flex: 0 0 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 2px;
+    border-color: var(--idle);
+    color: var(--idle);
+    font-size: .74rem;
+    font-weight: 800;
+  }
+  .chip-city::before {
+    content: '';
+    width: 20px;
+    height: 18px;
+    background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 18'%3E%3Cpath d='M1 17V8l5-3v3l4-6 4 6V6h5v11z' fill='%23f2b84b'/%3E%3Cpath d='M4 11h2v3H4zm5-2h2v3H9zm6 1h2v3h-2z' fill='%23241a05'/%3E%3C/svg%3E");
+  }
   .chip-main:not(.warn) {
     border-color: #8fb8ee;
     background: linear-gradient(180deg, #2664b4, #20539a 54%, #1a447d);
@@ -3103,6 +3211,11 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
 
   /* The menu: the whole board upright, a side sheet when held sideways. */
   .panel-drawer { width: 100%; }
+  /* Research is what a player opens it for; End Game is not. */
+  .panel { display: flex; flex-direction: column; }
+  .panel > * { flex: 0 0 auto; order: 2; }
+  .panel > .phone-panel { order: 0; }
+  .panel > #researchGroup { order: 1; }
   /* The Menu button in the top bar reads Close while this is open. */
   .drawer-head { display: none; }
   .panel {

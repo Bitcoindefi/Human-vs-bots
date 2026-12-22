@@ -6,7 +6,6 @@
 
 import * as THREE from 'three';
 import {
-  FOG_BEYOND,
   FOG_EDGE,
   FOG_LINE_LEVELS,
   FOG_LINE_LIGHT,
@@ -17,8 +16,7 @@ import {
   FOG_ROUGH_SCALE,
   FOG_SHEET,
   FOG_SHEET_DEEP,
-  FOG_TONE_SCALE,
-  FOG_TONE_TURN,
+  FOG_TONE_AXIS,
   SEEN_FADE,
   SEEN_GREY,
   SEEN_LIGHT,
@@ -27,8 +25,7 @@ import {
 } from './fog-field.js';
 
 const glsl = v => v.toFixed(5);
-const TURN_COS = glsl(Math.cos(FOG_TONE_TURN) * FOG_TONE_SCALE);
-const TURN_SIN = glsl(Math.sin(FOG_TONE_TURN) * FOG_TONE_SCALE);
+const [TURN_COS, TURN_SIN] = FOG_TONE_AXIS.map(glsl);
 
 const VERTEX = `
   vec4 fogSpot = vec4( transformed, 1.0 );
@@ -47,7 +44,6 @@ const FRAGMENT_HEAD = `
   uniform vec2 uFogDrift;
   uniform vec3 uFogSheet;
   uniform vec3 uFogDeep;
-  uniform vec3 uFogBeyond;
 `;
 
 // The edge is roughened by the noise (never where the cover is full or none),
@@ -71,21 +67,21 @@ const FRAGMENT = `
       float fogLevel = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_LINE_SCALE)} + ${glsl(FOG_LINE_OFFSET)} ).r * ${glsl(FOG_LINE_LEVELS)};
       float fogLine = 1.0 - smoothstep( 0.0, 1.6, abs( fract( fogLevel ) - 0.5 ) / max( fwidth( fogLevel ), 0.0001 ) );
       fogSheet *= 1.0 + fogLine * ${glsl(FOG_LINE_LIGHT)};
-      fogSheet = mix( fogSheet, uFogBeyond, fogKnown.b );
       gl_FragColor.rgb = mix( gl_FragColor.rgb, fogSheet, fogCover );
     #endif
   }
 `;
 
 export function createFogLayer() {
-  const noise = new THREE.DataTexture(fogNoise(), FOG_NOISE_SIZE, FOG_NOISE_SIZE, THREE.RedFormat);
+  // Half floats: with bytes the contour lines run in little steps.
+  const noise = new THREE.DataTexture(Uint16Array.from(fogNoise(), THREE.DataUtils.toHalfFloat), FOG_NOISE_SIZE, FOG_NOISE_SIZE, THREE.RedFormat, THREE.HalfFloatType);
   noise.wrapS = THREE.RepeatWrapping;
   noise.wrapT = THREE.RepeatWrapping;
   noise.magFilter = THREE.LinearFilter;
-  noise.minFilter = THREE.LinearMipmapLinearFilter;
-  noise.generateMipmaps = true;
+  noise.minFilter = THREE.LinearFilter;
   noise.needsUpdate = true;
   let field = null;
+  let known = null;
   const uniforms = {
     uFogField: { value: null },
     uFogNoise: { value: noise },
@@ -94,7 +90,6 @@ export function createFogLayer() {
     uFogDrift: { value: new THREE.Vector2() },
     uFogSheet: { value: new THREE.Color(FOG_SHEET) },
     uFogDeep: { value: new THREE.Color(FOG_SHEET_DEEP) },
-    uFogBeyond: { value: new THREE.Color(FOG_BEYOND) },
   };
   const dressed = new WeakSet();
 
@@ -123,9 +118,10 @@ export function createFogLayer() {
     },
     // statusOf null: no fog at all (match over, whole map view).
     update(cells, statusOf) {
-      const next = statusOf ? buildFogField(cells, statusOf) : null;
+      const next = statusOf ? buildFogField(cells, statusOf, { previous: known }) : null;
       uniforms.uFogOn.value = next ? 1 : 0;
       if (!next) return;
+      known = next;
       if (!field || field.image.width !== next.width || field.image.height !== next.height) {
         field?.dispose();
         field = new THREE.DataTexture(next.data, next.width, next.height, THREE.RGBAFormat);
@@ -133,7 +129,7 @@ export function createFogLayer() {
         field.minFilter = THREE.LinearFilter;
         uniforms.uFogField.value = field;
       } else {
-        field.image.data.set(next.data);
+        if (field.image.data !== next.data) field.image.data.set(next.data);
       }
       field.needsUpdate = true;
       uniforms.uFogBox.value.set(next.minX, next.minZ, next.spanX, next.spanZ);
@@ -146,6 +142,7 @@ export function createFogLayer() {
       noise.dispose();
       field?.dispose();
       field = null;
+      known = null;
     },
   };
 }

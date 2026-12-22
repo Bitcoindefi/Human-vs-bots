@@ -162,12 +162,14 @@ export function screenBoxOf(rig, viewport, points) {
 
 // Fit, wide screens: keep the yaw and pitch, and find the distance and the
 // focus that draw `bounds` (ground box, hex units) as large as `rect` allows
-// (CSS px of the view), centred in it.
-export function fitRigToRect(rig, viewport, bounds, rect, limits = {}, steps = 10) {
+// (CSS px of the view), centred in it. outline: ground points { x, z } to fit
+// instead of the corners of the box, which a slanted patch of land leaves empty.
+export function fitRigToRect(rig, viewport, bounds, rect, limits = {}, { steps = 10, outline = null } = {}) {
   const minD = limits.minDistance ?? 0.5;
   const maxD = limits.maxDistance ?? 200;
   const mid = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
-  const corners = [bounds.minX, bounds.maxX].flatMap(x => [bounds.minZ, bounds.maxZ].flatMap(z => [0, 0.55].map(y => ({ x, y, z }))));
+  const ground = outline?.length ? outline : [bounds.minX, bounds.maxX].flatMap(x => [bounds.minZ, bounds.maxZ].map(z => ({ x, z })));
+  const corners = ground.flatMap(({ x, z }) => [0, 0.55].map(y => ({ x, y, z })));
   let out = { ...rig, tx: (bounds.minX + bounds.maxX) / 2, tz: (bounds.minZ + bounds.maxZ) / 2 };
   for (let i = 0; i < steps; i++) {
     const box = screenBoxOf(out, viewport, corners);

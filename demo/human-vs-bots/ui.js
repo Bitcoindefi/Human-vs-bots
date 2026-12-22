@@ -51,11 +51,13 @@ import {
   updateOutcome,
 } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
-import { barResources, mainAction, PHONE_QUERY, placeToast, shortToast } from './phone-hud.js';
+import { barResources, cityChip, mainAction, nextMessage, PHONE_QUERY, placeToast, pushMessage, shortToast, winAlert } from './phone-hud.js';
 import { inSentence, modeName, rivalOptions } from './rival-labels.js';
 import {
   payoffText,
   placeCard,
+  screenWay,
+  slideForCard,
   turnButtonModel,
   turnsLabel,
   turnsToBuild,
@@ -71,6 +73,7 @@ import {
   aiName,
   aiPacing,
   aiProviderLabel,
+  askedModel,
   autoPlay,
   borderShares,
   canManageCity,
@@ -127,6 +130,7 @@ import {
   centerIfOffscreen,
   conquerTargetsFor,
   foeSeenAt,
+  hidePathTip,
   idleHumanUnits,
   selectCity,
   selectUnit,
@@ -263,6 +267,7 @@ export const ui = {
   btnEnd: document.getElementById('btnEnd'),
   btnReset: document.getElementById('btnReset'),
   // M9: goals strip, turn briefing, end screen and setup toggles.
+  boardAlert: document.getElementById('boardAlert'),
   goalsStack: document.getElementById('goalsStack'),
   goalsStrip: document.getElementById('goalsStrip'),
   goalsDetail: document.getElementById('goalsDetail'),
@@ -332,8 +337,9 @@ function renderLog() {
 }
 
 // short: what a phone's message says instead of the first statement of text;
-// phone: false when the phone's bars already show it.
-export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true } = {}) {
+// phone: false when the phone's bars already show it; rank: how much the
+// player needs it (pushMessage); always: it floats up in an opponent turn too.
+export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true, rank = 1, always = false } = {}) {
   const entry = chronicle.add({ text, kind, side, turn: state.inMatch || state.matchOver ? state.turn : 0, tone: cls });
   if (ui.log && matchesFilter(entry, logFilter)) {
     let group = ui.log.firstElementChild;
@@ -354,10 +360,10 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   }
   // During an opponent turn only the notable events float up, compact.
   const busy = state.phase === 'bot' || state.phase === 'simulation';
-  if (!showToast || (busy && !toastWorthy(entry))) return;
+  if (!showToast || (busy && !always && !toastWorthy(entry))) return;
   const small = compactHud();
   if (small && !phone) return;
-  toast(small ? short || shortToast(text) : text, cls, { compact: busy, kind: entry.kind, side: entry.side, title: text });
+  toast(small ? short || shortToast(text) : text, cls, { compact: busy, kind: entry.kind, side: entry.side, title: text, rank });
 }
 
 export function setLogFilter(filter) {
@@ -371,15 +377,12 @@ export function setLogFilter(filter) {
 // The last few notable events float over the map for a few seconds; the
 // full list stays in the Event log of the menu.
 // Desktop shows two messages at most. A phone shows one compact message at a
-// time: the newest goes up at once and the one it replaces waits in a short
-// queue (stale ones are dropped; the event log keeps everything). A tap
-// dismisses a message.
+// time and keeps a short queue; phone-hud.js decides which goes first (the
+// event log keeps everything). A tap dismisses a message.
 const TOAST_LIMIT = 2;
 const TOAST_MS = 4200;
 const PHONE_TOAST_MS = 2600;
-const PHONE_TOAST_QUEUE = 2;
-const PHONE_TOAST_STALE_MS = 9000;
-const toastQueue = [];
+let toastQueue = [];
 
 function dismissToast(el) {
   if (!el || el.dataset.gone) return;
@@ -395,10 +398,9 @@ function dismissToast(el) {
 function showQueuedToast() {
   if (!ui.toasts || !compactHud()) return;
   if ([...ui.toasts.children].some(c => !c.dataset.gone)) return;
-  const fresh = performance.now() - PHONE_TOAST_STALE_MS;
-  while (toastQueue.length && toastQueue[0].at < fresh) toastQueue.shift();
-  const next = toastQueue.shift();
-  if (next) mountToast(next);
+  const next = nextMessage(toastQueue, performance.now());
+  toastQueue = next.queue;
+  if (next.item) mountToast(next.item);
 }
 
 function mountToast(item) {
@@ -414,30 +416,38 @@ function mountToast(item) {
   el.title = item.title;
   el.addEventListener('click', () => dismissToast(el));
   ui.toasts.appendChild(el);
+  el._toastItem = item;
+  item.shownAt = performance.now();
   el._toastTimer = setTimeout(() => dismissToast(el), compactHud() ? PHONE_TOAST_MS : TOAST_MS);
   placeMessages();
   return el;
 }
 
-function toast(text, cls = '', { compact = false, kind = '', side = null, title = text } = {}) {
+function toast(text, cls = '', { compact = false, kind = '', side = null, title = text, rank = 1 } = {}) {
   if (!ui.toasts) return;
-  const item = { text, title, cls, compact, kind, side, at: performance.now() };
+  const now = performance.now();
+  const item = { text, title, cls, compact, kind, side, rank, at: now };
+  const live = [...ui.toasts.children].filter(c => !c.dataset.gone);
   if (compactHud()) {
-    // The one on screen steps aside (back into the queue) for the newest.
-    for (const old of [...ui.toasts.children]) {
-      if (old.dataset.gone) continue;
+    const old = live[0] || null;
+    const shown = old?._toastItem || null;
+    const next = pushMessage({ item, shown, shownFor: shown ? now - shown.shownAt : 0, queue: toastQueue });
+    toastQueue = next.queue;
+    if (!next.show) return;
+    if (old) {
       old.dataset.gone = '1';
       clearTimeout(old._toastTimer);
-      if (old._toastItem) toastQueue.unshift(old._toastItem);
       old.remove();
     }
-    toastQueue.splice(PHONE_TOAST_QUEUE);
-    mountToast(item)._toastItem = item;
+    mountToast(item);
     return;
   }
+  // The least important steps aside first, then the oldest.
+  while (live.length >= TOAST_LIMIT) {
+    const low = Math.min(...live.map(c => c._toastItem.rank));
+    live.splice(live.findIndex(c => c._toastItem.rank === low), 1)[0].remove();
+  }
   mountToast(item);
-  const live = [...ui.toasts.children].filter(c => !c.dataset.gone);
-  for (const old of live.slice(0, Math.max(0, live.length - TOAST_LIMIT))) old.remove();
 }
 
 // The result banner keeps its full-area dim. Once a match is over it is the
@@ -600,6 +610,28 @@ function renderPhoneBar() {
     node.append(el('span', 'sr', `${item.label} `), document.createTextNode(`+${item.value}`));
     return node;
   }));
+}
+
+// A win under way stays on the phone's board as a small button until it is
+// over: it opens the menu on the victory tracks. (On the desktop the goals
+// strip and the status line show it all the time.)
+function renderBoardAlert() {
+  const sides = ['bot', 'human'].map(side => ({
+    side,
+    name: sideLabel(side),
+    streak: state.dominion[side],
+    hold: DOMINION_HOLD_TURNS,
+    beacon: state.beacons?.[side]?.turnsLeft ?? null,
+  }));
+  const alert = compactHud() && state.inMatch ? winAlert(sides) : null;
+  ui.boardAlert.hidden = !alert;
+  if (!alert) return;
+  const text = `${alert.text}${alert.more ? ` +${alert.more}` : ''}`;
+  if (ui.boardAlert.title === alert.full && ui.boardAlert.textContent === text) return;
+  ui.boardAlert.dataset.side = alert.side;
+  ui.boardAlert.title = alert.full;
+  ui.boardAlert.setAttribute('aria-label', `${alert.full}. Open the victory tracks`);
+  ui.boardAlert.replaceChildren(el('span', '', text));
 }
 
 // The victory toggles picked in the setup card (setup-model through
@@ -1204,7 +1236,7 @@ export function syncUi() {
   ui.seedInput.disabled = state.inMatch;
   ui.seedInput.placeholder = state.seed == null ? 'Random' : `Random (this map: ${state.seed})`;
   ui.fogViewSelect.disabled = state.matchMode !== 'llm-vs-llm';
-  ui.aiSelect.disabled = state.inMatch;
+  ui.aiSelect.disabled = state.inMatch || !['heuristic', 'proxy'].includes(state.aiOpponent.provider);
   ui.difficultySelect.disabled = state.inMatch;
   ui.aiProviderSelect.disabled = state.inMatch;
   ui.aiEndpointInput.disabled = state.inMatch || state.aiOpponent.provider === 'heuristic' || state.aiOpponent.provider === 'mcp';
@@ -1233,7 +1265,10 @@ function el(tag, className = '', text = null) {
 }
 
 function renderHud() {
+  // Whatever changed, the path preview was about the board before it.
+  hidePathTip();
   renderPhoneBar();
+  renderBoardAlert();
   renderStatus();
   renderUnitCard();
   renderCityCard();
@@ -1439,6 +1474,8 @@ export function onFeedToggle() {
   feedSignature = '';
   ui.hudStatus.classList.toggle('feed-open', ui.aiFeed.open);
   renderFeed();
+  // An open unit or city card moves out from under the panel.
+  invalidate();
 }
 
 // A feed tab (LLM vs LLM): show that side.
@@ -1777,8 +1814,13 @@ function renderTurnDock() {
   const phone = compactHud();
   if (phone) {
     // One main button beside End turn. An open city card brings its own.
-    const main = ui.cityCard.hidden ? mainAction({ canPlay, actions: unitActions, idleUnits, idleCities }) : null;
-    if (main) chips.push({ ...main, cls: main.order || main.id === 'next' || main.id === 'act:next' ? 'chip-main' : '' });
+    const away = unitAway && getSelectedHuman() ? unitName(getSelectedHuman()) : '';
+    const main = ui.cityCard.hidden ? mainAction({ canPlay, actions: unitActions, idleUnits, idleCities, away }) : null;
+    if (main) chips.push({ ...main, cls: main.order || ['next', 'act:next', 'show'].includes(main.id) ? 'chip-main' : '' });
+    const city = cityChip(main, idleCities);
+    if (city) chips.push({ ...city, cls: 'chip-city', name: city.title });
+    // The card leaves out what this button already offers.
+    ui.unitCard.dataset.bar = main?.id === 'act:next' || main?.id === 'act:wait' ? main.id.slice(4) : '';
   }
   // With a unit card open, its own Next unit button does this.
   if (!phone && canPlay && idleUnits > 0 && !getSelectedHuman()) {
@@ -1814,6 +1856,7 @@ function renderTurnDock() {
     const button = el('button', ['chip', chip.warn ? 'warn' : '', chip.cls || ''].filter(Boolean).join(' '), chip.label);
     button.type = 'button';
     button.title = chip.title;
+    if (chip.name) button.setAttribute('aria-label', chip.name);
     button.dataset.chip = chip.id;
     if (chip.pressed != null) button.setAttribute('aria-pressed', String(chip.pressed));
     return button;
@@ -1822,6 +1865,8 @@ function renderTurnDock() {
 }
 
 let unitCardSignature = '';
+// The selected unit is off screen (positionCards).
+let unitAway = false;
 // The orders on the open unit card (null when there is none).
 let unitActions = null;
 
@@ -1876,19 +1921,10 @@ function renderUnitCard() {
       : `HP ${Math.max(0, Math.round(unit.hp))}/${unit.hpMax}, moves ${movesNow}/${unit.mpMax / THIRDS}${rank ? `, ${rank}` : ''}`;
   ui.unitCardHp.style.width = `${Math.round(model.hpPct * 100)}%`;
   ui.unitCardHp.className = model.hpPct > 0.55 ? 'ok' : model.hpPct > 0.3 ? 'mid' : 'low';
-  // M8: touch has no hover, so the card previews the fights next door: the
-  // full line for one foe, a short line each for up to three (a tap on a
-  // foe attacks it at once, so every one must be readable first).
-  const foes = !unit.acted && canGiveOrders() && canUnitAttack(unit)
-    ? getNeighbors(unit.q, unit.r).map(n => foeSeenAt(n.q, n.r)).filter(Boolean)
-    : [];
-  ui.unitCardHint.textContent = foes.length === 1
-    ? attackPreviewText(unit, foes[0])
-    : foes.length
-      ? foes.slice(0, 3).map(foe => attackPreviewShort(unit, foe)).join('\n')
-      : model.hint;
-  ui.unitCardHint.classList.toggle('combat', foes.length > 0);
-  ui.unitCardHint.dataset.foes = String(foes.length);
+  // A phone card has room for one line only: the reason the unit's own order is
+  // blocked, when there is one. renderUnitHint sets the class that shows it.
+  unitHint = { text: model.hint, why: model.why };
+  renderUnitHint(unit);
 
   unitActions = model.actions;
   const signature = JSON.stringify(model.actions);
@@ -1914,6 +1950,32 @@ function renderUnitCard() {
   }));
 }
 
+let unitHint = { text: '', why: '' };
+
+// M8: touch has no hover, so the card previews the fights next door: the full
+// line for one foe, a short line each for up to three (a tap on a foe attacks
+// it at once, so every one must be readable first), told apart by where they
+// stand on the screen, which changes as the view turns.
+function renderUnitHint(unit) {
+  const foes = !unit.acted && canGiveOrders() && canUnitAttack(unit)
+    ? getNeighbors(unit.q, unit.r).map(n => foeSeenAt(n.q, n.r)).filter(Boolean)
+    : [];
+  const way = foe => {
+    const from = activeRenderer?.anchorClient?.(unit.q, unit.r, 0);
+    const to = activeRenderer?.anchorClient?.(foe.q, foe.r, 0);
+    return from && to ? screenWay(to.x - from.x, to.y - from.y) : '';
+  };
+  const text = foes.length === 1
+    ? attackPreviewText(unit, foes[0])
+    : foes.length
+      ? foes.slice(0, 3).map(foe => attackPreviewShort(unit, foe, way(foe))).join('\n')
+      : (compactHud() && unitHint.why) || unitHint.text;
+  if (ui.unitCardHint.textContent !== text) ui.unitCardHint.textContent = text;
+  ui.unitCardHint.classList.toggle('combat', foes.length > 0);
+  ui.unitCardHint.classList.toggle('why', !foes.length && !!unitHint.why);
+  ui.unitCardHint.dataset.foes = String(foes.length);
+}
+
 let cityCardSignature = '';
 
 // Farms, mines and roads on the 6 hexes a city works (its own hex is a road
@@ -1932,13 +1994,15 @@ export function cityWorks(city) {
 
 // M8: resources on the city hex and the 6 it works, with their yields.
 function cityResources(city) {
-  const out = [];
+  const out = new Map();
   for (const n of [{ q: city.q, r: city.r }, ...getNeighbors(city.q, city.r)]) {
-    const cell = state.mapByKey[key(n.q, n.r)];
-    const def = cell?.resource ? RESOURCE_DEFS[cell.resource] : null;
-    if (def) out.push({ name: def.name, yield: resourceYieldText(cell.resource) });
+    const id = state.mapByKey[key(n.q, n.r)]?.resource;
+    if (!RESOURCE_DEFS[id]) continue;
+    const row = out.get(id) || { name: RESOURCE_DEFS[id].name, yield: resourceYieldText(id), count: 0 };
+    row.count += 1;
+    out.set(id, row);
   }
-  return out;
+  return [...out.values()];
 }
 
 function renderCityCard() {
@@ -1993,7 +2057,7 @@ function renderCityCard() {
   }
   if (resources.length) {
     const node = el('div', 'stat wide resources');
-    const text = resources.map(r => `${r.name} (${r.yield})`).join(', ');
+    const text = resources.map(r => (r.count > 1 ? `${r.name} x${r.count} (${r.yield} each)` : `${r.name} (${r.yield})`)).join(', ');
     node.title = `Resources: ${text}`;
     node.append(el('span', '', 'Resources'), el('strong', '', text));
     statNodes.push(node);
@@ -2059,7 +2123,11 @@ function renderCityCard() {
         el('span', 'build-name', option.label),
         el('span', 'build-cost', `${option.cost} prod, ${turnsLabel(turnsToBuild(option.cost, 0, prod))}`),
       );
-      if (!check.ok) button.title = QUEUE_REASON_TEXT[check.reason] || '';
+      if (!check.ok) {
+        // On the button too: touch has no hover (styles.css: phones only).
+        button.title = QUEUE_REASON_TEXT[check.reason] || '';
+        if (button.title) button.append(el('span', 'build-why', button.title));
+      }
       grid.appendChild(button);
     }
     ui.cityCardBuild.appendChild(grid);
@@ -2132,20 +2200,31 @@ let namesSignature = '';
 
 function renderPlayerNames() {
   const llm = usesLlmProvider();
-  const line = `A hex strategy game: ${state.matchMode === 'llm-vs-llm' ? 'watch' : 'you vs'} ${llm ? aiName() : 'the built-in AI'}${state.matchMode === 'llm-vs-llm' ? ' play both sides' : ''}`;
+  const line = `A hex strategy game: ${state.matchMode === 'llm-vs-llm' ? 'watch' : 'you vs'} ${llm ? inSentence(aiName()) : 'the built-in AI'}${state.matchMode === 'llm-vs-llm' ? ' play both sides' : ''}`;
   if (ui.matchupLine.textContent !== line) ui.matchupLine.textContent = line;
-  const signature = `${llm}|${ui.aiSelect.value}|${ui.llmHumanSelect.value}`;
+  // One provider answers for both sides. The rival list picks the model a
+  // proxy is asked for; a local server or a tool takes the name typed in the
+  // provider panel, so there the list only shows it.
+  const provider = state.aiOpponent.provider;
+  const asked = askedModel();
+  const fixed = llm && provider !== 'proxy';
+  const watching = ui.modeSelect.value === 'llm-vs-llm';
+  const signature = JSON.stringify([provider, asked, state.selectedAI, state.selectedHumanModel, watching]);
   if (signature === namesSignature) return;
   namesSignature = signature;
   ui.aiModelFields.hidden = !llm;
-  for (const select of [ui.aiSelect, ui.llmHumanSelect]) {
-    const selected = select.value;
-    select.replaceChildren(...rivalOptions(LLM_MODELS, { llm, selected }).map(({ value, label }) => new Option(label, value, false, value === selected)));
-  }
+  ui.setupCard.classList.toggle('one-model', llm);
+  const fill = (select, selected, options) => {
+    select.replaceChildren(...options.map(({ value, label }) => new Option(label, value, false, value === selected)));
+  };
+  const picked = !llm ? state.selectedAI : !fixed && LLM_MODELS[asked] ? asked : '';
+  fill(ui.aiSelect, picked, rivalOptions(LLM_MODELS, { llm, selected: picked, asked, fixed }));
+  fill(ui.llmHumanSelect, state.selectedHumanModel, rivalOptions(LLM_MODELS, { selected: state.selectedHumanModel }));
   for (const node of document.querySelectorAll('[data-llm]')) {
     node.dataset.own ??= node.textContent;
     node.textContent = llm ? node.dataset.llm : node.dataset.own;
   }
+  if (llm && watching) document.querySelector('label[for="aiSelect"]').textContent = 'LLM (plays both sides)';
 }
 
 function renderSetupCard() {
@@ -2235,7 +2314,7 @@ function cardContext(r) {
     boxH: arenaWrap.clientHeight,
     top: compactHud() ? 0 : ui.hudStatus.offsetTop + ui.hudStatus.offsetHeight,
     lift: CARD_LIFT[r.kind] || CARD_LIFT['2d'],
-    blocked: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), ...(compactHud() ? safeEdges() : [hudBox(ui.goalsStrip), hudBox(ui.goalsDetail), hudBox(ui.briefing)])].filter(Boolean),
+    blocked: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), ...(compactHud() ? safeEdges() : [hudBox(ui.goalsStrip), hudBox(ui.goalsDetail), hudBox(ui.briefing), ui.aiFeed.open && hudBox(ui.aiFeedPanel)]), hudBox(ui.boardAlert)].filter(Boolean),
   };
 }
 
@@ -2245,6 +2324,14 @@ function unitClearHexes(unit) {
   const out = HEX_DIRS.map(([dq, dr]) => ({ q: unit.q + dq, r: unit.r + dr }));
   if (canGiveOrders()) for (const hex of humanReach(unit).values()) out.push(hex);
   return out;
+}
+
+// Whether the hex under a unit is on the free part of a phone's board.
+function standsInView(r, unit, ctx) {
+  const at = r.anchorClient(unit.q, unit.r, 0);
+  const bar = hudBox(ui.turnDock);
+  return !!at && at.x >= 0 && at.x <= ctx.boxW && at.y >= 0 && at.y <= ctx.boxH
+    && !(bar && at.x > bar.x && at.x < bar.x + bar.w && at.y > bar.y && at.y < bar.y + bar.h);
 }
 
 function cardTarget(kind) {
@@ -2268,7 +2355,7 @@ function placementFor(kind, r, ctx) {
     area.avoid.left = Math.min(area.avoid.left, area.anchor.x - CITY_TAG_HALF_PX);
     area.avoid.right = Math.max(area.avoid.right, area.anchor.x + CITY_TAG_HALF_PX);
   }
-  const placed = placeCard({
+  const args = {
     anchorX: area.anchor.x,
     anchorY: area.anchor.y,
     avoid: area.avoid,
@@ -2279,8 +2366,8 @@ function placementFor(kind, r, ctx) {
     boxW: ctx.boxW,
     boxH: ctx.boxH,
     top: ctx.top,
-  });
-  return { node, area, placed };
+  };
+  return { node, area, args, placed: placeCard(args) };
 }
 
 function applyPlacement({ node, area, placed }) {
@@ -2304,11 +2391,18 @@ const SHEET_BELOW_PX = 640;
 export function positionCards() {
   const r = activeRenderer;
   if (!r?.anchorClient) return;
+  // Several fights are told apart by their side of the screen.
+  if (!ui.unitCard.hidden && Number(ui.unitCardHint.dataset.foes) > 1) renderUnitHint(getSelectedHuman());
   const ctx = cardContext(r);
 
   // The unit card keeps the unit's moves clear: above, below or beside them.
   const unitPlacement = placementFor('unit', r, ctx);
   if (unitPlacement) applyPlacement(unitPlacement);
+  const away = !!unitPlacement && !standsInView(r, cardTarget('unit'), ctx);
+  if (away !== unitAway) {
+    unitAway = away;
+    if (compactHud()) renderTurnDock();
+  }
 
   // The city card goes beside its city; on narrow maps it is a bottom sheet.
   const sheet = ctx.boxW < SHEET_BELOW_PX;
@@ -2350,7 +2444,7 @@ function placeMessages() {
     boxH: arenaWrap.clientHeight,
     w: el.offsetWidth,
     h: el.offsetHeight,
-    avoid: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), hudBox(ui.unitCard), hudBox(ui.cityCard), targetBox('unit'), targetBox('city'), ...safeEdges()],
+    avoid: [hudBox(ui.boardAlert), hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), hudBox(ui.unitCard), hudBox(ui.cityCard), hudBox(ui.setupCard), targetBox('unit'), targetBox('city'), ...safeEdges()],
   });
   const style = ui.toasts.style;
   style.visibility = spot ? '' : 'hidden';
@@ -2393,6 +2487,21 @@ export function makeRoom(kind) {
   const p = placementFor(kind, r, ctx);
   if (!p || !p.area || !p.placed) return;
   if (p.placed.side !== 'corner' && !p.placed.fallback) return;
+  // A tall city card: the smallest slide that lets it stand beside its city.
+  if (kind === 'city') {
+    if (!p.placed.fallback) return;
+    // A tilted board does not slide by exactly the same px everywhere: once
+    // more if the first slide fell short.
+    let now = p;
+    for (let i = 0; i < 2 && now?.area && now.placed.fallback; i += 1) {
+      const by = slideForCard(now.args);
+      if (!by) return;
+      const at = now.area.anchor;
+      panMapBy(by.dx, by.dy, at.x + by.dx, at.y + by.dy);
+      now = placementFor(kind, r, ctx);
+    }
+    return;
+  }
   const { anchor, avoid } = p.area;
   const cardH = p.node.offsetHeight;
   const want = {
@@ -2416,6 +2525,8 @@ export function syncAiProviderConfigFromUi() {
   state.aiOpponent.provider = ui.aiProviderSelect.value;
   state.aiOpponent.endpoint = ui.aiEndpointInput.value.trim();
   state.aiOpponent.model = ui.aiModelInput.value.trim();
+  // A model the game knows, typed by hand, is the pick of the rival list too.
+  if (state.aiOpponent.provider === 'proxy' && LLM_MODELS[state.aiOpponent.model]) state.selectedAI = state.aiOpponent.model;
   if (state.aiOpponent.provider === 'heuristic') {
     state.aiOpponent.connectionState = 'Heuristic fallback ready';
   } else {

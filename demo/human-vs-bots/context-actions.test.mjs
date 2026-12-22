@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   nextIdleUnit,
   placeCard,
+  screenWay,
+  slideForCard,
+  tapAttacks,
   turnButtonModel,
   turnsLabel,
   turnsToBuild,
@@ -247,4 +250,43 @@ test('turnButtonModel carries the payoff on End turn only; the label stays End t
   assert.equal(turnButtonModel({ inMatch: true, phase: 'player' }).payoff, '');
   assert.equal(turnButtonModel({ inMatch: true, phase: 'bot', payoff: 'Archive in 1' }).payoff, undefined);
   assert.equal(turnButtonModel({ inMatch: false, payoff: 'Archive in 1' }).payoff, undefined);
+});
+
+test('unitCardModel: says why the unit cannot give its own order here', () => {
+  assert.equal(unitCardModel({ unit: pioneer, canPlay: true, foundReason: 'Too close.' }).why, 'Too close.');
+  assert.equal(unitCardModel({ unit: pioneer, canPlay: true }).why, '');
+  const worker = { ...pioneer, unitType: 'worker' };
+  const farm = { id: 'farm', label: 'Farm', turns: 3, effect: '', reason: 'No farm on water.' };
+  assert.equal(unitCardModel({ unit: worker, canPlay: true, improvements: [farm] }).why, 'No farm on water.');
+  assert.equal(unitCardModel({ unit: worker, canPlay: true, improvements: [{ ...farm, reason: null }] }).why, '');
+  assert.equal(unitCardModel({ unit: warrior, canPlay: true }).why, '');
+});
+
+test('a tap on a foe next to a unit that can attack is an attack', () => {
+  const tap = { canAct: true, canAttack: true, picking: false, foeSeen: true, distance: 1 };
+  assert.ok(tapAttacks(tap));
+  for (const change of [{ canAct: false }, { canAttack: false }, { picking: true }, { foeSeen: false }, { distance: 2 }]) assert.ok(!tapAttacks({ ...tap, ...change }));
+  assert.ok(!tapAttacks());
+});
+
+test('screenWay names the side of the screen', () => {
+  assert.deepEqual([[10, 0], [8, 8], [0, 9], [-8, 8], [-5, 0], [-8, -8], [0, -9], [8, -8]].map(p => screenWay(...p)),
+    ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right']);
+});
+
+test('slideForCard finds the least slide that gives the card a clean side', () => {
+  const args = {
+    anchorX: 600, anchorY: 400, avoid: { left: 540, right: 660, top: 340, bottom: 460 },
+    cardW: 320, cardH: 600, boxW: 1366, boxH: 760, prefer: 'side',
+    blocked: [{ x: 900, y: 600, w: 466, h: 160 }, { x: 0, y: 0, w: 300, h: 200 }],
+  };
+  assert.ok(placeCard(args).fallback);
+  const by = slideForCard(args);
+  assert.ok(by && Math.hypot(by.dx, by.dy) < 200, JSON.stringify(by));
+  const avoid = { left: 540 + by.dx, right: 660 + by.dx, top: 340 + by.dy, bottom: 460 + by.dy };
+  const spot = placeCard({ ...args, anchorX: 600 + by.dx, anchorY: 400 + by.dy, avoid });
+  assert.ok(!spot.fallback);
+  assert.ok(spot.x >= avoid.right || spot.x + 320 <= avoid.left);
+  // No room for it anywhere: leave the map alone.
+  assert.equal(slideForCard({ ...args, cardW: 1300 }), null);
 });

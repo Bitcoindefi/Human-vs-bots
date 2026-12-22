@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { aiPlayerName, BUILT_IN, inSentence, modeName, rivalOptions, spectatedSides } from './rival-labels.js';
+import { aiPlayerName, BUILT_IN, inSentence, modeName, requestedModel, rivalOptions, spectatedSides } from './rival-labels.js';
 
 const MODELS = {
   'model-a': { name: 'Model A', style: 'balanced' },
@@ -24,6 +24,30 @@ test('a configured language model shows the model it is asked for', () => {
   assert.equal(aiPlayerName({ provider: 'proxy', model: ' ', names }), 'Language model');
   assert.equal(aiPlayerName({ provider: 'mcp', model: 'decideTurn', names }), 'MCP tool decideTurn');
   assert.equal(inSentence('Model A'), 'Model A');
+});
+
+test('the label names what each provider is really asked for', () => {
+  assert.equal(requestedModel({ provider: 'heuristic', model: 'model-a', selected: 'model-a' }), '');
+  assert.equal(requestedModel({ provider: 'proxy', model: '', selected: 'model-b' }), 'model-b');
+  assert.equal(requestedModel({ provider: 'proxy', model: ' own-model ', selected: 'model-b' }), 'own-model');
+  // An empty field asks a local server for llama3.1 and MCP for decideTurn,
+  // never for the rival picked in the list.
+  assert.equal(requestedModel({ provider: 'local-openai', model: '', selected: 'model-b' }), 'llama3.1');
+  assert.equal(requestedModel({ provider: 'mcp', model: '', selected: 'model-b' }), 'decideTurn');
+});
+
+test('a model that never answered is not named as the player', () => {
+  const ask = { provider: 'proxy', model: 'model-a', names };
+  assert.equal(aiPlayerName({ ...ask, stats: { calls: 0, fallbacks: 0 } }), 'Model A');
+  assert.equal(aiPlayerName({ ...ask, stats: { calls: 6, fallbacks: 2 } }), 'Model A');
+  assert.equal(aiPlayerName({ ...ask, stats: { calls: 6, fallbacks: 6 } }), 'Built-in AI (Model A did not answer)');
+  assert.equal(inSentence(aiPlayerName({ ...ask, stats: { calls: 1, fallbacks: 1 } })), 'built-in AI (Model A did not answer)');
+});
+
+test('the rival select shows a model typed by hand', () => {
+  assert.deepEqual(rivalOptions(MODELS, { llm: true, asked: 'own-model' })[0], { value: '', label: 'own-model' });
+  assert.equal(rivalOptions(MODELS, { llm: true, asked: 'model-b' }).length, 3);
+  assert.deepEqual(rivalOptions(MODELS, { llm: true, asked: 'llama3.1', fixed: true }), [{ value: '', label: 'llama3.1' }]);
 });
 
 test('the rival select lists styles for the built-in AI and names for models', () => {

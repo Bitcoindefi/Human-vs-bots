@@ -26,6 +26,9 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   const actions = [];
   let hint;
   const buildable = improvements.filter(item => !item.reason);
+  // Why the order this unit is for cannot be given here (a phone shows only
+  // this line of the hint).
+  let why = '';
 
   if (!canPlay) {
     hint = 'Wait for your turn to give orders.';
@@ -53,6 +56,8 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   }
 
   if (canPlay && !unit.acted && !task) {
+    if (settler) why = foundReason || '';
+    else if (worker && !buildable.length) why = improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.';
     if (worker) {
       // Road first, then the farm or mine this terrain takes. Only one of
       // farm and mine ever fits a hex, so both use the key I.
@@ -94,9 +99,23 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     hpPct: Math.max(0, Math.min(1, Number(unit.hpPct) || 0)),
     status: task ? 'working' : unit.acted ? 'done' : 'ready',
     hint,
+    why,
     actions,
     task,
   };
+}
+
+// A tap on a foe next to a unit that can still attack is an attack, whatever
+// else stands on that hex (a garrison in its city): the red ring says so.
+export function tapAttacks({ canAct = false, canAttack = false, picking = false, foeSeen = false, distance = Infinity } = {}) {
+  return canAct && canAttack && !picking && foeSeen && distance === 1;
+}
+
+const SCREEN_WAYS = ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right'];
+
+// Where a point (dx, dy) px from here is on the screen, y going down.
+export function screenWay(dx, dy) {
+  return SCREEN_WAYS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
 }
 
 // The nearest completions for the End turn button (M9): items are
@@ -240,4 +259,26 @@ export function placeCard({
   const pick = roomAbove >= roomBelow ? vertical[0] : vertical[1];
   // fallback: the card may cover part of the area or a control.
   return { x: clampX(pick.x), y: clampY(pick.y), side: pick.side, fallback: true };
+}
+
+// The smallest slide of the map ({ dx, dy } px) after which a card has a
+// clean side of its anchor, or null. args are placeCard's; the anchor and the
+// area to keep clear move with the map, the controls do not.
+export function slideForCard(args, { step = 24, reach = 480 } = {}) {
+  const { anchorX, anchorY, avoid, boxW, boxH, top = 0, blocked = [], margin = 8 } = args;
+  const steps = [];
+  for (let dx = -reach; dx <= reach; dx += step) for (let dy = -reach; dy <= reach; dy += step) steps.push({ dx, dy, d: Math.hypot(dx, dy) });
+  steps.sort((a, b) => a.d - b.d);
+  let corner = null;
+  for (const { dx, dy } of steps) {
+    const area = { left: avoid.left + dx, right: avoid.right + dx, top: avoid.top + dy, bottom: avoid.bottom + dy };
+    if (area.left < margin || area.right > boxW - margin || area.top < margin + top || area.bottom > boxH - margin) continue;
+    const box = { x: area.left, y: area.top, w: area.right - area.left, h: area.bottom - area.top };
+    if (blocked.some(b => b && overlaps(box, b))) continue;
+    const spot = placeCard({ ...args, anchorX: anchorX + dx, anchorY: anchorY + dy, avoid: area });
+    if (spot.fallback) continue;
+    if (spot.side !== 'corner') return { dx, dy };
+    corner ||= { dx, dy };
+  }
+  return corner;
 }

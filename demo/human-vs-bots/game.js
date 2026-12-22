@@ -15,7 +15,7 @@ import {
   getAntiFarmMetadata,
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
-import { aiPlayerName, inSentence, spectatedSides } from './rival-labels.js';
+import { aiPlayerName, allCallsFailed, inSentence, requestedModel, spectatedSides } from './rival-labels.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -418,6 +418,8 @@ function getModelProfile(modelId) {
   return LLM_MODELS[modelId] || LLM_MODELS['claude-3-5-sonnet'];
 }
 
+const MODEL_NAMES = Object.fromEntries(Object.entries(LLM_MODELS).map(([id, m]) => [id, m.name]));
+
 function getOpponentProfile() {
   return getModelProfile(state.selectedAI);
 }
@@ -427,14 +429,21 @@ function getHumanSideProfile() {
   return getModelProfile(state.selectedHumanModel);
 }
 
+// The model or tool the configured provider is asked for ('' for none).
+export function askedModel() {
+  return requestedModel({ provider: state.aiOpponent.provider, model: state.aiOpponent.model, selected: state.selectedAI });
+}
+
 // Who plays a side, for the player: the built-in AI, or the language model
 // the provider is asked for (one provider serves both sides).
 export function aiName({ side = 'bot', style = false } = {}) {
   const id = side === 'bot' ? state.selectedAI : state.selectedHumanModel;
   return aiPlayerName({
     provider: state.aiOpponent.provider,
-    model: state.aiOpponent.model || state.selectedAI,
-    names: Object.fromEntries(Object.entries(LLM_MODELS).map(([key, m]) => [key, m.name])),
+    model: askedModel(),
+    // While the next match is set up the last one's failures say nothing.
+    stats: state.inMatch || !state.setupOpen ? state.aiStats[side] : null,
+    names: MODEL_NAMES,
     style: style ? getModelProfile(id).style : '',
   });
 }
@@ -854,7 +863,7 @@ function reportEvents(events, source) {
         const mine = !viewer || ev.side === viewer || by?.kind === viewer;
         if (mine || inSight(unit.q, unit.r)) {
           const how = ev.counter ? ' by the counter-attack' : '';
-          log(`${combatantName(unit)} destroyed${how}`, 'ok', { kind, side: by?.kind === BARBARIAN ? null : by?.kind || null });
+          log(`${combatantName(unit)} destroyed${how}`, 'ok', { kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
         }
         emitGameEvent('unit.destroyed', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
         break;
@@ -879,13 +888,13 @@ function reportEvents(events, source) {
         }
         break;
       case 'beacon_lost':
-        log(`${sideLabel(ev.side)} lost the Beacon in ${ev.cityName}: it went dark`, ev.side === 'human' ? 'warn' : 'ok', { kind, side: ev.side });
+        log(`${sideLabel(ev.side)} lost the Beacon in ${ev.cityName}: it went dark`, ev.side === 'human' ? 'warn' : 'ok', { kind, side: ev.side, rank: 2 });
         break;
       case 'razed':
         if (ev.from === 'human') noteBriefing({ kind: 'captured', city: ev.cityName, by: `${sideLabel(ev.by)} (razed)`, q: ev.q ?? null, r: ev.r ?? null });
         if (state.selectedCityId === ev.cityId) state.selectedCityId = null;
         if (state.cityCardId === ev.cityId) state.cityCardId = null;
-        log(`${sideLabel(ev.by)} razed ${ev.cityName} (${sideLabel(ev.from)})`, ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by });
+        log(`${sideLabel(ev.by)} razed ${ev.cityName} (${sideLabel(ev.from)})`, ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
         emitGameEvent('city.razed', { side: ev.by });
         break;
       case 'captured':
@@ -893,7 +902,7 @@ function reportEvents(events, source) {
           const lostCity = getCityById(ev.cityId);
           noteBriefing({ kind: 'captured', city: ev.cityName, by: sideLabel(ev.by), q: lostCity?.q ?? ev.q ?? null, r: lostCity?.r ?? ev.r ?? null });
         }
-        log(`${sideLabel(ev.by)} captured ${ev.cityName} from ${sideLabel(ev.from)} (pop ${ev.pop})`, ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by });
+        log(`${sideLabel(ev.by)} captured ${ev.cityName} from ${sideLabel(ev.from)} (pop ${ev.pop})`, ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
         emitGameEvent('city.captured', { side: ev.by });
         break;
       case 'founded':
@@ -903,8 +912,8 @@ function reportEvents(events, source) {
         emitGameEvent('city.founded', { side: ev.side });
         break;
       case 'conquered':
-        if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok', { kind, side: ev.side });
-        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side });
+        if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok', { kind, side: ev.side, rank: 0 });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
         break;
       case 'work_started': {
         const label = IMPROVEMENTS[ev.improvement].label.toLowerCase();
@@ -1272,20 +1281,17 @@ export function createConfiguredAiProvider(teamKind) {
   if (provider === 'proxy') {
     return createProxyProvider({
       endpoint: state.aiOpponent.endpoint || '/api/ai-opponent/decide',
-      model: state.aiOpponent.model || state.selectedAI,
+      model: askedModel(),
     });
   }
   if (provider === 'local-openai') {
     return createLocalOpenAIProvider({
       baseUrl: state.aiOpponent.endpoint || 'http://localhost:11434/v1',
-      model: state.aiOpponent.model || 'llama3.1',
+      model: askedModel(),
     });
   }
   if (provider === 'mcp') {
-    return createMcpProvider({
-      toolName: state.aiOpponent.model || 'decideTurn',
-      mcpClient: getMcpClient(state.aiOpponent.model || 'decideTurn'),
-    });
+    return createMcpProvider({ toolName: askedModel(), mcpClient: getMcpClient(askedModel()) });
   }
   return heuristicProvider(teamKind);
 }
@@ -1369,7 +1375,13 @@ function endAiTurn(ctx) {
     if (snap.timeouts) parts.push(`${snap.timeouts} timed out`);
     if (failed) parts.push(`${failed} failed`);
     if (snap.auto) parts.push(`${snap.auto} on auto`);
+    // The first turn in which nothing came from the model is news.
+    const silent = allCallsFailed(stats) && stats.calls === snap.calls;
     log(`${sideLabel(ctx.side)}: ${parts.join(', ')}. The heuristic played the rest.`, 'warn', { kind: 'system', side: ctx.side, toast: false });
+    if (silent) {
+      const model = aiPlayerName({ provider: state.aiOpponent.provider, model: askedModel(), names: MODEL_NAMES });
+      log(`${model} did not answer: the built-in AI plays instead`, 'warn', { kind: 'system', side: ctx.side, always: true, rank: 2 });
+    }
   }
   renderBudgetPanel();
 }
@@ -1596,7 +1608,7 @@ export function addToQueue(itemId) {
   }
   city.queue = result.city.queue;
   const item = city.queue.items.at(-1);
-  log(`${city.name}: queued ${item.label}`, 'ok', { kind: 'city', side: city.owner });
+  log(`${city.name}: queued ${item.label}`, 'ok', { kind: 'city', side: city.owner, rank: 0 });
   syncUi();
 }
 
@@ -1806,7 +1818,7 @@ function onResearched(side, techIds, eraBefore) {
 function updateBeacons() {
   const step = advanceBeacons(state.beacons, state.cities);
   state.beacons = step.beacons;
-  for (const side of step.cancelled) log(`${sideLabel(side)} lost their Beacon`, side === 'human' ? 'warn' : 'ok', { kind: 'beacon', side });
+  for (const side of step.cancelled) log(`${sideLabel(side)} lost their Beacon`, side === 'human' ? 'warn' : 'ok', { kind: 'beacon', side, rank: 2 });
   if (step.winners.length) {
     state.scienceWinner = step.winners.length > 1 ? 'draw' : step.winners[0];
     return;
@@ -1815,7 +1827,7 @@ function updateBeacons() {
     const beacon = state.beacons[side];
     if (!beacon) continue;
     const city = getCityById(beacon.cityId);
-    log(`${sideLabel(side)} Beacon in ${city?.name || 'a city'}: ${beacon.turnsLeft} ${beacon.turnsLeft === 1 ? 'turn' : 'turns'} to a Science win`, side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side });
+    log(`${sideLabel(side)} Beacon in ${city?.name || 'a city'}: ${beacon.turnsLeft} ${beacon.turnsLeft === 1 ? 'turn' : 'turns'} to a Science win`, side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side, rank: 2 });
   }
 }
 
@@ -1938,16 +1950,16 @@ function completeTurnCycle(message) {
   updateBeacons();
   state.score = scoreBoard(state);
   const proof = buildProofSnapshot('turn');
-  // On a phone the top bar counts the turns.
-  log(message(proof), 'ok', { kind: 'turn', phone: false });
+  // For the event log: the status line already counts the turns.
+  log(message(proof), 'ok', { kind: 'turn', toast: false });
   // Once per turn: name every human city whose production sits idle, and
   // count down the last turns before the score decides (M9).
   if (!checkVictory()) {
     logIdleCities();
     const limit = matchTurnLimit();
     const left = turnsLeft(state.turn, limit);
-    if (left === 5) log(`5 turns left: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn' });
-    else if (left === 1) log(`Last turn: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn' });
+    if (left === 5) log(`5 turns left: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn', rank: 2 });
+    else if (left === 1) log(`Last turn: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn', rank: 2 });
   }
   syncUi();
 }
@@ -2022,7 +2034,7 @@ async function runSimulationRound() {
 
   if (!state.inMatch) return;
   if (runBarbarianTurn()) return;
-  completeTurnCycle(proof => `Round ${state.turn}: ${matchupText()} | ${proof.proofInputHash.slice(0, 14)}...`);
+  completeTurnCycle(proof => `Round ${state.turn - 1}: ${matchupText()} | ${proof.proofInputHash.slice(0, 14)}...`);
 }
 
 async function runBotTurn() {
@@ -2040,7 +2052,7 @@ async function runBotTurn() {
   if (runBarbarianTurn()) return;
 
   state.phase = 'player';
-  completeTurnCycle(proof => `Turn ${state.turn} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
+  completeTurnCycle(proof => `Turn ${state.turn - 1} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
   finishBriefingRound();
   if (state.inMatch) showTurnBanner(`Turn ${state.turn}: your move`, 'human');
 }
@@ -2220,8 +2232,8 @@ export function resetArena({ quiet = false } = {}) {
   foldGoalsAndBriefing({ round: true });
   uxReset();
   state.matchMode = ui.modeSelect.value;
-  state.selectedAI = ui.aiSelect.value;
-  state.selectedHumanModel = ui.llmHumanSelect.value;
+  state.selectedAI = ui.aiSelect.value || state.selectedAI;
+  state.selectedHumanModel = ui.llmHumanSelect.value || state.selectedHumanModel;
   state.selectedDifficulty = ui.difficultySelect.value;
   state.handicap = handicapRecord();
   state.aiOpponent.provider = ui.aiProviderSelect.value;

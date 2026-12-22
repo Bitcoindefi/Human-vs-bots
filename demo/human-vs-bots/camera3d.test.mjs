@@ -121,6 +121,19 @@ test('fitRigToRect fills the free rect with the ground box, centred, at several 
   }
 });
 
+test('fitRigToRect draws a slanted patch bigger than its box would be', () => {
+  const vp = { width: 1366, height: 740 };
+  const bounds = { minX: 0, maxX: 20, minZ: 0, maxZ: 14 };
+  const rect = { left: 380, top: 110, right: 1270, bottom: 700 };
+  // Wide at the far side, narrow at the near one.
+  const outline = [{ x: 0, z: 0 }, { x: 20, z: 0 }, { x: 0, z: 14 }, { x: 6, z: 14 }];
+  const start = { tx: 0, tz: 0, distance: 9, yaw: 0, pitch: 55 * DEG };
+  const rig = fitRigToRect(start, vp, bounds, rect, {}, { outline });
+  assert.ok(rig.distance < fitRigToRect(start, vp, bounds, rect).distance);
+  const box = screenBoxOf(rig, vp, outline.flatMap(p => [0, 0.55].map(y => ({ ...p, y }))));
+  assert.ok(box.left > rect.left - 2 && box.right < rect.right + 2 && box.top > rect.top - 2 && box.bottom < rect.bottom + 2, JSON.stringify(box));
+});
+
 test('fitRigToRect stops at the zoom limits', () => {
   const vp = { width: 1070, height: 860 };
   const rect = { left: 0, top: 0, right: 1070, bottom: 860 };

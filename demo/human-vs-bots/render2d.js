@@ -12,10 +12,11 @@ import {
 } from './camera.js';
 import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
-import { buildFogField, FOG_BEYOND, fogCoverPixels, fogNoise, fogSheetPixels, SEEN_WASH } from './fog-field.js';
+import { buildFogField, FOG_TILE, fogCoverPixels, fogNoise, fogSheetTile, SEEN_WASH } from './fog-field.js';
 import { roadLinks } from './terrain-work.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
+const GROUND = { forest: '#4f8f3a', hill: '#83775f' };
 const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
 
 // A small stable number per hex, so fields and stones vary but never flicker.
@@ -61,9 +62,11 @@ export function createRenderer2D(deps) {
     c.closePath();
   }
 
-  // The sheet over the unexplored area (fog-field.js): one picture of the
-  // whole map in the same tones as the 3D board, cut out by what is known.
-  const fogLayer = { canvas: null, sheet: null, sheetMap: null, noise: null, box: null };
+  // The sheet over the unexplored area (fog-field.js): one repeating picture
+  // in the same tones as the 3D board. Over the map it is cut out by what is
+  // known; around it, it runs on to the edge of the view.
+  const FOG_PER_HEX = 11;
+  const fogLayer = { canvas: null, tile: null, noise: null, box: null, field: null };
 
   function pictureOf(width, height, data) {
     const c = document.createElement('canvas');
@@ -73,8 +76,17 @@ export function createRenderer2D(deps) {
     return c;
   }
 
+  // The sheet as a fill, fixed to the world: x, y is where the world origin
+  // lies and scale is px per hex radius.
+  function sheetFill(c, scale, x = 0, y = 0) {
+    const fill = c.createPattern(fogLayer.tile, 'repeat');
+    const k = (FOG_TILE * scale) / fogLayer.tile.width;
+    fill.setTransform(new DOMMatrix([k, 0, 0, k, x, y]));
+    return fill;
+  }
+
   function rebuildFogLayer(frame) {
-    const field = frame.fog ? buildFogField(frame.cells, (q, r) => fogStatus(frame.fog, q, r)) : null;
+    const field = frame.fog ? buildFogField(frame.cells, (q, r) => fogStatus(frame.fog, q, r), { perUnit: FOG_PER_HEX, previous: fogLayer.field }) : null;
     fogLayer.box = field && {
       x: field.minX * hexSize,
       y: field.minZ * hexSize,
@@ -82,20 +94,22 @@ export function createRenderer2D(deps) {
       h: field.spanZ * hexSize,
     };
     if (!field) return;
-    if (!fogLayer.noise) fogLayer.noise = fogNoise();
-    if (!fogLayer.sheet || fogLayer.sheetMap !== frame.mapVersion) {
-      const sheet = fogSheetPixels(field, fogLayer.noise);
-      fogLayer.sheet = pictureOf(sheet.width, sheet.height, sheet.data);
-      fogLayer.sheetMap = frame.mapVersion;
+    fogLayer.field = field;
+    if (!fogLayer.tile) {
+      fogLayer.noise = fogNoise();
+      const tile = fogSheetTile(fogLayer.noise);
+      fogLayer.tile = pictureOf(tile.size, tile.size, tile.data);
     }
-    const { width, height } = fogLayer.sheet;
+    const { width, height } = field;
     if (!fogLayer.canvas) fogLayer.canvas = document.createElement('canvas');
     fogLayer.canvas.width = width;
     fogLayer.canvas.height = height;
     const c = fogLayer.canvas.getContext('2d');
-    c.drawImage(pictureOf(field.width, field.height, fogCoverPixels(field, fogLayer.noise)), 0, 0, width, height);
+    c.putImageData(new ImageData(fogCoverPixels(field, fogLayer.noise), width, height), 0, 0);
     c.globalCompositeOperation = 'source-in';
-    c.drawImage(fogLayer.sheet, 0, 0);
+    const scale = width / field.spanX;
+    c.fillStyle = sheetFill(c, scale, -field.minX * scale, -field.minZ * scale);
+    c.fillRect(0, 0, width, height);
   }
 
   function drawFogLayer(c) {
@@ -335,6 +349,11 @@ export function createRenderer2D(deps) {
       c.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
       const terrainSize = hexSize * 2.16;
+      // The woods and the rocks are see-through pictures: they need ground.
+      if (GROUND[terrain]) {
+        c.fillStyle = GROUND[terrain];
+        c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
+      }
       c.drawImage(sprite, x - terrainSize / 2, y - terrainSize / 2, terrainSize, terrainSize);
     } else {
       c.fillStyle = terrain === 'water'
@@ -403,12 +422,11 @@ export function createRenderer2D(deps) {
       rebuildTerrainCache(frame, signature, assets);
     }
     if (fogLayer.box) {
-      // Past the edge of the sheet nothing is known: the dark sea beyond the
-      // chart, all the way out.
+      // Around the map the same sheet runs on, all the way out.
       const { x, y, w, h } = fogLayer.box;
       const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
       const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
-      ctx.fillStyle = FOG_BEYOND;
+      ctx.fillStyle = sheetFill(ctx, hexSize);
       ctx.beginPath();
       ctx.rect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
       ctx.rect(x + 1, y + 1, w - 2, h - 2);
@@ -605,12 +623,10 @@ export function createRenderer2D(deps) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     const label = city.capital ? `${city.name} *` : city.name;
-    const tag = idle ? 'IDLE' : '';
     const labelWidth = ctx.measureText(label).width;
-    ctx.font = 'bold 9px system-ui';
-    const tagWidth = tag ? ctx.measureText(tag).width + 10 : 0;
-    const plateWidth = Math.max(40, labelWidth + 12 + (tag ? tagWidth + 4 : 0));
-    const plateY = pos.y - hexSize - 4;
+    const plateWidth = Math.max(40, labelWidth + 12 + (idle ? 13 : 0));
+    // Over the roofs: any higher and it would hide the units on the row behind.
+    const plateY = pos.y - 29;
     const left = pos.x - plateWidth / 2;
     ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
     ctx.fillRect(left, plateY - 9, plateWidth, 16);
@@ -620,11 +636,11 @@ export function createRenderer2D(deps) {
       ctx.strokeStyle = '#fbbf24';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(left - 0.75, plateY - 9.75, plateWidth + 1.5, 17.5);
-      const tagX = left + plateWidth - 6 - tagWidth;
+      // A yellow dot: nothing in production.
       ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(tagX, plateY - 6, tagWidth, 11);
-      ctx.fillStyle = '#1f1500';
-      ctx.fillText(tag, tagX + tagWidth / 2, plateY + 3);
+      ctx.beginPath();
+      ctx.arc(left + plateWidth - 9, plateY - 1, 3.6, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.font = 'bold 11px system-ui';
     ctx.fillStyle = '#f8fafc';
@@ -646,6 +662,38 @@ export function createRenderer2D(deps) {
     ctx.lineWidth = 1;
   }
 
+  // The unit pictures keep their figure in one half of the frame: cut it out,
+  // and stain the rival's own pixels (never the square around them).
+  const figures = new Map();
+  function figureOf(image, rival) {
+    const id = `${image.src}|${rival}`;
+    if (figures.has(id)) return figures.get(id);
+    const c = document.createElement('canvas');
+    c.width = image.width;
+    c.height = image.height;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(image, 0, 0);
+    const { data } = g.getImageData(0, 0, c.width, c.height);
+    const box = { left: c.width, top: c.height, right: 0, bottom: 0 };
+    for (let i = 3, n = 0; i < data.length; i += 4, n++) {
+      if (data[i] < 40) continue;
+      const x = n % c.width;
+      const y = (n - x) / c.width;
+      box.left = Math.min(box.left, x);
+      box.right = Math.max(box.right, x + 1);
+      box.top = Math.min(box.top, y);
+      box.bottom = Math.max(box.bottom, y + 1);
+    }
+    if (rival) {
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = 'rgba(190, 40, 40, 0.35)';
+      g.fillRect(0, 0, c.width, c.height);
+    }
+    const out = box.right > box.left ? { canvas: c, x: box.left, y: box.top, w: box.right - box.left, h: box.bottom - box.top } : null;
+    figures.set(id, out);
+    return out;
+  }
+
   function drawUnit(unit, assets) {
     const pos = hexToPixel(unit.q, unit.r);
     const raider = unit.kind === 'barbarian';
@@ -663,10 +711,10 @@ export function createRenderer2D(deps) {
     if (image) {
       ctx.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(image, pos.x - 18, pos.y - 18, 36, 36);
-      if (unit.kind === 'bot' && unit.unitType !== 'settler') {
-        ctx.fillStyle = 'rgba(248, 113, 113, 0.35)';
-        ctx.fillRect(pos.x - 18, pos.y - 18, 36, 36);
+      const figure = figureOf(image, unit.kind === 'bot' && unit.unitType !== 'settler');
+      if (figure) {
+        const k = Math.min(26 / figure.w, 27 / figure.h);
+        ctx.drawImage(figure.canvas, figure.x, figure.y, figure.w, figure.h, pos.x - (figure.w * k) / 2, pos.y + 1 - (figure.h * k) / 2, figure.w * k, figure.h * k);
       }
       // Stronger units (tier 2 and 3) carry one or two gold pips.
       for (let i = 1; i < (unit.tier || 1); i++) {
@@ -897,7 +945,11 @@ export function createRenderer2D(deps) {
       const cam = deps.getCamera();
       const p = hexToPixel(q, r);
       const s = worldToScreen({ x: p.x, y: p.y - lift * hexSize }, cam, viewport);
-      return { x: s.x / viewport.dpr, y: s.y / viewport.dpr, scale: hexSize * cam.zoom, visible: true };
+      const x = s.x / viewport.dpr;
+      const y = s.y / viewport.dpr;
+      // Off screen with the same allowance as in the 3D view.
+      const inView = (v, size) => v >= -0.1 * size && v <= 1.1 * size;
+      return { x, y, scale: hexSize * cam.zoom, visible: inView(x, viewport.width) && inView(y, viewport.height) };
     },
     dispose() {},
   };

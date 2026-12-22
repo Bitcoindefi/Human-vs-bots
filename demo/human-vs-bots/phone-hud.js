@@ -43,9 +43,11 @@ export function tapIsStale(id, shownAt, now) {
 // The one button beside End turn. With a unit selected: the order its card
 // puts first (actions come from unitCardModel), else the next unit, else Wait
 // for the last one. With nothing selected: the next unit that can act, then a
-// city with nothing to build.
-export function mainAction({ canPlay = false, actions = null, idleUnits = 0, idleCities = [] } = {}) {
+// city with nothing to build. away: the name of the selected unit when it is
+// off screen; no order goes to a unit the player cannot see.
+export function mainAction({ canPlay = false, actions = null, idleUnits = 0, idleCities = [], away = '' } = {}) {
   if (!canPlay) return null;
+  if (actions && away) return { id: 'show', label: `Show ${away}`, title: 'Bring the selected unit back into view' };
   if (actions) {
     const usable = actions.filter(a => a.enabled && a.id !== 'close');
     const pick = usable.find(a => a.active) || usable.find(a => a.primary) || usable.find(a => a.id === 'next') || usable.find(a => a.id === 'wait') || usable[0];
@@ -62,6 +64,60 @@ export function mainAction({ canPlay = false, actions = null, idleUnits = 0, idl
     };
   }
   return null;
+}
+
+// The small second button of the bottom bar: a city has nothing to build
+// while units still wait (without units the main button says it).
+export function cityChip(main, idleCities = []) {
+  if (!main || !idleCities.length || main.id.startsWith('city:')) return null;
+  const [city] = idleCities;
+  return {
+    id: `city:${city.id}`,
+    label: String(idleCities.length),
+    title: idleCities.length === 1 ? `${city.name} builds nothing: pick a build` : `${idleCities.length} cities build nothing: open ${city.name}`,
+  };
+}
+
+// A win under way, for the button over the board: the rival's first. sides:
+// [{ name, streak, hold, beacon }], beacon being the turns left or null.
+export function winAlert(sides = []) {
+  const lines = sides.flatMap(s => [
+    s.beacon != null ? { text: `${s.name}: Beacon ${s.beacon}`, side: s.side, full: `${s.name}: Beacon, ${s.beacon} ${s.beacon === 1 ? 'turn' : 'turns'} to a Science win` } : null,
+    s.streak > 0 ? { text: `${s.name}: dominion ${s.streak}/${s.hold}`, side: s.side, full: `${s.name}: dominion held ${s.streak} of ${s.hold} turns` } : null,
+  ]).filter(Boolean);
+  if (!lines.length) return null;
+  return { text: lines[0].text, side: lines[0].side, more: lines.length - 1, full: lines.map(l => l.full).join('. ') };
+}
+
+// Messages: one at a time on a phone. rank 2 is news the player must not miss
+// (a city lost, a Beacon, the last turns), 0 is a receipt for an order whose
+// result is on the board anyway. `at` is when it came, in ms.
+const STALE_MS = [4000, 9000, 25000];
+const READ_MS = 1000;
+const QUEUE_MAX = 3;
+
+// A new message: whether it takes the screen now, and what waits after it.
+// shown is the message on screen (null for none), shownFor how long in ms.
+export function pushMessage({ item, shown = null, shownFor = 0, queue = [] }) {
+  const waits = !!shown && shown.rank > item.rank;
+  // The one it replaces comes back only if there was no time to read it.
+  const back = shown && !waits && shownFor < READ_MS ? [shown] : [];
+  const next = waits ? [...queue, item] : [...back, ...queue];
+  while (next.length > QUEUE_MAX) {
+    const low = Math.min(...next.map(m => m.rank));
+    next.splice(next.findIndex(m => m.rank === low), 1);
+  }
+  return { show: !waits, queue: next };
+}
+
+// The message to show once the screen is free: the most important, then the
+// oldest; stale ones are dropped.
+export function nextMessage(queue, now) {
+  const fresh = queue.filter(m => now - m.at < STALE_MS[m.rank]);
+  if (!fresh.length) return { item: null, queue: [] };
+  const top = Math.max(...fresh.map(m => m.rank));
+  const [item] = fresh.splice(fresh.findIndex(m => m.rank === top), 1);
+  return { item, queue: fresh };
 }
 
 function overlaps(a, b, pad) {

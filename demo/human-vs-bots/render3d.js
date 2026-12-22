@@ -24,9 +24,10 @@ import {
 } from './camera3d.js';
 import { fogStatus } from './fog.js';
 import { clearestShift } from './camera.js';
-import { FOG_BEYOND } from './fog-field.js';
+import { FOG_SHEET_DEEP } from './fog-field.js';
 import { createFogLayer } from './fog3d.js';
-import { key } from './hex.js';
+import { pickTagSpot } from './map-tags.js';
+import { hexDistance, key } from './hex.js';
 import { createModelLibrary, PROP_PART_IDS } from './models3d.js';
 import {
   animates,
@@ -251,8 +252,8 @@ export function createRenderer3D(deps) {
   function buildStatic() {
     scene = new THREE.Scene();
     fogLayer = track(createFogLayer());
-    scene.background = new THREE.Color(FOG_BEYOND);
-    scene.fog = new THREE.Fog(FOG_BEYOND, 40, 90);
+    scene.background = new THREE.Color(FOG_SHEET_DEEP);
+    scene.fog = new THREE.Fog(FOG_SHEET_DEEP, 40, 90);
     camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 0.1, 200);
 
     const hemi = new THREE.HemisphereLight('#dbeafe', '#4a4232', 1.4);
@@ -469,7 +470,13 @@ export function createRenderer3D(deps) {
       mesh.geometry.dispose();
     }
     borderMeshes = [];
-    const edges = borderEdges(frame.cells, frame.mapByKey || {}).filter(e => statusOf(frame, e.q, e.r) !== 'unknown');
+    // Only sides between two hexes the viewer knows: a line, or the lack of
+    // one, against an unknown hex would tell who owns it.
+    const edges = borderEdges(frame.cells, frame.mapByKey || {}).filter(e => {
+      const [dq, dr] = EDGE_DIRS[e.edge];
+      const other = cellAt(e.q + dq, e.r + dr);
+      return statusOf(frame, e.q, e.r) !== 'unknown' && !(other && statusOf(frame, other.q, other.r) === 'unknown');
+    });
     for (const owner of ['human', 'bot']) {
       const mine = edges.filter(e => e.owner === owner);
       if (!mine.length) continue;
@@ -534,13 +541,13 @@ export function createRenderer3D(deps) {
   const borderMaterials = {};
   function borderMaterial(owner) {
     if (!borderMaterials[owner]) {
-      borderMaterials[owner] = track(new THREE.MeshBasicMaterial({
+      borderMaterials[owner] = fogLayer.dress(track(new THREE.MeshBasicMaterial({
         color: owner === 'human' ? '#60a5fa' : '#f87171',
         side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
-      }));
+      })), { dims: true });
     }
     return borderMaterials[owner];
   }
@@ -1230,7 +1237,7 @@ export function createRenderer3D(deps) {
       idle.textContent = 'IDLE';
       el.append(pop, name, idle);
       labels.appendChild(el);
-      node = { el, pop, name, idle, text: '', transform: '' };
+      node = { el, pop, name, idle, text: '', transform: '', w: 0, h: 0, spot: 'above' };
       labelNodes.set(city.id, node);
     }
     return node;
@@ -1261,7 +1268,61 @@ export function createRenderer3D(deps) {
     }
   }
 
+  // Tags and health bars follow the size of the hexes on screen: small hexes
+  // get a small tag (a dot instead of the word IDLE) and a bar that never
+  // reaches the unit next door.
+  let labelSize = '';
+  function sizeLabels() {
+    const hex = Math.sqrt(3) * hexSize * deps.getCamera().zoom;
+    const bar = Math.round(Math.max(14, Math.min(30, hex * 0.66)));
+    const size = `${hex < 40 ? 's' : hex < 56 ? 'm' : 'l'}/${bar}`;
+    if (size === labelSize) return bar;
+    labelSize = size;
+    labels.dataset.size = size[0];
+    labels.style.setProperty('--hp-w', `${bar}px`);
+    for (const node of labelNodes.values()) node.w = 0;
+    return bar;
+  }
+
+  // The boxes on screen of the units around a city (not the one inside it).
+  function unitBoxesNear(city, frame, pose, bar) {
+    const out = [];
+    for (const u of frame.units) {
+      if (hexDistance(u.q, u.r, city.q, city.r) > 2 || (u.q === city.q && u.r === city.r)) continue;
+      const e = unitObjects.get(u.id);
+      if (!e?.anchor) continue;
+      const at = e.group.position;
+      const foot = projectPoint(pose, viewport, { x: at.x, y: at.y, z: at.z });
+      const head = projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z });
+      if (!foot.visible || !head.visible) continue;
+      const w = Math.max(14, bar * 0.9);
+      const top = head.y - (u.damaged || u.selected ? 6 : 0);
+      out.push({ x: foot.x - w / 2, y: top, w, h: Math.max(4, foot.y - top) + bar * 0.2 }); // down to the front of its disc
+    }
+    return out;
+  }
+
+  function placeTag(node, city, e, frame, pose, bar) {
+    const above = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.15, z: e.anchor.z });
+    const roof = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height * 0.45, z: e.anchor.z });
+    const { yaw } = currentRig();
+    const front = projectPoint(pose, viewport, { x: e.anchor.x + Math.sin(yaw) * 0.72, y: e.anchor.y, z: e.anchor.z + Math.cos(yaw) * 0.72 });
+    if (!node.w && !node.el.hidden) {
+      node.w = node.el.offsetWidth;
+      node.h = node.el.offsetHeight;
+    }
+    const { w, h } = node;
+    // Bottom middle of the tag at each spot, as placeNode wants it.
+    const at = { above, below: { ...front, y: front.y + h }, roof };
+    if (w) {
+      const corner = p => (p.visible ? { x: p.x - w / 2, y: p.y - h } : null);
+      node.spot = pickTagSpot({ w, h, spots: { above: corner(at.above), below: corner(at.below), roof: corner(at.roof) }, units: unitBoxesNear(city, frame, pose, bar), current: node.spot }) || 'above';
+    }
+    placeNode(node, at[node.spot]);
+  }
+
   function updateLabels(frame, pose) {
+    const bar = sizeLabels();
     const seenCities = new Set();
     for (const c of frame.cities) {
       seenCities.add(c.id);
@@ -1270,15 +1331,17 @@ export function createRenderer3D(deps) {
       if (node.text !== text) {
         node.name.textContent = text;
         node.text = text;
+        node.w = 0;
       }
       if (node.pop.textContent !== String(c.pop)) node.pop.textContent = String(c.pop);
+      if (node.idle.hidden !== !c.idle) node.w = 0;
       node.el.classList.toggle('bot', c.owner === 'bot');
       node.el.classList.toggle('human', c.owner !== 'bot');
       node.el.classList.toggle('idle', !!c.idle);
       node.idle.hidden = !c.idle;
       const e = cityObjects.get(c.id);
       if (!e?.anchor) continue;
-      placeNode(node, projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.15, z: e.anchor.z }));
+      placeTag(node, c, e, frame, pose, bar);
     }
     for (const [id, node] of labelNodes) {
       if (!seenCities.has(id)) {
@@ -1424,11 +1487,11 @@ export function createRenderer3D(deps) {
     // bounds) as large as `rect`, the free part of the view, allows. Phones
     // keep the tappable size instead, put `focus` in the middle of it and shift
     // a little to clear the known hexes (`known`) of the `panels`.
-    fit({ camera: fit2d, wide, frame, known, panels, rect, focus }) {
+    fit({ camera: fit2d, wide, frame, known, outline, panels, rect, focus }) {
       glide = null;
       let rig = { ...rigFrom2D(fit2d, deps.getView3d(), viewport, hexSize), pitch: DEFAULT_PITCH };
       if (wide) {
-        rig = fitRigToRect(rig, viewport, { minX: frame.minX / hexSize, maxX: frame.maxX / hexSize, minZ: frame.minY / hexSize, maxZ: frame.maxY / hexSize }, rect, limits());
+        rig = fitRigToRect(rig, viewport, { minX: frame.minX / hexSize, maxX: frame.maxX / hexSize, minZ: frame.minY / hexSize, maxZ: frame.maxY / hexSize }, rect, limits(), { outline: outline?.map(p => ({ x: p.x / hexSize, z: p.y / hexSize })) });
       } else {
         // A touch closer than the 2D fit so tilted hexes stay tappable.
         const middle = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };

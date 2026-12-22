@@ -11,6 +11,7 @@ import {
   fitToView,
   freeRect,
   panBy,
+  roomyRect,
   screenToWorld,
   shiftToRect,
   tapFriendlyFit,
@@ -207,4 +208,20 @@ test('clearestShift moves only as far as it pays off', () => {
   // Nothing covered: stay.
   assert.deepEqual(clearestShift(row(500), [tools], view), { x: 0, y: 0 });
   assert.deepEqual(clearestShift([], [tools], view), { x: 0, y: 0 });
+});
+
+test('roomyRect trades a covered corner for bigger hexes, and only then', () => {
+  const view = { width: 1366, height: 760 };
+  const want = { width: 1000, height: 900 };
+  // A plate in the top left corner and a small one in the bottom right.
+  const panels = [{ left: 8, top: 8, right: 700, bottom: 190 }, { left: 1150, top: 680, right: 1360, bottom: 750 }];
+  const scale = r => Math.min((r.right - r.left) / want.width, (r.bottom - r.top) / want.height);
+  const grid = weight => Array.from({ length: 100 }, (_, i) => ({ x: ((i % 10) + 0.5) / 10, y: (Math.floor(i / 10) + 0.5) / 10, weight: weight((i % 10) / 10, Math.floor(i / 10) / 10) }));
+  const strict = freeRect(view, panels, want);
+  // Nothing worth seeing under the plate: use the whole height.
+  const open = roomyRect(view, panels, want, grid((x, y) => (y > 0.35 ? 1 : 0)));
+  assert.ok(scale(open) > scale(strict) * 1.2);
+  // All of it matters: stay clear of the plate.
+  assert.deepEqual(roomyRect(view, panels, want, grid(() => 1), { price: 40 }), strict);
+  assert.deepEqual(roomyRect(view, panels, want, []), strict);
 });

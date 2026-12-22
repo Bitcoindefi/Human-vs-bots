@@ -169,6 +169,33 @@ export function freeRect(viewport, obstacles, want, { gap = 10, minShare = 0.4 }
   return best ? best.rect : whole;
 }
 
+// Like freeRect, for a board with panels along several edges: a panel may
+// cover a corner of the picture when that lets it be drawn clearly bigger.
+// points: { x, y, weight } with x and y from 0 to 1 across the picture; each
+// share of the weight under a panel costs `price` times that share of scale.
+export function roomyRect(viewport, panels, want, points, { gap = 10, minShare = 0.4, price = 3.5 } = {}) {
+  const total = points.reduce((sum, p) => sum + p.weight, 0);
+  const strict = freeRect(viewport, panels, want, { gap, minShare });
+  if (!(total > 0)) return strict;
+  let best = null;
+  // The strict answer first, so that a tie keeps it.
+  for (let mask = (1 << panels.length) - 1; mask >= 0; mask -= 1) {
+    const rect = freeRect(viewport, panels.filter((_, i) => mask & (1 << i)), want, { gap, minShare });
+    const scale = Math.min((rect.right - rect.left) / want.width, (rect.bottom - rect.top) / want.height);
+    const midX = (rect.left + rect.right) / 2;
+    const midY = (rect.top + rect.bottom) / 2;
+    let covered = 0;
+    for (const p of points) {
+      const x = midX + (p.x - 0.5) * want.width * scale;
+      const y = midY + (p.y - 0.5) * want.height * scale;
+      if (panels.some(o => x > o.left && x < o.right && y > o.top && y < o.bottom)) covered += p.weight;
+    }
+    const score = scale * (1 - price * covered / total);
+    if (!best || score > best.score + 1e-9) best = { score, rect };
+  }
+  return best.score > 0 ? best.rect : strict;
+}
+
 // The camera that shows in the middle of `rect` what `camera` shows in the
 // middle of the view.
 export function shiftToRect(camera, viewport, rect) {

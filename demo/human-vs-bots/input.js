@@ -15,7 +15,7 @@ import {
 import { isWorking, resourceYieldText } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import { scoreBoard, scoreLeader } from './victory.js';
-import { nextIdleUnit } from './context-actions.js';
+import { nextIdleUnit, tapAttacks } from './context-actions.js';
 import { inSentence, modeName } from './rival-labels.js';
 import { tapIsStale } from './phone-hud.js';
 import { createGestureRecognizer } from './gestures.js';
@@ -174,8 +174,19 @@ function handlePlayerCellClick(cell) {
   const reach = humanReach(selectedBefore);
   const target = reach.get(key(cell.q, cell.r)) || null;
   const movingIntoCity = cityOnCell && !humanOnCell && !!target;
+  // A garrison in its city is a target like any other: the tap attacks it
+  // rather than opening the city's card.
+  const attacking = !!cityOnCell && !!selectedBefore && tapAttacks({
+    canAct: !selectedBefore.acted,
+    canAttack: canUnitAttack(selectedBefore),
+    picking: state.captureMode,
+    foeSeen: !!foeSeenAt(cell.q, cell.r),
+    distance: hexDistance(selectedBefore.q, selectedBefore.r, cell.q, cell.r),
+  });
+  // A second tap on a unit standing in its city opens the city.
+  const throughUnit = !humanOnCell || humanOnCell.acted || humanOnCell.id === selectedBefore?.id;
 
-  if (cityOnCell && !movingIntoCity && !state.captureMode && (!humanOnCell || humanOnCell.acted)) {
+  if (cityOnCell && !movingIntoCity && !attacking && !state.captureMode && throughUnit) {
     selectCity(cityOnCell);
     return;
   }
@@ -437,11 +448,11 @@ export function attackPreviewText(attacker, target) {
 }
 
 // The short form, one per foe when several are next to the unit:
-// "Attack Raider: deals 16, counter 8".
-export function attackPreviewShort(attacker, target) {
+// "Attack Raider (upper left): deals 16, counter 8".
+export function attackPreviewShort(attacker, target, way = '') {
   const { preview } = combatPreview(state, attacker, target);
   const back = preview.kills ? 'destroys it' : preview.defenderDamage > 0 ? `counter ${preview.defenderDamage}` : 'no counter';
-  return `Attack ${foeName(target)}: deals ${preview.attackerDamage}, ${back}`;
+  return `Attack ${foeName(target)}${way ? ` (${way})` : ''}: deals ${preview.attackerDamage}, ${back}`;
 }
 
 function foeName(target) {
@@ -545,6 +556,25 @@ function runUnitAction(id) {
     default:
       if (id.startsWith('improve:')) improveWithSelected(id.slice('improve:'.length));
   }
+}
+
+// A button that asks for a second tap: false the first time, when its label
+// asks for it for a few seconds.
+function confirmTap(button, ask, ms = 4000) {
+  const label = button.dataset.label;
+  const settle = () => {
+    clearTimeout(button._confirm);
+    button.textContent = button.dataset.label;
+    delete button.dataset.label;
+  };
+  if (label) {
+    settle();
+    return true;
+  }
+  button.dataset.label = button.textContent;
+  button.textContent = ask;
+  button._confirm = setTimeout(settle, ms);
+  return false;
 }
 
 export function initInput() {
@@ -736,8 +766,10 @@ export function initInput() {
 
 
   ui.aiSelect.addEventListener('change', () => {
+    // '' is the model typed by hand, which is asked for already.
+    if (!ui.aiSelect.value) return;
     state.selectedAI = ui.aiSelect.value;
-    if (state.aiOpponent.provider === 'heuristic') {
+    if (['heuristic', 'proxy'].includes(state.aiOpponent.provider)) {
       ui.aiModelInput.value = state.selectedAI;
       state.aiOpponent.model = state.selectedAI;
     }
@@ -821,6 +853,7 @@ export function initInput() {
     const id = chip.dataset.chip;
     if (tapIsStale(id, dockShownAt, performance.now())) return;
     if (id === 'next') selectNextUnit();
+    else if (id === 'show') centerOnSelection();
     else if (id.startsWith('act:')) runUnitAction(id.slice(4));
     else if (id === 'results') {
       showBanner(state.outcome, state.victory?.winner ?? null);
@@ -839,7 +872,7 @@ export function initInput() {
 
   // The Opponent feed (M7): opening it marks lines read; tabs pick a side.
   ui.aiFeed.addEventListener('toggle', () => onFeedToggle());
-  ui.aiFeedClose?.addEventListener('click', () => closeFeed({ focusPill: true }));
+  ui.aiFeedClose?.addEventListener('click', event => closeFeed({ focusPill: event.detail === 0 }));
   window.addEventListener('resize', () => positionFeedPanel());
   ui.aiFeedTabs.addEventListener('click', event => {
     const tab = event.target instanceof Element ? event.target.closest('[data-feed-side]') : null;
@@ -888,7 +921,7 @@ export function initInput() {
   // so the keyboard shortcuts keep working; keyboard presses keep the focus.
   ui.hud.addEventListener('click', event => {
     if (event.detail === 0) return;
-    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    const button = event.target instanceof Element ? event.target.closest('button, summary') : null;
     if (button) button.blur();
   });
 
@@ -908,6 +941,11 @@ export function initInput() {
 
   // M9: the goals strip, the briefing and the end screen.
   ui.goalsStrip.addEventListener('click', () => setGoalsExpanded(!goalsExpanded));
+  ui.boardAlert.addEventListener('click', () => {
+    setGoalsExpanded(true);
+    setDrawerOpen(true);
+    ui.goalsStrip.scrollIntoView({ block: 'nearest' });
+  });
   ui.btnBriefingClose.addEventListener('click', () => closeBriefing());
   ui.briefingList.addEventListener('click', event => {
     const item = event.target instanceof Element ? event.target.closest('[data-brief]') : null;
@@ -934,6 +972,8 @@ export function initInput() {
 
   ui.btnEnd.addEventListener('click', async () => {
     if (!state.inMatch || roundInFlight) return;
+    // There is no way back into the match, so one stray tap does not end it.
+    if (!confirmTap(ui.btnEnd, 'Tap again to end')) return;
     // Nobody wins a match ended from the menu. The side ahead is the score
     // leader with the same tie-break as the turn limit, so the plate agrees
     // with the end card's score table.
@@ -960,6 +1000,10 @@ export function initInput() {
   });
   ui.btnCloseDrawer.addEventListener('click', () => setDrawerOpen(false));
 
+  // On a phone the menu covers the board these act on, so it closes.
+  for (const button of [ui.btnZoomIn, ui.btnZoomOut, ui.btnCenter, ui.btnRotateLeft, ui.btnRotateRight, ui.btnNorth]) {
+    button.addEventListener('click', () => compactHud() && setDrawerOpen(false));
+  }
   ui.btnZoomIn.addEventListener('click', () => setZoom(state.camera.zoom * 1.2));
   ui.btnZoomOut.addEventListener('click', () => setZoom(state.camera.zoom / 1.2));
   ui.btnFit.addEventListener('click', fitCamera);

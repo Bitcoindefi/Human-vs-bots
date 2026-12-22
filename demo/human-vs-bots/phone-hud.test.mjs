@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { unitCardModel } from './context-actions.js';
-import { barResources, mainAction, PHONE_QUERY, placeToast, shortToast, tapIsStale } from './phone-hud.js';
+import { barResources, cityChip, mainAction, nextMessage, PHONE_QUERY, placeToast, pushMessage, shortToast, tapIsStale, winAlert } from './phone-hud.js';
 
 test('short messages keep the first statement and never cut a word', () => {
   assert.equal(shortToast('Idle production: Haven. Tap the city to pick what it builds.'), 'Idle production: Haven');
@@ -70,4 +70,51 @@ test('a message goes to the top, and moves away from what it must not cover', ()
 test('styles.css uses the same phone query as the code', () => {
   const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
   assert.ok(css.includes(`@media ${PHONE_QUERY} {`));
+});
+
+test('a selected unit off screen is shown before it takes an order', () => {
+  const actions = card({ unitType: 'settler' });
+  assert.deepEqual(mainAction({ canPlay: true, actions, away: 'Pioneer' }).id, 'show');
+  assert.equal(mainAction({ canPlay: true, actions, away: 'Pioneer' }).label, 'Show Pioneer');
+  assert.equal(mainAction({ canPlay: true, idleUnits: 1, away: 'Pioneer' }).id, 'next');
+});
+
+test('a city with nothing to build shows while units still wait, once', () => {
+  const cities = [{ id: 4, name: 'Haven' }, { id: 5, name: 'Forge' }];
+  const main = mainAction({ canPlay: true, idleUnits: 2, idleCities: cities });
+  assert.equal(cityChip(main, cities).id, 'city:4');
+  assert.equal(cityChip(main, cities).label, '2');
+  assert.equal(cityChip(main, []), null);
+  assert.equal(cityChip(mainAction({ canPlay: true, idleCities: cities }), cities), null);
+  assert.equal(cityChip(null, cities), null);
+});
+
+test('the board alert names the win under way, the rival first', () => {
+  const bot = { side: 'bot', name: 'Bots', streak: 0, hold: 3, beacon: null };
+  const human = { side: 'human', name: 'Humans', streak: 0, hold: 3, beacon: null };
+  assert.equal(winAlert([bot, human]), null);
+  assert.deepEqual(winAlert([{ ...bot, streak: 2 }, human]), { text: 'Bots: dominion 2/3', side: 'bot', more: 0, full: 'Bots: dominion held 2 of 3 turns' });
+  const both = winAlert([{ ...bot, streak: 1, beacon: 4 }, { ...human, streak: 1 }]);
+  assert.equal(both.text, 'Bots: Beacon 4');
+  assert.equal(both.more, 2);
+  assert.equal(winAlert([bot, { ...human, beacon: 1 }]).full, 'Humans: Beacon, 1 turn to a Science win');
+});
+
+test('news of a lost city is never pushed aside by a receipt', () => {
+  const msg = (text, rank, at = 0) => ({ text, rank, at });
+  const lost = msg('Bots captured Haven', 2);
+  const queued = msg('Haven: queued Scout', 0);
+  assert.deepEqual(pushMessage({ item: queued, shown: lost, shownFor: 2000 }), { show: false, queue: [queued] });
+  // Important news takes the screen; what was there comes back only unread.
+  assert.deepEqual(pushMessage({ item: lost, shown: queued, shownFor: 2000 }), { show: true, queue: [] });
+  assert.deepEqual(pushMessage({ item: lost, shown: queued, shownFor: 200 }), { show: true, queue: [queued] });
+  // A full queue drops the least important first.
+  let queue = [lost, msg('a', 1), msg('b', 0), msg('c', 1)];
+  ({ queue } = pushMessage({ item: msg('d', 1), shown: msg('e', 1), shownFor: 5000, queue }));
+  assert.deepEqual(queue.map(m => m.text), ['Bots captured Haven', 'a', 'c']);
+  // The screen is free: the most important first, and nothing stale.
+  const next = nextMessage([msg('a', 1), queued, lost], 6000);
+  assert.equal(next.item, lost);
+  assert.deepEqual(next.queue.map(m => m.text), ['a']);
+  assert.equal(nextMessage([msg('a', 1)], 20000).item, null);
 });

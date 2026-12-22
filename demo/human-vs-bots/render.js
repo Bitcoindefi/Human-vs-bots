@@ -16,6 +16,7 @@ import {
   clearestShift,
   fitToView,
   freeRect,
+  roomyRect,
   shiftToRect,
   tapFriendlyFit,
   worldToScreen,
@@ -115,13 +116,14 @@ const FRAME_MIN_ROWS = 7.5;
 // least FRAME_MIN_COLS x FRAME_MIN_ROWS so the explored patch sits in the
 // middle with some unknown ground around it. With the fog off (match over,
 // or "Whole map" in LLM vs LLM) the whole island. Returns { frame, known }:
-// known is the centres of the explored hexes.
+// known is the centres of the explored hexes, and outline their outer corners
+// when the frame is no bigger than they are.
 function frameBounds() {
   const land = landBounds();
   const viewer = fogViewer();
   const seen = viewer ? state.fog?.[viewer]?.seen : null;
   const cells = seen ? state.mapCells.filter(cell => seen.has(key(cell.q, cell.r))) : [];
-  if (!cells.length) return { frame: land, known: [] };
+  if (!cells.length) return { frame: land, known: [], outline: null };
   const known = boundsOf(cells, HEX_SIZE);
   const grow = (lo, hi, min) => {
     const extra = Math.max(0, min - (hi - lo)) / 2;
@@ -129,7 +131,21 @@ function frameBounds() {
   };
   const [minX, maxX] = grow(known.minX, known.maxX, FRAME_MIN_COLS * Math.sqrt(3) * HEX_SIZE);
   const [minY, maxY] = grow(known.minY, known.maxY, FRAME_MIN_ROWS * 1.5 * HEX_SIZE);
-  return { frame: { minX, minY, maxX, maxY }, known: cells };
+  const grown = maxX - minX > known.maxX - known.minX || maxY - minY > known.maxY - known.minY;
+  return { frame: { minX, minY, maxX, maxY }, known: cells, outline: grown ? null : rowEnds(cells) };
+}
+
+// The corners of the first and the last hex of every row of `cells`.
+function rowEnds(cells) {
+  const rows = new Map();
+  for (const cell of cells) {
+    const row = rows.get(cell.r) || { y: cell.y, minX: Infinity, maxX: -Infinity };
+    row.minX = Math.min(row.minX, cell.x);
+    row.maxX = Math.max(row.maxX, cell.x);
+    rows.set(cell.r, row);
+  }
+  const half = HEX_SIZE * Math.sqrt(3) / 2;
+  return [...rows.values()].flatMap(row => [row.minX - half, row.maxX + half].flatMap(x => [-HEX_SIZE, HEX_SIZE].map(dy => ({ x, y: row.y + dy }))));
 }
 
 function updateZoomLabel() {
@@ -174,20 +190,30 @@ function computeFit() {
   const landFit = fitToView(land, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
   // The player can always zoom back out to the whole island.
   state.cameraLimits = { minZoom: Math.min(0.35, landFit.zoom * 0.9), maxZoom: 2.5 };
-  const { frame, known } = frameBounds();
+  const { frame, known, outline } = frameBounds();
   // A tilted board is drawn less tall than it is.
   const tall = activeRenderer?.kind === '3d' ? Math.sin(DEFAULT_PITCH) : 1;
   const panels = panelRects();
-  const rect = freeRect(viewport, panels, { width: frame.maxX - frame.minX, height: (frame.maxY - frame.minY) * tall });
+  const want = { width: frame.maxX - frame.minX, height: (frame.maxY - frame.minY) * tall };
+  const strict = freeRect(viewport, panels, want);
+  // Turn 1 keeps the whole first view clear of the panels, and so does a phone
+  // (its panels sit along the edges). Later the hexes would get small.
+  const rect = state.turn <= 1 || compactHud() || !known.length ? strict : roomyRect(viewport, panels, want, known.map(cell => ({
+    x: (cell.x - frame.minX) / (frame.maxX - frame.minX),
+    y: (cell.y - frame.minY) / (frame.maxY - frame.minY),
+    weight: cell.terrain !== 'water' && state.fog?.[fogViewer()]?.visible.has(key(cell.q, cell.r)) ? 1 : 0.35,
+  })));
   const room = { width: rect.right - rect.left, height: rect.bottom - rect.top };
   const fit = fitToView(frame, room, 0, state.cameraLimits);
-  const capital = humanCapital();
+  // A phone cannot show it all: the selected unit stays in view, so the
+  // orders beside End turn go to a unit the player sees.
+  const focus = getSelectedHuman() || humanCapital();
   const centred = tapFriendlyFit(fit, room, {
     // 44 CSS px touch targets, plus a pixel of headroom for rounding.
     minHexCss: 45,
     hexWidthWorld: Math.sqrt(3) * HEX_SIZE,
-    narrowMaxWidth: viewport.width <= 700 ? Infinity : 0,
-    focus: capital ? hexToPixel(capital.q, capital.r) : null,
+    narrowMaxWidth: viewport.width <= 700 || compactHud() ? Infinity : 0, // a phone on its side too
+    focus: focus ? hexToPixel(focus.q, focus.r) : null,
     bounds: frame,
     limits: state.cameraLimits,
   });
@@ -200,7 +226,7 @@ function computeFit() {
     camera.x -= by.x / camera.zoom;
     camera.y -= by.y / camera.zoom;
   }
-  return { camera, wide, frame, known, panels, rect, focus: { x: centred.x, y: centred.y } };
+  return { camera, wide, frame, known, outline, panels, rect, focus: { x: centred.x, y: centred.y } };
 }
 
 export function fitCamera() {
