@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { unitCardModel } from './context-actions.js';
-import { barResources, cityChip, mainAction, nextMessage, PHONE_QUERY, placeToast, pushMessage, shortToast, tapIsStale, winAlert } from './phone-hud.js';
+import { barResources, cityChip, mainAction, messageToDrop, nextMessage, PHONE_QUERY, placeToast, pushMessage, shortToast, tapIsStale, winAlert } from './phone-hud.js';
 
 test('short messages keep the first statement and never cut a word', () => {
   assert.equal(shortToast('Idle production: Haven. Tap the city to pick what it builds.'), 'Idle production: Haven');
@@ -117,4 +117,12 @@ test('news of a lost city is never pushed aside by a receipt', () => {
   assert.equal(next.item, lost);
   assert.deepEqual(next.queue.map(m => m.text), ['a']);
   assert.equal(nextMessage([msg('a', 1)], 20000).item, null);
+});
+
+test('on desktop, small news never pushes a lost city off the screen', () => {
+  assert.equal(messageToDrop([2, 2], 1), -1);
+  assert.equal(messageToDrop([2, 1], 1), 1);
+  assert.equal(messageToDrop([1, 1], 2), 0);
+  assert.equal(messageToDrop([2, 2], 2), 0);
+  assert.equal(messageToDrop([0, 2], 0), 0);
 });

@@ -110,6 +110,14 @@ export function pushMessage({ item, shown = null, shownFor = 0, queue = [] }) {
   return { show: !waits, queue: next };
 }
 
+// Desktop shows a few at once. When they are all taken, which one leaves for
+// the new one: the least important, then the oldest; -1 when each of them
+// matters more than the new one, which then stays in the event log only.
+export function messageToDrop(ranks, rank) {
+  const low = Math.min(...ranks);
+  return low > rank ? -1 : ranks.indexOf(low);
+}
+
 // The message to show once the screen is free: the most important, then the
 // oldest; stale ones are dropped.
 export function nextMessage(queue, now) {

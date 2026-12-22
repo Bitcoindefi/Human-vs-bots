@@ -51,7 +51,7 @@ import {
   updateOutcome,
 } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
-import { barResources, cityChip, mainAction, nextMessage, PHONE_QUERY, placeToast, pushMessage, shortToast, winAlert } from './phone-hud.js';
+import { barResources, cityChip, mainAction, messageToDrop, nextMessage, PHONE_QUERY, placeToast, pushMessage, shortToast, winAlert } from './phone-hud.js';
 import { inSentence, modeName, rivalOptions } from './rival-labels.js';
 import {
   payoffText,
@@ -442,10 +442,10 @@ function toast(text, cls = '', { compact = false, kind = '', side = null, title 
     mountToast(item);
     return;
   }
-  // The least important steps aside first, then the oldest.
   while (live.length >= TOAST_LIMIT) {
-    const low = Math.min(...live.map(c => c._toastItem.rank));
-    live.splice(live.findIndex(c => c._toastItem.rank === low), 1)[0].remove();
+    const drop = messageToDrop(live.map(c => c._toastItem.rank), rank);
+    if (drop < 0) return;
+    live.splice(drop, 1)[0].remove();
   }
   mountToast(item);
 }

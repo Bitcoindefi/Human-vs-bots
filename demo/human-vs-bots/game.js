@@ -908,8 +908,11 @@ function reportEvents(events, source) {
       case 'founded':
         if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
         if (ev.side === 'human') state.selectedCityId = ev.cityId;
-        log(`${sideLabel(ev.side)} founded ${ev.cityName} at ${ev.q},${ev.r}`, ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side });
-        emitGameEvent('city.founded', { side: ev.side });
+        // A rival city founded under the fog is not news yet: no name, place or sound.
+        if (seenBy(viewer, ev.side, ev.q, ev.r)) {
+          log(`${sideLabel(ev.side)} founded ${ev.cityName} at ${ev.q},${ev.r}`, ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side });
+          emitGameEvent('city.founded', { side: ev.side });
+        }
         break;
       case 'conquered':
         if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok', { kind, side: ev.side, rank: 0 });
@@ -1003,8 +1006,10 @@ function queueActionFx(action, side, result, before) {
         break;
       }
       case 'camp_cleared':
-        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.5 });
-        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'dust', size: 1.1 });
+        if (seenBy(viewer, ev.side, ev.q, ev.r)) {
+          pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.5 });
+          pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'dust', size: 1.1 });
+        }
         break;
       case 'plundered':
         if (inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 1.2 });
@@ -1017,7 +1022,7 @@ function queueActionFx(action, side, result, before) {
         break;
       case 'founded':
         pushFx({ type: 'spawn', cityId: ev.cityId });
-        pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: ev.side, size: 1.3 });
+        if (seenBy(viewer, ev.side, ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: ev.side, size: 1.3 });
         lastActionPace = { kind: 'city', visible: inSight(ev.q, ev.r) };
         break;
       case 'captured': {
