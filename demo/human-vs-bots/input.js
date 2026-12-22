@@ -16,10 +16,13 @@ import { isWorking, resourceYieldText } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import { scoreBoard, scoreLeader } from './victory.js';
 import { nextIdleUnit } from './context-actions.js';
+import { inSentence, modeName } from './rival-labels.js';
+import { tapIsStale } from './phone-hud.js';
 import { createGestureRecognizer } from './gestures.js';
 import { toggleFast } from './motion.js';
 import {
   addToQueue,
+  aiName,
   aiPacing,
   aiProviderLabel,
   audioSettings,
@@ -33,7 +36,6 @@ import {
   emitGameEvent,
   endPlayerTurn,
   finishMatch,
-  formatModelLabel,
   foundCity,
   getCampAt,
   getCellUnit,
@@ -63,6 +65,7 @@ import {
   state,
   StellarGameService,
   unitName,
+  usesLlmProvider,
 } from './game.js';
 import {
   activeRenderer,
@@ -83,22 +86,21 @@ import {
   closeFeed,
   closeSetup,
   compactHud,
+  dockShownAt,
   endCardOpen,
   exportProofs,
   focusBriefingItem,
-  foldBriefingToLine,
-  foldGoalsAndBriefing,
   goalsExpanded,
   hideBanner,
   log,
   makeRoom,
+  onDrawerToggle,
   onFeedToggle,
   openResearchMenu,
   openSetup,
   pickFeedSide,
   positionFeedPanel,
   readVictoryToggles,
-  setBriefingCollapsed,
   setGoalsExpanded,
   setLogFilter,
   showBanner,
@@ -118,7 +120,6 @@ export function selectCity(city) {
     state.selectedUnitId = null;
     state.captureMode = false;
     closeFeed();
-    if (compactHud()) foldGoalsAndBriefing();
     log(`Selected ${city.name} (${sideLabel(city.owner)})`);
   }
   syncUi();
@@ -139,7 +140,6 @@ export function selectUnit(unit, { center = false } = {}) {
   const cityThere = getCityAt(unit.q, unit.r);
   state.selectedCityId = cityThere ? cityThere.id : null;
   closeFeed();
-  if (compactHud()) foldGoalsAndBriefing();
   log(`Selected human ${unitName(unit)}`);
   emitGameEvent('unit.selected', { side: 'human' });
   syncUi();
@@ -530,6 +530,21 @@ export function setDrawerOpen(open) {
   ui.panelDrawer.classList.toggle('open', open);
   ui.btnTogglePanel.textContent = open ? 'Close' : 'Menu';
   ui.btnTogglePanel.setAttribute('aria-expanded', String(open));
+  onDrawerToggle(open);
+}
+
+// An order for the selected unit: from its card, or from the main button of
+// the phone's bottom bar.
+function runUnitAction(id) {
+  switch (id) {
+    case 'found': foundCityWithSelected(); break;
+    case 'conquer': toggleConquer(); break;
+    case 'wait': waitSelected(); break;
+    case 'next': selectNextUnit(); break;
+    case 'close': deselectAll(); break;
+    default:
+      if (id.startsWith('improve:')) improveWithSelected(id.slice('improve:'.length));
+  }
 }
 
 export function initInput() {
@@ -537,7 +552,8 @@ export function initInput() {
   arenaWrap.addEventListener('pointerdown', event => {
     // A press anywhere outside the open feed closes it. On the map itself that
     // press only closes the feed, so a dismissing tap never moves a unit.
-    if (ui.aiFeed.open && !(event.target instanceof Element && event.target.closest('#aiFeed'))) {
+    // (On a phone the feed is a section of the menu, not a panel over the map.)
+    if (ui.aiFeed.open && !compactHud() && !(event.target instanceof Element && event.target.closest('#aiFeed'))) {
       closeFeed();
       if (isMapSurface(event)) return;
     }
@@ -726,7 +742,7 @@ export function initInput() {
       state.aiOpponent.model = state.selectedAI;
     }
     syncUi();
-    log(`Opponent selected: ${formatModelLabel(state.selectedAI)}`, 'warn');
+    log(`Rival: ${inSentence(aiName({ style: true }))}`, 'warn');
   });
 
   ui.aiProviderSelect.addEventListener('change', () => {
@@ -750,14 +766,14 @@ export function initInput() {
   ui.llmHumanSelect.addEventListener('change', () => {
     state.selectedHumanModel = ui.llmHumanSelect.value;
     syncUi();
-    log(`LLM A selected: ${formatModelLabel(state.selectedHumanModel)}`, 'warn');
+    log(`${sideLabel('human')}: ${inSentence(aiName({ side: 'human', style: true }))}`, 'warn');
   });
 
   ui.modeSelect.addEventListener('change', () => {
     state.matchMode = ui.modeSelect.value;
     state.captureMode = false;
     syncUi();
-    log(state.matchMode === 'llm-vs-llm' ? 'Mode: LLM vs LLM' : 'Mode: Human vs LLM', 'warn');
+    log(`Mode: ${modeName(state.matchMode, usesLlmProvider())}`, 'warn');
   });
 
   ui.difficultySelect.addEventListener('change', () => {
@@ -803,7 +819,9 @@ export function initInput() {
     const chip = event.target instanceof Element ? event.target.closest('[data-chip]') : null;
     if (!chip) return;
     const id = chip.dataset.chip;
+    if (tapIsStale(id, dockShownAt, performance.now())) return;
     if (id === 'next') selectNextUnit();
+    else if (id.startsWith('act:')) runUnitAction(id.slice(4));
     else if (id === 'results') {
       showBanner(state.outcome, state.victory?.winner ?? null);
       syncUi();
@@ -833,16 +851,7 @@ export function initInput() {
 
   ui.unitCardActions.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest('[data-action]') : null;
-    if (!button || button.disabled) return;
-    switch (button.dataset.action) {
-      case 'found': foundCityWithSelected(); break;
-      case 'conquer': toggleConquer(); break;
-      case 'wait': waitSelected(); break;
-      case 'next': selectNextUnit(); break;
-      case 'close': deselectAll(); break;
-      default:
-        if (button.dataset.action.startsWith('improve:')) improveWithSelected(button.dataset.action.slice('improve:'.length));
-    }
+    if (button && !button.disabled) runUnitAction(button.dataset.action);
   });
 
   ui.btnCityClose.addEventListener('click', closeCityCard);
@@ -903,12 +912,12 @@ export function initInput() {
   ui.briefingList.addEventListener('click', event => {
     const item = event.target instanceof Element ? event.target.closest('[data-brief]') : null;
     if (!item) return;
-    // On a phone the card folds back to one line so its subject shows.
-    if (compactHud()) foldBriefingToLine();
-    focusBriefingItem(Number(item.dataset.brief));
+    const index = Number(item.dataset.brief);
+    // On a phone the menu closes so its subject shows on the board.
+    if (compactHud() && !['research', 'goals'].includes(state.briefing?.[index]?.focus)) setDrawerOpen(false);
+    focusBriefingItem(index);
     syncUi();
   });
-  ui.btnBriefingPeek.addEventListener('click', () => setBriefingCollapsed(false));
   ui.btnEndAgain.addEventListener('click', () => openSetup());
   ui.btnEndExport.addEventListener('click', () => exportProofs());
   ui.btnEndMap.addEventListener('click', () => {

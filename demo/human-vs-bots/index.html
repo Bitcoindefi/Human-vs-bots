@@ -18,7 +18,11 @@
     <header class="topbar">
         <div class="brand">
             <h1>Human vs Bots</h1>
-            <p class="subtitle">A hex strategy game: humans vs LLM bots</p>
+            <p class="subtitle" id="matchupLine">A hex strategy game: you vs the built-in AI</p>
+        </div>
+        <div class="bar-status" id="barStatus" aria-live="polite" hidden>
+            <span data-slot="turn"></span>
+            <span class="bar-res" id="barRes" role="group" aria-label="Made each turn"></span>
         </div>
         <div class="topbar-actions">
             <div class="badge" id="walletState">Wallet: Disconnected</div>
@@ -53,8 +57,8 @@
                                 <button type="button" class="feed-close" id="aiFeedClose" aria-label="Close the feed" title="Close (Esc)"></button>
                             </div>
                             <div class="ai-feed-tabs" id="aiFeedTabs" role="group" aria-label="Whose decisions" hidden>
-                                <button type="button" class="feed-tab human" data-feed-side="human" aria-pressed="false">LLM A</button>
-                                <button type="button" class="feed-tab bot" data-feed-side="bot" aria-pressed="true">Opponent LLM</button>
+                                <button type="button" class="feed-tab human" data-feed-side="human" aria-pressed="false">AI A</button>
+                                <button type="button" class="feed-tab bot" data-feed-side="bot" aria-pressed="true">Opponent AI</button>
                             </div>
                             <ol class="ai-feed-list" id="aiFeedList"></ol>
                             <ul class="ai-feed-key" id="aiFeedKey">
@@ -100,7 +104,6 @@
                     <section class="briefing" id="briefing" hidden aria-labelledby="briefingTitle">
                         <div class="briefing-head">
                             <strong class="briefing-title" id="briefingTitle">Turn briefing</strong>
-                            <button type="button" class="brief-peek" id="btnBriefingPeek" aria-expanded="false" aria-controls="briefingList" hidden><span class="brief-icon" aria-hidden="true"></span><span class="brief-peek-text"></span><span class="brief-peek-more"></span><span class="brief-peek-go" aria-hidden="true"></span></button>
                             <button type="button" class="card-close briefing-close" id="btnBriefingClose" aria-label="Close the briefing" title="Close (the next turn brings a new one)"><span class="sr">Close</span></button>
                         </div>
                         <ol class="briefing-list" id="briefingList"></ol>
@@ -166,28 +169,24 @@
                     <div class="setup-grid">
                         <label class="field-label" for="modeSelect">Battle mode</label>
                         <select id="modeSelect">
-                            <option value="human-vs-llm" selected>Human vs LLM</option>
-                            <option value="llm-vs-llm">LLM vs LLM</option>
+                            <option value="human-vs-llm" selected data-llm="Human vs LLM">Human vs AI</option>
+                            <option value="llm-vs-llm" data-llm="LLM vs LLM">AI vs AI (you watch)</option>
                         </select>
 
-                        <label class="field-label setup-llm-a" for="llmHumanSelect">LLM A (plays the humans)</label>
+                        <label class="field-label setup-llm-a" for="llmHumanSelect" data-llm="LLM A (plays the humans)">AI A (plays the humans)</label>
                         <select id="llmHumanSelect" class="setup-llm-a">
-                            <option value="claude-3-5-sonnet">Claude 3.5 Sonnet</option>
-                            <option value="claude-3-opus">Claude 3 Opus</option>
-                            <option value="clawbot-v2">Clawbot v2</option>
-                            <option value="gpt-4o">OpenAI GPT-4o</option>
-                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini</option>
-                            <option value="o1-mini">OpenAI o1-mini</option>
+                            <option value="claude-3-5-sonnet">Built-in AI, balanced</option>
+                            <option value="claude-3-opus">Built-in AI, aggressive</option>
+                            <option value="clawbot-v2">Built-in AI, swarm</option>
+                            <option value="gpt-4.1-mini">Built-in AI, defensive</option>
                         </select>
 
-                        <label class="field-label" for="aiSelect">Rival LLM</label>
+                        <label class="field-label" for="aiSelect" data-llm="Rival LLM">Rival</label>
                         <select id="aiSelect">
-                            <option value="claude-3-5-sonnet" selected>Claude 3.5 Sonnet</option>
-                            <option value="claude-3-opus">Claude 3 Opus</option>
-                            <option value="clawbot-v2">Clawbot v2</option>
-                            <option value="gpt-4o">OpenAI GPT-4o</option>
-                            <option value="gpt-4.1-mini">OpenAI GPT-4.1 mini</option>
-                            <option value="o1-mini">OpenAI o1-mini</option>
+                            <option value="claude-3-5-sonnet" selected>Built-in AI, balanced</option>
+                            <option value="claude-3-opus">Built-in AI, aggressive</option>
+                            <option value="clawbot-v2">Built-in AI, swarm</option>
+                            <option value="gpt-4.1-mini">Built-in AI, defensive</option>
                         </select>
 
                         <label class="field-label" for="difficultySelect">Difficulty</label>
@@ -255,14 +254,23 @@
                     <button id="btnCloseDrawer" class="ghost-btn" type="button">Close</button>
                 </div>
 
+                <!-- Phones: the briefing, goals, status, opponent feed, map
+                     controls and event log move in here (ui.js). -->
+                <div class="phone-panel" id="phonePanel" hidden>
+                    <div data-slot="news"></div>
+                    <div data-slot="status"></div>
+                    <div class="phone-view" role="group" aria-label="Map view" data-slot="view"></div>
+                    <div data-slot="log"></div>
+                </div>
+
                 <details class="menu-group" id="matchGroup" open>
                     <summary>Match</summary>
                     <div class="group-body">
                         <button id="btnOpenSetup" type="button">Match setup</button>
-                        <label class="field-label" for="fogViewSelect">View (LLM vs LLM)</label>
-                        <select id="fogViewSelect" title="Whose fog of war the board shows while two LLMs play">
-                            <option value="human" selected>What LLM A sees</option>
-                            <option value="bot">What the opponent LLM sees</option>
+                        <label class="field-label" for="fogViewSelect" data-llm="View (LLM vs LLM)">View (AI vs AI)</label>
+                        <select id="fogViewSelect" title="Whose fog of war the board shows while two AIs play">
+                            <option value="human" selected data-llm="What LLM A sees">What AI A sees</option>
+                            <option value="bot" data-llm="What the opponent LLM sees">What the opponent AI sees</option>
                             <option value="all">Whole map</option>
                         </select>
                         <div class="btn-row">
@@ -318,15 +326,17 @@
                     <div class="group-body">
                         <label class="field-label" for="aiProviderSelect">AI decision provider</label>
                         <select id="aiProviderSelect">
-                            <option value="heuristic" selected>Heuristic (default, no API cost)</option>
+                            <option value="heuristic" selected>Built-in AI, a heuristic (default, no API cost)</option>
                             <option value="proxy">Cloud proxy (bring your own endpoint)</option>
                             <option value="local-openai">Local OpenAI-compatible</option>
                             <option value="mcp">MCP tool</option>
                         </select>
+                        <div id="aiModelFields" hidden>
                         <label class="field-label" for="aiEndpointInput">Proxy / local endpoint</label>
                         <input id="aiEndpointInput" type="text" value="/api/ai-opponent/decide" spellcheck="false">
                         <label class="field-label" for="aiModelInput">Model / MCP tool</label>
                         <input id="aiModelInput" type="text" value="claude-3-5-sonnet" spellcheck="false">
+                        </div>
                         <button id="btnTestAiProvider" type="button">Test AI Connection</button>
                         <div class="connection-state" id="aiConnectionState">Heuristic fallback ready</div>
                         <p class="field-label budget-title">Budget per side, per turn</p>
@@ -347,9 +357,9 @@
                     <summary>Match stats</summary>
                     <div class="group-body">
                         <div class="stats">
-                            <div><span>Battle Mode</span><strong id="selectedMode">Human vs LLM</strong></div>
-                            <div><span>LLM A</span><strong id="selectedHumanModel">Claude 3.5 Sonnet</strong></div>
-                            <div><span>Opponent LLM</span><strong id="selectedAI">Claude 3.5 Sonnet</strong></div>
+                            <div><span>Battle Mode</span><strong id="selectedMode">Human vs AI</strong></div>
+                            <div><span>Humans are played by</span><strong id="selectedHumanModel">You</strong></div>
+                            <div><span>Bots are played by</span><strong id="selectedAI">Built-in AI</strong></div>
                             <div><span>AI Provider</span><strong id="selectedAIProvider">Heuristic</strong></div>
                             <div><span>Difficulty</span><strong id="selectedDifficulty">normal</strong></div>
                             <div><span>Humans</span><strong id="humansCount">0</strong></div>
@@ -387,11 +397,11 @@
                     <summary>How to play</summary>
                     <div class="group-body">
                         <p class="key-hint">Tap one of your units: a card over it shows its orders, green hexes are moves and red rings are attacks. Tap one of your cities to pick what it builds. End the turn with the button in the corner of the map.</p>
-                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. The feed button at the top (the list icon) opens its feed: each decision with its reason, tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or heuristic (the free built-in AI). Tap the map, press Esc or use the close button to put it away. In LLM vs LLM each side has a tab, and Auto-play runs rounds until you pause.</p>
+                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. The Opponent button (the list icon at the top; in the Menu on a phone) opens its feed: each decision with its reason, tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or heuristic (the free built-in AI). Tap the map, press Esc or use the close button to put it away. When two AIs play, each side has a tab, and Auto-play runs rounds until you pause.</p>
                         <p class="key-hint">Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.</p>
                         <p class="key-hint">Fights: hover an enemy next to your unit (or read its card on touch) to see what an attack would deal and take back. Hills, forest, a city, its Ramparts and a fortified defender (a unit that waited with all its moves) cut the damage; infantry beats mounted, mounted beats armor, armor beats infantry. A blow that destroys its target takes no counter. Units promote after a few fights; units left without orders fortify at End Turn, and rested units heal.</p>
                         <p class="key-hint">From turn 8 raider camps appear away from the capitals. Their raiders walk to the nearest city, raid it if nobody guards it (then ride home for a few turns) and fight anyone in the way. Clear a camp for +15 production in your nearest city. Iron, horses, gems and spices add yields to a city working their hex.</p>
-                        <p class="key-hint">Goals: the strip under the status line shows the race on every track for both sides (tap it for details). A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. Each turn opens with a briefing of up to three things that happened; tap one to look at it. The End turn button names what finishes next.</p>
+                        <p class="key-hint">Goals: the strip under the status line (in the Menu on a phone) shows the race on every track for both sides (tap it for details). A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. Each turn opens with a briefing of up to three things that happened; tap one to look at it. On a phone the Menu button shows a mark when there is a new one. The End turn button names what finishes next.</p>
                         <p class="key-hint">Keys: Enter or E ends the turn, Space or N selects the next unit, B founds a city, C conquers a tile, I builds a farm or mine and R a road with a Worker, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, Shift + N faces north.</p>
                         <div class="contract-box">
                             <span>Testnet Hub Contract</span>

@@ -130,6 +130,7 @@ export function turnButtonModel({
   idleUnits = 0,
   idleCities = 0,
   payoff = '',
+  llm = false,
 }) {
   if (!inMatch) {
     return {
@@ -148,7 +149,7 @@ export function turnButtonModel({
       disabled: roundInFlight,
       busy: roundInFlight,
       tone: 'end',
-      note: 'Both sides are played by LLMs.',
+      note: llm ? 'Both sides are played by a language model.' : 'The built-in AI plays both sides.',
     };
   }
   if (phase !== 'player' || roundInFlight) {

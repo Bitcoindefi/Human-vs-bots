@@ -15,6 +15,7 @@ import {
   getAntiFarmMetadata,
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
+import { aiPlayerName, inSentence, spectatedSides } from './rival-labels.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -173,6 +174,7 @@ import {
   finishBriefingRound,
   foldGoalsAndBriefing,
   hideBanner,
+  initPhoneLayout,
   introBriefing,
   log,
   matchTurnLimit,
@@ -236,12 +238,11 @@ export function handicapRecord() {
 }
 
 // "Bots +15% production and science" (null on normal: no handicap).
-export function handicapText({ short = false } = {}) {
+export function handicapText() {
   const multiplier = DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1;
   if (multiplier === 1) return null;
   const pct = Math.round((multiplier - 1) * 100);
-  const signed = `${pct > 0 ? '+' : ''}${pct}%`;
-  return short ? `${shortSideLabel('bot')} ${signed}` : `${sideLabel('bot')} ${signed} production and science`;
+  return `${sideLabel('bot')} ${pct > 0 ? '+' : ''}${pct}% production and science`;
 }
 
 export const QUEUE_REASON_TEXT = {
@@ -284,10 +285,11 @@ const CONQUER_REASON_TEXT = {
   'off-map': 'That tile is off the map.',
 };
 
-// The rival names in the setup card. Since M7 a model name changes no unit
-// stat (fair comparisons between models); style only flavours the free
-// heuristic that stands in for a model when no provider is configured.
-const LLM_MODELS = {
+// The ids of the rival select. Since M7 a model name changes no unit stat
+// (fair comparisons between models); style only flavours the free heuristic
+// that plays when no provider is configured. The names show only when a
+// language model plays (rival-labels.js); the ids go into the proofs.
+export const LLM_MODELS = {
   'claude-3-5-sonnet': { name: 'Claude 3.5 Sonnet', style: 'balanced' },
   'claude-3-opus': { name: 'Claude 3 Opus', style: 'aggressive' },
   'clawbot-v2': { name: 'Clawbot v2', style: 'swarm' },
@@ -425,15 +427,30 @@ function getHumanSideProfile() {
   return getModelProfile(state.selectedHumanModel);
 }
 
-export function formatModelLabel(modelId) {
-  return getModelProfile(modelId).name;
+// Who plays a side, for the player: the built-in AI, or the language model
+// the provider is asked for (one provider serves both sides).
+export function aiName({ side = 'bot', style = false } = {}) {
+  const id = side === 'bot' ? state.selectedAI : state.selectedHumanModel;
+  return aiPlayerName({
+    provider: state.aiOpponent.provider,
+    model: state.aiOpponent.model || state.selectedAI,
+    names: Object.fromEntries(Object.entries(LLM_MODELS).map(([key, m]) => [key, m.name])),
+    style: style ? getModelProfile(id).style : '',
+  });
+}
+
+// "Human vs built-in AI", or both players when two AIs play.
+export function matchupText() {
+  return state.matchMode === 'llm-vs-llm'
+    ? `${aiName({ side: 'human' })} vs ${inSentence(aiName())}`
+    : `Human vs ${inSentence(aiName())}`;
 }
 
 export function aiProviderLabel(providerId = state.aiOpponent.provider) {
   if (providerId === 'proxy') return 'Cloud Proxy';
   if (providerId === 'local-openai') return 'Local OpenAI-compatible';
   if (providerId === 'mcp') return 'MCP Tool';
-  return 'Heuristic';
+  return 'Heuristic (built-in AI)';
 }
 
 // World position of a hex centre. The camera maps it to the screen.
@@ -555,14 +572,8 @@ function buildMap() {
 }
 
 export function sideLabel(side) {
-  if (state.matchMode === 'llm-vs-llm') return side === 'human' ? 'LLM A' : 'Opponent LLM';
+  if (state.matchMode === 'llm-vs-llm') return spectatedSides(usesLlmProvider())[side];
   return side === 'human' ? 'Humans' : 'Bots';
-}
-
-// The short form for phone pills: "Opp." for the opponent LLM.
-export function shortSideLabel(side) {
-  if (state.matchMode === 'llm-vs-llm') return side === 'human' ? 'LLM A' : 'Opp.';
-  return sideLabel(side);
 }
 
 export function getCityById(id) {
@@ -1570,7 +1581,7 @@ export function canManageCity(city) {
 
 export function addToQueue(itemId) {
   if (state.matchMode !== 'human-vs-llm') {
-    log('City queues are run by the AI in LLM vs LLM mode', 'warn');
+    log('The AI runs the city queues when two AIs play', 'warn');
     return;
   }
   const city = getSelectedCity();
@@ -1651,7 +1662,8 @@ function logIdleCities() {
   // says the same thing: the message goes to the log only, so no toast
   // stacks over the map under the card.
   const asked = briefingOpen && (state.briefing || []).some(item => item.focus === 'city' && idle.some(city => city.id === item.id));
-  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', toast: !asked });
+  // On a phone the bottom bar and the city's own tag say it.
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', toast: !asked, phone: false });
 }
 
 function queueSuggestion(cityId) {
@@ -1926,7 +1938,8 @@ function completeTurnCycle(message) {
   updateBeacons();
   state.score = scoreBoard(state);
   const proof = buildProofSnapshot('turn');
-  log(message(proof), 'ok', { kind: 'turn' });
+  // On a phone the top bar counts the turns.
+  log(message(proof), 'ok', { kind: 'turn', phone: false });
   // Once per turn: name every human city whose production sits idle, and
   // count down the last turns before the score decides (M9).
   if (!checkVictory()) {
@@ -2009,7 +2022,7 @@ async function runSimulationRound() {
 
   if (!state.inMatch) return;
   if (runBarbarianTurn()) return;
-  completeTurnCycle(proof => `Round ${state.turn}: ${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)} | ${proof.proofInputHash.slice(0, 14)}...`);
+  completeTurnCycle(proof => `Round ${state.turn}: ${matchupText()} | ${proof.proofInputHash.slice(0, 14)}...`);
 }
 
 async function runBotTurn() {
@@ -2018,7 +2031,7 @@ async function runBotTurn() {
   state.phase = 'bot';
   state.captureMode = false;
   syncUi();
-  log(`Opponent turn: ${formatModelLabel(state.selectedAI)}`, '', { kind: 'turn', side: 'bot' });
+  log(`Opponent turn: ${inSentence(aiName({ style: true }))}`, '', { kind: 'turn', side: 'bot' });
   showTurnBanner('Bots are moving', 'bot');
   emitGameEvent('turn.botStarted');
 
@@ -2229,7 +2242,7 @@ export function resetArena({ quiet = false } = {}) {
   fitCamera();
   syncUi();
   emitGameEvent('match.reset');
-  if (ok && !quiet) log(`Arena reset: each side has a capital, a ${unitDisplayName('human', 'settler')} or ${unitDisplayName('bot', 'settler')}, and a small army.`, 'warn');
+  if (ok && !quiet) log(`Arena reset: each side has a capital, a ${unitDisplayName('human', 'settler')} or ${unitDisplayName('bot', 'settler')}, and a small army.`, 'warn', { phone: false });
   if (ok) log(`Map: ${MAP_SIZES[state.mapSize].label} island, seed ${state.seed}`, '', { toast: false });
 }
 
@@ -2258,7 +2271,7 @@ export async function startGame() {
     // Reset Arena before the new match begins.
     if (state.arenaUsed || state.matchOver) {
       resetArena({ quiet: true });
-      log('New match: arena reset (map, cities, units, proofs and victory state).', 'warn');
+      log('New match: arena reset (map, cities, units, proofs and victory state).', 'warn', { phone: false });
     } else if (mapIsStale()) {
       resetArena({ quiet: true });
     }
@@ -2266,9 +2279,7 @@ export async function startGame() {
     // Without a wallet the match is a practice game: proofs are tagged
     // walletless and the anti-farm metadata marks them not reward-eligible.
     state.walletless = !state.connected;
-    const matchup = state.matchMode === 'llm-vs-llm'
-      ? `${formatModelLabel(state.selectedHumanModel)} vs ${formatModelLabel(state.selectedAI)}`
-      : `Human vs ${formatModelLabel(state.selectedAI)}`;
+    const matchup = matchupText();
 
     let startNote;
     if (state.walletless) {
@@ -2311,7 +2322,9 @@ export async function startGame() {
     uxStart();
     hideBanner();
     fitCamera();
-    log(startNote, state.walletless ? 'warn' : 'ok');
+    log(startNote, state.walletless ? 'warn' : 'ok', {
+      short: `${state.walletless ? 'Practice match' : 'Match'}: ${matchup}`,
+    });
     // The player's research starts on a default pick (changeable); AI-run
     // sides pick their own on their first turn (M7).
     if (playerPicksResearch('human')) ensureResearch('human');
@@ -2513,7 +2526,7 @@ globalThis.HumanVsBotsDebug = {
   // M9: the goals strip model, the briefing, the result, the scores, the
   // End turn payoff and the turn limit.
   getGoals: () => currentGoals(),
-  getBriefing: () => ({ open: !ui.briefing.hidden, collapsed: !ui.briefing.hidden && ui.briefing.hasAttribute('data-collapsed'), items: (state.briefing || []).map(item => ({ ...item })) }),
+  getBriefing: () => ({ open: !ui.briefing.hidden, items: (state.briefing || []).map(item => ({ ...item })) }),
   getEndGame: () => (lastEndGame ? { ...lastEndGame } : null),
   getVictory: () => (state.victory ? { ...state.victory } : null),
   getScores: () => scoreBoard(state),
@@ -2544,6 +2557,8 @@ measureViewport();
     if (phone) ui.mapSizeSelect.value = 'small';
   }
 }
+// Before the first view: the phone layout frees most of the board.
+initPhoneLayout();
 resetArena();
 updateSoundControls();
 
@@ -2561,9 +2576,9 @@ else if (initialView === '3d') switchRenderer('3d');
 loadAssets()
   .then(() => {
     invalidate();
-    log('Terrain, unit and structure sprites loaded.', 'ok');
+    log('Terrain, unit and structure sprites loaded.', 'ok', { phone: false });
   })
   .catch(() => log('Sprite loading failed, using fallback visuals.', 'warn'));
 
-log('Ready: found cities, grow them, research four eras, and win by Conquest, Dominion or the Beacon.', 'ok');
+log('Ready: found cities, grow them, research four eras, and win by Conquest, Dominion or the Beacon.', 'ok', { phone: false });
 if (FAST_SCIENCE > 1) log('Test mode: science x10 (fastsci). Matches are tagged and not reported to the hub.', 'warn');

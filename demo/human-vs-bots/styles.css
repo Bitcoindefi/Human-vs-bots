@@ -19,7 +19,10 @@
   --glass-soft: rgba(14, 20, 34, 0.78);
   --glass-line: rgba(200, 184, 147, 0.38);
   --gold: #e3b95c;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
 }
 * { box-sizing: border-box; }
 /* The hidden attribute always wins, even over display rules below. */
@@ -371,7 +374,7 @@ button[class*="action-"]::before {
 .hud .dock-chips { pointer-events: none; }
 .hud .map-tools button,
 .hud .turn-dock button { pointer-events: auto; }
-.hud button {
+:is(.hud, .phone-panel) button {
   width: auto;
   margin: 0;
 }
@@ -1413,52 +1416,10 @@ input[type="text"] {
   .slider-row input[type="range"] { height: 44px; }
 }
 
-/* ---- Small screens: full-bleed map ----------------------------------------- */
+/* ---- Small screens -------------------------------------------------------- */
+/* The phone layout itself is at the end of the file. */
 @media (max-width: 760px) {
-  .topbar { padding: 6px 10px; gap: 8px; }
-  .topbar h1 { font-size: 1.05rem; }
-  .subtitle { display: none; }
-  .badge { padding: 5px 8px; font-size: .72rem; max-width: 34vw; }
-  .arena-wrap {
-    inset: 0;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
   .result-plate { font-size: 1.2rem; }
-  .hud-status { max-width: calc(100% - 64px); gap: 4px; }
-  .hud-status > span { min-height: 24px; padding: 3px 8px; font-size: .7rem; }
-  /* Each side shows its short line (land share and dominion) on phones;
-     the full line stays in the title and in the menu stats. */
-  .hud-side { font-size: 0 !important; }
-  .hud-side::after {
-    content: attr(data-short);
-    font-size: .7rem;
-  }
-  /* Messages go to the top, under the status line (game.js keeps
-     --status-h to its height), clear of the dock. */
-  .toasts {
-    top: calc(var(--status-h, 56px) + 16px);
-    bottom: auto;
-    right: 64px;
-    max-width: none;
-  }
-  /* One compact message at a time (game.js queues the rest), two lines at
-     most; a tap dismisses it. */
-  .toast {
-    max-width: 100%;
-    padding: 5px 10px;
-    font-size: .72rem;
-    line-height: 1.25;
-  }
-  .toast-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-  }
-  .turn-btn { min-width: 150px; min-height: 52px; font-size: 1rem; padding: 8px 18px; }
   .setup-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
@@ -1466,47 +1427,10 @@ input[type="text"] {
      how-to line lives in the menu help. */
   .unit-card { width: 260px; }
   .unit-card .card-hint { display: none; }
-  .top-sound {
-    width: 44px !important;
-    padding: 0 !important;
-    font-size: 0;
-  }
-  .top-sound::before { left: 50%; margin-left: -8px; }
 }
-/* Short screens (phones held sideways): the tools form a grid of three rows
-   that grows leftwards, clear of the dock chips and turn button below (the
-   same columns as four rows would need, so the grid is only shorter). */
 @media (max-height: 540px) {
-  .map-tools {
-    display: grid;
-    grid-auto-flow: column;
-    grid-template-rows: repeat(3, 40px);
-    gap: 6px;
-    direction: rtl;
-  }
-  .map-tools .view-toggle,
-  .map-tools .view3d-row { display: contents; }
-  .map-tools .tool-btn {
-    direction: ltr;
-    width: 40px !important;
-    height: 40px;
-  }
-  .city-card.sheet { max-height: calc(100% - 16px); }
-  .city-card { max-height: calc(100% - 56px); }
+  .city-card { max-height: calc(100% - 16px); }
   .unit-card .card-hint { display: none; }
-  /* Messages: small, top centre, two at most. */
-  .toasts {
-    top: 44px;
-    bottom: auto;
-    left: 50%;
-    transform: translateX(-50%);
-    align-items: center;
-    max-width: min(440px, calc(100% - 220px));
-  }
-  .toast { padding: 4px 10px; font-size: .72rem; }
-  .toast-text { -webkit-line-clamp: 1; line-clamp: 1; }
-  .turn-btn { min-height: 46px; padding: 6px 18px; }
-  .turn-note { display: none; }
   .setup-card { padding: 12px 14px 0; }
   .setup-card h2 { margin-bottom: 6px; font-size: 1.1rem; }
   .setup-actions { margin: 4px -14px 0; padding: 8px 14px 12px; }
@@ -1800,7 +1724,7 @@ body[data-motion="fast"] .turn-banner.show { animation-duration: .9s; }
   padding-top: 7px;
   border-top: 1px solid rgba(201, 163, 94, .35);
 }
-.map-tools .tool-btn {
+:is(.map-tools, .phone-view) .tool-btn {
   border: 1px solid #7d6a45;
   border-radius: 10px;
   background-color: transparent;
@@ -1811,27 +1735,27 @@ body[data-motion="fast"] .turn-banner.show { animation-duration: .9s; }
   color: #f6ecd6;
   box-shadow: inset 0 1px 0 rgba(255, 240, 199, .28), inset 0 -2px 0 rgba(0, 0, 0, .45), 0 2px 4px rgba(0, 0, 0, .35);
 }
-.map-tools .tool-btn:not(:disabled):hover {
+:is(.map-tools, .phone-view) .tool-btn:not(:disabled):hover {
   border-color: #e3b95c;
   filter: brightness(1.15);
   box-shadow: inset 0 1px 0 rgba(255, 240, 199, .35), inset 0 -2px 0 rgba(0, 0, 0, .45), 0 0 0 2px rgba(227, 185, 92, .3), 0 2px 6px rgba(0, 0, 0, .4);
 }
-.map-tools .tool-btn:not(:disabled):active {
+:is(.map-tools, .phone-view) .tool-btn:not(:disabled):active {
   transform: translateY(1px);
   filter: brightness(.9);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, .55);
 }
-.map-tools .tool-btn[aria-pressed="true"] {
+:is(.map-tools, .phone-view) .tool-btn[aria-pressed="true"] {
   border-color: #ffd98a;
   background-image: var(--tool-icon, none), linear-gradient(180deg, #c99a3f, #9b7229 56%, #6e4f1b);
   color: #1d1406;
   box-shadow: inset 0 1px 0 rgba(255, 246, 214, .5), inset 0 -2px 0 rgba(0, 0, 0, .35), 0 0 10px rgba(255, 210, 120, .35);
 }
-.map-tools .tool-btn:disabled {
+:is(.map-tools, .phone-view) .tool-btn:disabled {
   opacity: .4;
   filter: grayscale(.6);
 }
-.map-tools .tool-btn.tool-text { font-size: .82rem; letter-spacing: .3px; }
+:is(.map-tools, .phone-view) .tool-btn.tool-text { font-size: .82rem; letter-spacing: .3px; }
 .tool-zoom-in { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 2v12M2 8h12' stroke='%23f6ecd6' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
 .tool-zoom-out { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h12' stroke='%23f6ecd6' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
 .tool-fit { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 5.5v-4h4M10.5 1.5h4v4M14.5 10.5v4h-4M5.5 14.5h-4v-4' fill='none' stroke='%23f6ecd6' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
@@ -1848,9 +1772,9 @@ body[data-motion="fast"] .turn-banner.show { animation-duration: .9s; }
   .view3d-row { gap: 4px; padding-top: 5px; }
 }
 
-/* Phones: the tools column is full; the Animation setting lives in the
-   menu (Sound) and a tap skips an opponent turn. */
-@media (pointer: coarse) and (max-width: 760px), (max-height: 700px) {
+/* Short windows: the tools column is full; the Animation setting lives in
+   the menu (Sound) and a tap skips an opponent turn. */
+@media (max-height: 700px) {
   .tool-motion { display: none; }
 }
 
@@ -1888,7 +1812,7 @@ body[data-motion="off"] *::after {
 
 /* The feed pill sits at the end of the status line and opens into a panel
    under it. The status line lets taps through; the feed catches them. */
-.hud .hud-status .ai-feed { pointer-events: auto; position: relative; }
+:is(.hud, .phone-panel) .hud-status .ai-feed { pointer-events: auto; position: relative; }
 .hud-status.feed-open { z-index: 6; }
 .ai-feed > summary {
   list-style: none;
@@ -2040,7 +1964,7 @@ body[data-motion="off"] *::after {
   vertical-align: 1px;
   animation: think-dot 1s ease-in-out infinite;
 }
-.hud .feed-close {
+:is(.hud, .phone-panel) .feed-close {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
@@ -2060,7 +1984,7 @@ body[data-motion="off"] *::after {
   gap: 6px;
   margin-bottom: 6px;
 }
-.hud .feed-tab {
+:is(.hud, .phone-panel) .feed-tab {
   flex: 1 1 0;
   min-height: 32px;
   padding: 4px 8px;
@@ -2239,59 +2163,15 @@ input[type="number"]:disabled { opacity: .5; }
 .budget-note { margin: 6px 0; font-size: .7rem; line-height: 1.35; color: var(--muted); }
 
 @media (pointer: coarse) {
-  .ai-feed > summary { min-height: 36px; }
-  .hud .feed-tab { min-height: 44px; }
-  .hud .feed-close { width: 40px; height: 40px; }
+  .ai-feed > summary { min-height: 44px; }
+  :is(.hud, .phone-panel) .feed-tab { min-height: 44px; }
+  :is(.hud, .phone-panel) .feed-close { width: 44px; height: 44px; }
   .panel input[type="number"] { min-height: 44px; }
   /* The budget, fog and legend lines stay readable on a phone. */
   .feed-budget,
   .ai-feed-key,
   .ai-feed-now,
   .feed-row.feed-hidden { font-size: 12px; }
-}
-/* Phones: short pills; the feed pill keeps only its title, thinking dots
-   and unread count; the panel spans the width under the status line. */
-@media (max-width: 760px) {
-  .hud-status > .hud-handicap { font-size: 0 !important; }
-  .hud-status > .hud-handicap::after {
-    content: attr(data-short);
-    font-size: .7rem;
-  }
-  .ai-feed > summary { min-height: 30px; padding: 3px 9px 3px 7px; font-size: .7rem; gap: 5px; }
-  .ai-feed-latest,
-  .ai-thinking #aiThinkingText { display: none; }
-  .ai-feed-panel {
-    width: calc(100vw - 72px);
-    max-height: 46vh;
-    padding: 6px;
-  }
-  .feed-row { font-size: .72rem; padding: 3px 6px; }
-}
-@media (pointer: coarse) and (max-width: 760px) {
-  .feed-row.feed-hidden { font-size: 12px; }
-}
-@media (max-width: 760px) and (pointer: coarse) {
-  .ai-feed > summary { min-height: 36px; }
-}
-/* Narrow phones: the pill is its icon, the thinking dots and the count. */
-@media (max-width: 480px) {
-  .ai-feed-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .ai-feed > summary { min-width: 44px; justify-content: center; }
-}
-/* Phones held sideways: a panel beside the map, not over all of it; it
-   stops above the dock (positionFeedPanel also clamps it there). */
-@media (max-height: 540px) {
-  .ai-feed-panel {
-    width: min(390px, calc(100vw - 80px));
-    max-height: calc(100vh - var(--status-h, 48px) - 150px);
-    /* Too short for a list and a legend side by side in height: the whole
-       panel scrolls, decisions first, the legend after them. */
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .ai-feed-list { flex: 0 0 auto; overflow: visible; }
-  .ai-feed-head { margin-bottom: 4px; }
-  .feed-turn-head { position: static; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-thinking .dots i,
@@ -2301,17 +2181,6 @@ input[type="number"]:disabled { opacity: .5; }
 /* While the AI decides, the pill takes the deciding side's colour. */
 .ai-feed.thinking:not([open]) > summary { border-color: rgba(255, 143, 134, .75); }
 .ai-feed.thinking:not([open]) > summary:has([data-side="human"]) { border-color: rgba(109, 184, 255, .75); }
-/* Short screens (phones held sideways): the status line must stay one row
-   so the cards keep the map's height. The feed pill is its icon, dots and
-   count; the handicap shows its short form. */
-@media (max-height: 540px) {
-  .ai-feed-title,
-  .ai-feed-latest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .ai-feed > summary { min-width: 44px; min-height: 28px; justify-content: center; }
-  .hud-status > .hud-handicap { font-size: 0 !important; }
-  .hud-status > .hud-handicap::after { content: attr(data-short); font-size: .74rem; }
-}
-
 /* ---- M8: combat previews, camps and resources ---------------------------
    The fight preview on a unit card replaces the how-to line (touch has no
    hover), so it stays visible on phones too, in a bronze combat strip. */
@@ -2369,8 +2238,7 @@ input[type="number"]:disabled { opacity: .5; }
 
 
 /* ---- M9: goals strip, turn briefing, End turn payoff, end screen --------- */
-/* The goals stack sits under the status line (at the bottom left on short
-   screens): the strip with one cell per victory track, its detail panel,
+/* The goals stack sits under the status line: the strip with one cell per victory track, its detail panel,
    and the turn briefing. game.js sets --status-real-h to the status line
    and --status-h to the bottom of this stack, so messages go below it. */
 .goals-stack {
@@ -2404,7 +2272,7 @@ input[type="number"]:disabled { opacity: .5; }
   cursor: pointer;
   animation: goals-in .35s ease-out;
 }
-.hud .goals-strip { width: auto; margin: 0; }
+:is(.hud, .phone-panel) .goals-strip { width: auto; margin: 0; }
 .goals-strip:hover { filter: none; border-color: #e3b95c; }
 .goals-strip[aria-expanded="true"] { border-color: #ffd98a; box-shadow: 0 8px 18px rgba(0, 0, 0, .4), 0 0 0 2px rgba(227, 185, 92, .25); }
 @keyframes goals-in {
@@ -2602,7 +2470,7 @@ input[type="number"]:disabled { opacity: .5; }
   color: #fff3d6;
   text-shadow: 0 1px 2px rgba(0, 0, 0, .5);
 }
-.hud .briefing .briefing-close { width: 30px; height: 30px; flex: 0 0 auto; }
+:is(.hud, .phone-panel) .briefing .briefing-close { width: 30px; height: 30px; flex: 0 0 auto; }
 .briefing-list {
   list-style: none;
   margin: 0;
@@ -2610,7 +2478,7 @@ input[type="number"]:disabled { opacity: .5; }
   display: grid;
   gap: 4px;
 }
-.hud .brief-item {
+:is(.hud, .phone-panel) .brief-item {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2629,7 +2497,7 @@ input[type="number"]:disabled { opacity: .5; }
   animation: brief-item-in .3s ease-out backwards;
   animation-delay: calc(var(--i, 0) * 70ms + 80ms);
 }
-.hud .brief-item:hover {
+:is(.hud, .phone-panel) .brief-item:hover {
   border-color: #e3b95c;
   background: rgba(227, 185, 92, .12);
   filter: none;
@@ -2657,109 +2525,34 @@ input[type="number"]:disabled { opacity: .5; }
   margin-right: 3px;
   opacity: .8;
 }
-:is(.brief-item, .brief-peek)[data-kind="lost"] .brief-icon,
-:is(.brief-item, .brief-peek)[data-kind="captured"] .brief-icon,
-:is(.brief-item, .brief-peek)[data-kind="plundered"] .brief-icon {
+.brief-item[data-kind="lost"] .brief-icon,
+.brief-item[data-kind="captured"] .brief-icon,
+.brief-item[data-kind="plundered"] .brief-icon {
   background-color: rgba(220, 80, 70, .22);
   box-shadow: inset 0 0 0 1px rgba(255, 143, 134, .6);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.8l6.6 12H1.4z' fill='%23ff8f86'/%3E%3Cpath d='M8 6v4' stroke='%23240a08' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='12' r='1' fill='%23240a08'/%3E%3C/svg%3E");
 }
-:is(.brief-item, .brief-peek)[data-kind="sighted"] .brief-icon {
+.brief-item[data-kind="sighted"] .brief-icon {
   background-color: rgba(220, 80, 70, .16);
   box-shadow: inset 0 0 0 1px rgba(255, 143, 134, .5);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 8s2.6-4.5 7-4.5S15 8 15 8s-2.6 4.5-7 4.5S1 8 1 8z' fill='none' stroke='%23ffd1cc' stroke-width='1.5'/%3E%3Ccircle cx='8' cy='8' r='2.2' fill='%23ff8f86'/%3E%3C/svg%3E");
 }
-:is(.brief-item, .brief-peek)[data-kind="tech"] .brief-icon {
+.brief-item[data-kind="tech"] .brief-icon {
   background-color: rgba(91, 139, 214, .2);
   box-shadow: inset 0 0 0 1px rgba(147, 197, 253, .55);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 1.5h4M6.8 1.5v4.2L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.2 5.7V1.5' fill='none' stroke='%23bfe0ff' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M4.6 10h6.8l1.2 2.6H3.4z' fill='%2393c5fd'/%3E%3C/svg%3E");
 }
-:is(.brief-item, .brief-peek)[data-kind="grew"] .brief-icon {
+.brief-item[data-kind="grew"] .brief-icon {
   background-color: rgba(98, 210, 143, .18);
   box-shadow: inset 0 0 0 1px rgba(98, 210, 143, .55);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 14V3M4 7l4-4 4 4' fill='none' stroke='%23b8f5cf' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-:is(.brief-item, .brief-peek)[data-kind="built"] .brief-icon {
+.brief-item[data-kind="built"] .brief-icon {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 14h12M3.5 14V8l4.5-4 4.5 4v6' fill='none' stroke='%23e3b95c' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M6.8 14v-3.2h2.4V14' fill='%23e3b95c'/%3E%3C/svg%3E");
 }
-:is(.brief-item, .brief-peek)[data-kind="intro-unit"] .brief-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1.5v13' stroke='%23f6ecd6' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M4.8 2.2h8.4l-2.2 3 2.2 3H4.8z' fill='%23e3b95c'/%3E%3C/svg%3E"); }
-:is(.brief-item, .brief-peek)[data-kind="intro-city"] .brief-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 14h12M3.5 14V8l4.5-4 4.5 4v6' fill='none' stroke='%23e3b95c' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M6.8 14v-3.2h2.4V14' fill='%23e3b95c'/%3E%3C/svg%3E"); }
-:is(.brief-item, .brief-peek)[data-kind="intro-goals"] .brief-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5l1.9 4.1 4.5.5-3.4 3 1 4.4L8 11.3 4 13.5l1-4.4-3.4-3 4.5-.5z' fill='%23e3b95c'/%3E%3C/svg%3E"); }
-
-/* Phones: a new briefing opens as one line (its first item and how many
-   more) so the player's cities and units stay in view; a tap opens it. */
-.hud .brief-peek[hidden] { display: none; }
-.hud .brief-peek {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 40px;
-  padding: 4px 8px 4px 5px;
-  border: 1px solid rgba(201, 163, 94, .38);
-  border-radius: 9px;
-  background:
-    linear-gradient(90deg, rgba(227, 185, 92, .14), rgba(227, 185, 92, 0) 55%),
-    rgba(255, 255, 255, .03);
-  box-shadow: none;
-  color: #f1e8d3;
-  text-align: left;
-  font-size: .76rem;
-  font-weight: 650;
-  line-height: 1.2;
-}
-.hud .brief-peek:hover,
-.hud .brief-peek:focus-visible {
-  border-color: #e3b95c;
-  background: rgba(227, 185, 92, .14);
-  filter: none;
-}
-.brief-peek-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.brief-peek-more {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 19px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #f1d38a, #c89a3e);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 1px 3px rgba(0, 0, 0, .45);
-  color: #2a1d08;
-  font-size: .68rem;
-  font-weight: 800;
-}
-.brief-peek-more[hidden] { display: none; }
-.brief-peek-go {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  margin: 0 3px 3px 1px;
-  border-right: 2px solid #e3b95c;
-  border-bottom: 2px solid #e3b95c;
-  transform: rotate(45deg);
-  opacity: .85;
-}
-.briefing[data-collapsed] {
-  padding: 4px;
-  border-top-width: 2px;
-  overflow: visible;
-}
-.briefing[data-collapsed] .briefing-list,
-.briefing[data-collapsed] .briefing-title { display: none; }
-.briefing[data-collapsed] .briefing-head {
-  position: static;
-  padding: 0;
-  gap: 4px;
-}
+.brief-item[data-kind="intro-unit"] .brief-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 1.5v13' stroke='%23f6ecd6' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M4.8 2.2h8.4l-2.2 3 2.2 3H4.8z' fill='%23e3b95c'/%3E%3C/svg%3E"); }
+.brief-item[data-kind="intro-city"] .brief-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 14h12M3.5 14V8l4.5-4 4.5 4v6' fill='none' stroke='%23e3b95c' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M6.8 14v-3.2h2.4V14' fill='%23e3b95c'/%3E%3C/svg%3E"); }
+.brief-item[data-kind="intro-goals"] .brief-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5l1.9 4.1 4.5.5-3.4 3 1 4.4L8 11.3 4 13.5l1-4.4-3.4-3 4.5-.5z' fill='%23e3b95c'/%3E%3C/svg%3E"); }
 
 /* A gold ring over the hex a briefing line points at. */
 .focus-ping {
@@ -2807,9 +2600,7 @@ body[data-motion="off"] .focus-ping.go::before { animation: none !important; opa
   display: block;
   max-width: 240px;
   margin: 2px auto 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: balance;
   font-size: .7rem;
   font-weight: 700;
   letter-spacing: .2px;
@@ -3058,42 +2849,13 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
   box-shadow: none;
 }
 @media (pointer: coarse) {
-  .hud .brief-item,
-  .hud .brief-peek { min-height: 44px; }
-  .hud .briefing .briefing-close { width: 44px; height: 44px; }
+  :is(.hud, .phone-panel) .brief-item { min-height: 44px; }
+  :is(.hud, .phone-panel) .briefing .briefing-close { width: 44px; height: 44px; }
   .overlay .end-btn { min-height: 44px; }
   .setup-card .victory-toggles .vt { min-height: 44px; }
 }
 
-/* Phones upright: compact cells (values only, short forms). */
 @media (max-width: 760px) {
-  .goals-stack { max-width: calc(100% - 68px); gap: 5px; }
-  .dock-chips .chip-more { display: none; }
-  .goals-strip { padding: 3px; border-radius: 10px; }
-  /* Each cell as wide as its values (an era name is wider than a count). */
-  .goal {
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    grid-template-columns: 13px 1fr;
-    grid-template-areas:
-      "icon vals"
-      "bars bars";
-    column-gap: 4px;
-    padding: 3px 5px 4px;
-  }
-  .goal-name,
-  .goal-sub,
-  .goal-pips { display: none !important; }
-  .goal-icon { width: 13px; height: 13px; }
-  .goal-vals { gap: 4px; justify-content: flex-start; }
-  .gv { font-size: 0; gap: 2px; }
-  .gv::after { content: attr(data-short); font-size: .68rem; }
-  .gv::before { width: 4px; height: 4px; }
-  .gb { height: 3px; }
-  .briefing { width: 100%; padding: 6px 6px 5px; }
-  .briefing-title { font-size: .82rem; }
-  .hud .brief-item { font-size: .74rem; padding: 4px 7px; }
   .overlay .end-card { padding: 14px 14px 12px; }
   .end-card[data-mode="full"] .result-plate { font-size: 1.35rem; }
   .end-reason { font-size: .78rem; margin: 6px auto 10px; }
@@ -3103,67 +2865,8 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
 @media (max-width: 400px) {
   .end-scores .opt { display: none; }
 }
-/* Short screens (phones held sideways): the stack moves to the bottom left,
-   clear of the turn dock, the strip at the bottom and the briefing above. */
+/* Short screens (phones held sideways). */
 @media (max-height: 540px) {
-  .goals-stack {
-    top: auto;
-    bottom: calc(8px + var(--safe-b));
-    flex-direction: column-reverse;
-    /* Clear of the turn dock (End turn plus its chips) on the right. */
-    max-width: min(400px, calc(100% - 400px));
-  }
-  .goal {
-    min-width: 0;
-    flex: 1 1 auto;
-    overflow: hidden;
-    grid-template-columns: 14px 1fr;
-    grid-template-areas:
-      "icon vals"
-      "bars bars";
-    padding: 3px 6px 4px;
-  }
-  .goal-name,
-  .goal-sub,
-  .goal-pips { display: none !important; }
-  .gv { font-size: 0; }
-  .gv::after { content: attr(data-short); font-size: .7rem; }
-  .briefing {
-    width: 100%;
-    /* From under the status line down to the strip (header, gaps, strip). */
-    max-height: calc(100vh - var(--status-real-h, 32px) - 134px);
-    max-height: calc(100dvh - var(--status-real-h, 32px) - 134px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    position: relative;
-    padding: 5px 6px 5px;
-  }
-  /* Messages move right of the stack, clear of the briefing. */
-  .hud:has(> .goals-stack:not([hidden])) .toasts {
-    left: calc(min(400px, 100% - 400px) + 20px);
-    right: 112px;
-    transform: none;
-    align-items: flex-start;
-    max-width: none;
-  }
-  /* No title row: the close button stands beside the lines, so three
-     lines fit between the status line and the strip. */
-  .briefing-head {
-    position: absolute;
-    top: 5px;
-    right: 6px;
-    z-index: 1;
-    padding: 0;
-  }
-  .briefing-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .briefing-list { padding-right: 50px; }
   .overlay .end-card { width: min(720px, 100%); padding: 10px 14px; }
   .end-card[data-mode="full"] .result-plate { font-size: 1.2rem; }
   .end-kicker { margin-bottom: 2px; }
@@ -3174,18 +2877,342 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
   .end-timeline figcaption { display: none; }
   .end-timeline svg { max-height: 104px; }
   .end-actions { margin-top: 8px; }
-  .overlay .end-btn { min-height: 40px; }
   .overlay { padding: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .goals-strip,
   .goals-detail,
   .briefing,
-  .hud .brief-item,
-  .hud .brief-peek,
+  :is(.hud, .phone-panel) .brief-item,
   .overlay .end-card,
   .goal[data-beacon] .goal-icon,
   .focus-ping.go::after { animation: none !important; }
   .focus-ping.go::before { animation: none !important; opacity: 1; transform: scale(1); }
   .gb > span { transition: none; }
+}
+
+/* The end card names who played each side under its name. */
+.end-scores .side-name small {
+  display: block;
+  font-weight: 600;
+  font-size: .82em;
+  color: var(--muted);
+}
+
+/* ---- Phone layout ---------------------------------------------------------- */
+/* Upright or held sideways: one slim bar on top (turn, what the empire makes,
+   Menu), one at the bottom (the main order and End turn), and the board in
+   between. ui.js moves the goals, briefing, status, feed, map controls and
+   event log into the menu (.phone-panel). phone-hud.js has the same query. */
+.bar-status { display: flex; align-items: center; min-width: 0; }
+.phone-panel { display: grid; gap: 8px; margin-bottom: 8px; }
+.phone-panel > :empty { display: none; }
+
+@media (max-width: 760px), (max-height: 540px) {
+  /* Top bar. */
+  .topbar {
+    gap: 8px;
+    padding: calc(2px + var(--safe-t)) max(8px, var(--safe-r)) 2px max(10px, var(--safe-l));
+  }
+  .topbar h1 { font-size: 1.05rem; }
+  .subtitle { display: none; }
+  .topbar .top-btn { min-height: 44px; }
+  body[data-stage="match"] .brand,
+  body[data-stage="match"] .top-sound { display: none; }
+  .bar-status { flex: 1 1 auto; gap: 12px; }
+  .bar-status [data-slot="turn"] {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  .bar-status .hud-turn { font-size: .92rem !important; }
+  .bar-status .hud-turn[data-final] { color: #ffd98a; }
+  /* Upright the phase is a dot (End turn says it in words). */
+  .bar-status .hud-phase {
+    order: -1;
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    font-size: 0;
+    background: none !important;
+  }
+  .bar-res {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: .82rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .res { display: inline-flex; align-items: center; gap: 4px; position: relative; }
+  .res::before {
+    content: '';
+    width: 15px;
+    height: 15px;
+    background: no-repeat center / contain;
+  }
+  .res-food::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 15V6' stroke='%23b8f5cf' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M8 1c1.6 1.4 1.6 3.2 0 4.6C6.4 4.2 6.4 2.4 8 1zM8 9.4C8 7 9.6 5.8 12 5.8c0 2.4-1.6 3.6-4 3.6zM8 9.4C8 7 6.4 5.8 4 5.8c0 2.4 1.6 3.6 4 3.6zM8 13c0-2.4 1.6-3.6 4-3.6C12 11.8 10.4 13 8 13zM8 13c0-2.4-1.6-3.6-4-3.6C4 11.8 5.6 13 8 13z' fill='%2362d28f'/%3E%3C/svg%3E"); }
+  .res-prod::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8.2 6.8L2.5 13.2' stroke='%23c49a62' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M6 3.6L9 1.2l5.5 5-2.7 2.9-1.9-1.7-1.7.3-1.7-1.6.5-1.5z' fill='%23f0dcae'/%3E%3C/svg%3E"); }
+  .res-sci::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 1.5h4M6.8 1.5v4.2L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.2 5.7V1.5' fill='none' stroke='%23bfe0ff' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M4.6 10h6.8l1.2 2.6H3.4z' fill='%2393c5fd'/%3E%3C/svg%3E"); }
+  /* The mark on Menu: lines of the briefing not read yet. */
+  .top-menu { position: relative; }
+  .topbar .top-menu[data-new] { padding-right: 28px; }
+  .top-menu[data-new]::after {
+    content: attr(data-new);
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    min-width: 17px;
+    height: 17px;
+    border-radius: 9px;
+    background: var(--idle);
+    color: #241a05;
+    font-size: .66rem;
+    font-weight: 900;
+  }
+
+  /* The board fills the rest. */
+  .arena-wrap {
+    inset: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* Children are placed on their own; this only tells ui.js where a notch is. */
+  .hud { padding: 0 var(--safe-r) 0 var(--safe-l); }
+  .turn-banner { font-size: 1.05rem; padding: 8px 22px; }
+
+  /* One map button; two fingers do the rest, and the menu has the others. */
+  .map-tools {
+    top: auto;
+    right: max(8px, var(--safe-r));
+    bottom: calc(68px + var(--safe-b));
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .map-tools .tool-btn { width: 44px !important; height: 44px; }
+
+  /* Bottom bar. */
+  .turn-dock {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    max-width: none;
+    padding: 6px max(8px, var(--safe-r)) calc(6px + var(--safe-b)) max(8px, var(--safe-l));
+    border-top: 1px solid rgba(107, 138, 179, .35);
+    background: linear-gradient(180deg, rgba(10, 21, 38, .96), rgba(8, 17, 31, .98));
+  }
+  .hud .turn-dock { pointer-events: auto; }
+  .dock-chips { flex: 1 1 0; flex-wrap: nowrap; min-width: 0; }
+  .turn-dock .chip {
+    flex: 1 1 auto;
+    min-height: 48px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: .84rem;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+  }
+  .chip-auto { justify-content: center; }
+  .chip-main:not(.warn) {
+    border-color: #8fb8ee;
+    background: linear-gradient(180deg, #2664b4, #20539a 54%, #1a447d);
+  }
+  .turn-btn {
+    flex: 0 0 auto;
+    min-width: 148px;
+    min-height: 48px;
+    padding: 5px 14px;
+    border-radius: 12px;
+    font-size: 1rem;
+  }
+  .turn-btn.has-payoff { padding-top: 4px; padding-bottom: 4px; }
+  .turn-btn .turn-payoff { margin-top: 1px; font-size: .68rem; }
+  .turn-btn[data-left] { padding-right: 28px; }
+  .turn-btn[data-left]::after {
+    top: 4px;
+    right: 4px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    border: 0;
+    font-size: .72rem;
+  }
+  .turn-note {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 4px;
+    background: none;
+    text-align: left;
+  }
+  .dock-chips:not([hidden]) ~ .turn-note { display: none; }
+  .turn-note { order: -1; }
+
+  /* The city sheet stands on the bottom edge, over the bar. */
+  .city-card.sheet {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-bottom: calc(10px + var(--safe-b));
+    border-radius: 14px 14px 0 0;
+  }
+
+  .city-research .research-change { min-height: 44px; min-width: 64px; }
+  .setup-card input[type="text"] { min-height: 44px; }
+
+  /* The setup card scrolls under its buttons: fade the edge, so a line cut
+     there reads as more to scroll. */
+  .setup-actions::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 18px;
+    background: linear-gradient(180deg, rgba(18, 22, 34, 0), rgb(18, 22, 34));
+    pointer-events: none;
+  }
+
+  /* One short message at a time; ui.js places it (placeToast). */
+  .toasts {
+    left: 0;
+    top: 0;
+    bottom: auto;
+    width: max-content;
+    max-width: min(300px, calc(100% - 12px));
+  }
+  .toast,
+  .toast.compact {
+    padding: 5px 11px;
+    border-radius: 9px;
+    font-size: .76rem;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  /* The menu: the whole board upright, a side sheet when held sideways. */
+  .panel-drawer { width: 100%; }
+  /* The Menu button in the top bar reads Close while this is open. */
+  .drawer-head { display: none; }
+  .panel {
+    border: 0;
+    border-radius: 0;
+    padding: 8px max(10px, var(--safe-r)) calc(12px + var(--safe-b)) max(10px, var(--safe-l));
+  }
+  .phone-panel .goals-stack {
+    position: static;
+    max-width: none;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .phone-panel .briefing { order: -1; width: 100%; box-shadow: none; animation: none; }
+  .phone-panel .briefing .briefing-close { display: none; }
+  .phone-panel .goals-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    animation: none;
+    box-shadow: none;
+  }
+  .phone-panel .goal { min-width: 0; padding: 5px 8px 7px; }
+  .phone-panel .goal + .goal { border-left: 0; }
+  .phone-panel .goal:nth-child(even) { border-left: 1px solid rgba(201, 163, 94, .28); }
+  .phone-panel .goal:nth-child(n + 3) { border-top: 1px solid rgba(201, 163, 94, .28); }
+  .phone-panel .goals-detail { max-width: none; animation: none; }
+  .phone-panel .hud-status {
+    position: static;
+    max-width: none;
+  }
+  .phone-panel .hud-status > span,
+  .phone-panel .badge {
+    border-radius: 9px;
+    white-space: normal;
+    box-shadow: none;
+  }
+  .phone-panel .hud-status > .hud-side { flex: 1 1 100%; }
+  .phone-panel .badge { display: inline-block; margin-top: 6px; }
+  .phone-panel .hud-status .ai-feed { flex: 1 1 100%; }
+  .phone-panel .ai-feed > summary {
+    display: flex;
+    width: 100%;
+    border-radius: 9px;
+    white-space: normal;
+    box-shadow: none;
+  }
+  .phone-panel .ai-feed-panel {
+    position: static;
+    width: auto;
+    max-height: none;
+    margin-top: 6px;
+    box-shadow: none;
+    animation: none;
+  }
+  .phone-panel .ai-feed-list { max-height: 45vh; }
+  .phone-view {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .phone-view .view-toggle,
+  .phone-view .view3d-row {
+    flex-direction: row;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .phone-view .tool-btn { width: 44px !important; height: 44px; }
+  .phone-view .tool-motion { display: none; }
+  .phone-view .view-note { position: static; max-width: none; flex: 1 1 100%; }
+}
+/* Upright and narrow: less room between the numbers. */
+@media (max-width: 380px) {
+  .bar-status { gap: 9px; }
+  .bar-res { gap: 7px; font-size: .78rem; }
+  .bar-status .hud-turn { font-size: .86rem !important; }
+  .turn-dock .chip { padding: 4px 8px; }
+  .turn-btn { min-width: 138px; }
+}
+@media (max-width: 480px) and (max-height: 800px) {
+  .setup-tip { display: none; }
+  .setup-card { padding-top: 12px; padding-bottom: 0; }
+  .setup-card h2 { margin-bottom: 4px; }
+  .setup-grid .field-label { margin-bottom: 2px; }
+}
+/* Held sideways: height is scarce, so the bottom bar is only its buttons in
+   the corner, and the map button goes to the other one. */
+@media (max-height: 540px) {
+  .bar-status .hud-phase { gap: 6px; font-size: .78rem; }
+  .bar-status { gap: 18px; }
+  .bar-res { gap: 14px; }
+  .turn-dock {
+    left: auto;
+    padding: 0;
+    right: max(8px, var(--safe-r));
+    bottom: calc(8px + var(--safe-b));
+    border: 0;
+    background: none;
+  }
+  .hud .turn-dock { pointer-events: none; }
+  .turn-dock .chip { min-height: 46px; box-shadow: 0 4px 10px rgba(0, 0, 0, .4); }
+  .turn-btn { min-height: 46px; }
+  .turn-dock .turn-note { display: none; }
+  /* The orders and the close button share one row. */
+  .unit-card { width: 368px; }
+  .setup-card .victory-toggles { gap: 4px; }
+  .setup-card .victory-toggles .vt { padding: 6px 2px; font-size: .68rem; }
+  .map-tools { top: 8px; bottom: auto; }
+  .panel-drawer { width: min(440px, 62%); }
+  .panel { border-left: 2px solid var(--line); }
 }

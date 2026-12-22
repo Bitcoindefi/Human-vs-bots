@@ -230,7 +230,7 @@ export function goalsModel({
     text: side(s => {
       const b = beacons?.[s];
       if (b) return b.turnsLeft > 0 ? `B${b.turnsLeft}` : 'B0';
-      return ERAS[eras[s]]?.name.slice(0, 3) || '?';
+      return ERAS[eras[s]]?.name || '?';
     }),
     era: side(s => ERAS[eras[s]]?.name || ''),
     beacon: side(s => (beacons?.[s] ? beacons[s].turnsLeft : null)),

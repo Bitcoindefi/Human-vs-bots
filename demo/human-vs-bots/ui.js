@@ -51,6 +51,8 @@ import {
   updateOutcome,
 } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
+import { barResources, mainAction, PHONE_QUERY, placeToast, shortToast } from './phone-hud.js';
+import { inSentence, modeName, rivalOptions } from './rival-labels.js';
 import {
   payoffText,
   placeCard,
@@ -66,6 +68,7 @@ import {
   toastWorthy,
 } from './chronicle.js';
 import {
+  aiName,
   aiPacing,
   aiProviderLabel,
   autoPlay,
@@ -82,7 +85,6 @@ import {
   FAST_SCIENCE,
   feedHidesUnit,
   fogViewer,
-  formatModelLabel,
   FOUND_REASON_TEXT,
   getCityById,
   getNeighbors,
@@ -94,13 +96,13 @@ import {
   idleSuggestion,
   improveReasonText,
   isIdleHumanCity,
+  LLM_MODELS,
   playerPicksResearch,
   pushFx,
   QUEUE_REASON_TEXT,
   queueCtx,
   roundInFlight,
   scienceIncome,
-  shortSideLabel,
   sideLabel,
   startInFlight,
   state,
@@ -199,6 +201,12 @@ export const ui = {
   btnSetupClose: document.getElementById('btnSetupClose'),
   btnOpenSetup: document.getElementById('btnOpenSetup'),
   walletState: document.getElementById('walletState'),
+  barStatus: document.getElementById('barStatus'),
+  barRes: document.getElementById('barRes'),
+  matchupLine: document.getElementById('matchupLine'),
+  phonePanel: document.getElementById('phonePanel'),
+  logGroup: document.getElementById('logGroup'),
+  aiModelFields: document.getElementById('aiModelFields'),
   humansCount: document.getElementById('humansCount'),
   botsCount: document.getElementById('botsCount'),
   turnCount: document.getElementById('turnCount'),
@@ -262,7 +270,6 @@ export const ui = {
   briefingTitle: document.getElementById('briefingTitle'),
   briefingList: document.getElementById('briefingList'),
   btnBriefingClose: document.getElementById('btnBriefingClose'),
-  btnBriefingPeek: document.getElementById('btnBriefingPeek'),
   focusPing: document.getElementById('focusPing'),
   endCard: document.getElementById('endCard'),
   endKicker: document.getElementById('endKicker'),
@@ -324,7 +331,9 @@ function renderLog() {
   ui.log.dataset.empty = ui.log.children.length ? 'false' : 'true';
 }
 
-export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null } = {}) {
+// short: what a phone's message says instead of the first statement of text;
+// phone: false when the phone's bars already show it.
+export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true } = {}) {
   const entry = chronicle.add({ text, kind, side, turn: state.inMatch || state.matchOver ? state.turn : 0, tone: cls });
   if (ui.log && matchesFilter(entry, logFilter)) {
     let group = ui.log.firstElementChild;
@@ -345,7 +354,10 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   }
   // During an opponent turn only the notable events float up, compact.
   const busy = state.phase === 'bot' || state.phase === 'simulation';
-  if (showToast && (!busy || toastWorthy(entry))) toast(text, cls, { compact: busy, kind: entry.kind, side: entry.side });
+  if (!showToast || (busy && !toastWorthy(entry))) return;
+  const small = compactHud();
+  if (small && !phone) return;
+  toast(small ? short || shortToast(text) : text, cls, { compact: busy, kind: entry.kind, side: entry.side, title: text });
 }
 
 export function setLogFilter(filter) {
@@ -364,15 +376,10 @@ export function setLogFilter(filter) {
 // dismisses a message.
 const TOAST_LIMIT = 2;
 const TOAST_MS = 4200;
-const PHONE_TOAST_MS = 3000;
+const PHONE_TOAST_MS = 2600;
 const PHONE_TOAST_QUEUE = 2;
 const PHONE_TOAST_STALE_MS = 9000;
-const phoneToastQuery = '(max-width: 760px), (max-height: 540px)';
 const toastQueue = [];
-
-function phoneToasts() {
-  try { return window.matchMedia(phoneToastQuery).matches; } catch { return false; }
-}
 
 function dismissToast(el) {
   if (!el || el.dataset.gone) return;
@@ -386,7 +393,7 @@ function dismissToast(el) {
 }
 
 function showQueuedToast() {
-  if (!ui.toasts || !phoneToasts()) return;
+  if (!ui.toasts || !compactHud()) return;
   if ([...ui.toasts.children].some(c => !c.dataset.gone)) return;
   const fresh = performance.now() - PHONE_TOAST_STALE_MS;
   while (toastQueue.length && toastQueue[0].at < fresh) toastQueue.shift();
@@ -404,17 +411,18 @@ function mountToast(item) {
   body.className = 'toast-text';
   body.textContent = item.text;
   el.appendChild(body);
-  el.title = item.text;
+  el.title = item.title;
   el.addEventListener('click', () => dismissToast(el));
   ui.toasts.appendChild(el);
-  el._toastTimer = setTimeout(() => dismissToast(el), phoneToasts() ? PHONE_TOAST_MS : TOAST_MS);
+  el._toastTimer = setTimeout(() => dismissToast(el), compactHud() ? PHONE_TOAST_MS : TOAST_MS);
+  placeMessages();
   return el;
 }
 
-function toast(text, cls = '', { compact = false, kind = '', side = null } = {}) {
+function toast(text, cls = '', { compact = false, kind = '', side = null, title = text } = {}) {
   if (!ui.toasts) return;
-  const item = { text, cls, compact, kind, side, at: performance.now() };
-  if (phoneToasts()) {
+  const item = { text, title, cls, compact, kind, side, at: performance.now() };
+  if (compactHud()) {
     // The one on screen steps aside (back into the queue) for the newest.
     for (const old of [...ui.toasts.children]) {
       if (old.dataset.gone) continue;
@@ -467,9 +475,9 @@ export function hideBanner() {
 let uxState = createUxState();
 export let goalsExpanded = false;
 export let briefingOpen = false;
-// On a phone a new briefing opens as one line (the first item and how many
-// more) so the player's cities and units stay in view; a tap opens it all.
-let briefingCollapsed = false;
+// On a phone the briefing waits in the menu: this many of its lines are new,
+// and the Menu button shows a mark until the player opens it.
+let briefingNew = 0;
 // Events of the round in progress (End turn to the next player turn).
 let briefingRound = null;
 export let endCardOpen = false;
@@ -481,7 +489,7 @@ let pingHideTimer = null;
 
 export function winLabels() {
   return state.matchMode === 'llm-vs-llm'
-    ? { human: 'LLM A Wins', bot: 'Opponent LLM Wins' }
+    ? { human: `${sideLabel('human')} Wins`, bot: `${sideLabel('bot')} Wins` }
     : { human: 'Humans Win', bot: 'Bots Win' };
 }
 
@@ -495,13 +503,103 @@ function shownTurn() {
   return limit ? Math.min(state.turn, limit) : state.turn;
 }
 
-// Phones (narrow or held sideways): the briefing makes way for the cards.
+// Phones (narrow or held sideways): one bar on top, one at the bottom, and
+// the rest in the menu.
 export function compactHud() {
   try {
-    return window.matchMedia('(max-width: 760px), (max-height: 540px)').matches;
+    return window.matchMedia(PHONE_QUERY).matches;
   } catch {
     return false;
   }
+}
+
+function menuOpen() {
+  return ui.panelDrawer.classList.contains('open');
+}
+
+// Whether the goals and the briefing can be seen: always over the desktop
+// map, and only with the menu open on a phone.
+function panelsInView() {
+  return !compactHud() || menuOpen();
+}
+
+// ---- Phone layout ----
+// The same elements serve both layouts, so ids, listeners and state are one.
+// On a phone these move to a slot, and a comment keeps their place for the
+// way back (a resized window or a tablet turned around).
+const PHONE_MOVES = [
+  ['turn', () => [ui.hudTurn, ui.hudPhase]],
+  ['news', () => [ui.goalsStack]],
+  ['status', () => [ui.hudStatus, ui.walletState]],
+  ['view', () => [ui.btnZoomIn, ui.btnZoomOut, ui.btnCenter, document.querySelector('.view-toggle'), ui.view3dRow, ui.viewNote]],
+  ['log', () => [ui.logGroup]],
+];
+const homes = new Map();
+
+function applyPhoneLayout() {
+  const phone = compactHud();
+  if (phone === homes.size > 0) return;
+  if (phone) {
+    for (const [slot, nodes] of PHONE_MOVES) {
+      const target = document.querySelector(`[data-slot="${slot}"]`);
+      for (const node of nodes()) {
+        const home = document.createComment('phone');
+        node.replaceWith(home);
+        homes.set(node, home);
+        target.append(node);
+      }
+    }
+  } else {
+    for (const [node, home] of homes) home.replaceWith(node);
+    homes.clear();
+  }
+  ui.phonePanel.hidden = !phone;
+  // Written by the desktop placement; the phone's come from styles.css.
+  ui.toasts.style.cssText = '';
+  ui.aiFeedPanel.style.cssText = '';
+  dockSignature = '';
+}
+
+export function initPhoneLayout() {
+  applyPhoneLayout();
+  try {
+    window.matchMedia(PHONE_QUERY).addEventListener('change', () => {
+      applyPhoneLayout();
+      syncUi();
+    });
+  } catch { /* no media query events: the layout of the first view stays */ }
+}
+
+// The menu opened or closed: on a phone that shows or hides the briefing and
+// the goals, and reading them clears the mark.
+export function onDrawerToggle(open) {
+  if (open) briefingNew = 0;
+  if (compactHud()) syncUi();
+}
+
+function renderPhoneBar() {
+  const phone = compactHud();
+  const playing = state.inMatch || state.matchOver;
+  ui.barStatus.hidden = !phone || !playing;
+  document.body.dataset.stage = playing ? 'match' : 'setup';
+  const mark = phone && !menuOpen() && state.inMatch ? briefingNew : 0;
+  if (mark) ui.btnTogglePanel.dataset.new = String(mark);
+  else delete ui.btnTogglePanel.dataset.new;
+  if (mark) ui.btnTogglePanel.setAttribute('aria-label', `Menu, ${mark} new in the briefing`);
+  else ui.btnTogglePanel.removeAttribute('aria-label');
+  if (ui.barStatus.hidden) return;
+  const side = fogViewer() === 'bot' ? 'bot' : 'human';
+  const own = citiesOf(side);
+  const items = barResources(own.map(city => cityEconomy(city, state.mapByKey, own.length).totalYields), scienceIncome(side) * FAST_SCIENCE);
+  const signature = items.map(item => item.value).join('/');
+  if (ui.barRes.dataset.sig === signature) return;
+  ui.barRes.dataset.sig = signature;
+  ui.barRes.replaceChildren(...items.map(item => {
+    const node = el('span', `res res-${item.id}`);
+    node.title = `${item.label}: +${item.value} a turn`;
+    node.append(el('span', 'sr', `${item.label} `), document.createTextNode(`+${item.value}`));
+    return node;
+  }));
 }
 
 // The victory toggles picked in the setup card (setup-model through
@@ -567,10 +665,7 @@ function goalSentence(cell) {
 }
 
 function renderGoals() {
-  // On a phone an open unit or city card gets the strip's room; the strip
-  // comes back when the card closes.
-  const cardOpen = compactHud() && (!ui.unitCard.hidden || !ui.cityCard.hidden);
-  const show = (state.inMatch || state.matchOver) && state.mapCells.length > 0 && !cardOpen;
+  const show = (state.inMatch || state.matchOver) && state.mapCells.length > 0 && panelsInView();
   ui.goalsStack.hidden = !show;
   if (!show) {
     goalsSignature = '';
@@ -589,7 +684,6 @@ function renderGoals() {
         const value = node.querySelector(`.gv.${side}`);
         const long = goalLongText(cell, side);
         if (value.textContent !== long) value.textContent = long;
-        value.dataset.short = cell.values[side] == null ? '?' : cell.text[side];
         value.classList.toggle('unknown', cell.values[side] == null);
         const bar = node.querySelector(`.gb.${side}`);
         const fill = cell.fill[side];
@@ -690,26 +784,16 @@ export function noteBriefing(event) {
 export function setBriefing(items) {
   state.briefing = items;
   briefingOpen = items.length > 0;
-  briefingCollapsed = briefingOpen && compactHud();
+  briefingNew = menuOpen() ? 0 : items.length;
   briefingSignature = '';
 }
 
-export function setBriefingCollapsed(collapsed) {
-  briefingCollapsed = !!collapsed;
-  syncUi();
-}
-
-// Folds the briefing and the goals details away (a selection on a phone,
-// End turn); round: also drops the briefing round being collected.
+// Folds the briefing and the goals details away (End turn); round: also
+// drops the briefing round being collected.
 export function foldGoalsAndBriefing({ round = false } = {}) {
   briefingOpen = false;
   if (round) briefingRound = null;
   goalsExpanded = false;
-}
-
-// A briefing line was tapped on a phone: fold the card to one line.
-export function foldBriefingToLine() {
-  briefingCollapsed = true;
 }
 
 // ux-model outcome state (menu, playing, the end screen's result).
@@ -767,28 +851,18 @@ const BRIEF_GO_TITLE = {
 
 function renderBriefing() {
   const items = state.briefing || [];
-  const show = briefingOpen && items.length > 0 && state.inMatch && state.matchMode === 'human-vs-llm';
+  // On a phone the lines stay in the menu for the whole turn.
+  const wanted = compactHud() ? menuOpen() : briefingOpen;
+  const show = wanted && items.length > 0 && state.inMatch && state.matchMode === 'human-vs-llm';
   ui.briefing.hidden = !show;
   if (!show) {
     briefingSignature = '';
     return;
   }
-  const collapsed = briefingCollapsed && compactHud();
-  ui.briefing.toggleAttribute('data-collapsed', collapsed);
-  ui.btnBriefingPeek.hidden = !collapsed;
-  ui.btnBriefingPeek.setAttribute('aria-expanded', String(!collapsed));
   const signature = JSON.stringify([state.turn, items]);
   if (signature === briefingSignature) return;
   briefingSignature = signature;
   ui.briefingTitle.textContent = state.turn <= 1 ? 'Your first turn' : `Turn ${state.turn}: since your last turn`;
-  const first = items[0];
-  ui.btnBriefingPeek.dataset.kind = first.kind === 'intro' ? `intro-${first.focus || 'info'}` : first.kind;
-  ui.btnBriefingPeek.querySelector('.brief-peek-text').textContent = first.text;
-  const more = ui.btnBriefingPeek.querySelector('.brief-peek-more');
-  more.textContent = items.length > 1 ? `+${items.length - 1}` : '';
-  more.hidden = items.length < 2;
-  ui.btnBriefingPeek.title = `${ui.briefingTitle.textContent}: show ${items.length > 1 ? `all ${items.length} lines` : 'the line'}`;
-  ui.btnBriefingPeek.setAttribute('aria-label', `${ui.briefingTitle.textContent}. ${first.text}${items.length > 1 ? `, and ${items.length - 1} more` : ''}. Show the briefing.`);
   ui.briefingList.replaceChildren(...items.map((item, index) => {
     const li = el('li');
     const button = el('button', 'brief-item');
@@ -993,6 +1067,8 @@ function renderEndCard() {
     const row = el('tr', side);
     if (victory.winner === side && victory.reason !== 'ended') row.classList.add('won');
     const name = el('th', 'side-name', sideLabel(side));
+    // Who played it, in words: the built-in AI or a model.
+    if (side === 'bot' || state.matchMode !== 'human-vs-llm') name.append(el('small', '', inSentence(aiName({ side }))));
     name.scope = 'row';
     row.append(name, el('td', '', String(s.cities)), el('td', 'opt', String(s.pop)), el('td', 'opt', String(s.techs)), el('td', 'opt', `${s.beaconTurns}/${BEACON_TURNS}`), el('td', 'total', String(s.total)));
     tbody.appendChild(row);
@@ -1065,9 +1141,9 @@ export function syncUi() {
   ui.turnCount.textContent = String(state.turn);
   ui.phaseState.textContent = state.phase;
   ui.proofCount.textContent = String(state.proofs.length);
-  ui.selectedMode.textContent = state.matchMode === 'llm-vs-llm' ? 'LLM vs LLM' : 'Human vs LLM';
-  ui.selectedHumanModel.textContent = formatModelLabel(state.selectedHumanModel);
-  ui.selectedAI.textContent = formatModelLabel(state.selectedAI);
+  ui.selectedMode.textContent = modeName(state.matchMode, usesLlmProvider());
+  ui.selectedHumanModel.textContent = state.matchMode === 'llm-vs-llm' ? aiName({ side: 'human', style: true }) : 'You';
+  ui.selectedAI.textContent = aiName({ style: true });
   ui.selectedAIProvider.textContent = aiProviderLabel();
   ui.selectedDifficulty.textContent = state.selectedDifficulty;
   ui.aiConnectionState.textContent = state.aiOpponent.connectionState;
@@ -1103,16 +1179,15 @@ export function syncUi() {
   renderBriefing();
   // The status line can wrap (more pills since M7): messages and notes
   // under it follow its height. M9: the goals strip and the briefing sit
-  // under it (at the bottom on short screens), and --status-h then covers
-  // them too, so messages and notes go below them.
-  const statusH = ui.hudStatus.offsetHeight;
+  // under it, and --status-h then covers them too, so notes go below them.
+  const statusH = compactHud() ? 0 : ui.hudStatus.offsetHeight;
   if (statusH && statusH !== lastStatusH) {
     lastStatusH = statusH;
     ui.hud.style.setProperty('--status-real-h', `${statusH}px`);
   }
   let topH = statusH;
   const stack = ui.goalsStack;
-  if (stack && !stack.hidden && stack.offsetHeight && stack.offsetTop < ui.hud.clientHeight / 2) {
+  if (statusH && !stack.hidden && stack.offsetHeight) {
     topH = Math.max(statusH, stack.offsetTop + stack.offsetHeight - (ui.hudStatus.offsetTop || 8));
   }
   if (topH && topH !== lastTopH) {
@@ -1158,17 +1233,19 @@ function el(tag, className = '', text = null) {
 }
 
 function renderHud() {
+  renderPhoneBar();
   renderStatus();
-  renderTurnDock();
   renderUnitCard();
   renderCityCard();
+  // After the cards: the phone's main button follows what they show.
+  renderTurnDock();
   renderSetupCard();
 }
 
 const PHASE_TEXT = {
   player: 'Your turn',
   bot: 'Bots are playing',
-  simulation: 'LLM vs LLM',
+  simulation: 'AIs are playing',
   finished: 'Match over',
   setup: 'Pick a rival',
 };
@@ -1207,44 +1284,34 @@ function renderStatus() {
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   for (const side of ['human', 'bot']) {
     const node = side === 'human' ? ui.hudHuman : ui.hudBot;
-    // One name per side everywhere (LLM A / Opponent LLM when spectating).
+    // One name per side everywhere (AI A / Opponent AI when spectating).
     const name = sideLabel(side);
-    const shortName = shortSideLabel(side);
     const intel = sideIntel(side, viewer);
     const streak = state.dominion[side];
     const beacon = state.beacons?.[side];
     const warnings = [];
-    const shortWarnings = [];
     if (streak) {
       warnings.push(`dominion ${streak}/${DOMINION_HOLD_TURNS}`);
-      shortWarnings.push(`${streak}/${DOMINION_HOLD_TURNS}`);
     }
     if (beacon) {
       // turnsLeft counts down to a Science win; 0 means it already won.
       const n = beacon.turnsLeft;
       warnings.push(n > 0 ? `Beacon: ${n} ${n === 1 ? 'turn' : 'turns'} left` : 'Beacon: transmission complete');
-      shortWarnings.push(n > 0 ? `Beacon ${n} left` : 'Beacon done');
     }
     const tail = warnings.length ? ` (${warnings.join(', ')})` : '';
-    const shortTail = shortWarnings.length ? ` (${shortWarnings.join(', ')})` : '';
     let text;
-    let short;
     if (intel.full) {
       const land = Math.round(shares[side] * 100);
       text = `${name}: ${plural(intel.cities, 'city', 'cities')}, ${plural(intel.units, 'unit', 'units')}, ${land}% land, `
         + `${eraName(state.research[side].researched)} era${tail}`;
-      short = `${shortName} ${land}%${shortTail}`;
     } else {
       text = intel.cities || intel.units
         ? `${name} in sight: ${plural(intel.cities, 'city', 'cities')}, ${plural(intel.units, 'unit', 'units')}${tail}`
         : `${name}: none in sight${tail}`;
-      short = `${shortName}: ${intel.cities + intel.units} in sight${shortTail}`;
     }
     if (node.textContent !== text) {
       node.textContent = text;
       node.title = text;
-      // Phones show the short form.
-      node.dataset.short = short;
     }
   }
   // The disclosed difficulty handicap (M7); nothing on normal.
@@ -1254,7 +1321,6 @@ function renderStatus() {
     ui.hudHandicap.hidden = !show;
     if (show && ui.hudHandicap.textContent !== text) {
       ui.hudHandicap.textContent = text;
-      ui.hudHandicap.dataset.short = handicapText({ short: true });
       ui.hudHandicap.dataset.dir = (DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1) > 1 ? 'up' : 'down';
       ui.hudHandicap.title = `Difficulty ${state.selectedDifficulty}: ${text}. Units have the same stats on both sides; the handicap is in every proof.`;
     }
@@ -1429,7 +1495,8 @@ export function closeFeed({ focusPill = false } = {}) {
 // map tools column and above the turn dock.
 export function positionFeedPanel() {
   const panel = ui.aiFeedPanel;
-  if (!panel || !ui.aiFeed.open) return;
+  // On a phone it is a section of the menu: nothing to anchor.
+  if (!panel || !ui.aiFeed.open || compactHud()) return;
   panel.style.left = '';
   panel.style.width = '';
   panel.style.maxHeight = '';
@@ -1661,6 +1728,8 @@ export function openResearchMenu() {
 }
 
 let dockSignature = '';
+// When the buttons beside End turn last changed (see tapIsStale).
+export let dockShownAt = 0;
 
 function renderTurnDock() {
   const manual = state.matchMode === 'human-vs-llm';
@@ -1676,7 +1745,9 @@ function renderTurnDock() {
     idleUnits,
     idleCities: idleCities.length,
     // M9: what finishes soonest ('Archive in 1, Smeltery in 2').
-    payoff: state.inMatch && manual ? payoffText(payoffItems()) : '',
+    // One of them on a phone, where the button is narrow.
+    payoff: state.inMatch && manual ? payoffText(payoffItems(), compactHud() ? 1 : 2) : '',
+    llm: usesLlmProvider(),
   });
   // The label, plus the payoff on a second line inside the button.
   const turnSig = `${model.label}|${model.payoff || ''}`;
@@ -1703,12 +1774,17 @@ function renderTurnDock() {
 
   const canPlay = canGiveOrders();
   const chips = [];
-  // With a unit card open, its own Next unit button does this.
-  if (canPlay && idleUnits > 0 && !getSelectedHuman()) {
-    // "waiting" drops out on phones so the chips keep to one row.
-    chips.push({ id: 'next', label: `Next unit (${idleUnits} waiting)`, parts: [`Next unit (${idleUnits}`, ' waiting', ')'], title: 'Select the next unit that can act (Space or N)' });
+  const phone = compactHud();
+  if (phone) {
+    // One main button beside End turn. An open city card brings its own.
+    const main = ui.cityCard.hidden ? mainAction({ canPlay, actions: unitActions, idleUnits, idleCities }) : null;
+    if (main) chips.push({ ...main, cls: main.order || main.id === 'next' || main.id === 'act:next' ? 'chip-main' : '' });
   }
-  if (canPlay && idleCities.length) {
+  // With a unit card open, its own Next unit button does this.
+  if (!phone && canPlay && idleUnits > 0 && !getSelectedHuman()) {
+    chips.push({ id: 'next', label: `Next unit (${idleUnits} waiting)`, title: 'Select the next unit that can act (Space or N)' });
+  }
+  if (!phone && canPlay && idleCities.length) {
     chips.push({
       id: `city:${idleCities[0].id}`,
       label: idleCities.length === 1 ? `${idleCities[0].name}: nothing to build` : `${idleCities.length} cities idle`,
@@ -1724,7 +1800,7 @@ function renderTurnDock() {
   if (state.inMatch && (state.phase === 'bot' || state.phase === 'simulation') && aiPacing()) {
     chips.push({ id: 'skip', label: 'Skip animation', title: 'Play the rest of this turn at once (tap the map or Esc)' });
   }
-  // LLM vs LLM: rounds can run on their own (M7).
+  // Two AIs: rounds can run on their own (M7).
   if (state.inMatch && state.matchMode === 'llm-vs-llm') {
     chips.push(autoPlay
       ? { id: 'autoplay', label: 'Pause', title: 'Stop after the round that is running', pressed: true, cls: 'chip-auto' }
@@ -1733,9 +1809,9 @@ function renderTurnDock() {
   const signature = chips.map(chip => `${chip.id}|${chip.label}`).join('/');
   if (signature === dockSignature) return;
   dockSignature = signature;
+  dockShownAt = performance.now();
   ui.dockChips.replaceChildren(...chips.map(chip => {
-    const button = el('button', ['chip', chip.warn ? 'warn' : '', chip.cls || ''].filter(Boolean).join(' '), chip.parts ? '' : chip.label);
-    if (chip.parts) button.append(document.createTextNode(chip.parts[0]), el('span', 'chip-more', chip.parts[1]), document.createTextNode(chip.parts[2]));
+    const button = el('button', ['chip', chip.warn ? 'warn' : '', chip.cls || ''].filter(Boolean).join(' '), chip.label);
     button.type = 'button';
     button.title = chip.title;
     button.dataset.chip = chip.id;
@@ -1746,12 +1822,15 @@ function renderTurnDock() {
 }
 
 let unitCardSignature = '';
+// The orders on the open unit card (null when there is none).
+let unitActions = null;
 
 function renderUnitCard() {
   const unit = getSelectedHuman();
   if (!unit) {
     ui.unitCard.hidden = true;
     unitCardSignature = '';
+    unitActions = null;
     return;
   }
   const blocker = unit.unitType === 'settler'
@@ -1811,6 +1890,7 @@ function renderUnitCard() {
   ui.unitCardHint.classList.toggle('combat', foes.length > 0);
   ui.unitCardHint.dataset.foes = String(foes.length);
 
+  unitActions = model.actions;
   const signature = JSON.stringify(model.actions);
   if (signature === unitCardSignature) return;
   unitCardSignature = signature;
@@ -1987,7 +2067,7 @@ function renderCityCard() {
 
   let hint = '';
   if (city.owner !== 'human') hint = 'Rival city. Move a soldier in when it stands empty to capture it.';
-  else if (state.matchMode !== 'human-vs-llm') hint = 'In LLM vs LLM mode the AI runs production.';
+  else if (state.matchMode !== 'human-vs-llm') hint = 'The AI runs production when two AIs play.';
   else if (!state.inMatch) hint = 'Start the match to choose what this city builds.';
   else if (!canPlay) hint = 'You can change production on your turn.';
   else if (suggestion) hint = `Suggested: ${suggestion.label}.`;
@@ -2047,6 +2127,27 @@ function removeButton(index, label, title) {
   return button;
 }
 
+// The words that depend on who plays: a language model, or the built-in AI.
+let namesSignature = '';
+
+function renderPlayerNames() {
+  const llm = usesLlmProvider();
+  const line = `A hex strategy game: ${state.matchMode === 'llm-vs-llm' ? 'watch' : 'you vs'} ${llm ? aiName() : 'the built-in AI'}${state.matchMode === 'llm-vs-llm' ? ' play both sides' : ''}`;
+  if (ui.matchupLine.textContent !== line) ui.matchupLine.textContent = line;
+  const signature = `${llm}|${ui.aiSelect.value}|${ui.llmHumanSelect.value}`;
+  if (signature === namesSignature) return;
+  namesSignature = signature;
+  ui.aiModelFields.hidden = !llm;
+  for (const select of [ui.aiSelect, ui.llmHumanSelect]) {
+    const selected = select.value;
+    select.replaceChildren(...rivalOptions(LLM_MODELS, { llm, selected }).map(({ value, label }) => new Option(label, value, false, value === selected)));
+  }
+  for (const node of document.querySelectorAll('[data-llm]')) {
+    node.dataset.own ??= node.textContent;
+    node.textContent = llm ? node.dataset.llm : node.dataset.own;
+  }
+}
+
 function renderSetupCard() {
   const open = !state.inMatch && state.setupOpen;
   ui.setupCard.hidden = !open;
@@ -2054,6 +2155,7 @@ function renderSetupCard() {
   ui.setupOutcome.textContent = outcome;
   ui.setupOutcome.hidden = !outcome;
   ui.setupCard.classList.toggle('llm-mode', ui.modeSelect.value === 'llm-vs-llm');
+  renderPlayerNames();
   // M9: the turn limit of the size picked, and the victory toggles.
   const size = normalizeMapSize(ui.mapSizeSelect.value);
   const limit = turnLimitFor(size);
@@ -2114,6 +2216,16 @@ function hudBox(node) {
   return { x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height };
 }
 
+// The strips beside a notch (a phone held sideways), as boxes to keep clear.
+function safeEdges() {
+  const cs = getComputedStyle(ui.hud);
+  const left = parseFloat(cs.paddingLeft) || 0;
+  const right = parseFloat(cs.paddingRight) || 0;
+  const w = arenaWrap.clientWidth;
+  const h = arenaWrap.clientHeight;
+  return [left && { x: 0, y: 0, w: left, h }, right && { x: w - right, y: 0, w: right, h }];
+}
+
 // What every card placement needs: the map size, the space the status line
 // takes at the top, and the controls a card must never cover (the turn
 // button and each map tool, measured one by one).
@@ -2121,9 +2233,9 @@ function cardContext(r) {
   return {
     boxW: arenaWrap.clientWidth,
     boxH: arenaWrap.clientHeight,
-    top: ui.hudStatus ? ui.hudStatus.offsetTop + ui.hudStatus.offsetHeight : 0,
+    top: compactHud() ? 0 : ui.hudStatus.offsetTop + ui.hudStatus.offsetHeight,
     lift: CARD_LIFT[r.kind] || CARD_LIFT['2d'],
-    blocked: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), hudBox(ui.goalsStrip), hudBox(ui.goalsDetail), hudBox(ui.briefing)].filter(Boolean),
+    blocked: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), ...(compactHud() ? safeEdges() : [hudBox(ui.goalsStrip), hudBox(ui.goalsDetail), hudBox(ui.briefing)])].filter(Boolean),
   };
 }
 
@@ -2141,6 +2253,8 @@ function cardTarget(kind) {
   return getCityById(state.cityCardId);
 }
 
+const CITY_TAG_HALF_PX = 58;
+
 function placementFor(kind, r, ctx) {
   const target = cardTarget(kind);
   if (!target) return null;
@@ -2149,6 +2263,11 @@ function placementFor(kind, r, ctx) {
     ? clearArea(r, target.q, target.r, ctx.lift.unit, unitClearHexes(target))
     : clearArea(r, target.q, target.r, ctx.lift.city);
   if (!area) return { node, area: null, placed: null };
+  // On a phone the hexes are small and the name tag is wider than its city.
+  if (kind === 'city' && compactHud()) {
+    area.avoid.left = Math.min(area.avoid.left, area.anchor.x - CITY_TAG_HALF_PX);
+    area.avoid.right = Math.max(area.avoid.right, area.anchor.x + CITY_TAG_HALF_PX);
+  }
   const placed = placeCard({
     anchorX: area.anchor.x,
     anchorY: area.anchor.y,
@@ -2204,60 +2323,38 @@ export function positionCards() {
     const cityPlacement = placementFor('city', r, ctx);
     if (cityPlacement) applyPlacement(cityPlacement);
   }
-  dodgeToasts();
+  placeMessages();
 }
 
-// Phones show one message at the top of the map, right where a unit card
-// often opens. While a card is up the message steps aside: held sideways
-// (short screens) it moves beside the card, on the side with more room and
-// clear of the map tools; upright it moves just below a card that covers
-// its band, if that leaves it above the turn dock. Recomputed only when the
-// card moves.
-const TOAST_DODGE_MIN_PX = 180;
-const TOAST_BAND_PX = 56;
-let toastDodgeKey = '';
+// A phone shows one message at the top of the board. placeToast keeps it off
+// the bars, the open card and the selected unit or city; with no room left
+// it is not shown (the event log has it). It runs with every frame, since
+// the board moves under the message.
+function targetBox(kind) {
+  const target = cardTarget(kind);
+  const r = activeRenderer;
+  if (!target || !r?.anchorClient) return null;
+  const top = r.anchorClient(target.q, target.r, (CARD_LIFT[r.kind] || CARD_LIFT['2d'])[kind]);
+  const foot = r.anchorClient(target.q, target.r, 0);
+  if (!top || !foot || !Number.isFinite(top.y) || !Number.isFinite(foot.y)) return null;
+  const half = Math.max(16, foot.scale || 30);
+  return { x: foot.x - half, y: top.y - 4, w: half * 2, h: foot.y - top.y + half };
+}
 
-function dodgeToasts() {
-  if (!ui.toasts) return;
-  const card = ui.unitCard;
-  const open = phoneToasts() && !card.hidden && card.style.visibility !== 'hidden';
-  const box = open ? card.getBoundingClientRect() : null;
-  const dodgeKey = box ? [box.left, box.top, box.right, box.bottom, innerWidth, innerHeight].map(Math.round).join(',') : '';
-  if (dodgeKey === toastDodgeKey) return;
-  toastDodgeKey = dodgeKey;
+function placeMessages() {
+  if (!ui.toasts || !compactHud()) return;
+  const el = [...ui.toasts.children].find(node => !node.dataset.gone);
+  if (!el) return;
+  const spot = placeToast({
+    boxW: arenaWrap.clientWidth,
+    boxH: arenaWrap.clientHeight,
+    w: el.offsetWidth,
+    h: el.offsetHeight,
+    avoid: [hudBox(ui.turnDock), ...[...ui.mapTools.querySelectorAll('button')].map(hudBox), hudBox(ui.unitCard), hudBox(ui.cityCard), targetBox('unit'), targetBox('city'), ...safeEdges()],
+  });
   const style = ui.toasts.style;
-  style.left = '';
-  style.top = '';
-  style.transform = '';
-  style.maxWidth = '';
-  style.alignItems = '';
-  delete ui.toasts.dataset.dodge;
-  if (!box) return;
-  const host = (ui.toasts.offsetParent || arenaWrap).getBoundingClientRect();
-  let short = false;
-  try { short = window.matchMedia('(max-height: 540px)').matches; } catch { short = false; }
-  if (short) {
-    const tools = ui.mapTools?.getBoundingClientRect();
-    const rightEdge = (tools && tools.width ? tools.left : host.right) - host.left - 8;
-    const rightStart = box.right - host.left + 8;
-    const rightRoom = rightEdge - rightStart;
-    const leftRoom = box.left - host.left - 16;
-    if (Math.max(rightRoom, leftRoom) < TOAST_DODGE_MIN_PX) return;
-    const [left, width] = rightRoom >= leftRoom ? [rightStart, rightRoom] : [8, leftRoom];
-    style.left = `${Math.round(left)}px`;
-    style.transform = 'none';
-    style.maxWidth = `${Math.round(width)}px`;
-    style.alignItems = 'flex-start';
-    ui.toasts.dataset.dodge = 'card';
-    return;
-  }
-  const bandTop = ui.toasts.getBoundingClientRect().top;
-  if (box.bottom <= bandTop || box.top >= bandTop + TOAST_BAND_PX) return;
-  const dock = ui.turnDock?.getBoundingClientRect();
-  const below = box.bottom + 8;
-  if (dock && dock.height && below + TOAST_BAND_PX > dock.top) return;
-  style.top = `${Math.round(below - host.top)}px`;
-  ui.toasts.dataset.dodge = 'card';
+  style.visibility = spot ? '' : 'hidden';
+  if (spot) style.transform = `translate(${spot.x}px, ${spot.y}px)`;
 }
 
 // Moves the map by dx, dy CSS px; (x, y) is where the moved point ends up,
