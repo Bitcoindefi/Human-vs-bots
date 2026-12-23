@@ -383,7 +383,6 @@ export const state = {
   cameraTouched: false,
   mapVersion: 0,
   assets: {
-    forest: null,
     units: {},
     city: null,
     cityEras: [],

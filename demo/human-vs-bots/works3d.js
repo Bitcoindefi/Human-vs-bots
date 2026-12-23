@@ -222,6 +222,9 @@ export function createWorksLayer({ scene, dress = m => m }) {
       const len = Math.hypot(p.x - x, p.z - z);
       links.push({ dx: (p.x - x) / len, dz: (p.z - z) / len });
     }
+    // A lone piece of road that is only remembered leads nowhere: the city or
+    // the road it belonged to is out of sight.
+    if (!links.length && dim) return;
     if (!links.length) {
       const a = cellHash(q, r, 91) * Math.PI;
       links.push({ dx: Math.cos(a), dz: Math.sin(a), stub: 0.36 });
@@ -273,7 +276,10 @@ export function createWorksLayer({ scene, dress = m => m }) {
     const { q, r, x, z, top } = cell;
     const site = `w${q},${r}`;
     const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim, grow: 'all' };
-    const k0 = Math.floor(cellHash(q, r, 93) * 6);
+    // The barn keeps out of a river that crosses the fields.
+    const first = Math.floor(cellHash(q, r, 93) * 6);
+    const dry = k => { const at = polar(30 + 60 * k, 0.56); return ctx.riverAt(x + at.x, z + at.z) > 0.3; };
+    const k0 = [0, 1, 2, 3, 4, 5].map(i => (first + i) % 6).find(dry) ?? first;
     // Flat fields: a soil base, then three rhombi of crop strips. A yaw of
     // -a turns the layout by +a degrees around the hex centre.
     out.push({ ...base, part: 'field', dx: 0, dy: 0.004, dz: 0, yaw: 0, pitch: 0, sx: 1, sy: 1, sz: 1, color: COLORS.soil });
@@ -419,7 +425,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
 
   return {
     // Rebuilds the parts when the known works, the fog, the borders or the
-    // jobs in sight changed. ctx: { cellAt, heightAt, statusOf, cityKeys, now, mode }.
+    // jobs in sight changed. ctx: { cellAt, heightAt, riverAt, statusOf, cityKeys, now, mode }.
     update(frame, layout, ctx) {
       tmp.now = ctx.now;
       motionMode = ctx.mode;
@@ -438,7 +444,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
         if (!cell || cell.terrain === 'water') continue;
         const status = ctx.statusOf(frame, q, r);
         if (status === 'unknown') continue;
-        const c = { works, cellAt: ctx.cellAt, heightAt: ctx.heightAt, cityKeys: ctx.cityKeys, dim: status === 'seen' };
+        const c = { works, cellAt: ctx.cellAt, heightAt: ctx.heightAt, riverAt: ctx.riverAt, cityKeys: ctx.cityKeys, dim: status === 'seen' };
         const owner = frame.mapByKey?.[k]?.owner || null;
         if (code.includes('f')) {
           farmParts(list, cell, c, owner);

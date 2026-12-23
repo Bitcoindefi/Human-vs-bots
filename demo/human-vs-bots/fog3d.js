@@ -53,22 +53,18 @@ const FRAGMENT = `
     vec4 fogKnown = texture2D( uFogField, ( vFogSpot - uFogBox.xy ) / uFogBox.zw );
     float fogRough = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_ROUGH_SCALE)} ).r - 0.5;
     float fogCover = smoothstep( ${glsl(FOG_EDGE[0])}, ${glsl(FOG_EDGE[1])}, fogKnown.r + fogRough * ${glsl(FOG_ROUGH)} * fogKnown.r * ( 1.0 - fogKnown.r ) );
-    #ifdef FOG_FADES
-      gl_FragColor.a *= 1.0 - fogCover;
-    #else
-      #ifdef FOG_DIMS
-        float fogGrey = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-        vec3 fogDim = mix( gl_FragColor.rgb, fogGrey * vec3( ${SEEN_GREY.map(glsl).join(', ')} ), ${glsl(SEEN_FADE)} ) * ${glsl(SEEN_LIGHT)};
-        gl_FragColor.rgb = mix( gl_FragColor.rgb, fogDim, fogKnown.g );
-      #endif
-      vec2 fogTurned = mat2( ${TURN_COS}, ${TURN_SIN}, -${TURN_SIN}, ${TURN_COS} ) * vFogSpot;
-      float fogTone = texture2D( uFogNoise, fogTurned + uFogDrift ).r;
-      vec3 fogSheet = mix( uFogDeep, uFogSheet, smoothstep( 0.25, 0.75, fogTone ) );
-      float fogLevel = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_LINE_SCALE)} + ${glsl(FOG_LINE_OFFSET)} ).r * ${glsl(FOG_LINE_LEVELS)};
-      float fogLine = 1.0 - smoothstep( 0.0, 1.6, abs( fract( fogLevel ) - 0.5 ) / max( fwidth( fogLevel ), 0.0001 ) );
-      fogSheet *= 1.0 + fogLine * ${glsl(FOG_LINE_LIGHT)};
-      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogSheet, fogCover );
+    #ifdef FOG_DIMS
+      float fogGrey = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+      vec3 fogDim = mix( gl_FragColor.rgb, fogGrey * vec3( ${SEEN_GREY.map(glsl).join(', ')} ), ${glsl(SEEN_FADE)} ) * ${glsl(SEEN_LIGHT)};
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogDim, fogKnown.g );
     #endif
+    vec2 fogTurned = mat2( ${TURN_COS}, ${TURN_SIN}, -${TURN_SIN}, ${TURN_COS} ) * vFogSpot;
+    float fogTone = texture2D( uFogNoise, fogTurned + uFogDrift ).r;
+    vec3 fogSheet = mix( uFogDeep, uFogSheet, smoothstep( 0.25, 0.75, fogTone ) );
+    float fogLevel = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_LINE_SCALE)} + ${glsl(FOG_LINE_OFFSET)} ).r * ${glsl(FOG_LINE_LEVELS)};
+    float fogLine = 1.0 - smoothstep( 0.0, 1.6, abs( fract( fogLevel ) - 0.5 ) / max( fwidth( fogLevel ), 0.0001 ) );
+    fogSheet *= 1.0 + fogLine * ${glsl(FOG_LINE_LIGHT)};
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogSheet, fogCover );
   }
 `;
 
@@ -95,14 +91,12 @@ export function createFogLayer() {
 
   return {
     // Makes a material follow the fog. dims: also darken seen hexes (off for
-    // layers that already draw them darker). fades: a see-through layer that
-    // simply vanishes under the sheet.
-    dress(material, { dims = false, fades = false } = {}) {
+    // layers that already draw them darker).
+    dress(material, { dims = false } = {}) {
       if (dressed.has(material)) return material;
       dressed.add(material);
       material.defines = { ...material.defines };
       if (dims) material.defines.FOG_DIMS = '';
-      if (fades) material.defines.FOG_FADES = '';
       material.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader

@@ -1292,7 +1292,7 @@ export function createRenderer3D(deps) {
     updateDying();
     updatePulses();
     const on = animOn();
-    works.update(frame, layout, { cellAt, heightAt: terrain.heightAt, statusOf, cityKeys, now, mode: motionMode, on });
+    works.update(frame, layout, { cellAt, heightAt: terrain.heightAt, riverAt: terrain.riverAt, statusOf, cityKeys, now, mode: motionMode, on });
     const worksGrowing = works.tick(now, on, motionMode);
     barbs.update(frame, layout, { cellAt, heightAt: terrain.heightAt, statusOf, now, on });
     barbs.tick(now, on);
