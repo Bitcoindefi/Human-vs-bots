@@ -14,12 +14,11 @@ import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
 import { buildFogField, FOG_TILE, fogCoverPixels, fogNoise, fogSheetTile, SEEN_WASH } from './fog-field.js';
 import { groundOf } from './ground.js';
-import { createGroundPicture } from './terrain2d.js';
-import { BORDER, BORDER_RIM, BORDER_TONE, BORDER_WIDTH, borderLines, borderSides, DASH_SHARE, DASHES } from './borders.js';
-import { dressHex } from './dressing.js';
-import { drawPieces } from './props2d.js';
+import { createGroundPicture, OPEN_SEA } from './terrain2d.js';
+import { DASH_SHARE, DASHES } from './borders.js';
+import { createLand } from './land2d.js';
+import { drawPeaks, drawPieces } from './props2d.js';
 import { EDGE_DIRS } from './scene-layout.js';
-import { roadLinks } from './terrain-work.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
 const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
@@ -49,8 +48,9 @@ export function createRenderer2D(deps) {
   const ctx = canvas.getContext('2d');
   const viewport = { width: 1, height: 1, dpr: 1 };
   const ground = createGroundPicture();
+  const land = createLand();
   let groundVersion = -1;
-  const terrainCache = { canvas: null, signature: '', bounds: null, scale: 1, dpr: 0 };
+  const terrainCache = { canvas: null, signature: '', bounds: null, scale: 0, dpr: 0 };
 
   const hexToPixel = (q, r) => hexToPixelRaw(q, r, hexSize);
 
@@ -127,12 +127,13 @@ export function createRenderer2D(deps) {
   }
 
   // Roads: packed earth from the hex centre to the middle of every edge it
-  // shares with another road hex; a lone road hex shows a short stub.
-  function drawRoad(c, cell, works, cityKeys) {
+  // shares with another road hex. A lone road hex shows a short stub, but only
+  // in sight: a piece of road remembered on its own leads nowhere.
+  function drawRoad(c, cell, sides, seen) {
     const { x, y } = cell;
-    const links = roadLinks(cell.q, cell.r, (q, r) => (works.get(`${q},${r}`) || '').includes('r'), (q, r) => !!cityKeys?.has(`${q},${r}`));
-    const ends = links.map(i => {
-      const [dq, dr] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]][i];
+    if (!sides.length && seen) return;
+    const ends = sides.map(i => {
+      const [dq, dr] = EDGE_DIRS[i];
       const n = hexToPixel(cell.q + dq, cell.r + dr);
       return { x: (x + n.x) / 2, y: (y + n.y) / 2 };
     });
@@ -268,12 +269,11 @@ export function createRenderer2D(deps) {
     c.restore();
   }
 
-  function drawWorks(c, cell, works, cityKeys) {
-    const code = works?.get(`${cell.q},${cell.r}`);
-    if (!code) return;
-    if (code.includes('f')) drawFarm(c, cell, cell.owner);
-    if (code.includes('m')) drawMine(c, cell);
-    if (code.includes('r')) drawRoad(c, cell, works, cityKeys);
+  function drawWorks(c, { cell, work, facts, seen }) {
+    if (!work) return;
+    if (work.includes('f')) drawFarm(c, cell, facts.owner);
+    if (work.includes('m')) drawMine(c, cell);
+    if (work.includes('r')) drawRoad(c, cell, facts.roads, seen);
   }
 
   // M8: a resource badge in the hex's lower right: a dark disc rimmed in the
@@ -355,47 +355,13 @@ export function createRenderer2D(deps) {
 
   // ---- What lies on the ground ---------------------------------------------
 
-  // Works out once per change what the hexes carry: the pieces of the land
-  // (dressing.js) and the lines around each side's land (borders.js).
-  const things = { pieces: new Map(), tints: [], lines: [] };
-  const TINT_BANDS = 7;
-
-  function readThings(frame, known) {
-    const resources = resourceMap(frame);
-    const isKnown = (q, r) => fogStatus(frame.fog, q, r) !== 'unknown';
-    things.pieces.clear();
-    for (const cell of frame.cells) {
-      const facts = cell.terrain === 'water' ? null : known.factsOf(cell.q, cell.r);
-      if (!facts || facts.site) continue;
-      const pieces = dressHex(cell, {
-        marker: resources.has(`${cell.q},${cell.r}`) ? BADGE : null,
-        shore: EDGE_DIRS.map(([dq, dr]) => isKnown(cell.q + dq, cell.r + dr) && frame.mapByKey[`${cell.q + dq},${cell.r + dr}`]?.terrain === 'water'),
-        road: facts.road,
-        roads: facts.roads,
-        riverAt: (dx, dz) => ground.riverAt(cell.x / hexSize + dx, cell.y / hexSize + dz),
-      });
-      if (pieces.length) things.pieces.set(`${cell.q},${cell.r}`, pieces);
-    }
-    const sides = borderSides(frame.cells, frame.mapByKey, isKnown);
-    things.tints = [];
-    things.lines = [];
-    for (const [owner, wide] of Object.entries(BORDER_WIDTH)) {
-      const mine = sides.filter(h => h.owner === owner);
-      const from = BORDER.gap + wide;
-      const step = (BORDER.reach - from) / TINT_BANDS;
-      // The tint, in bands that get fainter further in.
-      for (let i = 0; i < TINT_BANDS; i++) things.tints.push({ runs: borderLines(mine, from + step * (i + 0.5)), wide: step * 1.04, alpha: 0.34 * (1 - (i + 0.5) / TINT_BANDS) ** 1.6, color: BORDER_TONE[owner] });
-      const runs = borderLines(mine, BORDER.gap + wide / 2);
-      things.lines.push({ runs, wide: wide + BORDER.rim * 2, alpha: 0.9, color: BORDER_RIM[owner] }, { runs, wide, alpha: 1, color: BORDER_TONE[owner], dashed: owner === 'bot' });
-    }
-  }
-
-  // strokes: things.tints or things.lines.
-  function drawBorders(c, strokes) {
+  // strokes: land.lines.tints or land.lines.strokes. box: the part to draw.
+  function drawBorders(c, strokes, box) {
     c.save();
     c.lineJoin = 'miter';
     c.lineCap = 'butt';
     const at = p => [p.x * hexSize, p.z * hexSize];
+    const inBox = ({ from: { x, z } }) => x * hexSize > box.x0 - hexSize * 2 && x * hexSize < box.x1 + hexSize * 2 && z * hexSize > box.y0 - hexSize * 2 && z * hexSize < box.y1 + hexSize * 2;
     for (const { runs, wide, alpha, color, dashed } of strokes) {
       c.lineWidth = wide * hexSize;
       c.globalAlpha = alpha;
@@ -405,6 +371,7 @@ export function createRenderer2D(deps) {
           // Dash by dash along each side, one centred on every corner.
           c.lineJoin = 'round';
           for (const [i, s] of steps.entries()) {
+            if (!inBox(s)) continue;
             const long = Math.hypot(s.to.x - s.from.x, s.to.z - s.from.z) * hexSize / DASHES;
             const n = steps[i + 1] || (closed ? steps[0] : null);
             const half = (long * DASH_SHARE) / 2;
@@ -426,90 +393,139 @@ export function createRenderer2D(deps) {
           }
           continue;
         }
+        // Only the steps in the box, as unbroken pieces.
+        const out = closed ? steps.findIndex(s => !inBox(s)) : 0;
         c.beginPath();
-        c.moveTo(...at(steps[0].from));
-        for (const s of steps) c.lineTo(...at(s.to));
-        if (closed) c.closePath();
+        if (out < 0) {
+          c.moveTo(...at(steps[0].from));
+          for (const s of steps) c.lineTo(...at(s.to));
+          c.closePath();
+        } else {
+          let drawing = false;
+          for (let i = 0; i < steps.length; i++) {
+            const s = steps[(out + i) % steps.length];
+            const show = inBox(s);
+            if (show && !drawing) c.moveTo(...at(s.from));
+            if (show) c.lineTo(...at(s.to));
+            drawing = show;
+          }
+        }
         c.stroke();
       }
     }
     c.restore();
   }
 
-  // Everything that lies on the ground, on the hexes `inView` lets through.
-  function drawLand(c, frame, inView = () => true) {
-    const { fog, works } = frame;
-    const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
-    const resources = resourceMap(frame);
-    const cells = frame.cells.filter(cell => inView(cell) && fogStatus(fog, cell.q, cell.r) !== 'unknown');
-    ground.draw(c, hexSize);
+  // Everything that lies on the ground in `box`, { x0, y0, x1, y1 } in the
+  // world. px: how many pixels of `c` a world pixel takes.
+  function drawLand(c, box, px) {
+    const cells = [];
+    // Trees and mountains rise into the row behind.
+    for (const hex of land.hexes()) {
+      const { x, y } = hex.cell;
+      if (x > box.x0 - hexSize && x < box.x1 + hexSize && y > box.y0 - hexSize && y < box.y1 + hexSize * 1.5) cells.push(hex);
+    }
+    ground.draw(c, hexSize, box);
     // Under the woods, but over the roads.
-    for (const cell of cells) drawWorks(c, cell, works, cityKeys);
-    drawBorders(c, things.tints);
-    for (const cell of cells) {
-      const pieces = things.pieces.get(`${cell.q},${cell.r}`);
-      if (pieces) drawPieces(c, cell.x, cell.y, pieces, hexSize);
+    for (const hex of cells) drawWorks(c, hex);
+    drawBorders(c, land.lines.tints, box);
+    for (const { cell, pieces, peaks } of cells) {
+      if (peaks.length) drawPeaks(c, cell.x, cell.y, peaks, hexSize);
+      if (pieces.length) drawPieces(c, cell.x, cell.y, pieces, hexSize, hexSize * px);
     }
     c.fillStyle = SEEN_WASH;
-    for (const cell of cells) {
-      if (fogStatus(fog, cell.q, cell.r) !== 'seen') continue;
+    for (const { cell, seen } of cells) {
+      if (!seen) continue;
       hexPath(c, cell.x, cell.y);
       c.fill();
     }
     // As on the 3D board: a quiet line, dark on land and pale on the sea.
     c.lineWidth = 1;
-    for (const cell of cells) {
+    for (const { cell } of cells) {
       c.strokeStyle = cell.terrain === 'water' ? 'rgba(244, 241, 220, 0.1)' : 'rgba(23, 35, 28, 0.065)';
       hexPath(c, cell.x, cell.y);
       c.stroke();
     }
     // A border is as clear on land out of sight as on land in sight.
-    drawBorders(c, things.lines);
-    for (const cell of cells) {
-      const resource = resources.get(`${cell.q},${cell.r}`);
-      if (resource) drawResource(c, cell, resource, fogStatus(fog, cell.q, cell.r) === 'seen');
-    }
+    drawBorders(c, land.lines.strokes, box);
+    for (const { cell, resource, seen } of cells) if (resource) drawResource(c, cell, resource, seen);
   }
 
   // The ground, what stands on it and the hex lines are pre-rendered into an
-  // offscreen canvas and rebuilt only when the map, the borders or the screen
-  // density change.
-  function rebuildTerrainCache(frame, signature) {
+  // offscreen canvas. Only the parts that changed are drawn again.
+  function updateTerrainCache(changed) {
+    const cache = terrainCache;
     const bounds = deps.mapBounds();
     const worldW = Math.max(1, bounds.maxX - bounds.minX);
     const worldH = Math.max(1, bounds.maxY - bounds.minY);
     let scale = Math.min(3, Math.max(1.5, viewport.dpr * 1.5));
     scale = Math.min(scale, 4096 / worldW, 4096 / worldH, Math.sqrt(12e6 / (worldW * worldH)));
-    const layer = terrainCache.canvas || document.createElement('canvas');
-    layer.width = Math.ceil(worldW * scale);
-    layer.height = Math.ceil(worldH * scale);
-    const layerCtx = layer.getContext('2d');
-    layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-    layerCtx.clearRect(0, 0, layer.width, layer.height);
-    layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
-    drawLand(layerCtx, frame);
-    Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
+    const [w, h] = [Math.ceil(worldW * scale), Math.ceil(worldH * scale)];
+    const whole = { x0: 0, y0: 0, x1: w, y1: h };
+    const same = cache.canvas && cache.scale === scale && cache.canvas.width === w && cache.canvas.height === h && cache.bounds.minX === bounds.minX && cache.bounds.minY === bounds.minY;
+    cache.canvas ||= document.createElement('canvas');
+    if (!same) {
+      cache.canvas.width = w;
+      cache.canvas.height = h;
+    }
+    Object.assign(cache, { bounds, scale, dpr: viewport.dpr });
+    const parts = same && changed ? partsOf(changed, bounds, scale, whole) : [whole];
+    const c = cache.canvas.getContext('2d');
+    for (const { x0, y0, x1, y1 } of parts) {
+      c.save();
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.beginPath();
+      c.rect(x0, y0, x1 - x0, y1 - y0);
+      c.clip();
+      c.clearRect(x0, y0, x1 - x0, y1 - y0);
+      c.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
+      drawLand(c, { x0: x0 / scale + bounds.minX, y0: y0 / scale + bounds.minY, x1: x1 / scale + bounds.minX, y1: y1 / scale + bounds.minY }, scale);
+      c.restore();
+    }
   }
 
-  function resourceMap(frame) {
-    return new Map((frame.resources || []).map(item => [`${item.q},${item.r}`, item.resource]));
+  // The parts of the picture around some hexes, in whole pixels of it: a box for
+  // each group, or all of it when they make up most of the map.
+  function partsOf(keys, bounds, scale, whole) {
+    const parts = [];
+    for (const k of keys) {
+      const p = hexToPixel(...k.split(',').map(Number));
+      let box = {
+        x0: Math.max(0, Math.floor((p.x - hexSize * 1.2 - bounds.minX) * scale)),
+        y0: Math.max(0, Math.floor((p.y - hexSize * 1.6 - bounds.minY) * scale)),
+        x1: Math.min(whole.x1, Math.ceil((p.x + hexSize * 1.2 - bounds.minX) * scale)),
+        y1: Math.min(whole.y1, Math.ceil((p.y + hexSize * 1.1 - bounds.minY) * scale)),
+      };
+      for (let i = 0; i < parts.length; i++) {
+        const b = parts[i];
+        if (box.x0 >= b.x1 || b.x0 >= box.x1 || box.y0 >= b.y1 || b.y0 >= box.y1) continue;
+        box = { x0: Math.min(box.x0, b.x0), y0: Math.min(box.y0, b.y0), x1: Math.max(box.x1, b.x1), y1: Math.max(box.y1, b.y1) };
+        parts.splice(i, 1);
+        i = -1; // the larger box may meet others
+      }
+      parts.push(box);
+    }
+    const area = parts.reduce((sum, b) => sum + Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0), 0);
+    return area > whole.x1 * whole.y1 * 0.6 ? [whole] : parts;
   }
 
   function drawTerrainLayer(frame, camera) {
-    const signature = `${frame.mapVersion}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
-    if (signature !== terrainCache.signature || !terrainCache.canvas) {
+    const fresh = frame.mapVersion !== groundVersion;
+    const signature = `${frame.mapVersion}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    if (signature !== terrainCache.signature) {
       rebuildFogLayer(frame);
       const known = groundOf(frame);
-      ground.update(frame.cells, known, frame.mapVersion !== groundVersion);
+      const painted = ground.update(frame.cells, known, fresh);
       groundVersion = frame.mapVersion;
-      readThings(frame, known);
-      rebuildTerrainCache(frame, signature);
-    }
+      const changed = land.update(frame, known, { badge: BADGE, riverAt: ground.riverAt, reshaped: painted.map(s => `${s.q},${s.r}`), fresh });
+      terrainCache.signature = signature;
+      updateTerrainCache(fresh ? null : changed);
+    } else if (terrainCache.dpr !== viewport.dpr) updateTerrainCache(null);
+    const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
+    const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
     if (fogLayer.box) {
       // Around the map the same sheet runs on, all the way out.
       const { x, y, w, h } = fogLayer.box;
-      const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
-      const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
       ctx.fillStyle = sheetFill(ctx, hexSize);
       ctx.beginPath();
       ctx.rect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
@@ -519,10 +535,9 @@ export function createRenderer2D(deps) {
     const { canvas: layer, bounds } = terrainCache;
     // Zoomed in past the cache's density: what stands on the visible hexes
     // is drawn straight, so it stays sharp.
-    if (camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
-      const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
-      const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
-      drawLand(ctx, frame, cell => cell.x > topLeft.x - hexSize && cell.x < bottomRight.x + hexSize && cell.y > topLeft.y - hexSize && cell.y < bottomRight.y + hexSize);
+    const px = camera.zoom * viewport.dpr;
+    if (px > terrainCache.scale * 1.15) {
+      drawLand(ctx, { x0: topLeft.x, y0: topLeft.y, x1: bottomRight.x, y1: bottomRight.y }, px);
       drawFogLayer(ctx);
       return;
     }
@@ -532,7 +547,13 @@ export function createRenderer2D(deps) {
     drawFogLayer(ctx);
   }
 
-  function drawBackground() {
+  // Under the fog sheet, or with no fog the open sea around the map.
+  function drawBackground(fog) {
+    if (!fog) {
+      ctx.fillStyle = OPEN_SEA;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
     const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
     gradient.addColorStop(0, '#1c6faa');
     gradient.addColorStop(0.45, '#125785');
@@ -995,14 +1016,13 @@ export function createRenderer2D(deps) {
       const h = Math.round(next.height * dpr);
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      if (dpr !== terrainCache.dpr) terrainCache.signature = '';
       return changed;
     },
     render(frame) {
       const cam = deps.getCamera();
       const assets = deps.getAssets();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      drawBackground();
+      drawBackground(frame.fog);
       ctx.setTransform(...cameraTransform(cam, viewport));
       drawTerrainLayer(frame, cam);
       drawHighlights(frame.highlights);

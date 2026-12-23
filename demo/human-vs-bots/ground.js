@@ -83,12 +83,16 @@ export function hillForm(q, r) {
   return group + (cellHash(q, r, 221) < 0.5 ? 0 : 3);
 }
 
-function peaksOf(q, r) {
+// The mountain of a hex: { x, z, reach, height, round, ribs, phase } per peak,
+// from the hex centre. Every hex turns, stretches and shifts its form a little.
+export function peaksOf(q, r) {
   const turn = (cellHash(q, r, 222) - 0.5) * 34;
-  const tall = 0.88 + cellHash(q, r, 223) * 0.26;
+  const tall = 0.84 + cellHash(q, r, 223) * 0.32;
   return FORMS[hillForm(q, r)].map(([deg, dist, reach, height, round], i) => {
-    const a = ((deg + turn) * Math.PI) / 180;
-    return { x: Math.cos(a) * dist, z: Math.sin(a) * dist, reach, height: height * tall, round, ribs: 3 + ((i + Math.floor(cellHash(q, r, 224) * 3)) % 3), phase: cellHash(q, r, 225 + i) * TAU };
+    const own = salt => cellHash(q, r, salt + i) - 0.5;
+    const a = ((deg + turn + own(240) * 18) * Math.PI) / 180;
+    const far = dist + own(244) * 0.1;
+    return { x: Math.cos(a) * far, z: Math.sin(a) * far, reach: reach * (1 + own(248) * 0.16), height: height * tall * (1 + own(252) * 0.24), round, ribs: 3 + ((i + Math.floor(cellHash(q, r, 224) * 3)) % 3), phase: cellHash(q, r, 225 + i) * TAU };
   });
 }
 
@@ -176,8 +180,10 @@ export function groundOf(frame) {
 // ---- The land ------------------------------------------------------------------
 
 // cells: every hex of the board, { q, r, terrain }. rings: triangles along each
-// side of a hex. The land is empty until update() says what is known.
-export function createGround(cells, { rings = 8 } = {}) {
+// side of a hex. mountains: false leaves the high ground level, for a view that
+// draws the mountains itself. The land is empty until update() says what is
+// known.
+export function createGround(cells, { rings = 8, mountains = true } = {}) {
   const grid = makeGrid(rings);
   const spots = new Map();
   for (const cell of cells) {
@@ -206,7 +212,8 @@ export function createGround(cells, { rings = 8 } = {}) {
       second,
       light: 0.95 + cellHash(q, r, 7) * 0.1,
       pad: site ? PAD_SITE : terrain === 'hill' ? PAD_HILL : PAD,
-      peaks: terrain === 'hill' ? peaksOf(q, r) : null,
+      peaks: mountains && terrain === 'hill' ? peaksOf(q, r) : null,
+      rocky: terrain === 'hill',
       dune: cellHash(q, r, 226) * 0.7 - 0.35,
       streams: [],
       roads: roads.map(i => {
@@ -281,7 +288,7 @@ export function createGround(cells, { rings = 8 } = {}) {
         g += w * (look.main[1] + (look.second[1] - look.main[1]) * t);
         b += w * (look.main[2] + (look.second[2] - look.main[2]) * t);
         light += w * look.light;
-        if (look.peaks) rock += w;
+        if (look.rocky) rock += w;
       }
     }
     if (total <= 0) {
@@ -570,8 +577,10 @@ export function createSeaField(cells) {
   for (let o = 0; o < data.length; o += 2) data[o] = 255;
   return {
     minX, minZ, spanX, spanZ, width, height, data,
-    // spots: every hex of a ground. changed: the ones that were reshaped.
-    update(spots, changed) {
+    // changed: the hexes of a ground that were reshaped. Returns the ones
+    // around them where the sea is now another distance from the land.
+    update(changed) {
+      const out = new Set();
       const near = new Set();
       for (const s of changed) for (const n of [s, ...s.near]) if (n) for (const m of [n, ...n.near]) if (m) near.add(m);
       for (const s of near) {
@@ -588,11 +597,14 @@ export function createSeaField(cells) {
             let d = SEA_REACH;
             for (const m of shores) d = Math.min(d, hexDistance(x - m.x, z - m.z));
             const o = (j * width + i) * 2;
-            data[o] = Math.round((clamp(d, 0, SEA_REACH) / SEA_REACH) * 255);
+            const value = Math.round((clamp(d, 0, SEA_REACH) / SEA_REACH) * 255);
+            if (data[o] !== value) out.add(s);
+            data[o] = value;
             data[o + 1] = 255;
           }
         }
       }
+      return out;
     },
   };
 }

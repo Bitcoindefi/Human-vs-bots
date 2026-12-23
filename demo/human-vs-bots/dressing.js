@@ -28,7 +28,7 @@ export const SHAPES = Object.freeze({
 
 // The colours each shape comes in on each terrain.
 const PINES = ['#2f7038', '#387c3c', '#27623a', '#417f35'];
-const COATS = Object.freeze({
+export const COATS = Object.freeze({
   forest: { pine: PINES, leafy: ['#5f9a3e', '#74a544', '#508a3f'], boulder: ['#8d8c7c', '#7c8070'], scrub: ['#4f8a3a', '#64973f'] },
   plains: { leafy: ['#6da843', '#5b983f'], boulder: ['#a3a08d', '#8f927e'], scrub: ['#5f9c3c', '#7cab45', '#8aa845'] },
   hill: { pine: ['#33693c', '#3f7340', '#2c5c3b'], boulder: ['#9a9284', '#857d72', '#a59a86'], shard: ['#8f877c', '#7b746c', '#a1978a'], scrub: ['#7d8a4c', '#6b7f45'] },
