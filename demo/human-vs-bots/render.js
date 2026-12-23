@@ -26,6 +26,7 @@ import { createFrameScheduler } from './frame-scheduler.js';
 import { createRenderer2D } from './render2d.js';
 import { modelIdFor } from './model-manifest.js';
 import { saveFallbackFlag, saveRenderer } from './settings.js';
+import { createUncover } from './uncover.js';
 import { shownYields } from './yields.js';
 import { createYieldMarks } from './yield-marks.js';
 import {
@@ -309,6 +310,8 @@ export async function loadAssets() {
 export let activeRenderer = null;
 let renderer2d = null;
 const yieldPlates = createYieldMarks(mapLabels);
+const uncover = createUncover();
+let drawMs = 0;
 
 export const scheduler = createFrameScheduler({
   raf: callback => requestAnimationFrame(callback),
@@ -316,8 +319,10 @@ export const scheduler = createFrameScheduler({
   now: () => performance.now(),
   render: info => {
     if (!activeRenderer) return;
-    const frame = buildFrame();
+    const start = performance.now();
+    const { frame, more } = uncover.slice(buildFrame(), { from: state.camera, lastMs: drawMs });
     const out = activeRenderer.render(frame, info);
+    drawMs = performance.now() - start;
     const tilted = activeRenderer.kind === '3d';
     yieldPlates.update(frame.yields, {
       anchor: activeRenderer.anchorClient,
@@ -329,7 +334,7 @@ export const scheduler = createFrameScheduler({
     positionCards();
     // Running animations ask for the next frame; idle life (water, smoke,
     // clouds, breathing units) is redrawn at a lower rate.
-    if (out?.active) scheduler.invalidate();
+    if (out?.active || more) scheduler.invalidate();
     else if (out?.ambient) scheduleAmbient();
   },
 });

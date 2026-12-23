@@ -18,6 +18,7 @@ import { createGroundPicture, OPEN_SEA } from './terrain2d.js';
 import { DASH_SHARE, DASHES } from './borders.js';
 import { createLand } from './land2d.js';
 import { drawPeaks, drawPieces } from './props2d.js';
+import { createTiles } from './tiles2d.js';
 import { EDGE_DIRS } from './scene-layout.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
@@ -50,6 +51,7 @@ export function createRenderer2D(deps) {
   const ground = createGroundPicture();
   const land = createLand();
   let groundVersion = -1;
+  const tiles = createTiles({ paint: drawLand });
   const terrainCache = { canvas: null, signature: '', bounds: null, scale: 0, dpr: 0 };
 
   const hexToPixel = (q, r) => hexToPixelRaw(q, r, hexSize);
@@ -479,10 +481,15 @@ export function createRenderer2D(deps) {
       c.clip();
       c.clearRect(x0, y0, x1 - x0, y1 - y0);
       c.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
-      drawLand(c, { x0: x0 / scale + bounds.minX, y0: y0 / scale + bounds.minY, x1: x1 / scale + bounds.minX, y1: y1 / scale + bounds.minY }, scale);
+      drawLand(c, inWorld({ x0, y0, x1, y1 }, bounds, scale), scale);
       c.restore();
     }
+    if (parts[0] === whole) tiles.clear();
+    else tiles.refresh(parts.map(part => inWorld(part, bounds, scale)));
   }
+
+  // A part of the picture, in the world.
+  const inWorld = ({ x0, y0, x1, y1 }, { minX, minY }, scale) => ({ x0: x0 / scale + minX, y0: y0 / scale + minY, x1: x1 / scale + minX, y1: y1 / scale + minY });
 
   // The parts of the picture around some hexes, in whole pixels of it: a box for
   // each group, or all of it when they make up most of the map.
@@ -509,6 +516,7 @@ export function createRenderer2D(deps) {
     return area > whole.x1 * whole.y1 * 0.6 ? [whole] : parts;
   }
 
+  // Returns true while the picture still has to get sharper.
   function drawTerrainLayer(frame, camera) {
     const fresh = frame.mapVersion !== groundVersion;
     const signature = `${frame.mapVersion}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
@@ -533,18 +541,22 @@ export function createRenderer2D(deps) {
       ctx.fill('evenodd');
     }
     const { canvas: layer, bounds } = terrainCache;
-    // Zoomed in past the cache's density: what stands on the visible hexes
-    // is drawn straight, so it stays sharp.
-    const px = camera.zoom * viewport.dpr;
-    if (px > terrainCache.scale * 1.15) {
-      drawLand(ctx, { x0: topLeft.x, y0: topLeft.y, x1: bottomRight.x, y1: bottomRight.y }, px);
-      drawFogLayer(ctx);
-      return;
+    const whole = () => {
+      ctx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(layer, bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+    };
+    // Zoomed in past the cache's density, a sharper picture of what is in view.
+    const [px, , , , x, y] = cameraTransform(camera, viewport);
+    const close = px > terrainCache.scale * 1.15;
+    let more = false;
+    if (close) more = tiles.draw(ctx, { x, y, px, width: canvas.width, height: canvas.height }, whole);
+    else {
+      tiles.clear();
+      whole();
     }
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(layer, bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
     drawFogLayer(ctx);
+    return more;
   }
 
   // Under the fog sheet, or with no fog the open sea around the map.
@@ -1024,7 +1036,7 @@ export function createRenderer2D(deps) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       drawBackground(frame.fog);
       ctx.setTransform(...cameraTransform(cam, viewport));
-      drawTerrainLayer(frame, cam);
+      const more = drawTerrainLayer(frame, cam);
       drawHighlights(frame.highlights);
       for (const city of frame.cities) drawCity(city, assets);
       for (const camp of frame.camps || []) drawCamp(camp, assets);
@@ -1032,6 +1044,7 @@ export function createRenderer2D(deps) {
       tags.length = 0;
       for (const city of frame.cities) drawCityOverlay(city);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      return { active: more };
     },
     pickClient(clientX, clientY) {
       const world = screenToWorld(clientToScreen(clientX, clientY), deps.getCamera(), viewport);

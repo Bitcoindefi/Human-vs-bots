@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { fogStatus } from './fog.js';
+import { hexToPixelRaw, key } from './hex.js';
+import { createUncover } from './uncover.js';
+
+const cells = [];
+for (let q = 0; q < 20; q++) for (let r = 0; r < 12; r++) cells.push({ q, r, terrain: 'plains', ...hexToPixelRaw(q, r, 34) });
+const all = cells.map(c => key(c.q, c.r));
+const fogOf = keys => ({ visible: new Set(keys), seen: new Set(keys) });
+const frameOf = (fog, more = {}) => ({
+  mapVersion: 1, cells, fog, fogSignature: 'x',
+  cities: [{ q: 19, r: 11 }], units: [{ q: 0, r: 0 }, { q: 18, r: 11 }],
+  camps: [{ q: 17, r: 11 }], campsSignature: 'c', resources: [{ q: 16, r: 11 }], resourcesSignature: 'r',
+  works: new Map([['19,10', 'f']]), worksSignature: 'w', ...more,
+});
+const shownIn = frame => cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown').length;
+
+test('a few new hexes are shown at once, with the frame as it is', () => {
+  const u = createUncover();
+  const first = frameOf(fogOf(all.slice(0, 30)));
+  assert.deepEqual(u.slice(first), { frame: first, more: false });
+  const next = frameOf(fogOf(all.slice(0, 60)));
+  assert.equal(u.slice(next).frame, next);
+});
+
+test('a whole map comes to light over several frames and ends as it is', () => {
+  const u = createUncover();
+  u.slice(frameOf(fogOf(all.slice(0, 30))));
+  const whole = frameOf(null, { fogSignature: '' });
+  let known = 30;
+  let steps = 0;
+  const signatures = new Set();
+  for (;;) {
+    const { frame, more } = u.slice(whole, { from: cells[0], lastMs: 50 });
+    if (!more) { assert.equal(frame, whole); break; }
+    const now = shownIn(frame);
+    assert.ok(now > known && now - known <= 25, `${known} to ${now}`);
+    known = now;
+    signatures.add(frame.fogSignature);
+    // Nothing stands on a hex that is still covered.
+    for (const list of [frame.cities, frame.units, frame.camps, frame.resources]) for (const it of list) assert.notEqual(fogStatus(frame.fog, it.q, it.r), 'unknown');
+    for (const k of frame.works.keys()) assert.ok(frame.fog.seen.has(k));
+    steps += 1;
+    assert.equal(signatures.size, steps);
+    assert.ok(steps < 40);
+  }
+  assert.ok(steps > 4);
+  // And it is done: the same frame passes from now on.
+  assert.equal(u.slice(whole).more, false);
+});
+
+test('quick frames uncover more, slow ones less', () => {
+  const run = lastMs => {
+    const u = createUncover();
+    u.slice(frameOf(fogOf(all.slice(0, 5))));
+    let n = 0;
+    while (u.slice(frameOf(null), { lastMs }).more) n += 1;
+    return n;
+  };
+  assert.ok(run(10) < run(50));
+  assert.ok(run(50) < run(200));
+});
+
+test('another map is shown whole from the start', () => {
+  const u = createUncover();
+  u.slice(frameOf(fogOf(all.slice(0, 5))));
+  const other = frameOf(null, { mapVersion: 2 });
+  assert.equal(u.slice(other).frame, other);
+});
