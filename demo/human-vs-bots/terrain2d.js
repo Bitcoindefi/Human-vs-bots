@@ -171,6 +171,7 @@ export function createGroundPicture() {
       g.globalAlpha = 1;
       g.setTransform(1, 0, 0, 1, 0, 0);
     },
+    riverAt: (x, z) => (board ? board.ground.riverAt(x, z) : Infinity),
     // Draws it into a context measured in world pixels (hexSize per radius).
     draw(c, hexSize) {
       if (!board) return;

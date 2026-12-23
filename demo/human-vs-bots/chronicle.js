@@ -65,6 +65,13 @@ export function toastWorthy(entry) {
   return entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
 }
 
+// The tone of "a unit was destroyed" for one side: bad news when the unit was
+// its own, whoever did it; good news when it did it; plain news otherwise.
+export function lossTone(lostBy, doneBy, side = 'human') {
+  if (lostBy === side) return 'warn';
+  return doneBy === side ? 'ok' : '';
+}
+
 export function createChronicle({ limit = 160 } = {}) {
   const entries = [];
   let seq = 0;

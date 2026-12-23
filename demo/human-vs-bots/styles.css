@@ -19,6 +19,10 @@
   --glass-soft: rgba(14, 20, 34, 0.78);
   --glass-line: rgba(200, 184, 147, 0.38);
   --gold: #e3b95c;
+  /* Food, production and science: the top bar on a phone, the yields on the map. */
+  --ico-food: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 15V6' stroke='%23b8f5cf' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M8 1c1.6 1.4 1.6 3.2 0 4.6C6.4 4.2 6.4 2.4 8 1zM8 9.4C8 7 9.6 5.8 12 5.8c0 2.4-1.6 3.6-4 3.6zM8 9.4C8 7 6.4 5.8 4 5.8c0 2.4 1.6 3.6 4 3.6zM8 13c0-2.4 1.6-3.6 4-3.6C12 11.8 10.4 13 8 13zM8 13c0-2.4-1.6-3.6-4-3.6C4 11.8 5.6 13 8 13z' fill='%2362d28f'/%3E%3C/svg%3E");
+  --ico-prod: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8.2 6.8L2.5 13.2' stroke='%23c49a62' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M6 3.6L9 1.2l5.5 5-2.7 2.9-1.9-1.7-1.7.3-1.7-1.6.5-1.5z' fill='%23f0dcae'/%3E%3C/svg%3E");
+  --ico-sci: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 1.5h4M6.8 1.5v4.2L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.2 5.7V1.5' fill='none' stroke='%23bfe0ff' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M4.6 10h6.8l1.2 2.6H3.4z' fill='%2393c5fd'/%3E%3C/svg%3E");
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -266,6 +270,39 @@ html, body { overflow-x: clip; }
 .map-hp span { display: block; height: 100%; background: #22c55e; }
 .map-hp span.mid { background: #f59e0b; }
 .map-hp span.low { background: #ef4444; }
+/* What a hex gives: an icon over a number for each thing. It fits a hex of
+   45 px, the smallest a phone shows; the ones that count most stand out. */
+.yield-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  padding: 1px 2px;
+  border-radius: 5px;
+  background: rgba(11, 16, 32, 0.62);
+  color: #f8fafc;
+  font: 700 calc(var(--yield-icon, 11px) + 1px)/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  will-change: transform;
+}
+.yield-mark.strong {
+  background: rgba(11, 16, 32, 0.92);
+  box-shadow: 0 0 0 1px rgba(227, 185, 92, 0.85);
+}
+.yield-mark span {
+  display: grid;
+  justify-items: center;
+  min-width: calc(var(--yield-icon, 11px) + 1px);
+}
+.yield-mark span::before {
+  content: '';
+  width: var(--yield-icon, 11px);
+  height: var(--yield-icon, 11px);
+  background: no-repeat center / contain;
+}
+.yield-mark .yield-food::before { background-image: var(--ico-food); }
+.yield-mark .yield-prod::before { background-image: var(--ico-prod); }
+.yield-mark .yield-sci::before { background-image: var(--ico-sci); }
 
 .overlay {
   position: absolute;
@@ -2982,9 +3019,9 @@ body[data-motion="off"] .tl-mark { opacity: 1; }
     height: 15px;
     background: no-repeat center / contain;
   }
-  .res-food::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 15V6' stroke='%23b8f5cf' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M8 1c1.6 1.4 1.6 3.2 0 4.6C6.4 4.2 6.4 2.4 8 1zM8 9.4C8 7 9.6 5.8 12 5.8c0 2.4-1.6 3.6-4 3.6zM8 9.4C8 7 6.4 5.8 4 5.8c0 2.4 1.6 3.6 4 3.6zM8 13c0-2.4 1.6-3.6 4-3.6C12 11.8 10.4 13 8 13zM8 13c0-2.4-1.6-3.6-4-3.6C4 11.8 5.6 13 8 13z' fill='%2362d28f'/%3E%3C/svg%3E"); }
-  .res-prod::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8.2 6.8L2.5 13.2' stroke='%23c49a62' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M6 3.6L9 1.2l5.5 5-2.7 2.9-1.9-1.7-1.7.3-1.7-1.6.5-1.5z' fill='%23f0dcae'/%3E%3C/svg%3E"); }
-  .res-sci::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 1.5h4M6.8 1.5v4.2L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.2 5.7V1.5' fill='none' stroke='%23bfe0ff' stroke-width='1.4' stroke-linejoin='round'/%3E%3Cpath d='M4.6 10h6.8l1.2 2.6H3.4z' fill='%2393c5fd'/%3E%3C/svg%3E"); }
+  .res-food::before { background-image: var(--ico-food); }
+  .res-prod::before { background-image: var(--ico-prod); }
+  .res-sci::before { background-image: var(--ico-sci); }
   /* The mark on Menu: lines of the briefing not read yet. */
   .top-menu { position: relative; }
   .topbar .top-menu[data-new] { padding-right: 28px; }

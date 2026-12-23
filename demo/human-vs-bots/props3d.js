@@ -1,0 +1,248 @@
+// Trees, rocks, cacti and scrub on the 3D board: low-poly shapes built in
+// code, one instanced mesh per shape. What stands where comes from dressing.js.
+// Imported only by render3d.js.
+
+import * as THREE from 'three';
+import { dressHex } from './dressing.js';
+import { VIEW_SLOPE } from './camera3d.js';
+import { EDGE_DIRS, markerSpot } from './scene-layout.js';
+import { key } from './hex.js';
+
+const TAU = Math.PI * 2;
+
+// ---- Shapes ----------------------------------------------------------------
+// Faces with a brightness at each point; the colour comes with each copy.
+// Bark, on a green tree, is a mix that turns the green to brown.
+const BARK = [2.4, 0.5, 0.75];
+
+function sculptor() {
+  const position = [];
+  const color = [];
+  const put = (p, c) => {
+    position.push(p[0], p[1], p[2]);
+    if (Array.isArray(c)) color.push(c[0], c[1], c[2]);
+    else color.push(c, c, c);
+  };
+  const face = (a, b, c, ca, cb = ca, cc = ca) => {
+    put(a, ca);
+    put(b, cb);
+    put(c, cc);
+  };
+  // Points in a circle. rough: how uneven, always the same way.
+  const ring = (x, y, z, radius, sides, { turn = 0, rough = 0, seed = 1 } = {}) => Array.from({ length: sides }, (_, i) => {
+    const a = turn + (i / sides) * TAU;
+    const k = radius * (1 + rough * Math.sin(seed * 12.9 + i * 4.7));
+    return [x + Math.cos(a) * k, y + rough * radius * 0.6 * Math.sin(seed * 3.1 + i * 2.3), z + Math.sin(a) * k];
+  });
+  return {
+    face,
+    ring,
+    // The sides between two rings, or up to a point.
+    wall(low, high, dark, light) {
+      const n = low.length;
+      for (let i = 0; i < n; i++) {
+        const a = low[i];
+        const b = low[(i + 1) % n];
+        if (typeof high[0] === 'number') {
+          face(a, high, b, dark, light, dark);
+          continue;
+        }
+        const c = high[i];
+        const d = high[(i + 1) % n];
+        face(a, c, b, dark, light, dark);
+        face(b, c, d, dark, light, light);
+      }
+    },
+    lid(points, shade) {
+      for (let i = 1; i < points.length - 1; i++) face(points[0], points[i + 1], points[i], shade);
+    },
+    // A rough ball, squashed: twenty faces.
+    ball(x, y, z, rx, ry, rz, { rough = 0, seed = 1, low = 0.6, high = 1.1 } = {}) {
+      const g = new THREE.IcosahedronGeometry(1, 0);
+      const p = g.attributes.position;
+      const at = i => {
+        const [a, b, c] = [p.getX(i), p.getY(i), p.getZ(i)];
+        const k = 1 + rough * Math.sin(seed * 7.7 + a * 5.1 + b * 8.3 + c * 6.7);
+        return { p: [x + a * rx * k, y + b * ry * k, z + c * rz * k], c: low + (high - low) * (b * 0.5 + 0.5) };
+      };
+      for (let i = 0; i < p.count; i += 3) {
+        const [a, b, c] = [at(i), at(i + 1), at(i + 2)];
+        face(a.p, b.p, c.p, a.c, b.c, c.c);
+      }
+      g.dispose();
+    },
+    done() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+      g.computeVertexNormals();
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      return g;
+    },
+  };
+}
+
+const SCULPT = {
+  pine(s) {
+    s.wall(s.ring(0, -0.05, 0, 0.034, 3), s.ring(0, 0.12, 0, 0.026, 3), BARK, BARK);
+    s.wall(s.ring(0, 0.07, 0, 0.15, 7, { rough: 0.13, seed: 1 }), [0.004, 0.31, 0], 0.5, 1.05);
+    s.wall(s.ring(0, 0.21, 0, 0.118, 6, { rough: 0.12, seed: 2, turn: 0.5 }), [-0.004, 0.43, 0.004], 0.62, 1.15);
+    s.wall(s.ring(0, 0.34, 0, 0.082, 5, { rough: 0.1, seed: 3, turn: 0.2 }), [0, 0.54, 0], 0.76, 1.35);
+  },
+  leafy(s) {
+    s.wall(s.ring(0, -0.05, 0, 0.034, 4), s.ring(0, 0.16, 0, 0.024, 4), BARK, BARK);
+    s.ball(0, 0.27, 0, 0.165, 0.15, 0.16, { rough: 0.1, seed: 1, low: 0.5, high: 1.2 });
+    s.ball(0.115, 0.2, 0.05, 0.095, 0.085, 0.09, { rough: 0.12, seed: 2, low: 0.5, high: 1.05 });
+    s.ball(-0.09, 0.21, -0.07, 0.1, 0.09, 0.1, { rough: 0.12, seed: 3, low: 0.5, high: 1.1 });
+  },
+  boulder(s) {
+    s.ball(0, 0.045, 0, 0.15, 0.105, 0.125, { rough: 0.2, seed: 4, low: 0.6, high: 1.18 });
+    s.ball(0.135, 0.015, 0.06, 0.06, 0.05, 0.055, { rough: 0.2, seed: 6, low: 0.65, high: 1.1 });
+  },
+  shard(s) {
+    // [x, z, half width, height, lean]
+    for (const [i, [x, z, w, h, lx, lz]] of [[-0.02, -0.02, 0.085, 0.36, 0.055, -0.02], [0.085, 0.04, 0.06, 0.22, 0.05, 0.03], [-0.09, 0.06, 0.05, 0.15, -0.045, 0.025]].entries()) {
+      const low = s.ring(x, -0.05, z, w, 5, { rough: 0.16, seed: i + 2, turn: i });
+      const high = s.ring(x + lx, h, z + lz, w * 0.42, 5, { rough: 0.3, seed: i + 5, turn: i });
+      s.wall(low, high, 0.62, 1.05);
+      s.lid(high, 1.25);
+    }
+  },
+  mesa(s) {
+    let low = s.ring(0, -0.05, 0, 0.27, 8, { rough: 0.1, seed: 1 });
+    // Bands of harder and softer stone.
+    for (const [y, r, out, shade] of [[0.07, 0.25, 0.225, 0.86], [0.13, 0.215, 0.24, 1.12], [0.23, 0.225, 0.19, 0.8], [0.29, 0.18, 0.18, 1.08]]) {
+      const high = s.ring(0.012, y, -0.008, r, 8, { rough: 0.1, seed: 1 });
+      s.wall(low, high, shade * 0.86, shade);
+      const next = s.ring(0.012, y, -0.008, out, 8, { rough: 0.1, seed: 1 });
+      if (out !== r) s.wall(high, next, shade * 1.1, shade * 1.1);
+      low = next;
+    }
+    s.lid(low, 1.22);
+  },
+  cactus(s) {
+    const stem = (x, z, y0, y1, r) => {
+      const high = s.ring(x, y1 - r, z, r * 0.94, 5);
+      s.wall(s.ring(x, y0, z, r, 5), high, 0.62, 1.05);
+      s.wall(high, [x, y1, z], 1.05, 1.25);
+    };
+    stem(0, 0, -0.05, 0.4, 0.04);
+    for (const [side, y, top] of [[1, 0.15, 0.31], [-1, 0.21, 0.35]]) {
+      const x = side * 0.1;
+      const z = side * 0.02;
+      // The elbow, then the arm up.
+      const from = s.ring(side * 0.02, y, 0, 0.024, 4, { turn: 0.4 });
+      const to = s.ring(x, y + 0.02, z, 0.026, 4, { turn: 0.4 });
+      s.wall(from, to, 0.7, 0.85);
+      stem(x, z, y, top, 0.027);
+    }
+  },
+  scrub(s) {
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2.4;
+      const d = i ? 0.045 : 0;
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      s.wall(s.ring(x, -0.02, z, 0.034, 3, { turn: a }), [x * 2.1, 0.1 - i * 0.008, z * 2.1], 0.6, 1.25);
+    }
+  },
+};
+
+function propShape(id) {
+  const s = sculptor();
+  SCULPT[id](s);
+  return s.done();
+}
+
+// ---- The layer ---------------------------------------------------------------
+
+export function createPropsLayer({ scene, dress = m => m }) {
+  const material = dress(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { dims: true });
+  const meshes = new Map(); // shape -> InstancedMesh
+  const geometries = new Map();
+  let signature = null;
+  const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), c: new THREE.Color() };
+
+  // The mesh of a shape with room for `count` copies.
+  function meshFor(id, count) {
+    let mesh = meshes.get(id);
+    if (mesh && mesh.instanceMatrix.count >= count) return mesh;
+    if (mesh) {
+      scene.remove(mesh);
+      mesh.dispose();
+    }
+    if (!geometries.has(id)) geometries.set(id, propShape(id));
+    mesh = new THREE.InstancedMesh(geometries.get(id), material, Math.ceil(count * 1.3));
+    mesh.castShadow = id !== 'scrub';
+    mesh.frustumCulled = false; // the copies are all over the board
+    mesh.userData.layer = 'props';
+    scene.add(mesh);
+    meshes.set(id, mesh);
+    return mesh;
+  }
+
+  function place(pieces) {
+    for (const [id, mesh] of meshes) if (!pieces.has(id)) mesh.visible = false;
+    for (const [id, list] of pieces) {
+      const mesh = meshFor(id, list.length);
+      list.forEach(({ x, y, z, piece }, i) => {
+        tmp.q.setFromAxisAngle(tmp.up, piece.yaw);
+        tmp.m.compose(tmp.p.set(x, y, z), tmp.q, tmp.s.set(piece.size * piece.wide, piece.size, piece.size * piece.wide));
+        mesh.setMatrixAt(i, tmp.m);
+        mesh.setColorAt(i, tmp.c.set(piece.color));
+      });
+      mesh.count = list.length;
+      mesh.visible = true;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  return {
+    // known: what groundOf (ground.js) read from the frame. terrain: the land
+    // the pieces stand on (terrain3d.js). Returns true when something changed.
+    update(frame, layout, known, terrain) {
+      const units = new Set(frame.units.map(u => key(u.q, u.r)));
+      const next = `${frame.mapVersion}|${known.signature}|${[...units].sort().join(';')}|${frame.resourcesSignature || ''}`;
+      if (next === signature) return false;
+      signature = next;
+      const resources = new Set((frame.resources || []).map(item => key(item.q, item.r)));
+      const pieces = new Map();
+      for (const cell of layout.cells) {
+        const { q, r } = cell;
+        const facts = cell.terrain === 'water' ? null : known.factsOf(q, r);
+        if (!facts || facts.site) continue;
+        const k = key(q, r);
+        const spot = resources.has(k) ? markerSpot(cell, terrain.heightAt, VIEW_SLOPE) : null;
+        const list = dressHex(cell, {
+          unit: units.has(k),
+          marker: spot && { dx: spot.x - cell.x, dz: spot.z - cell.z },
+          shore: EDGE_DIRS.map(([dq, dr]) => layout.byKey[key(q + dq, r + dr)]?.terrain === 'water' && !!known.factsOf(q + dq, r + dr)),
+          road: facts.road,
+          roads: facts.roads,
+          riverAt: (dx, dz) => terrain.riverAt(cell.x + dx, cell.z + dz),
+        });
+        for (const piece of list) {
+          const x = cell.x + piece.dx;
+          const z = cell.z + piece.dz;
+          if (!pieces.has(piece.shape)) pieces.set(piece.shape, []);
+          pieces.get(piece.shape).push({ x, y: terrain.heightAt(x, z), z, piece });
+        }
+      }
+      place(pieces);
+      return true;
+    },
+    dispose() {
+      for (const mesh of meshes.values()) {
+        scene.remove(mesh);
+        mesh.dispose();
+      }
+      meshes.clear();
+      for (const g of geometries.values()) g.dispose();
+      geometries.clear();
+      material.dispose();
+      signature = null;
+    },
+  };
+}

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   applyImprovement,
   buildYieldTable,
+  cellYield,
   composeKey,
   countWorks,
   decodeWork,
@@ -41,6 +42,15 @@ function smallState() {
     research: { human: { researched: ['smeltery'] }, bot: { researched: [] } },
   };
 }
+
+test('cellYield reads one cell from the same table the cities use', () => {
+  for (const terrain of Object.keys(TERRAIN_YIELD)) assert.deepEqual(cellYield(cell(terrain)), TERRAIN_YIELD[terrain], terrain);
+  for (const extra of [{ improvement: 'mine' }, { improvement: 'mine', road: true }, { resource: 'iron' }, { improvement: 'mine', resource: 'iron' }]) {
+    const c = cell('hill', extra);
+    assert.deepEqual(cellYield(c), buildYieldTable([composeKey(c)])[composeKey(c)]);
+  }
+  assert.ok(cellYield(cell('hill', { improvement: 'mine' })).prod > TERRAIN_YIELD.hill.prod);
+});
 
 test('a mine is allowed only on hills, and only with Smeltery', () => {
   for (const terrain of ['plains', 'desert', 'forest', 'water']) {

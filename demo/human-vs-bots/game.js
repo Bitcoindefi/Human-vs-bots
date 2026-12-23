@@ -122,7 +122,7 @@ import {
   pathBetween,
   resolveMotion,
 } from './motion.js';
-import { kindForEvent } from './chronicle.js';
+import { kindForEvent, lossTone } from './chronicle.js';
 import {
   chooseInitialRenderer,
   loadAudioSettings,
@@ -863,7 +863,7 @@ function reportEvents(events, source) {
         const mine = !viewer || ev.side === viewer || by?.kind === viewer;
         if (mine || inSight(unit.q, unit.r)) {
           const how = ev.counter ? ' by the counter-attack' : '';
-          log(`${combatantName(unit)} destroyed${how}`, 'ok', { kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
+          log(`${combatantName(unit)} destroyed${how}`, lossTone(ev.side, by?.kind, viewer || 'human'), { toast: true, kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
         }
         emitGameEvent('unit.destroyed', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
         break;
@@ -2494,6 +2494,8 @@ globalThis.HumanVsBotsDebug = {
     return [...reachable(aiView(unit.kind), unit).values()].map(h => ({ ...h }));
   },
   getHighlights: () => computeHighlights(),
+  // The yields drawn on hexes right now.
+  getYieldMarks: () => buildFrame().yields.map(({ q, r, food, prod, sci }) => ({ q, r, food, prod, sci })),
   getPathTip: () => (pathTip && !pathTip.hidden ? pathTip.textContent : ''),
   getFrameSummary: () => {
     const frame = buildFrame();

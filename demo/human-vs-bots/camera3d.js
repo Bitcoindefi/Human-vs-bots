@@ -16,6 +16,9 @@ export const PITCH_MAX = 85 * DEG;
 export const DEFAULT_PITCH = 55 * DEG;
 export const DEFAULT_VIEW3D = Object.freeze({ yaw: 0, pitch: DEFAULT_PITCH });
 export const TARGET_Y = GROUND_Y;
+// How steeply the opening camera looks at the far rows of the board, flatter
+// than at the middle of the screen: a marker keeps clear of mountains there too.
+export const VIEW_SLOPE = Math.tan(DEFAULT_PITCH - Math.PI / 12);
 // 3D may zoom out further than 2D (a tilted board needs more room).
 export const OUT_ZOOM_FACTOR = 2.6;
 

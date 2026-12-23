@@ -15,6 +15,10 @@ import { hexToPixelRaw, pixelToHex } from './hex.js';
 import { buildFogField, FOG_TILE, fogCoverPixels, fogNoise, fogSheetTile, SEEN_WASH } from './fog-field.js';
 import { groundOf } from './ground.js';
 import { createGroundPicture } from './terrain2d.js';
+import { BORDER, BORDER_RIM, BORDER_TONE, BORDER_WIDTH, borderLines, borderSides, DASH_SHARE, DASHES } from './borders.js';
+import { dressHex } from './dressing.js';
+import { drawPieces } from './props2d.js';
+import { EDGE_DIRS } from './scene-layout.js';
 import { roadLinks } from './terrain-work.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
@@ -34,6 +38,8 @@ function sideColorOf(owner) {
 // M8: neutral raiders wear amber with a dark rim, apart from both sides.
 const RAIDER_COLOR = '#f59e0b';
 const RAIDER_RIM = '#431407';
+// Where the badge of a resource sits, from the hex centre in hex radii.
+const BADGE = { dx: 0.43, dz: 0.4 };
 const RESOURCE_COLORS = { iron: '#c9d1d9', horses: '#d29554', gems: '#c084fc', spices: '#f59e0b' };
 
 // deps: { canvas, hexSize, getCamera, setCamera, getCameraLimits, getAssets,
@@ -272,11 +278,12 @@ export function createRenderer2D(deps) {
 
   // M8: a resource badge in the hex's lower right: a dark disc rimmed in the
   // resource's colour with a small glyph (ingot, horseshoe, gem, leaf).
-  function drawResource(c, cell, resource) {
+  // dim: on land out of sight.
+  function drawResource(c, cell, resource, dim) {
     const color = RESOURCE_COLORS[resource] || '#fbbf24';
     const s = hexSize;
-    const x = cell.x + s * 0.43;
-    const y = cell.y + s * 0.4;
+    const x = cell.x + s * BADGE.dx;
+    const y = cell.y + s * BADGE.dz;
     const rad = s * 0.21;
     c.save();
     c.fillStyle = 'rgba(11, 16, 32, 0.94)';
@@ -337,48 +344,137 @@ export function createRenderer2D(deps) {
       c.lineTo(x + u * 0.5, y - u * 0.5);
       c.stroke();
     }
+    if (dim) {
+      c.fillStyle = SEEN_WASH;
+      c.beginPath();
+      c.arc(x, y, rad + 0.9, 0, Math.PI * 2);
+      c.fill();
+    }
     c.restore();
   }
 
-  function drawHexCell(c, cell, assets, fog = null, works = null, cityKeys = null, resources = null) {
-    const { x, y, terrain } = cell;
-    const status = fogStatus(fog, cell.q, cell.r);
-    if (status === 'unknown') return;
-    c.save();
-    hexPath(c, x, y);
-    c.clip();
-    // The woods stand on the painted ground; turned over on some hexes, and
-    // never quite the same size, so they do not repeat in rows.
-    if (terrain === 'forest' && assets.forest) {
-      c.imageSmoothingEnabled = true;
-      if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
-      const h = hexHash(cell.q, cell.r);
-      const size = hexSize * (2.02 + h * 0.2);
-      c.save();
-      c.translate(x, y);
-      if (h * 7 % 1 < 0.5) c.scale(-1, 1);
-      c.drawImage(assets.forest, -size / 2, -size / 2, size, size);
-      c.restore();
+  // ---- What lies on the ground ---------------------------------------------
+
+  // Works out once per change what the hexes carry: the pieces of the land
+  // (dressing.js) and the lines around each side's land (borders.js).
+  const things = { pieces: new Map(), tints: [], lines: [] };
+  const TINT_BANDS = 7;
+
+  function readThings(frame, known) {
+    const resources = resourceMap(frame);
+    const isKnown = (q, r) => fogStatus(frame.fog, q, r) !== 'unknown';
+    things.pieces.clear();
+    for (const cell of frame.cells) {
+      const facts = cell.terrain === 'water' ? null : known.factsOf(cell.q, cell.r);
+      if (!facts || facts.site) continue;
+      const pieces = dressHex(cell, {
+        marker: resources.has(`${cell.q},${cell.r}`) ? BADGE : null,
+        shore: EDGE_DIRS.map(([dq, dr]) => isKnown(cell.q + dq, cell.r + dr) && frame.mapByKey[`${cell.q + dq},${cell.r + dr}`]?.terrain === 'water'),
+        road: facts.road,
+        roads: facts.roads,
+        riverAt: (dx, dz) => ground.riverAt(cell.x / hexSize + dx, cell.y / hexSize + dz),
+      });
+      if (pieces.length) things.pieces.set(`${cell.q},${cell.r}`, pieces);
     }
-    drawWorks(c, cell, works, cityKeys);
-    const resource = resources?.get(`${cell.q},${cell.r}`);
-    if (resource) drawResource(c, cell, resource);
-    if (status === 'seen') {
-      c.fillStyle = SEEN_WASH;
-      c.fillRect(x - hexSize, y - hexSize, hexSize * 2, hexSize * 2);
+    const sides = borderSides(frame.cells, frame.mapByKey, isKnown);
+    things.tints = [];
+    things.lines = [];
+    for (const [owner, wide] of Object.entries(BORDER_WIDTH)) {
+      const mine = sides.filter(h => h.owner === owner);
+      const from = BORDER.gap + wide;
+      const step = (BORDER.reach - from) / TINT_BANDS;
+      // The tint, in bands that get fainter further in.
+      for (let i = 0; i < TINT_BANDS; i++) things.tints.push({ runs: borderLines(mine, from + step * (i + 0.5)), wide: step * 1.04, alpha: 0.34 * (1 - (i + 0.5) / TINT_BANDS) ** 1.6, color: BORDER_TONE[owner] });
+      const runs = borderLines(mine, BORDER.gap + wide / 2);
+      things.lines.push({ runs, wide: wide + BORDER.rim * 2, alpha: 0.9, color: BORDER_RIM[owner] }, { runs, wide, alpha: 1, color: BORDER_TONE[owner], dashed: owner === 'bot' });
+    }
+  }
+
+  // strokes: things.tints or things.lines.
+  function drawBorders(c, strokes) {
+    c.save();
+    c.lineJoin = 'miter';
+    c.lineCap = 'butt';
+    const at = p => [p.x * hexSize, p.z * hexSize];
+    for (const { runs, wide, alpha, color, dashed } of strokes) {
+      c.lineWidth = wide * hexSize;
+      c.globalAlpha = alpha;
+      c.strokeStyle = color;
+      for (const { closed, steps } of runs) {
+        if (dashed) {
+          // Dash by dash along each side, one centred on every corner.
+          c.lineJoin = 'round';
+          for (const [i, s] of steps.entries()) {
+            const long = Math.hypot(s.to.x - s.from.x, s.to.z - s.from.z) * hexSize / DASHES;
+            const n = steps[i + 1] || (closed ? steps[0] : null);
+            const half = (long * DASH_SHARE) / 2;
+            c.setLineDash([half * 2, long - half * 2]);
+            c.lineDashOffset = half;
+            c.beginPath();
+            c.moveTo(...at(s.from));
+            c.lineTo(...at(s.to));
+            c.stroke();
+            if (!n) continue;
+            // The two halves around a corner, joined.
+            const near = (p, q) => { const l = Math.hypot(q.x - p.x, q.z - p.z) * hexSize; return at({ x: p.x + (q.x - p.x) * (half / l), z: p.z + (q.z - p.z) * (half / l) }); };
+            c.setLineDash([]);
+            c.beginPath();
+            c.moveTo(...near(s.to, s.from));
+            c.lineTo(...at(s.to));
+            c.lineTo(...near(n.from, n.to));
+            c.stroke();
+          }
+          continue;
+        }
+        c.beginPath();
+        c.moveTo(...at(steps[0].from));
+        for (const s of steps) c.lineTo(...at(s.to));
+        if (closed) c.closePath();
+        c.stroke();
+      }
     }
     c.restore();
+  }
+
+  // Everything that lies on the ground, on the hexes `inView` lets through.
+  function drawLand(c, frame, inView = () => true) {
+    const { fog, works } = frame;
+    const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
+    const resources = resourceMap(frame);
+    const cells = frame.cells.filter(cell => inView(cell) && fogStatus(fog, cell.q, cell.r) !== 'unknown');
+    ground.draw(c, hexSize);
+    // Under the woods, but over the roads.
+    for (const cell of cells) drawWorks(c, cell, works, cityKeys);
+    drawBorders(c, things.tints);
+    for (const cell of cells) {
+      const pieces = things.pieces.get(`${cell.q},${cell.r}`);
+      if (pieces) drawPieces(c, cell.x, cell.y, pieces, hexSize);
+    }
+    c.fillStyle = SEEN_WASH;
+    for (const cell of cells) {
+      if (fogStatus(fog, cell.q, cell.r) !== 'seen') continue;
+      hexPath(c, cell.x, cell.y);
+      c.fill();
+    }
     // As on the 3D board: a quiet line, dark on land and pale on the sea.
-    c.strokeStyle = terrain === 'water' ? 'rgba(244, 241, 220, 0.1)' : 'rgba(23, 35, 28, 0.065)';
     c.lineWidth = 1;
-    hexPath(c, x, y);
-    c.stroke();
+    for (const cell of cells) {
+      c.strokeStyle = cell.terrain === 'water' ? 'rgba(244, 241, 220, 0.1)' : 'rgba(23, 35, 28, 0.065)';
+      hexPath(c, cell.x, cell.y);
+      c.stroke();
+    }
+    // A border is as clear on land out of sight as on land in sight.
+    drawBorders(c, things.lines);
+    for (const cell of cells) {
+      const resource = resources.get(`${cell.q},${cell.r}`);
+      if (resource) drawResource(c, cell, resource, fogStatus(fog, cell.q, cell.r) === 'seen');
+    }
   }
 
   // The ground, what stands on it and the hex lines are pre-rendered into an
-  // offscreen canvas and rebuilt only when the map, the borders, the sprites or the
-  // screen density change.
-  function rebuildTerrainCache(frame, signature, assets) {
+  // offscreen canvas and rebuilt only when the map, the borders or the screen
+  // density change.
+  function rebuildTerrainCache(frame, signature) {
     const bounds = deps.mapBounds();
     const worldW = Math.max(1, bounds.maxX - bounds.minX);
     const worldH = Math.max(1, bounds.maxY - bounds.minY);
@@ -391,10 +487,7 @@ export function createRenderer2D(deps) {
     layerCtx.setTransform(1, 0, 0, 1, 0, 0);
     layerCtx.clearRect(0, 0, layer.width, layer.height);
     layerCtx.setTransform(scale, 0, 0, scale, -bounds.minX * scale, -bounds.minY * scale);
-    const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
-    const resources = resourceMap(frame);
-    ground.draw(layerCtx, hexSize);
-    for (const cell of frame.cells) drawHexCell(layerCtx, cell, assets, frame.fog, frame.works, cityKeys, resources);
+    drawLand(layerCtx, frame);
     Object.assign(terrainCache, { canvas: layer, signature, bounds, scale, dpr: viewport.dpr });
   }
 
@@ -402,13 +495,15 @@ export function createRenderer2D(deps) {
     return new Map((frame.resources || []).map(item => [`${item.q},${item.r}`, item.resource]));
   }
 
-  function drawTerrainLayer(frame, camera, assets) {
-    const signature = `${frame.mapVersion}|${assets.forest ? 1 : 0}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+  function drawTerrainLayer(frame, camera) {
+    const signature = `${frame.mapVersion}|${viewport.dpr}|${frame.ownerSignature}|${frame.fogSignature || ''}|${frame.worksSignature || ''}|${frame.cities.length}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     if (signature !== terrainCache.signature || !terrainCache.canvas) {
       rebuildFogLayer(frame);
-      ground.update(frame.cells, groundOf(frame), frame.mapVersion !== groundVersion);
+      const known = groundOf(frame);
+      ground.update(frame.cells, known, frame.mapVersion !== groundVersion);
       groundVersion = frame.mapVersion;
-      rebuildTerrainCache(frame, signature, assets);
+      readThings(frame, known);
+      rebuildTerrainCache(frame, signature);
     }
     if (fogLayer.box) {
       // Around the map the same sheet runs on, all the way out.
@@ -425,16 +520,9 @@ export function createRenderer2D(deps) {
     // Zoomed in past the cache's density: what stands on the visible hexes
     // is drawn straight, so it stays sharp.
     if (camera.zoom * viewport.dpr > terrainCache.scale * 1.15) {
-      const cityKeys = new Set(frame.cities.map(city => `${city.q},${city.r}`));
-      const resources = resourceMap(frame);
       const topLeft = screenToWorld({ x: 0, y: 0 }, camera, viewport);
       const bottomRight = screenToWorld({ x: canvas.width, y: canvas.height }, camera, viewport);
-      ground.draw(ctx, hexSize);
-      for (const cell of frame.cells) {
-        if (cell.x < topLeft.x - hexSize || cell.x > bottomRight.x + hexSize) continue;
-        if (cell.y < topLeft.y - hexSize || cell.y > bottomRight.y + hexSize) continue;
-        drawHexCell(ctx, cell, assets, frame.fog, frame.works, cityKeys, resources);
-      }
+      drawLand(ctx, frame, cell => cell.x > topLeft.x - hexSize && cell.x < bottomRight.x + hexSize && cell.y > topLeft.y - hexSize && cell.y < bottomRight.y + hexSize);
       drawFogLayer(ctx);
       return;
     }
@@ -609,6 +697,7 @@ export function createRenderer2D(deps) {
 
   // Name plate, idle tag and pop badge: drawn after every unit so a unit on
   // or next to the city never covers them.
+  const tags = []; // their boxes, in the world
   function drawCityOverlay(city) {
     const pos = hexToPixel(city.q, city.r);
     const sideColor = sideColorOf(city.owner);
@@ -624,6 +713,7 @@ export function createRenderer2D(deps) {
     const left = pos.x - plateWidth / 2;
     ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
     ctx.fillRect(left, plateY - 9, plateWidth, 16);
+    tags.push({ x: left, y: plateY - 9, w: plateWidth, h: 16 });
     ctx.fillStyle = sideColor;
     ctx.fillRect(left, plateY + 5, plateWidth, 2);
     if (idle) {
@@ -914,11 +1004,12 @@ export function createRenderer2D(deps) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       drawBackground();
       ctx.setTransform(...cameraTransform(cam, viewport));
-      drawTerrainLayer(frame, cam, assets);
+      drawTerrainLayer(frame, cam);
       drawHighlights(frame.highlights);
       for (const city of frame.cities) drawCity(city, assets);
       for (const camp of frame.camps || []) drawCamp(camp, assets);
       for (const unit of frame.units) drawUnit(unit, assets);
+      tags.length = 0;
       for (const city of frame.cities) drawCityOverlay(city);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     },
@@ -942,6 +1033,14 @@ export function createRenderer2D(deps) {
       // Off screen with the same allowance as in the 3D view.
       const inView = (v, size) => v >= -0.1 * size && v <= 1.1 * size;
       return { x, y, scale: hexSize * cam.zoom, visible: inView(x, viewport.width) && inView(y, viewport.height) };
+    },
+    // The name tags on screen, in CSS px relative to the canvas.
+    tagBoxes() {
+      const cam = deps.getCamera();
+      return tags.map(({ x, y, w, h }) => {
+        const s = worldToScreen({ x, y }, cam, viewport);
+        return { x: s.x / viewport.dpr, y: s.y / viewport.dpr, w: w * cam.zoom, h: h * cam.zoom };
+      });
     },
     dispose() {},
   };

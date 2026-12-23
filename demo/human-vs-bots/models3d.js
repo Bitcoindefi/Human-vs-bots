@@ -48,22 +48,6 @@ function merged(parts) {
   return g;
 }
 
-// Largest distance across the ground from (cx, cz) to any vertex, in the
-// object's world space (matrices must be up to date).
-function horizontalReach(object, cx, cz) {
-  const v = new THREE.Vector3();
-  let reach = 0;
-  object.traverse(node => {
-    const position = node.isMesh ? node.geometry?.attributes?.position : null;
-    if (!position) return;
-    for (let i = 0; i < position.count; i++) {
-      v.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld);
-      reach = Math.max(reach, Math.hypot(v.x - cx, v.z - cz));
-    }
-  });
-  return reach;
-}
-
 const R90 = Math.PI / 2;
 
 // Placeholder shapes, ground at y = 0, front toward +z. Original shapes.
@@ -120,17 +104,6 @@ const BUILDERS = {
     part(new THREE.BoxGeometry(0.28, 0.28, 0.24), GRAPHITE, { x: 0.36, y: 0.14, z: -0.22 }),
     part(new THREE.BoxGeometry(0.29, 0.03, 0.25), BOT, { x: 0.36, y: 0.295, z: -0.22 }),
   ]),
-};
-
-// Prop parts, instanced per cell by render3d.js.
-const PROP_BUILDERS = {
-  tree: () => merged([
-    part(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 5), '#6b4a2b', { y: 0.05 }),
-    part(new THREE.ConeGeometry(0.13, 0.32, 6), '#2f6b34', { y: 0.26 }),
-  ]),
-  rock: () => merged([part(new THREE.DodecahedronGeometry(0.2, 0), '#8a7d68', { y: 0.05, sy: 0.6 })]),
-  dune: () => merged([part(new THREE.SphereGeometry(0.16, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), '#e2c27e', { sy: 0.4 })]),
-  pebble: () => merged([part(new THREE.DodecahedronGeometry(0.05, 0), '#8d8d8d', { y: 0.025 })]),
 };
 
 // Workers (M6): procedural models with moving parts, built once as a
@@ -356,7 +329,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   const textures = new Set();
   const placeholders = new Map();
   const procedural = new Map();
-  const props = new Map();
   const templates = new Map();
   const warned = new Set();
   let manifest = EMPTY_MANIFEST;
@@ -419,11 +391,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     };
   }
 
-  function propGeometry(partId) {
-    if (!props.has(partId)) props.set(partId, track(geometries, (PROP_BUILDERS[partId] || PROP_BUILDERS.rock)()));
-    return props.get(partId);
-  }
-
   async function loadManifest() {
     try {
       const res = await fetch(baseUrl + 'manifest.json', { cache: 'no-cache' });
@@ -460,8 +427,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       poseIdle(scene, clips);
       const box = new THREE.Box3().setFromObject(scene);
       if (box.isEmpty()) throw new Error('empty model');
-      // Props turn freely on their hex: measure their real reach, not the box.
-      const reach = info.kind === 'prop' ? horizontalReach(scene, (box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2) : 0;
       const fit = normalizeFit({ min: box.min, max: box.max }, { ...manifest.models[id], scale: info.transform.scale, offset: info.transform.offset, rotationY: info.transform.rotationY });
       const pivot = new THREE.Group();
       scene.scale.setScalar(fit.scale);
@@ -477,10 +442,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         }
       });
       collect(pivot);
-      // radius: how far the fitted model reaches from its centre across the
-      // ground, so props stay inside their hex and clear of units.
-      const radius = (reach || Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2) * fit.scale;
-      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale, radius, clips });
+      templates.set(id, { object: pivot, height: (box.max.y - box.min.y) * fit.scale, clips });
       version += 1;
       onChange(id);
     } catch (error) {
@@ -570,13 +532,10 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     startLoading,
     createObject,
     setActed,
-    propGeometry,
-    propTemplate: id => templates.get(id) || null,
     hasTemplate: id => templates.has(id),
     // Debug: loaded GLB ids and their fitted heights (hex units).
     templateHeights: () => Object.fromEntries([...templates].map(([id, t]) => [id, t.height])),
     placeholderHeight: id => placeholderGeometry(id).height,
-    propMaterial: () => materials.normal,
     get manifest() { return manifest; },
     get version() { return version; },
     dispose() {
@@ -589,7 +548,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       textures.clear();
       placeholders.clear();
       procedural.clear();
-      props.clear();
       templates.clear();
       actedVariants.clear();
     },

@@ -7,7 +7,7 @@ import { MODEL_IDS, modelIdFor, normalizeFit, parseManifest, resolveModel } from
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
 const manifestText = readFileSync(new URL('../assets/models/manifest.json', import.meta.url), 'utf8');
 
-test('the shipped manifest parses and lists exactly the 10 ids, all available with a licence', () => {
+test('the shipped manifest parses and lists exactly the 7 ids, all available with a licence', () => {
   const raw = JSON.parse(manifestText);
   assert.deepEqual(Object.keys(raw.models).sort(), [...MODEL_IDS].sort());
   const m = parseManifest(manifestText);
@@ -17,8 +17,7 @@ test('the shipped manifest parses and lists exactly the 10 ids, all available wi
     assert.equal(entry.file, `${id}.glb`);
     assert.equal(entry.available, true, id);
     assert.equal(entry.kind, id.split('-')[0], id);
-    // Units and cities come from Tripo; terrain props are built from Polyfork models (CC BY 4.0).
-    assert.match(entry.license, id.startsWith('prop-') ? /Polyfork.*CC BY 4\.0/ : /Tripo/, id);
+    assert.match(entry.license, /Tripo/, id);
     // What the manifest says must survive parsing (no silent fallback).
     assert.equal(entry.fit, raw.models[id].fit, id);
     assert.equal(entry.maxHeight, raw.models[id].maxHeight, id);
@@ -35,7 +34,7 @@ test('every unit type maps to a model of its own side', () => {
   }
 });
 
-test('modelIdFor covers units, cities, props and unknown types', () => {
+test('modelIdFor covers units, cities and unknown types', () => {
   assert.equal(modelIdFor({ kind: 'human', unitType: 'warrior' }), 'unit-warrior');
   assert.equal(modelIdFor({ kind: 'human', unitType: 'car' }), 'unit-car');
   assert.equal(modelIdFor({ kind: 'human', unitType: 'settler' }), 'unit-pioneer');
@@ -49,10 +48,6 @@ test('modelIdFor covers units, cities, props and unknown types', () => {
   assert.equal(modelIdFor({ kind: 'bot', unitType: 'zeppelin' }), 'unit-robot');
   assert.equal(modelIdFor({ type: 'city', owner: 'human' }), 'city-human');
   assert.equal(modelIdFor({ type: 'city', owner: 'bot' }), 'city-bot');
-  assert.equal(modelIdFor({ type: 'prop', terrain: 'forest' }), 'prop-forest');
-  assert.equal(modelIdFor({ type: 'prop', terrain: 'hill' }), 'prop-hill');
-  assert.equal(modelIdFor({ type: 'prop', terrain: 'desert' }), 'prop-desert');
-  assert.equal(modelIdFor({ type: 'prop', terrain: 'plains' }), null);
 });
 
 test('resolveModel: url only for available entries; unknown ids use the side placeholder', () => {

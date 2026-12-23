@@ -1,4 +1,4 @@
-// 3D model manifest: which GLB stands for which unit, city or prop, and how
+// 3D model manifest: which GLB stands for which unit or city, and how
 // to fit it to a hex. Pure: never throws, never touches the network.
 //
 // demo/assets/models/manifest.json lists every id with "available": false
@@ -7,7 +7,7 @@
 
 export const MODEL_IDS = Object.freeze([
   'unit-warrior', 'unit-car', 'unit-pioneer', 'unit-robot', 'unit-seeder',
-  'city-human', 'city-bot', 'prop-forest', 'prop-hill', 'prop-desert',
+  'city-human', 'city-bot',
 ]);
 
 const BUILTIN = Object.freeze({
@@ -18,12 +18,9 @@ const BUILTIN = Object.freeze({
   'unit-seeder': { kind: 'unit', fit: 0.55, maxHeight: 0.8 },
   'city-human': { kind: 'city', fit: 0.85, maxHeight: 1.1 },
   'city-bot': { kind: 'city', fit: 0.85, maxHeight: 1.2 },
-  'prop-forest': { kind: 'prop', fit: 0.30, maxHeight: 0.55 },
-  'prop-hill': { kind: 'prop', fit: 0.45, maxHeight: 0.35 },
-  'prop-desert': { kind: 'prop', fit: 0.40, maxHeight: 0.2 },
 });
 
-const KINDS = ['unit', 'city', 'prop'];
+const KINDS = ['unit', 'city'];
 const DEFAULTS = Object.freeze({ scale: 1, offset: [0, 0, 0], rotationY: 0 });
 
 function finiteOr(value, fallback) {
@@ -86,17 +83,10 @@ export function parseManifest(input) {
 
 export const EMPTY_MANIFEST = parseManifest({});
 
-// Model id for a unit ({ kind: 'human'|'bot', unitType }), a city
-// ({ type: 'city', owner }) or a prop ({ type: 'prop', terrain }).
+// Model id for a unit ({ kind: 'human'|'bot', unitType }) or a city
+// ({ type: 'city', owner }).
 export function modelIdFor(entity = {}) {
-  const type = entity.type || 'unit';
-  if (type === 'city') return entity.owner === 'bot' ? 'city-bot' : 'city-human';
-  if (type === 'prop') {
-    if (entity.terrain === 'forest') return 'prop-forest';
-    if (entity.terrain === 'hill') return 'prop-hill';
-    if (entity.terrain === 'desert') return 'prop-desert';
-    return null;
-  }
+  if (entity.type === 'city') return entity.owner === 'bot' ? 'city-bot' : 'city-human';
   const bot = entity.kind === 'bot';
   switch (entity.unitType) {
     case 'warrior': return bot ? 'unit-robot' : 'unit-warrior';
@@ -115,7 +105,6 @@ export function modelIdFor(entity = {}) {
 function fallbackId(id) {
   const s = String(id || '');
   if (s.startsWith('city-')) return s.includes('bot') ? 'city-bot' : 'city-human';
-  if (s.startsWith('prop-')) return 'prop-hill';
   return s.includes('bot') || s.includes('robot') ? 'unit-robot' : 'unit-warrior';
 }
 

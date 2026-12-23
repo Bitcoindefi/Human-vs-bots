@@ -1,32 +1,37 @@
 // The ground of the 3D board: the land as one surface (ground.js), the sea,
-// the rivers, and the marks that lie on the land. Draw calls: the low land, the
-// high land (it alone casts shadows), the sea, the rivers, and one per kind of
-// mark in use. Imported only by render3d.js.
+// the rivers, the borders, and the marks that lie on the land. Draw calls: the
+// low land, the high land (it alone casts shadows), the sea, the rivers, one per
+// side with land, and one per kind of mark in use. Imported only by render3d.js.
 
 import * as THREE from 'three';
 import { createGround, createSeaField, SEA_REACH } from './ground.js';
-import { GROUND_Y, WATER_Y } from './scene-layout.js';
+import { BORDER, BORDER_RIM, BORDER_TONE, BORDER_WIDTH, DASH_SHARE, DASHES } from './borders.js';
+import { EDGE_DIRS, GROUND_Y, HEX_INRADIUS, WATER_Y } from './scene-layout.js';
 import { key } from './hex.js';
 
 const RIVER_LIFT = 0.014;
 // Over the crops of a farm (works3d.js).
 const RIVER_LIFT_FIELD = 0.045;
 
-// How far a point is inside its hex, from the nearest side (0 on it).
-const HEX_GAP = `
-  float hexGap( vec2 p ) {
+// Where a point is from the centre of its hex, and how far out toward the
+// sides (0.8660254 on them).
+const HEX_SPOT = `
+  vec2 hexSpot( vec2 p ) {
     vec2 s = vec2( 1.7320508, 3.0 );
     vec2 a = mod( p, s ) - s * 0.5;
     vec2 b = mod( p - s * 0.5, s ) - s * 0.5;
-    vec2 g = abs( dot( a, a ) < dot( b, b ) ? a : b );
-    return 0.8660254 - max( g.x, g.x * 0.5 + g.y * 0.8660254 );
+    return dot( a, a ) < dot( b, b ) ? a : b;
+  }
+  float hexOut( vec2 p ) {
+    vec2 g = abs( hexSpot( p ) );
+    return max( g.x, g.x * 0.5 + g.y * 0.8660254 );
   }
 `;
 
 // A thin line between hexes, quiet, and stronger while a unit is chosen. It is
 // dark on land and pale on the sea. share: GLSL for how much of it to keep.
 const hexLine = share => `
-  float hexInside = hexGap( vFogSpot );
+  float hexInside = 0.8660254 - hexOut( vFogSpot );
   vec2 hexPixel = fwidth( vFogSpot );
   float hexSoft = max( hexPixel.x, hexPixel.y );
   float hexLine = 1.0 - smoothstep( uHexWide, uHexWide + hexSoft * 1.2, hexInside );
@@ -34,8 +39,9 @@ const hexLine = share => `
   diffuseColor.rgb = mix( diffuseColor.rgb, uHexTone, hexLine * uHexLine${share} );
 `;
 
-// Adds code to a material the fog layer already dressed.
-function extend(material, id, uniforms, head, body) {
+// Adds code to a material the fog layer already dressed. vertex: [head, body],
+// the body right after the point is read.
+function extend(material, id, uniforms, head, body, vertex = null) {
   const dressed = material.onBeforeCompile;
   material.onBeforeCompile = shader => {
     dressed(shader);
@@ -43,6 +49,11 @@ function extend(material, id, uniforms, head, body) {
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${head}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${body}`);
+    if (vertex) {
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', `${vertex[0]}\nvoid main() {`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${vertex[1]}`);
+    }
   };
   material.customProgramCacheKey = () => `fog-of-war-${id}`;
   return material;
@@ -52,7 +63,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
   const track = [];
   const own = thing => { track.push(thing); return thing; };
   const line = { uHexLine: { value: 0 }, uHexWide: { value: 0.012 } };
-  const lineHead = `uniform float uHexLine;\nuniform float uHexWide;\nuniform vec3 uHexTone;\n${HEX_GAP}`;
+  const lineHead = `uniform float uHexLine;\nuniform float uHexWide;\nuniform vec3 uHexTone;\n${HEX_SPOT}`;
 
   // The high ground is drawn in flat faces, like the models on it: it reads as
   // rock. Everything else is smooth.
@@ -117,7 +128,10 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
 
   let board = null;
   let river = null;
+  // Drawn over the land, each a list of its triangles: the kinds of mark, and
+  // the borders of each side.
   const marks = new Map();
+  const borders = new Map();
 
   function clearBoard() {
     if (!board) return;
@@ -128,11 +142,11 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     }
     river = null;
     board.seaTexture.dispose();
-    for (const mark of marks.values()) {
-      mark.mesh.geometry.dispose();
-      mark.mesh.geometry = new THREE.BufferGeometry();
-      mark.mesh.visible = false;
-      mark.signature = '';
+    for (const over of [...marks.values(), ...borders.values()]) {
+      over.mesh.geometry.dispose();
+      over.mesh.geometry = new THREE.BufferGeometry();
+      scene.remove(over.mesh);
+      over.signature = '';
     }
     board = null;
   }
@@ -152,9 +166,10 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
       return a;
     };
     const shared = { position: attribute('position'), normal: attribute('normal'), color: attribute('color') };
-    const withIndex = capacity => {
+    const sides = new THREE.BufferAttribute(new Uint8Array(slots.size * count), 1).setUsage(THREE.DynamicDrawUsage);
+    const withIndex = (capacity, extra = {}) => {
       const g = new THREE.BufferGeometry();
-      for (const [name, a] of Object.entries(shared)) g.setAttribute(name, a);
+      for (const [name, a] of Object.entries({ ...shared, ...extra })) g.setAttribute(name, a);
       if (capacity) {
         g.setIndex(new THREE.BufferAttribute(new Uint32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage));
         g.setDrawRange(0, 0);
@@ -179,7 +194,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     sea.uSea.value = seaTexture;
     sea.uSeaBox.value.set(field.minX, field.minZ, field.spanX, field.spanZ);
     seaMesh.position.set(layout.centre.x, WATER_Y, layout.centre.z);
-    board = { ground, slots, shared, withIndex, low: part(slots.size - high, false), high: part(high, true), field, seaTexture, layout, version: 0 };
+    board = { ground, slots, shared, sides, withIndex, low: part(slots.size - high, false), high: part(high, true), field, seaTexture, layout, version: 0, near: new Map() };
   }
 
   // The triangles of the hexes of one mesh, one after the other.
@@ -282,9 +297,9 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
         .replace('#include <common>', '#include <common>\nvarying vec2 vMarkSpot;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvMarkSpot = transformed.xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', `varying vec2 vMarkSpot;\n${HEX_GAP.replace('return 0.8660254 - max( g.x, g.x * 0.5 + g.y * 0.8660254 );', round ? 'return length( g );' : 'return max( g.x, g.x * 0.5 + g.y * 0.8660254 ) / 0.8660254;')}\nvoid main() {`)
+        .replace('void main() {', `varying vec2 vMarkSpot;\n${HEX_SPOT}\nvoid main() {`)
         .replace('#include <color_fragment>', `
-          float markAt = hexGap( vMarkSpot );
+          float markAt = ${round ? 'length( hexSpot( vMarkSpot ) )' : 'hexOut( vMarkSpot ) / 0.8660254'};
           float markSoft = max( fwidth( vMarkSpot.x ), fwidth( vMarkSpot.y ) );
           diffuseColor.a *= smoothstep( ${from.toFixed(3)} - markSoft, ${from.toFixed(3)}, markAt + ${from > 0 ? '0.0' : '1.0'} ) * ( 1.0 - smoothstep( ${to.toFixed(3)} - markSoft, ${to.toFixed(3)}, markAt ) );
           if ( diffuseColor.a < 0.004 ) discard;
@@ -294,11 +309,25 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
     mesh.userData.layer = 'highlights';
     mesh.frustumCulled = false;
-    mesh.visible = false;
-    mesh.renderOrder = 2;
-    scene.add(mesh);
+    mesh.renderOrder = 3;
     marks.set(id, { mesh, signature: '' });
     return material;
+  }
+
+  // Shows these triangles in a mesh over the land; without any it leaves.
+  function showOver({ mesh }, index, extra) {
+    if (!index.length) {
+      scene.remove(mesh);
+      return;
+    }
+    scene.add(mesh);
+    // One geometry each, with room for the longest list so far: throwing it
+    // away would take the points it shares with the land along.
+    if (!mesh.geometry.index) mesh.geometry = board.withIndex(index.length, extra);
+    else if (mesh.geometry.index.count < index.length) mesh.geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(index.length * 2), 1).setUsage(THREE.DynamicDrawUsage));
+    mesh.geometry.index.array.set(index);
+    mesh.geometry.index.needsUpdate = true;
+    mesh.geometry.setDrawRange(0, index.length);
   }
 
   // Puts a kind of mark on these hexes ([{ q, r }]).
@@ -315,15 +344,94 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
       if (!hasMesh(h.q, h.r)) levelSlot(slot, h);
       for (const i of triangles) index.push(slot * count + i);
     }
-    m.mesh.visible = index.length > 0;
-    if (!index.length) return;
-    // One geometry per kind, with room for the longest list so far: throwing
-    // it away would take the points it shares with the land along.
-    if (!m.mesh.geometry.index) m.mesh.geometry = board.withIndex(index.length);
-    else if (m.mesh.geometry.index.count < index.length) m.mesh.geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(index.length * 2), 1).setUsage(THREE.DynamicDrawUsage));
-    m.mesh.geometry.index.array.set(index);
-    m.mesh.geometry.index.needsUpdate = true;
-    m.mesh.geometry.setDrawRange(0, index.length);
+    showOver(m, index);
+  }
+
+  // ---- Borders ----
+
+  // Each point reads which sides of its hex carry the line and measures its way
+  // to the nearest: the line, its dark rim and the tint are drawn from that one
+  // distance, so they go round every corner whole. Where the land dips under
+  // the sea the line stays on top of it.
+  for (const owner of ['human', 'bot']) {
+    const material = own(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    fog.dress(material, { dims: true });
+    const dashes = owner === 'bot'
+      ? `smoothstep( ${(Math.cos(DASH_SHARE * Math.PI) - 0.12).toFixed(4)}, ${(Math.cos(DASH_SHARE * Math.PI) + 0.12).toFixed(4)}, -cos( borderAlong * ${(DASHES * Math.PI * 2).toFixed(5)} ) )`
+      : '1.0';
+    extend(material, `border-${owner}`, { uBorder: { value: new THREE.Color(BORDER_TONE[owner]) }, uBorderRim: { value: new THREE.Color(BORDER_RIM[owner]) } }, `
+      uniform vec3 uBorder;
+      uniform vec3 uBorderRim;
+      varying float vSides;
+      ${HEX_SPOT}
+    `, `
+      vec2 borderSpot = hexSpot( vFogSpot );
+      vec2 borderPixel = fwidth( vFogSpot );
+      int borderSides = int( vSides + 0.5 );
+      float borderGap = 9.0;
+      float borderAlong = 0.0;
+      float borderSoft = 0.0;
+      for ( int i = 0; i < 6; i ++ ) {
+        if ( ( ( borderSides >> i ) & 1 ) == 0 ) continue;
+        vec2 way = vec2( cos( float( i ) * 1.0471976 ), sin( float( i ) * 1.0471976 ) );
+        float gap = 0.8660254 - dot( borderSpot, way );
+        if ( gap >= borderGap ) continue;
+        borderGap = gap;
+        borderAlong = dot( borderSpot, vec2( - way.y, way.x ) );
+        borderSoft = dot( borderPixel, abs( way ) );
+      }
+      // Never thinner than a line can be seen, however far the view.
+      float borderEnd = ${BORDER.gap.toFixed(3)} + max( ${BORDER_WIDTH[owner].toFixed(3)}, borderSoft * 2.3 );
+      float borderRim = max( ${BORDER.rim.toFixed(3)}, borderSoft * 0.9 );
+      float borderHalf = borderSoft * 0.6;
+      float borderLine = smoothstep( ${BORDER.gap.toFixed(3)} - borderHalf, ${BORDER.gap.toFixed(3)} + borderHalf, borderGap ) * ( 1.0 - smoothstep( borderEnd - borderHalf, borderEnd + borderHalf, borderGap ) );
+      float borderBase = smoothstep( ${BORDER.gap.toFixed(3)} - borderRim - borderHalf, ${BORDER.gap.toFixed(3)} - borderRim + borderHalf, borderGap ) * ( 1.0 - smoothstep( borderEnd + borderRim - borderHalf, borderEnd + borderRim + borderHalf, borderGap ) );
+      borderLine *= ${dashes};
+      float borderTint = 1.0 - smoothstep( borderEnd, ${BORDER.reach.toFixed(3)}, borderGap );
+      diffuseColor = vec4( uBorder, 0.42 * borderTint * borderTint );
+      diffuseColor = mix( diffuseColor, vec4( uBorderRim, 0.82 ), borderBase );
+      diffuseColor = mix( diffuseColor, vec4( uBorder, 1.0 ), borderLine );
+      if ( diffuseColor.a < 0.004 ) discard;
+    `, ['attribute float sides;\nvarying float vSides;', `vSides = sides;\ntransformed.y = max( transformed.y, ${(WATER_Y + 0.004).toFixed(4)} );`]);
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    mesh.userData.layer = `border-${owner}`;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    borders.set(owner, { mesh, signature: '' });
+  }
+
+  // The triangles of a hex within reach of some of its sides.
+  function trianglesNear(sides) {
+    const { near, ground: { grid } } = board;
+    if (near.has(sides)) return near.get(sides);
+    const ways = EDGE_DIRS.map((_, i) => (i * Math.PI) / 3).filter((_, i) => (sides >> i) & 1);
+    const close = Array.from(grid.x, (x, i) => ways.some(a => HEX_INRADIUS - x * Math.cos(a) - grid.z[i] * Math.sin(a) < BORDER.reach));
+    const out = [];
+    for (let t = 0; t < grid.triangles.length; t += 3) {
+      const three = grid.triangles.slice(t, t + 3);
+      if (three.some(v => close[v])) out.push(...three);
+    }
+    near.set(sides, out);
+    return out;
+  }
+
+  // list: what borderSides (borders.js) gave.
+  function setBorders(list) {
+    const { count } = board.ground.grid;
+    for (const [owner, border] of borders) {
+      const mine = list.filter(h => h.owner === owner);
+      const signature = mine.map(h => `${h.q},${h.r}:${h.sides}`).join(';');
+      if (signature === border.signature) continue;
+      border.signature = signature;
+      const index = [];
+      for (const h of mine) {
+        const from = board.slots.get(key(h.q, h.r)) * count;
+        board.sides.array.fill(h.sides, from, from + count);
+        for (const i of trianglesNear(h.sides)) index.push(from + i);
+      }
+      board.sides.needsUpdate = true;
+      showOver(border, index, { sides: board.sides });
+    }
   }
 
   const hasMesh = (q, r) => !!board.layout.byKey[key(q, r)] && board.ground.peakOf(q, r) > WATER_Y;
@@ -347,6 +455,8 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     update,
     mark,
     setMarks,
+    setBorders,
+    riverAt: (x, z) => (board ? board.ground.riverAt(x, z) : Infinity),
     heightAt: (x, z) => (board ? board.ground.heightAt(x, z) : GROUND_Y),
     peakOf: (q, r) => (board ? board.ground.peakOf(q, r) : GROUND_Y),
     // choosing: a unit is selected, so the lines between hexes stand out.
@@ -361,8 +471,9 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     dispose() {
       clearBoard();
       scene.remove(seaMesh);
-      for (const { mesh } of marks.values()) scene.remove(mesh);
+      for (const { mesh } of [...marks.values(), ...borders.values()]) scene.remove(mesh);
       marks.clear();
+      borders.clear();
       for (const thing of track) thing.dispose();
       track.length = 0;
     },

@@ -12,8 +12,8 @@ they differ (for example, the 2D render code moves out of game.js now instead of
   as the automatic fallback (no WebGL 2, a lost context, or very low frame rate).
 - 3D models arrive later as Tripo GLB files named by id. Until a GLB exists, a procedural
   low-poly placeholder is drawn. Ids: unit-warrior, unit-car, unit-pioneer, unit-robot,
-  unit-seeder, city-human, city-bot, prop-forest, prop-hill, prop-desert.
-  Status (2026-12-04): all 10 GLBs ship in demo/assets/models/ with available: true (see
+  unit-seeder, city-human, city-bot.
+  Status (2026-12-04): all the GLBs ship in demo/assets/models/ with available: true (see
   section 3.5). The placeholders stay as the loading state and the fallback when a file
   fails.
 - Audio: the 20 ElevenLabs files in /root/hvb-audio-staging/ (generated on the account's
@@ -219,10 +219,10 @@ Browsers without import maps (Safari before 16.4) fail the dynamic import and st
 | terrain | top y | colour (top) | notes |
 | --- | --- | --- | --- |
 | water | 0.05 | #2b6f9e | lowest, no shadow receive |
-| desert | 0.22 | #d8b56d | prop-desert |
+| desert | 0.22 | #d8b56d | mesas, cactus, scrub |
 | plains | 0.25 | #6fae4f | |
-| forest | 0.28 | #3f7d3a | prop-forest (trees) |
-| hill | 0.55 | #8c8270 | relief in ground.js, plus a small rock |
+| forest | 0.28 | #3f7d3a | pines and leafy trees |
+| hill | 0.55 | #8c8270 | relief in ground.js, plus rocks and a few trees |
 
   Unknown terrain falls back to plains. Two meshes share one set of points with vertex
   colours: the low land, smooth, and the high land, in flat faces, which alone casts shadows.
@@ -233,20 +233,23 @@ Browsers without import maps (Safari before 16.4) fail the dynamic import and st
   unit is selected.
 - Rivers (rivers.js): from some hills down to the sea, worked out from known hexes only. They
   only grow as the map opens up, and they change no rule.
-- Ownership tint: ground colour = mix(terrain colour, side colour, 0.18), updated only when
-  ownerSignature changes.
-- Borders: borderEdges(cells, mapByKey) returns {q, r, edge, owner} for every edge of an owned
-  hex whose neighbour has a different owner (or none). render3d builds one merged ribbon
-  geometry per side: a 0.08-wide strip inset 0.08 from the edge, laid on the ground in pieces.
+- Borders (borders.js, pure): one line per player around everything it owns, its corners
+  joined. Each side is drawn inside its own hexes, a gap away from the edge, so where two
+  players touch there are two clean lines. Humans get a solid line, the machines a dashed one,
+  both on a dark base with a soft tint inside. A side toward a hex the player does not know
+  has no line: it would tell who owns that hex.
 - Sea: one large plane at y = 0.05. Its shader reads the distance to the known land from a
   small texture (createSeaField) for the depth, the foam and the glints. Scene
   background FOG_SHEET_DEEP with THREE.Fog starting beyond the map so the edge fades.
 - Fog of war: no mesh of its own. The sea, the land and the props read a small map of what
   the player knows (fog-field.js) in their shader (fog3d.js) and turn into the dark chart
   sheet where nothing is known.
-- Props: deterministic per cell from (q, r) with a small integer hash (no Math.random):
-  forest 3 trees, hill 1 rock, desert 1 or 2 dunes, all inside 0.6 of the inradius so they
-  never cover the unit spot at the centre. One InstancedMesh per prop part.
+- Props: dressing.js (pure) says what stands on a hex: six arrangements per terrain, picked
+  so that no two neighbours share one, with room kept for a unit, a city, the resource marker,
+  a road, a river and the shore. props3d.js draws them, one InstancedMesh per shape (seven
+  shapes); props2d.js draws the same pieces on the 2D map.
+- Yields (yields.js, pure): food, production and science of the hexes around a Pioneer, a
+  Worker or an open city, from the rules' own function (cellYield). Never on an unknown hex.
 - Unit anchor: centre of the hex, y = top height. City anchor: same; a unit standing on a city
   is offset 0.35 toward the south-east so both stay visible.
 
@@ -406,10 +409,7 @@ device; switched to 2D. You can switch back under Map view." ?perf=off disables 
     "unit-robot":   { "kind": "unit", "file": "unit-robot.glb",   "available": false, "fit": 0.55, "maxHeight": 0.95 },
     "unit-seeder":  { "kind": "unit", "file": "unit-seeder.glb",  "available": false, "fit": 0.55, "maxHeight": 0.8 },
     "city-human":   { "kind": "city", "file": "city-human.glb",   "available": false, "fit": 0.85, "maxHeight": 1.1 },
-    "city-bot":     { "kind": "city", "file": "city-bot.glb",     "available": false, "fit": 0.85, "maxHeight": 1.2 },
-    "prop-forest":  { "kind": "prop", "file": "prop-forest.glb",  "available": false, "fit": 0.30, "maxHeight": 0.55 },
-    "prop-hill":    { "kind": "prop", "file": "prop-hill.glb",    "available": false, "fit": 0.45, "maxHeight": 0.35 },
-    "prop-desert":  { "kind": "prop", "file": "prop-desert.glb",  "available": false, "fit": 0.40, "maxHeight": 0.2 }
+    "city-bot":     { "kind": "city", "file": "city-bot.glb",     "available": false, "fit": 0.85, "maxHeight": 1.2 }
   }
 }
 ```
@@ -458,35 +458,21 @@ outside the repo. Generated with Tripo AI (tripo3d.ai) on a paid API account; se
 terms of service (recorded per entry in the manifest license field).
 
 Pipeline (glTF-Transform 4.5.1 with sharp and the meshoptimizer simplifier, build time
-only): dedup, prune, weld, simplify (units ratio 0.55 error 0.005, cities 0.65 / 0.003,
-props 0.3 / 0.012), base colour resized to JPEG quality 82 (units and props 512 px, cities
-1024 px), KHR_mesh_quantization (position 14, normal 10, texcoord 12 bits). No Draco,
-meshopt compression or KTX2. assets.test.mjs checks every available file: valid GLB, under
+only): dedup, prune, weld, simplify (units ratio 0.55 error 0.005, cities 0.65 / 0.003), base
+colour resized to JPEG quality 82 (units 512 px, cities 1024 px), KHR_mesh_quantization
+(position 14, normal 10, texcoord 12 bits). No Draco, meshopt compression or KTX2.
+assets.test.mjs checks every available file: valid GLB, under
 1.5 MB, no forbidden extension, embedded textures at most 1024 px, folder under 4 MB.
 
 Tripo models face +x, so units carry rotationY -90 (front to +z, the placeholder
 convention). The warrior keeps its own small round base; it stands on the side disc and
 reads as a miniature. Cities use fit 0.75 so the rectangular base stays inside the hex.
-Props are one GLB patch per cell (the forest file already holds several trees), instanced
-per mesh (one draw call per prop id), scaled by the cell hash and pulled toward the centre
-when the patch would cross the hex edge.
 
-### 3.5b Polyfork terrain props (2026-12-07, M2.8)
+### 3.5b Terrain props
 
-The three terrain props are now built from free Polyfork models (polyfork.dev, CC BY 4.0,
-credited in demo/assets/models/CREDITS.txt, the manifest, the in-game credits and the README):
-forest = Young Pine + two Pine Trees, hill = Large Boulder + Medium Rock + Small Rock, desert =
-Sandstone Outcrop + Saguaro Cactus. Flat-shaded vertex colours, no textures and no ground disc,
-so they match the hex prisms (the Tripo hill was a green mound on the grey hill tile). Built
-with glTF-Transform: merge, flatten, bake node transforms, join into one mesh, weld,
-KHR_mesh_quantization (normals 8 bits). Sources and the build script stay outside the repo.
-
-Placement (glbPropPlacement in scene-layout.js, pure and tested): an empty hex gets the patch
-near its centre; a hex with a unit gets it shrunk into the back corner (north-west, north or
-north-east) farthest from where the unit faces, clear of the unit's disc plus a gap
-(UNIT_CLEARANCE 0.46); a city hides it. render3d.js rebuilds the prop instances when the set of
-occupied hexes changes. The prop radius comes from the vertices (horizontalReach in models3d.js),
-so a patch turned any way stays inside its hex.
+The first props were GLB files built from Polyfork models, one per terrain, turned and scaled.
+Every hex of a kind looked alike, so they were replaced by shapes made in code (section 2,
+Props) and the files are gone.
 
 ### 3.4 Placeholder geometry per id
 
@@ -506,9 +492,6 @@ Palette: humans blue #3b82f6 with bronze #b0793a; bots red #dc3c3c with graphite
 | unit-seeder | Hovering drone: flattened icosahedron (r 0.22) graphite at y 0.35; red torus ring around it; small graphite pod sphere hanging below; thin red post to the ground so it reads as grounded. Height about 0.65. |
 | city-human | Three cream (#e3d3b0) boxes of different heights with 4-sided cone roofs in bronze; low wall ring (cylinder 12 segments, open) cream; blue banner on a pole. Height about 1.0. |
 | city-bot | Hexagonal tower (cylinder 6 segments) graphite, red emissive band (thin cylinder) near the top, dome cap; two low graphite blocks with red strips. Height about 1.1. |
-| prop-forest | Per tree: trunk cylinder r 0.03 h 0.10 #6b4a2b plus a 6-sided cone r 0.13 h 0.32 #2f6b34 (instanced, 3 per cell, jittered by the cell hash). |
-| prop-hill | Flattened dodecahedron rock r 0.20 #8a7d68, scaled y 0.6, slight random yaw from the hash. |
-| prop-desert | One or two flattened spheres (dunes) #e2c27e scaled y 0.25, plus a small grey rock. |
 
 ## 4. 2D/3D toggle and persistence
 
@@ -688,10 +671,8 @@ em dashes anywhere.
 - scene-layout.test.mjs: cellPosition3d(0,0) is the origin, (1,0) is at x = sqrt(3), (0,1) at
   (sqrt(3)/2, 1.5); pixelToHex(cellPosition3d(q,r), 1) round-trips on an 18x13 sweep; top
   heights ordered water < desert <= plains < forest < hill; unknown terrain -> plains;
-  layoutCells keeps index order (instance id -> q,r); borderEdges of a radius-1 territory
-  gives 18 edges; two touching territories each draw the shared edge; propsFor is
-  deterministic per (q,r) and stays inside 0.6 of the inradius; no Math.random/Date.now in the
-  file (grep).
+  layoutCells keeps index order (instance id -> q,r); no Math.random/Date.now in the
+  file (grep). borders.test.mjs, dressing.test.mjs and yields.test.mjs cover the rest.
 - camera3d.test.mjs: zoomToDistance/distanceToZoom are inverse at zoom 0.35/1/2.5 and heights
   400/900; 2D -> 3D -> 2D keeps x, y, zoom within 1e-9; pitch clamps to [30, 85] deg; yaw wraps;
   yaw 0 puts the camera at +z of the target; zoomAt keeps the ground point under the cursor

@@ -164,12 +164,34 @@ test('groundOf reads only what the frame shows, and signs what matters', () => {
     mapByKey: Object.fromEntries(cells.map(c => [key(c.q, c.r), { ...c, owner: 'human' }])),
   };
   const read = groundOf(frame);
-  assert.deepEqual(read.factsOf(middle.q, middle.r), { owner: 'human', site: true, roads: [] });
+  assert.deepEqual(read.factsOf(middle.q, middle.r), { owner: 'human', site: true, road: false, roads: [] });
+  // A road says so even where it meets no other.
+  const paved = groundOf({ ...frame, worksSignature: 'r', works: new Map([[key(middle.q, middle.r), 'r']]), cities: [] });
+  assert.deepEqual(paved.factsOf(middle.q, middle.r), { owner: 'human', site: false, road: true, roads: [] });
   assert.equal(read.factsOf(middle.q + 1, middle.r), null);
   // Out of sight or in sight, the land keeps its shape.
   assert.equal(groundOf({ ...frame, fogSignature: 'vvu' }).signature, read.signature);
   assert.notEqual(groundOf({ ...frame, fogSignature: 'vvv' }).signature, read.signature);
   assert.notEqual(groundOf({ ...frame, cities: [] }).signature, read.signature);
+});
+
+test('riverAt tells how far the nearest known river of a hex is', () => {
+  const land = generate(42, 'standard').cells;
+  const read = factsOf => {
+    const ground = createGround(land);
+    ground.update(factsOf);
+    return ground;
+  };
+  const ground = read(all);
+  const [course] = ground.rivers();
+  let wet = 0;
+  for (const { x, z } of course.points) if (ground.riverAt(x, z) < 0.01) wet += 1;
+  assert.ok(wet > course.points.length * 0.9, `${wet} of ${course.points.length}`);
+  const dry = land.find(c => c.terrain !== 'water' && !ground.rivers().some(line => line.keys.has(key(c.q, c.r))));
+  const { x, z } = cellPosition3d(dry.q, dry.r);
+  assert.equal(ground.riverAt(x, z), Infinity);
+  const { x: rx, z: rz } = course.points[Math.floor(course.points.length / 2)];
+  assert.equal(read(() => null).riverAt(rx, rz), Infinity, 'an unknown river says nothing');
 });
 
 test('the sea knows how far the known land is, and nothing about the rest', () => {

@@ -143,33 +143,6 @@ export function cellTop(layout, q, r) {
   return c ? c.top : null;
 }
 
-// Every edge of an owned hex whose neighbour has another owner (or none).
-export function borderEdges(cells, mapByKey) {
-  const out = [];
-  for (const cell of cells || []) {
-    if (cell.owner !== 'human' && cell.owner !== 'bot') continue;
-    EDGE_DIRS.forEach(([dq, dr], edge) => {
-      const other = mapByKey[key(cell.q + dq, cell.r + dr)];
-      if (!other || other.owner !== cell.owner) out.push({ q: cell.q, r: cell.r, edge, owner: cell.owner });
-    });
-  }
-  return out;
-}
-
-// Quad of a border ribbon: a strip `width` wide, inset `inset` from the
-// hex side, in hex units. Returns four {x, z} points (outer a, outer
-// b, inner b, inner a).
-export function borderQuad(q, r, edge, { inset = 0.08, width = 0.08 } = {}) {
-  const { x, z } = cellPosition3d(q, r);
-  const outer = 1 - inset / HEX_INRADIUS;
-  const inner = outer - width / HEX_INRADIUS;
-  const a0 = hexCorner(x, z, edge, outer);
-  const b0 = hexCorner(x, z, (edge + 1) % 6, outer);
-  const b1 = hexCorner(x, z, (edge + 1) % 6, inner);
-  const a1 = hexCorner(x, z, edge, inner);
-  return [a0, b0, b1, a1];
-}
-
 // Small deterministic integer hash of (q, r, salt) in [0, 1).
 export function cellHash(q, r, salt = 0) {
   let h = (q * 374761393 + r * 668265263 + salt * 2147483647) | 0;
@@ -178,103 +151,6 @@ export function cellHash(q, r, salt = 0) {
   return (h >>> 0) / 4294967296;
 }
 
-export const PROP_MAX_OFFSET = 0.6 * HEX_INRADIUS;
-
-// Props per cell, deterministic from (q, r). Offsets are relative to the cell
-// centre and stay inside 0.6 of the inradius, away from the centre where
-// units stand (min 0.3).
-export function propsFor(cell) {
-  const { q, r } = cell;
-  const parts = [];
-  const place = (salt, minR = 0.3, maxR = PROP_MAX_OFFSET) => {
-    const angle = cellHash(q, r, salt) * Math.PI * 2;
-    const dist = minR + cellHash(q, r, salt + 1) * (maxR - minR);
-    return { dx: Math.cos(angle) * dist, dz: Math.sin(angle) * dist };
-  };
-  if (cell.terrain === 'forest') {
-    const base = cellHash(q, r, 3) * Math.PI * 2;
-    for (let i = 0; i < 3; i++) {
-      const angle = base + (i * Math.PI * 2) / 3;
-      const dist = 0.32 + cellHash(q, r, 10 + i) * (PROP_MAX_OFFSET - 0.32);
-      parts.push({
-        part: 'tree',
-        dx: Math.cos(angle) * dist,
-        dz: Math.sin(angle) * dist,
-        scale: 0.85 + cellHash(q, r, 20 + i) * 0.3,
-        yaw: cellHash(q, r, 30 + i) * Math.PI * 2,
-      });
-    }
-  } else if (cell.terrain === 'hill') {
-    const p = place(40, 0.3, 0.42);
-    parts.push({ part: 'rock', ...p, scale: 0.9 + cellHash(q, r, 42) * 0.25, yaw: cellHash(q, r, 43) * Math.PI * 2 });
-  } else if (cell.terrain === 'desert') {
-    const count = cellHash(q, r, 50) < 0.5 ? 1 : 2;
-    for (let i = 0; i < count; i++) {
-      const p = place(52 + i * 3);
-      parts.push({ part: 'dune', ...p, scale: 0.8 + cellHash(q, r, 60 + i) * 0.4, yaw: cellHash(q, r, 61 + i) * Math.PI * 2 });
-    }
-    const pebble = place(70, 0.3, 0.45);
-    parts.push({ part: 'pebble', ...pebble, scale: 1, yaw: cellHash(q, r, 72) * Math.PI * 2 });
-  }
-  return parts;
-}
-
-// Where a GLB prop patch (a few trees, a rock group: one per hex) stands.
-// `radius` is how far the fitted patch reaches from its centre at scale 1.
-// `occupant` is what stands on the hex: null, 'city', or a unit
-// { facing } (its yaw in radians, three.js rotation.y: it faces
-// (sin yaw, cos yaw) in x, z).
-// - Nothing: near the centre at full size (smaller only if it would cross
-//   the hex edge).
-// - A unit: shrunk and pushed into one of the three back corners (north-west,
-//   north, north-east: behind the unit from the default camera), the one
-//   farthest from where the unit faces, so the patch never cuts into it.
-// - A city: null, the city covers the hex.
-// Returns { dx, dz, scale, yaw } relative to the hex centre.
-export const UNIT_CLEARANCE = 0.46;
-export const PROP_EDGE_GAP = 0.03;
-export const BACK_CORNERS_DEG = Object.freeze([210, 270, 330]);
-
-export function glbPropPlacement(cell, radius, occupant = null) {
-  if (occupant === 'city') return null;
-  const { q, r } = cell;
-  const yaw = cellHash(q, r, 43) * Math.PI * 2;
-  const reach = Math.max(1e-6, Number(radius) || 0);
-  const inner = HEX_INRADIUS - PROP_EDGE_GAP;
-  if (!occupant) {
-    const scale = Math.min(1, inner / reach) * (0.9 + cellHash(q, r, 42) * 0.1);
-    const room = Math.max(0, inner - reach * scale);
-    const angle = cellHash(q, r, 40) * Math.PI * 2;
-    const dist = Math.min(0.06, room) * cellHash(q, r, 41);
-    return { dx: Math.cos(angle) * dist, dz: Math.sin(angle) * dist, scale, yaw };
-  }
-  let corner = BACK_CORNERS_DEG[Math.floor(cellHash(q, r, 44) * BACK_CORNERS_DEG.length)];
-  if (Number.isFinite(occupant.facing)) {
-    const fx = Math.sin(occupant.facing);
-    const fz = Math.cos(occupant.facing);
-    let best = Infinity;
-    for (const deg of BACK_CORNERS_DEG) {
-      const a = (deg * Math.PI) / 180;
-      const dot = Math.cos(a) * fx + Math.sin(a) * fz;
-      if (dot < best - 1e-9) {
-        best = dot;
-        corner = deg;
-      }
-    }
-  }
-  // Along a corner direction the two nearest edges are 30 degrees off, so a
-  // patch reaching p at distance d stays inside when d cos 30 + p <= inner,
-  // and clears the unit when d - p >= UNIT_CLEARANCE.
-  const cos30 = HEX_INRADIUS;
-  const fitReach = Math.max(0, (inner - UNIT_CLEARANCE * cos30) / (1 + cos30));
-  const scale = Math.min(1, fitReach / reach);
-  const dist = UNIT_CLEARANCE + reach * scale;
-  const a = (corner * Math.PI) / 180;
-  return { dx: Math.cos(a) * dist, dz: Math.sin(a) * dist, scale, yaw };
-}
-
-// Where a unit stands. A unit on a city hex is offset toward the south-east
-// so the unit and the city both stay visible.
 // Where a resource marker sits in its hex: along the front right corner, or
 // the first of these spots that no high ground hides from the opening camera
 // (it looks north, `slope` down per unit of way). heightAt(x, z): the ground.
@@ -295,6 +171,8 @@ export function markerSpot(cell, heightAt, slope) {
   return best;
 }
 
+// Where a unit stands. A unit on a city hex is offset toward the south-east
+// so the unit and the city both stay visible.
 export const UNIT_ON_CITY_OFFSET = 0.35;
 
 export function unitAnchor(q, r, terrain, { onCity = false } = {}) {

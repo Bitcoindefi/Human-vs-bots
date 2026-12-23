@@ -157,16 +157,17 @@ export function groundOf(frame) {
   const level = new Set([...cityKeys, ...(frame.camps || []).map(c => key(c.q, c.r))]);
   const workAt = (q, r) => frame.works?.get(key(q, r)) || '';
   const isField = (q, r) => workAt(q, r).includes('f');
+  const isRoad = (q, r) => workAt(q, r).includes('r');
   return {
     signature: `${frame.ownerSignature}|${(frame.fogSignature || '').replace(/s/g, 'v')}|${frame.worksSignature || ''}|${[...level].join(';')}`,
     isField,
     factsOf(q, r) {
       if (frame.fog && fogStatus(frame.fog, q, r) === 'unknown') return null;
-      const work = workAt(q, r);
       return {
         owner: frame.mapByKey?.[key(q, r)]?.owner,
-        site: level.has(key(q, r)) || isField(q, r) || work.includes('m'),
-        roads: work.includes('r') ? roadLinks(q, r, (a, b) => workAt(a, b).includes('r'), (a, b) => cityKeys.has(key(a, b))).map(sideOf) : [],
+        site: level.has(key(q, r)) || isField(q, r) || workAt(q, r).includes('m'),
+        road: isRoad(q, r),
+        roads: isRoad(q, r) ? roadLinks(q, r, isRoad, (a, b) => cityKeys.has(key(a, b))).map(sideOf) : [],
       };
     },
   };
@@ -392,9 +393,10 @@ export function createGround(cells, { rings = 8 } = {}) {
 
   return {
     grid,
-    // factsOf(q, r) -> null for an unknown hex, else { owner, site, roads }:
+    // factsOf(q, r) -> null for an unknown hex, else { owner, site, road, roads }:
     // site is true where something needs the whole hex level (a city, a farm,
-    // a mine, a camp), roads the sides (EDGE_DIRS) a road leaves by.
+    // a mine, a camp), road where there is one, and roads the sides (EDGE_DIRS)
+    // it leaves by.
     // Reshapes only what changed and returns those hexes: { q, r, x, z, mesh },
     // mesh null where no land shows.
     update(factsOf) {
@@ -451,6 +453,12 @@ export function createGround(cells, { rings = 8 } = {}) {
     // The highest point of a hex.
     peakOf(q, r) {
       return spots.get(key(q, r))?.mesh?.peak ?? WATER_Y;
+    },
+    // How far the nearest river of the hex under a point is.
+    riverAt(x, z) {
+      const h = hexAtPoint(x, z);
+      const streams = spots.get(key(h.q, h.r))?.look?.streams;
+      return streams?.length ? nearestRiver(streams, x, z) : Infinity;
     },
     spots: () => spots.values(),
     // Courses of the rivers known so far: [{ points }] (rivers.js).

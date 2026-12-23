@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createChronicle, kindForEvent, LOG_FILTERS, matchesFilter, normalizeFilter, normalizeKind, toastWorthy } from './chronicle.js';
+import { createChronicle, kindForEvent, LOG_FILTERS, lossTone, matchesFilter, normalizeFilter, normalizeKind, toastWorthy } from './chronicle.js';
 
 test('entries are grouped by turn, newest turn and newest entry first', () => {
   const c = createChronicle();
@@ -85,4 +85,15 @@ test('clear empties the chronicle', () => {
   c.clear();
   assert.equal(c.size, 0);
   assert.deepEqual(c.groups(), []);
+});
+
+test('losing a unit is bad news whoever did it; only your own kill is good news', () => {
+  for (const by of ['bot', 'barbarian', undefined]) assert.equal(lossTone('human', by), 'warn');
+  assert.equal(lossTone('bot', 'human'), 'ok');
+  assert.equal(lossTone('barbarian', 'human'), 'ok');
+  assert.equal(lossTone('bot', 'barbarian'), '');
+  assert.equal(lossTone('barbarian', 'bot'), '');
+  // Two machines playing each other, seen from the bot side.
+  assert.equal(lossTone('bot', 'human', 'bot'), 'warn');
+  assert.equal(lossTone('human', 'bot', 'bot'), 'ok');
 });

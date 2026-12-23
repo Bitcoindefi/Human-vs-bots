@@ -87,6 +87,12 @@ export function buildYieldTable(keys) {
   return out;
 }
 
+// What one cell gives a city that works it, by the same table.
+export function cellYield(cell) {
+  const composite = composeKey(cell);
+  return buildYieldTable([composite])[composite];
+}
+
 // '+2 production' for a resource key, '' when unknown.
 export function resourceYieldText(resource) {
   const names = { food: 'food', prod: 'production', sci: 'science' };

@@ -122,6 +122,7 @@ import {
   sideIntel,
   updateViewControls,
   viewport,
+  yieldsOnMap,
 } from './render.js';
 import {
   attackPreviewShort,
@@ -2342,13 +2343,25 @@ function cardTarget(kind) {
 
 const CITY_TAG_HALF_PX = 58;
 
-function placementFor(kind, r, ctx) {
+// The places a card can take: first one that keeps off the yields too, then one
+// that keeps off what it must.
+function placementsFor(kind, r, ctx) {
   const target = cardTarget(kind);
-  if (!target) return null;
+  if (!target) return [];
+  const must = kind === 'unit' ? unitClearHexes(target) : [];
+  const yields = kind === 'unit' ? yieldsOnMap : target.owner === 'human' ? HEX_DIRS.map(([dq, dr]) => ({ q: target.q + dq, r: target.r + dr })) : [];
+  return (yields.length ? [[...must, ...yields], must] : [must]).map(hexes => placeAround(kind, target, r, ctx, hexes));
+}
+
+function placementFor(kind, r, ctx) {
+  const places = placementsFor(kind, r, ctx);
+  return places.find(p => p.placed && !p.placed.fallback) || places.at(-1) || null;
+}
+
+// A place for the card that keeps these hexes clear.
+function placeAround(kind, target, r, ctx, hexes) {
   const node = kind === 'unit' ? ui.unitCard : ui.cityCard;
-  const area = kind === 'unit'
-    ? clearArea(r, target.q, target.r, ctx.lift.unit, unitClearHexes(target))
-    : clearArea(r, target.q, target.r, ctx.lift.city);
+  const area = clearArea(r, target.q, target.r, ctx.lift[kind], hexes);
   if (!area) return { node, area: null, placed: null };
   // On a phone the hexes are small and the name tag is wider than its city.
   if (kind === 'city' && compactHud()) {
@@ -2484,24 +2497,28 @@ export function makeRoom(kind) {
     panMapBy(target.x - a.x, target.y - a.y, target.x, target.y);
     return;
   }
-  const p = placementFor(kind, r, ctx);
-  if (!p || !p.area || !p.placed) return;
-  if (p.placed.side !== 'corner' && !p.placed.fallback) return;
-  // A tall city card: the smallest slide that lets it stand beside its city.
+  // A tall city card: the smallest slide that lets it stand beside its city,
+  // off the hexes the city works if it can be.
   if (kind === 'city') {
-    if (!p.placed.fallback) return;
     // A tilted board does not slide by exactly the same px everywhere: once
     // more if the first slide fell short.
-    let now = p;
-    for (let i = 0; i < 2 && now?.area && now.placed.fallback; i += 1) {
-      const by = slideForCard(now.args);
+    for (let i = 0; i < 2; i += 1) {
+      let by = null;
+      let at = null;
+      for (const { area, args, placed } of placementsFor(kind, r, ctx)) {
+        if (!area || !placed.fallback) return;
+        at = area.anchor;
+        by = slideForCard(args);
+        if (by) break;
+      }
       if (!by) return;
-      const at = now.area.anchor;
       panMapBy(by.dx, by.dy, at.x + by.dx, at.y + by.dy);
-      now = placementFor(kind, r, ctx);
     }
     return;
   }
+  const p = placementFor(kind, r, ctx);
+  if (!p || !p.area || !p.placed) return;
+  if (p.placed.side !== 'corner' && !p.placed.fallback) return;
   const { anchor, avoid } = p.area;
   const cardH = p.node.offsetHeight;
   const want = {

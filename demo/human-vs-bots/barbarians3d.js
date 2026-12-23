@@ -12,14 +12,11 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DEFAULT_PITCH } from './camera3d.js';
+import { VIEW_SLOPE } from './camera3d.js';
 import { markerSpot } from './scene-layout.js';
 
 const SEEN_DIM = 0.55;
 const R90 = Math.PI / 2;
-// How steeply the opening camera looks at the far rows of the board, flatter
-// than at the middle of the screen: a marker keeps clear of mountains there too.
-const VIEW_SLOPE = Math.tan(DEFAULT_PITCH - Math.PI / 12);
 const FIRE_AT = { x: -0.36, z: 0.2 };
 // Markers read at the fitted zoom: the parts below are drawn this much larger.
 const MARKER_SCALE = 1.55;

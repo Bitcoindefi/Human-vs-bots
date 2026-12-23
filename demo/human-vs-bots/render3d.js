@@ -52,22 +52,17 @@ import {
 } from './motion.js';
 import { createTerrainLayer } from './terrain3d.js';
 import { groundOf } from './ground.js';
+import { borderSides } from './borders.js';
+import { createPropsLayer } from './props3d.js';
 import { createWorksLayer } from './works3d.js';
 import { createBarbarianLayer } from './barbarians3d.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
 import {
-  borderEdges,
-  borderQuad,
   cellPosition3d,
-  cellHash,
   cityAnchor,
   createLayout,
-  EDGE_DIRS,
   darken,
-  glbPropPlacement,
   GROUND_Y,
-  propsFor,
-  PROP_MAX_OFFSET,
   SIDE_COLORS,
   sideColor,
   unitAnchor,
@@ -80,8 +75,6 @@ const CITY_RADIUS = 0.6;
 const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
-// Pieces per side of a border line, so it follows the ground.
-const BORDER_STEPS = 8;
 const RAIDER_COLOR = '#f59e0b';
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
@@ -126,13 +119,8 @@ export function createRenderer3D(deps) {
   let mapVersion = -1;
   let ownerSignature = null;
   let fogSig = null;
-  let propsVersion = -1;
-  let propSignature = '';
-  let terrain = null; // the land, the sea and the rivers (terrain3d.js)
+  let terrain = null; // the land, the sea, the rivers and the borders (terrain3d.js)
   let groundSignature = null;
-  let borderMeshes = [];
-  let propMeshes = [];
-  let propMaterial = null;
   let sun = null;
   let shadowSignature = '';
   const unitObjects = new Map();
@@ -167,6 +155,8 @@ export function createRenderer3D(deps) {
   let pulseGeometry = null;
   // Roads, farms, mines and work sites (works3d.js).
   let works = null;
+  // Trees, rocks and the like (props3d.js).
+  let props = null;
   // The dark sheet over the unexplored area (fog3d.js).
   let fogLayer = null;
   // Raider camps and resource markers (barbarians3d.js, M8).
@@ -236,7 +226,7 @@ export function createRenderer3D(deps) {
     };
 
     terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
-    terrain.mark('move', { color: '#a7f3d0', opacity: 0.43, to: 0.83 });
+    terrain.mark('move', { color: '#a7f3d0', opacity: 0.48, to: 0.84 });
     terrain.mark('capture', { color: '#fbbf24', opacity: 0.5, to: 0.83 });
     terrain.mark('attack', { color: '#ff5555', opacity: 1, from: 0.55, to: 0.7, round: true });
     terrain.mark('conquer', { color: '#fbbf24', opacity: 0.95, from: 0.72, to: 0.84 });
@@ -244,7 +234,7 @@ export function createRenderer3D(deps) {
     // The ring of the selected unit follows it while it walks.
     selectedRing = new THREE.Mesh(track(flatGeometry(new THREE.RingGeometry(0.46, 0.56, 24))), overlayMaterial('#fde68a', 0.95));
     selectedRing.visible = false;
-    selectedRing.renderOrder = 2;
+    selectedRing.renderOrder = 3;
     selectedRing.userData.layer = 'highlights';
     scene.add(selectedRing);
     pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
@@ -252,6 +242,7 @@ export function createRenderer3D(deps) {
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
     works = createWorksLayer({ scene, dress: fogLayer.dress });
+    props = createPropsLayer({ scene, dress: fogLayer.dress });
     barbs = createBarbarianLayer({ scene });
     dustMaterial = track(new THREE.MeshLambertMaterial({ color: '#dccaa4', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
     chipMaterial = track(new THREE.MeshLambertMaterial({ color: '#7a5534', flatShading: true }));
@@ -294,7 +285,7 @@ export function createRenderer3D(deps) {
     return tex;
   }
 
-  // ---- Board: terrain, borders, props ------------------------------------
+  // ---- Board ---------------------------------------------------------------
 
   function cellAt(q, r) {
     return layout?.byKey[key(q, r)] || null;
@@ -324,7 +315,6 @@ export function createRenderer3D(deps) {
     layout.heightAt = terrain.heightAt;
     groundSignature = null;
     ownerSignature = null;
-    propsVersion = -1;
   }
 
   function statusOf(frame, q, r) {
@@ -332,213 +322,12 @@ export function createRenderer3D(deps) {
   }
 
   // The land as the viewer knows it.
-  function updateGround(frame) {
-    const known = groundOf(frame);
+  function updateGround(known) {
     if (known.signature === groundSignature) return;
     groundSignature = known.signature;
-    const reshaped = terrain.update(known);
-    if (!reshaped) return;
+    if (!terrain.update(known)) return;
     layout.maxTop = 0;
     for (const cell of layout.cells) layout.maxTop = Math.max(layout.maxTop, cell.top, terrain.peakOf(cell.q, cell.r));
-    propsVersion = -1;
-  }
-
-  // The lines around each side's land, laid on the ground.
-  function buildBorders(frame) {
-    for (const mesh of borderMeshes) {
-      scene.remove(mesh);
-      mesh.geometry.dispose();
-    }
-    borderMeshes = [];
-    // Only sides between two hexes the viewer knows: a line, or the lack of
-    // one, against an unknown hex would tell who owns it.
-    const edges = borderEdges(frame.cells, frame.mapByKey || {}).filter(e => {
-      const [dq, dr] = EDGE_DIRS[e.edge];
-      const other = cellAt(e.q + dq, e.r + dr);
-      return statusOf(frame, e.q, e.r) !== 'unknown' && !(other && statusOf(frame, other.q, other.r) === 'unknown');
-    });
-    for (const owner of ['human', 'bot']) {
-      const mine = edges.filter(e => e.owner === owner);
-      if (!mine.length) continue;
-      const positions = [];
-      const put = (a, b, t) => {
-        const x = a.x + (b.x - a.x) * t;
-        const z = a.z + (b.z - a.z) * t;
-        positions.push(x, terrain.heightAt(x, z) + 0.014, z);
-      };
-      for (const e of mine) {
-        const [a0, b0, b1, a1] = borderQuad(e.q, e.r, e.edge);
-        for (let i = 0; i < BORDER_STEPS; i++) {
-          const t0 = i / BORDER_STEPS;
-          const t1 = (i + 1) / BORDER_STEPS;
-          put(a0, b0, t0);
-          put(a0, b0, t1);
-          put(a1, b1, t1);
-          put(a0, b0, t0);
-          put(a1, b1, t1);
-          put(a1, b1, t0);
-        }
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      const mesh = new THREE.Mesh(g, borderMaterial(owner));
-      mesh.renderOrder = 1;
-      mesh.userData.layer = `border-${owner}`;
-      scene.add(mesh);
-      borderMeshes.push(mesh);
-    }
-  }
-
-  const borderMaterials = {};
-  function borderMaterial(owner) {
-    if (!borderMaterials[owner]) {
-      borderMaterials[owner] = fogLayer.dress(track(new THREE.MeshBasicMaterial({
-        color: owner === 'human' ? '#60a5fa' : '#f87171',
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      })), { dims: true });
-    }
-    return borderMaterials[owner];
-  }
-
-  // What stands on each hex, for prop placement: 'city', or a unit and the
-  // way it faces (its group yaw, set by reconcileUnits).
-  function propOccupants(frame) {
-    const out = new Map();
-    // M8: a resource marker sits at the front: wild props step back.
-    for (const res of frame.resources || []) out.set(key(res.q, res.r), { facing: null });
-    for (const u of frame.units) {
-      const e = unitObjects.get(u.id);
-      out.set(key(u.q, u.r), { facing: e ? e.group.rotation.y : null });
-    }
-    // A camp, like a city, clears the wild dressing off its hex.
-    for (const camp of frame.camps || []) out.set(key(camp.q, camp.r), 'city');
-    for (const c of frame.cities) out.set(key(c.q, c.r), 'city');
-    return out;
-  }
-
-  function occupantSignature(occupants) {
-    const parts = [];
-    for (const [k, v] of occupants) parts.push(`${k}:${v === 'city' ? 'c' : Math.round((v.facing ?? 0) * 100)}`);
-    return parts.sort().join(';');
-  }
-
-  // Procedural dressing on top of the props, on free hexes: a ring of extra
-  // pines in forests and low dunes in deserts.
-  function extraParts(cell, occupant) {
-    const out = [];
-    const { q, r } = cell;
-    if (occupant) return out;
-    if (cell.terrain === 'forest') {
-      const base = cellHash(q, r, 62) * Math.PI * 2;
-      for (let k = 0; k < 3; k++) {
-        const a = base + (k * Math.PI * 2) / 3;
-        const d = 0.54 + cellHash(q, r, 63 + k) * 0.06;
-        out.push({ part: 'tree', dx: Math.cos(a) * d, dz: Math.sin(a) * d, yaw: cellHash(q, r, 66 + k) * 6.28, scale: 0.75 + cellHash(q, r, 69 + k) * 0.35 });
-      }
-    } else if (cell.terrain === 'desert') {
-      const base = cellHash(q, r, 72) * Math.PI * 2;
-      for (let k = 0; k < 2; k++) {
-        const a = base + k * Math.PI * 0.9;
-        out.push({ part: 'dune', dx: Math.cos(a) * 0.48, dz: Math.sin(a) * 0.48, yaw: a, scale: 1.1 + cellHash(q, r, 73 + k) * 0.5 });
-      }
-    }
-    return out;
-  }
-
-  // Rebuilt when the board, the loaded models or what stands on the hexes
-  // change: a GLB patch steps into a back corner of a hex with a unit and
-  // hides under a city (glbPropPlacement), so props never cut into models.
-  function buildProps(occupants, frame) {
-    for (const mesh of propMeshes) {
-      scene.remove(mesh);
-      mesh.dispose();
-    }
-    propMeshes = [];
-    if (!layout) return;
-    const byPart = new Map();
-    const byGlb = new Map();
-    for (const cell of layout.cells) {
-      const parts = propsFor(cell);
-      if (!parts.length) continue;
-      if (frame && statusOf(frame, cell.q, cell.r) === 'unknown') continue;
-      // A farm or a mine replaces the wild dressing; a road keeps it, pushed
-      // to a back corner as for a unit, so the road stays clear.
-      const work = frame?.works?.get(key(cell.q, cell.r)) || '';
-      if (work.includes('f') || work.includes('m')) continue;
-      const occupant = occupants.get(key(cell.q, cell.r)) || (work.includes('r') ? { facing: null } : null);
-      if (occupant === 'city') continue;
-      for (const extra of extraParts(cell, occupant)) {
-        if (!byPart.has(extra.part)) byPart.set(extra.part, []);
-        byPart.get(extra.part).push({ cell, p: extra });
-      }
-      const glbId = cell.terrain === 'forest' ? 'prop-forest' : cell.terrain === 'desert' ? 'prop-desert' : null;
-      if (glbId && lib.hasTemplate(glbId)) {
-        const place = glbPropPlacement(cell, lib.propTemplate(glbId).radius, occupant);
-        if (!place) continue;
-        if (!byGlb.has(glbId)) byGlb.set(glbId, []);
-        byGlb.get(glbId).push({ cell, p: place });
-        continue;
-      }
-      for (const p of parts) {
-        // Placeholder parts keep 0.3 from the centre; next to a unit they go to the rim.
-        const d = Math.hypot(p.dx, p.dz);
-        const k = occupant && d > 0 ? PROP_MAX_OFFSET / d : 1;
-        if (!byPart.has(p.part)) byPart.set(p.part, []);
-        const at = { dx: p.dx * k, dz: p.dz * k };
-        // Loose rocks lie at the foot of the mountain, never on its peaks, and
-        // keep off the front right corner when something stands on the hex.
-        if (cell.terrain === 'hill') {
-          at.dz = Math.abs(at.dz);
-          if (occupant) at.dx = -Math.abs(at.dx);
-        }
-        byPart.get(p.part).push({ cell, p: { ...p, ...at } });
-      }
-    }
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    // Its own material: the library's one is shared with the units, which the
-    // fog never touches.
-    if (byPart.size && !propMaterial) propMaterial = fogLayer.dress(track(lib.propMaterial().clone()), { dims: true });
-    for (const [partId, list] of byPart) {
-      const mesh = new THREE.InstancedMesh(lib.propGeometry(partId), propMaterial, list.length);
-      list.forEach(({ cell, p }, i) => {
-        q.setFromAxisAngle(up, p.yaw);
-        m.compose(new THREE.Vector3(cell.x + p.dx, terrain.heightAt(cell.x + p.dx, cell.z + p.dz), cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale));
-        mesh.setMatrixAt(i, m);
-      });
-      mesh.castShadow = true;
-      mesh.userData.layer = 'props';
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      scene.add(mesh);
-      propMeshes.push(mesh);
-    }
-    for (const [id, list] of byGlb) {
-      const template = lib.propTemplate(id);
-      template.object.updateMatrixWorld(true);
-      template.object.traverse(node => {
-        if (!node.isMesh) return;
-        const local = node.matrixWorld.clone();
-        for (const material of [node.material].flat()) fogLayer.dress(material, { dims: true });
-        const mesh = new THREE.InstancedMesh(node.geometry, node.material, list.length);
-        list.forEach(({ cell, p }, i) => {
-          q.setFromAxisAngle(up, p.yaw);
-          m.compose(new THREE.Vector3(cell.x + p.dx, terrain.heightAt(cell.x + p.dx, cell.z + p.dz), cell.z + p.dz), q, new THREE.Vector3(p.scale, p.scale, p.scale)).multiply(local);
-          mesh.setMatrixAt(i, m);
-        });
-        mesh.castShadow = true;
-        mesh.userData.layer = 'props';
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
-        scene.add(mesh);
-        propMeshes.push(mesh);
-      });
-    }
-    propsVersion = lib.version;
   }
 
   // ---- Units and cities --------------------------------------------------
@@ -823,7 +612,7 @@ export function createRenderer3D(deps) {
     const material = new THREE.MeshBasicMaterial({ color: PULSE_COLORS[tone] || tone, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(pulseGeometry, material);
     mesh.position.set(p.x, (cell?.top ?? 0.25) + 0.03, p.z);
-    mesh.renderOrder = 3;
+    mesh.renderOrder = 4;
     mesh.userData.layer = 'fx';
     mesh.scale.setScalar(0.001);
     scene.add(mesh);
@@ -1102,6 +891,7 @@ export function createRenderer3D(deps) {
   function placeNode(node, p) {
     const onScreen = p.visible && p.x > -80 && p.y > -40 && p.x < viewport.width + 80 && p.y < viewport.height + 40;
     node.el.hidden = !onScreen;
+    node.at = onScreen ? p : null;
     if (!onScreen) return;
     const t = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
     if (t !== node.transform) {
@@ -1422,17 +1212,13 @@ export function createRenderer3D(deps) {
     works = null;
     barbs?.dispose();
     barbs = null;
+    props?.dispose();
+    props = null;
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
     for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
-    for (const mesh of propMeshes) mesh.dispose();
     terrain?.dispose();
     terrain = null;
-    for (const mesh of borderMeshes) mesh.geometry.dispose();
-    borderMeshes = [];
-    for (const k of Object.keys(borderMaterials)) delete borderMaterials[k];
-    propMeshes = [];
-    propMaterial = null;
     fogLayer = null;
     for (const obj of owned) obj.dispose?.();
     owned.clear();
@@ -1479,9 +1265,10 @@ export function createRenderer3D(deps) {
       mapVersion = frame.mapVersion;
     }
     const nextFog = frame.fogSignature || '';
-    updateGround(frame);
+    const known = groundOf(frame);
+    updateGround(known);
     if (frame.ownerSignature !== ownerSignature || nextFog !== fogSig) {
-      buildBorders(frame);
+      terrain.setBorders(borderSides(frame.cells, frame.mapByKey, (q, r) => statusOf(frame, q, r) !== 'unknown'));
       fogLayer.update(layout.cells, frame.fog ? (q, r) => statusOf(frame, q, r) : null);
       ownerSignature = frame.ownerSignature;
       fogSig = nextFog;
@@ -1499,16 +1286,11 @@ export function createRenderer3D(deps) {
       fogLayer.drift(now);
       terrain.drift(now / 1000);
     }
-    const occupants = propOccupants(frame);
-    // Props follow what is known (not what is visible this turn).
-    const occupied = `${occupantSignature(occupants)}|${nextFog.replace(/s/g, 'v')}|${frame.worksSignature || ''}`;
-    if (propsVersion !== lib.version || occupied !== propSignature) {
-      buildProps(occupants, frame);
-      propSignature = occupied;
-    }
+    // They follow what is known (not what is visible this turn).
+    if (props.update(frame, layout, known, terrain)) shadowSignature = '';
     updateHighlights(frame);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${propSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     const active = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.shakes.size > 0 || fx.dying.length > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
     if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || ((active || (on && workingInSight(frame))) && tierName === 'high'))) {
@@ -1593,6 +1375,14 @@ export function createRenderer3D(deps) {
       const at = projectPoint(pose, viewport, { x: p.x, y: top + lift, z: p.z });
       const side = projectPoint(pose, viewport, { x: p.x + Math.cos(rig.yaw), y: top + lift, z: p.z - Math.sin(rig.yaw) });
       return { x: at.x, y: at.y, scale: Math.hypot(side.x - at.x, side.y - at.y), visible: !!at.visible };
+    },
+    // The city tags and health bars on screen, in CSS px relative to the canvas.
+    tagBoxes() {
+      const bar = Math.round(parseFloat(labels.style.getPropertyValue('--hp-w')) || 30);
+      return [
+        ...[...labelNodes.values()].map(node => ({ node, w: node.w, h: node.h })),
+        ...[...hpNodes.values()].map(node => ({ node, w: bar, h: 5 })),
+      ].filter(({ node }) => node.at).map(({ node, w, h }) => ({ x: node.at.x - w / 2, y: node.at.y - h, w, h }));
     },
     loseContext() {
       const ext = renderer?.getContext()?.getExtension('WEBGL_lose_context');

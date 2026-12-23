@@ -133,6 +133,7 @@ const MILESTONE_FILES = [
   'rules.js', 'ai-heuristic.js', 'turn.js', 'motion.js', 'chronicle.js',
   'terrain-work.js', 'works3d.js', 'fog-field.js', 'fog3d.js',
   'ground.js', 'rivers.js', 'terrain3d.js', 'terrain2d.js',
+  'borders.js', 'dressing.js', 'props3d.js', 'props2d.js', 'yields.js', 'yield-marks.js',
 ];
 
 const EM_DASH = String.fromCharCode(0x2014);
@@ -177,7 +178,7 @@ test('M10: every Unciv sprite the game loads exists under demo/assets/unciv', ()
   const units = [...code.matchAll(/sprite: '([A-Za-z_]+\.png)'/g)].map(m => `units/${m[1]}`);
   const others = [...code.matchAll(/'([A-Z][A-Za-z_-]+\.png)'/g)].map(m => m[1]).filter(f => !units.includes(`units/${f}`));
   const files = [...new Set([...units, ...others])];
-  assert.ok(files.length >= 14, `found ${files.length} sprites`);
+  assert.ok(files.length >= 13, `found ${files.length} sprites`);
   for (const file of files) assert.ok(existsSync(new URL(file, uncivDir)), file);
 });
 

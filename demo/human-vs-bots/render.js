@@ -3,11 +3,11 @@
 // renderers draw from, and the 2D / 3D renderer switch. Renderers own no
 // game state.
 
-import { conquerTileBlocker, isCivilian } from './empire.js';
+import { cityEconomy, conquerTileBlocker, isCivilian } from './empire.js';
 import { eraIndex } from './tech-tree.js';
 import { key } from './hex.js';
 import { BARBARIAN } from './rules.js';
-import { fogSignature } from './fog.js';
+import { fogSignature, fogStatus } from './fog.js';
 import { IMPROVEMENTS, isWorking, workCode } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import {
@@ -26,6 +26,8 @@ import { createFrameScheduler } from './frame-scheduler.js';
 import { createRenderer2D } from './render2d.js';
 import { modelIdFor } from './model-manifest.js';
 import { saveFallbackFlag, saveRenderer } from './settings.js';
+import { yieldFocus, yieldMarks } from './yields.js';
+import { createYieldMarks } from './yield-marks.js';
 import {
   barbarianTargetAt,
   canUnitAttack,
@@ -285,8 +287,7 @@ export async function loadAssets() {
   const unitPromises = Object.entries(UNIT_DEFS).map(async ([type, def]) => {
     state.assets.units[type] = await loadImage(ASSET_BASE + 'units/' + def.sprite);
   });
-  const [forest, cityEras, crosshair, fort] = await Promise.all([
-    loadImage(ASSET_BASE + 'Forest.png'),
+  const [cityEras, crosshair, fort] = await Promise.all([
     Promise.all(CITY_ERA_FILES.map(file => loadImage(ASSET_BASE + file))),
     loadImage(ASSET_BASE + 'Crosshair.png'),
     // M8: raider camps (Unciv's fort, MPL-2.0 like the other sprites).
@@ -295,7 +296,6 @@ export async function loadAssets() {
   ]);
 
   state.assets.fort = fort;
-  state.assets.forest = forest;
   state.assets.cityEras = cityEras;
   state.assets.city = cityEras[0];
   state.assets.uiCrosshair = crosshair;
@@ -308,6 +308,9 @@ export async function loadAssets() {
 
 export let activeRenderer = null;
 let renderer2d = null;
+const yieldPlates = createYieldMarks(mapLabels);
+// The marks of the last frame: cards keep off them where there is room.
+export let yieldsOnMap = [];
 
 export const scheduler = createFrameScheduler({
   raf: callback => requestAnimationFrame(callback),
@@ -315,7 +318,11 @@ export const scheduler = createFrameScheduler({
   now: () => performance.now(),
   render: info => {
     if (!activeRenderer) return;
-    const out = activeRenderer.render(buildFrame(), info);
+    const frame = buildFrame();
+    const out = activeRenderer.render(frame, info);
+    const tilted = activeRenderer.kind === '3d';
+    yieldsOnMap = frame.yields;
+    yieldPlates.update(frame, { anchor: activeRenderer.anchorClient, tilt: tilted ? Math.sin(state.view3d.pitch) : 1, yaw: tilted ? state.view3d.yaw : 0, taken: frame.yields.length ? activeRenderer.tagBoxes() : [] });
     positionCards();
     // Running animations ask for the next frame; idle life (water, smoke,
     // clouds, breathing units) is redrawn at a lower rate.
@@ -378,6 +385,20 @@ export function computeHighlights() {
     h.move.push({ q: hex.q, r: hex.r, capture: hex.capture, cost: hex.cost });
   }
   return h;
+}
+
+// The yields on the hexes, while the player decides where to found a city or
+// what a Worker or a city does.
+function shownYields(fog, works) {
+  if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm') return [];
+  const city = state.cities.find(c => c.id === state.cityCardId && c.owner === 'human') || null;
+  const worked = city && new Set(cityEconomy(city, state.mapByKey).workedTiles.map(tile => key(tile.x, tile.y)));
+  return yieldMarks({
+    cells: state.mapCells,
+    focus: yieldFocus({ unit: getSelectedHuman(), city, worked }),
+    isKnown: (q, r) => fogStatus(fog, q, r) !== 'unknown',
+    workAt: (q, r) => works.get(key(q, r)) || '',
+  });
 }
 
 export function buildFrame() {
@@ -467,6 +488,7 @@ export function buildFrame() {
     resources: resources.list,
     resourcesSignature: resources.signature,
     highlights: computeHighlights(),
+    yields: shownYields(fog, known.works),
     phase: state.phase,
     inMatch: state.inMatch,
   };
