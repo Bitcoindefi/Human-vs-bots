@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nextIdleUnit,
+  nearestPlace,
   placeCard,
   screenWay,
   slideForCard,
@@ -272,6 +273,23 @@ test('a tap on a foe next to a unit that can attack is an attack', () => {
 test('screenWay names the side of the screen', () => {
   assert.deepEqual([[10, 0], [8, 8], [0, 9], [-8, 8], [-5, 0], [-8, -8], [0, -9], [8, -8]].map(p => screenWay(...p)),
     ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right']);
+});
+
+test('a card stands beside its anchor, not in a far corner of the map, when it can', () => {
+  const beside = { placed: { side: 'right' } };
+  const corner = { placed: { side: 'corner' } };
+  const over = { placed: { side: 'above', fallback: true } };
+  assert.equal(nearestPlace([beside, over]), beside);
+  assert.equal(nearestPlace([corner, beside]), beside);
+  assert.equal(nearestPlace([over, corner]), corner, 'the last one asks for least');
+  assert.equal(nearestPlace([{ placed: null }, over]), over);
+  assert.equal(nearestPlace([]), null);
+  // Keeping off the moves of a unit in the middle of a wide map, its card is
+  // never more than those moves away from it.
+  const args = { anchorX: 640, anchorY: 360, avoid: { left: 500, right: 780, top: 230, bottom: 490 }, cardW: 260, cardH: 120, boxW: 1366, boxH: 760 };
+  const { placed } = nearestPlace([{ placed: placeCard(args) }]);
+  assert.equal(placed.side, 'above');
+  assert.ok(360 - (placed.y + 120) <= 360 - 230 + 10);
 });
 
 test('slideForCard finds the least slide that gives the card a clean side', () => {

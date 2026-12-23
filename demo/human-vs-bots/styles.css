@@ -270,29 +270,31 @@ html, body { overflow-x: clip; }
 .map-hp span { display: block; height: 100%; background: #22c55e; }
 .map-hp span.mid { background: #f59e0b; }
 .map-hp span.low { background: #ef4444; }
-/* What a hex gives: an icon over a number for each thing. It fits a hex of
-   45 px, the smallest a phone shows; the ones that count most stand out. */
+/* What a hex gives: an icon over a number for each thing, straight on the
+   ground. It fits a hex of 45 px, the smallest a phone shows. The ones that
+   count most stand on a small plate. yield-marks.js knows these sizes. */
 .yield-mark {
   position: absolute;
   left: 0;
   top: 0;
   display: flex;
-  padding: 1px 2px;
-  border-radius: 5px;
-  background: rgba(11, 16, 32, 0.62);
-  color: #f8fafc;
-  font: 700 calc(var(--yield-icon, 11px) + 1px)/1 system-ui, sans-serif;
+  color: #fff;
+  font: 700 calc(var(--yield-icon, 11px) + 1px)/0.95 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 2px #0b1020, 0 0 2px #0b1020, 0 1px 2px #0b1020, 0 0 3px #0b1020;
   will-change: transform;
 }
 .yield-mark.strong {
-  background: rgba(11, 16, 32, 0.92);
-  box-shadow: 0 0 0 1px rgba(227, 185, 92, 0.85);
+  padding: 1px 3px;
+  border-radius: 6px;
+  background: rgba(11, 16, 32, 0.78);
+  box-shadow: 0 0 0 1px rgba(227, 185, 92, 0.75);
+  text-shadow: none;
 }
 .yield-mark span {
   display: grid;
   justify-items: center;
-  min-width: calc(var(--yield-icon, 11px) + 1px);
+  width: calc(var(--yield-icon, 11px) + 1px);
 }
 .yield-mark span::before {
   content: '';
@@ -300,6 +302,7 @@ html, body { overflow-x: clip; }
   height: var(--yield-icon, 11px);
   background: no-repeat center / contain;
 }
+.yield-mark:not(.strong) span::before { filter: drop-shadow(0 0 1px #0b1020) drop-shadow(0 0 1px rgba(11, 16, 32, 0.8)); }
 .yield-mark .yield-food::before { background-image: var(--ico-food); }
 .yield-mark .yield-prod::before { background-image: var(--ico-prod); }
 .yield-mark .yield-sci::before { background-image: var(--ico-sci); }

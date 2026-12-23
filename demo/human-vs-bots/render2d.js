@@ -39,7 +39,7 @@ function sideColorOf(owner) {
 const RAIDER_COLOR = '#f59e0b';
 const RAIDER_RIM = '#431407';
 // Where the badge of a resource sits, from the hex centre in hex radii.
-const BADGE = { dx: 0.43, dz: 0.4 };
+const BADGE = { dx: 0.43, dz: 0.4, r: 0.21 };
 const RESOURCE_COLORS = { iron: '#c9d1d9', horses: '#d29554', gems: '#c084fc', spices: '#f59e0b' };
 
 // deps: { canvas, hexSize, getCamera, setCamera, getCameraLimits, getAssets,
@@ -284,7 +284,7 @@ export function createRenderer2D(deps) {
     const s = hexSize;
     const x = cell.x + s * BADGE.dx;
     const y = cell.y + s * BADGE.dz;
-    const rad = s * 0.21;
+    const rad = s * BADGE.r;
     c.save();
     c.fillStyle = 'rgba(11, 16, 32, 0.94)';
     c.strokeStyle = color;
@@ -1034,10 +1034,24 @@ export function createRenderer2D(deps) {
       const inView = (v, size) => v >= -0.1 * size && v <= 1.1 * size;
       return { x, y, scale: hexSize * cam.zoom, visible: inView(x, viewport.width) && inView(y, viewport.height) };
     },
-    // The name tags on screen, in CSS px relative to the canvas.
-    tagBoxes() {
+    // What a mark on the map must not cover: units with their health bars,
+    // cities and their tags, resources and camps, as boxes on screen in CSS px
+    // relative to the canvas.
+    takenBoxes(frame) {
       const cam = deps.getCamera();
-      return tags.map(({ x, y, w, h }) => {
+      const around = (list, left, top, w, h) => list.map(({ q, r }) => {
+        const p = hexToPixel(q, r);
+        return { x: p.x + left, y: p.y + top, w, h };
+      });
+      const badge = hexSize * BADGE.r;
+      return [
+        ...tags,
+        ...around(frame.units, -17, -22, 34, 39),
+        ...around(frame.units.filter(u => u.working), -19, 19, 38, 13),
+        ...around(frame.cities, -25, -25, 50, 50),
+        ...around(frame.camps, -hexSize * 0.7, -hexSize * 0.7, hexSize * 1.4, hexSize * 1.4),
+        ...around(frame.resources, hexSize * BADGE.dx - badge, hexSize * BADGE.dz - badge, badge * 2, badge * 2),
+      ].map(({ x, y, w, h }) => {
         const s = worldToScreen({ x, y }, cam, viewport);
         return { x: s.x / viewport.dpr, y: s.y / viewport.dpr, w: w * cam.zoom, h: h * cam.zoom };
       });

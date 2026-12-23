@@ -55,7 +55,7 @@ import { groundOf } from './ground.js';
 import { borderSides } from './borders.js';
 import { createPropsLayer } from './props3d.js';
 import { createWorksLayer } from './works3d.js';
-import { createBarbarianLayer } from './barbarians3d.js';
+import { createBarbarianLayer, MARKER_BOX } from './barbarians3d.js';
 import { pickHex, projectPoint, screenRay } from './pick3d.js';
 import {
   cellPosition3d,
@@ -916,22 +916,36 @@ export function createRenderer3D(deps) {
     return bar;
   }
 
+  // The box on screen of a unit, its health bar included, or null.
+  function unitBox(u, pose, bar) {
+    const e = unitObjects.get(u.id);
+    if (!e?.anchor) return null;
+    const at = e.group.position;
+    const foot = projectPoint(pose, viewport, { x: at.x, y: at.y, z: at.z });
+    const head = projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z });
+    if (!foot.visible || !head.visible) return null;
+    const w = Math.max(14, bar * 0.9);
+    const top = head.y - (u.damaged || u.selected ? 6 : 0);
+    return { x: foot.x - w / 2, y: top, w, h: Math.max(4, foot.y - top) + bar * 0.2 }; // down to the front of its disc
+  }
+
   // The boxes on screen of the units around a city (not the one inside it).
   function unitBoxesNear(city, frame, pose, bar) {
-    const out = [];
-    for (const u of frame.units) {
-      if (hexDistance(u.q, u.r, city.q, city.r) > 2 || (u.q === city.q && u.r === city.r)) continue;
-      const e = unitObjects.get(u.id);
-      if (!e?.anchor) continue;
-      const at = e.group.position;
-      const foot = projectPoint(pose, viewport, { x: at.x, y: at.y, z: at.z });
-      const head = projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z });
-      if (!foot.visible || !head.visible) continue;
-      const w = Math.max(14, bar * 0.9);
-      const top = head.y - (u.damaged || u.selected ? 6 : 0);
-      out.push({ x: foot.x - w / 2, y: top, w, h: Math.max(4, foot.y - top) + bar * 0.2 }); // down to the front of its disc
-    }
-    return out;
+    return frame.units
+      .filter(u => hexDistance(u.q, u.r, city.q, city.r) <= 2 && (u.q !== city.q || u.r !== city.r))
+      .map(u => unitBox(u, pose, bar)).filter(Boolean);
+  }
+
+  // The box on screen of something that stands at { x, y, z }, this tall and
+  // this wide (world units).
+  function standingBox(pose, { x, y, z }, tall, wide) {
+    const foot = projectPoint(pose, viewport, { x, y, z });
+    const head = projectPoint(pose, viewport, { x, y: y + tall, z });
+    if (!foot.visible || !head.visible) return null;
+    const { yaw } = currentRig();
+    const side = projectPoint(pose, viewport, { x: x + Math.cos(yaw) * wide / 2, y, z: z - Math.sin(yaw) * wide / 2 });
+    const half = Math.hypot(side.x - foot.x, side.y - foot.y);
+    return { x: foot.x - half, y: head.y, w: half * 2, h: Math.max(2, foot.y - head.y) + half * 0.5 };
   }
 
   function placeTag(node, city, e, frame, pose, bar) {
@@ -1376,13 +1390,28 @@ export function createRenderer3D(deps) {
       const side = projectPoint(pose, viewport, { x: p.x + Math.cos(rig.yaw), y: top + lift, z: p.z - Math.sin(rig.yaw) });
       return { x: at.x, y: at.y, scale: Math.hypot(side.x - at.x, side.y - at.y), visible: !!at.visible };
     },
-    // The city tags and health bars on screen, in CSS px relative to the canvas.
-    tagBoxes() {
+    // What a mark on the map must not cover: units, cities and their tags,
+    // health bars, resources and camps, as boxes on screen in CSS px relative to
+    // the canvas.
+    takenBoxes(frame) {
+      const pose = poseOf(currentRig());
       const bar = Math.round(parseFloat(labels.style.getPropertyValue('--hp-w')) || 30);
-      return [
+      const tags = [
         ...[...labelNodes.values()].map(node => ({ node, w: node.w, h: node.h })),
         ...[...hpNodes.values()].map(node => ({ node, w: bar, h: 5 })),
       ].filter(({ node }) => node.at).map(({ node, w, h }) => ({ x: node.at.x - w / 2, y: node.at.y - h, w, h }));
+      const on = (list, tall, wide) => list.map(({ q, r }) => cellAt(q, r) && standingBox(pose, { ...cellPosition3d(q, r), y: cellAt(q, r).top }, tall, wide));
+      return [
+        ...tags,
+        ...frame.units.map(u => unitBox(u, pose, bar)),
+        ...on(frame.cities, 0.7, 1.1),
+        ...on(frame.camps, 0.6, 1),
+        ...(barbs ? barbs.markers() : []).map(spot => standingBox(pose, spot, MARKER_BOX.tall, MARKER_BOX.wide)),
+      ].filter(Boolean);
+    },
+    // The hex whose ground is drawn at a point of the canvas, or null.
+    groundAt(x, y) {
+      return canvas ? pickHex(screenRay(poseOf(currentRig()), viewport, { x, y }), layout, []) : null;
     },
     loseContext() {
       const ext = renderer?.getContext()?.getExtension('WEBGL_lose_context');

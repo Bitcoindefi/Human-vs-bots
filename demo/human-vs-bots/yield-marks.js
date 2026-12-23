@@ -1,125 +1,157 @@
 // Draws the yields (yields.js) over the hexes, for both renderers: one small
-// plate per hex in the label layer, an icon over a number for each thing the
-// hex gives. The icons are the ones of the top bar (styles.css).
+// mark per hex in the label layer, an icon over a number for each thing the
+// hex gives. The icons are the ones of the top bar (styles.css). A mark never
+// hides what stands on the board, and never leaves its own hex.
 
 import { key } from './hex.js';
 
 const KINDS = ['food', 'prod', 'sci'];
-// Where a plate sits, in hex radii toward the front of its hex; lower when a
-// unit stands there, and to one side of a resource marker. A city tag, a health
-// bar or another plate in the way moves it along these steps.
-const FRONT = 0.4;
-const FRONT_UNIT = 0.62;
-const STEPS = [0, -0.2, 0.2, -0.4, 0.35, -0.6, -0.8, -0.95];
-const ASIDE = 0.2;
-const MARKER_AT = { x: 0.5, z: 0.35 };
-// Icon size in px for a hex this wide on screen. On hexes too small for a whole
-// plate only the marks that count most stay.
-const iconSize = wide => Math.round(Math.max(10, Math.min(16, wide * 0.25)));
+// Where a mark may sit, from the hex centre in hex radii: to the right on the
+// screen and toward the front. The first one free is taken.
+const SPOTS = [[0, 0.2], [0, 0.42], [-0.26, 0.2], [0.26, 0.2], [0, -0.05], [0, 0.6], [0, -0.3], [-0.3, -0.2], [0.3, -0.2], [0, 0.78], [0, -0.52]];
+// How far a mark may reach over the edge of something, in px: the boxes are a
+// little larger than what is in them.
+const SLACK = 3;
+const iconSize = wide => Math.round(Math.max(9, Math.min(14, wide * 0.2)));
+// Hexes narrower than this (px) show only the marks that count most; the ones
+// furthest from the unit need more room.
 const WIDE_ENOUGH = 38;
+const WIDE_FOR_FAR = 70;
+const FAR = 3;
 
-const covered = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const clash = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > SLACK && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > SLACK;
+const boxOf = (plate, spot) => ({ x: spot.x - plate.w / 2, y: spot.y - plate.h / 2, w: plate.w, h: plate.h });
 
-// Puts each plate { x, w, h, rows } on the first of its rows (heights of its
-// middle, the best first) that covers nothing in `taken`, or on the one that
-// covers least. The plates that something is in the way of choose first.
-// Returns their heights, in the order they came.
-export function placePlates(plates, taken) {
+// Is the point (dx, dy) px from the centre of a hex inside it? scale: px per
+// hex radius, tilt: how tall the ground is drawn, yaw: the camera's turn.
+export function insideHex(dx, dy, { scale, tilt = 1, yaw = 0 }) {
+  const u = dx / scale;
+  const v = dy / (scale * tilt);
+  const x = Math.abs(u * Math.cos(yaw) + v * Math.sin(yaw));
+  const z = Math.abs(v * Math.cos(yaw) - u * Math.sin(yaw));
+  return x <= Math.sqrt(3) / 2 && x / Math.sqrt(3) + z <= 1;
+}
+
+// Puts each plate { w, h, spots, strong, keep } on the first of its spots
+// ({ x, y }, the middle of the plate) that covers nothing in `taken` and no
+// other plate; `keep`, the index of the one it has, comes first. The strong
+// ones choose first. Returns the index each one took, or -1 for a plate with
+// no free spot: it is not shown.
+export function placePlates(plates, taken = []) {
   const boxes = [...taken];
-  const at = [];
-  const over = (plate, y) => boxes.reduce((sum, b) => sum + covered({ x: plate.x - plate.w / 2, y: y - plate.h / 2, w: plate.w, h: plate.h }, b), 0);
-  const order = plates.map((plate, i) => ({ plate, i, held: over(plate, plate.rows[0]) > 0 })).sort((a, b) => b.held - a.held || a.i - b.i);
-  for (const { plate, i } of order) {
-    let best = Infinity;
-    for (const y of plate.rows) {
-      const cover = over(plate, y);
-      if (cover >= best) continue;
-      best = cover;
-      at[i] = y;
-      if (!cover) break;
-    }
-    boxes.push({ x: plate.x - plate.w / 2, y: at[i] - plate.h / 2, w: plate.w, h: plate.h });
+  const at = plates.map(() => -1);
+  for (const strong of [true, false]) {
+    plates.forEach((plate, i) => {
+      if (!!plate.strong !== strong) return;
+      const order = [...plate.spots.keys()];
+      if (order.includes(plate.keep)) order.unshift(...order.splice(plate.keep, 1));
+      const free = order.find(n => plate.spots[n] && !boxes.some(b => clash(boxOf(plate, plate.spots[n]), b)));
+      if (free === undefined) return;
+      at[i] = free;
+      boxes.push(boxOf(plate, plate.spots[free]));
+    });
   }
   return at;
 }
 
 export function createYieldMarks(layer) {
-  const nodes = new Map(); // hex key -> { el, text, at }
+  const nodes = new Map(); // hex key -> { el, text, at, spot, box, q, r }
   let size = 0;
+  let view = '';
 
-  function nodeFor(k) {
+  function nodeFor({ q, r }) {
+    const k = key(q, r);
     let node = nodes.get(k);
     if (!node) {
       const el = document.createElement('div');
       el.className = 'yield-mark';
       layer.prepend(el); // under the city tags
-      node = { el, text: '', at: '' };
+      node = { el, text: '', at: '', spot: -1, box: null, q, r };
       nodes.set(k, node);
     }
     return node;
   }
 
+  function write(node, mark, kinds) {
+    const text = `${mark.food},${mark.prod},${mark.sci},${mark.strong}`;
+    if (text === node.text) return;
+    node.text = text;
+    node.el.classList.toggle('strong', mark.strong);
+    node.el.replaceChildren(...kinds.map(kind => {
+      const part = document.createElement('span');
+      part.className = `yield-${kind}`;
+      part.textContent = String(mark[kind]);
+      return part;
+    }));
+  }
+
   return {
-    // frame.yields: the marks. anchor(q, r): the hex centre on screen,
+    // marks: yieldMarks(). anchor(q, r): the hex centre on screen,
     // { x, y, scale: px per hex radius, visible }. tilt: how tall the ground is
     // drawn (1 from straight above). yaw: the camera's turn. taken: boxes
-    // { x, y, w, h } on screen that stay readable.
-    update(frame, { anchor, tilt = 1, yaw = 0, taken = [] }) {
-      const marks = frame.yields;
-      const shown = new Set();
-      if (marks.length) {
-        const units = new Set(frame.units.map(u => key(u.q, u.r)));
-        const resources = new Set(frame.resources.map(item => key(item.q, item.r)));
-        const inFront = MARKER_AT.x * Math.sin(yaw) + MARKER_AT.z * Math.cos(yaw) > 0;
-        const aside = inFront ? -Math.sign(MARKER_AT.x * Math.cos(yaw) - MARKER_AT.z * Math.sin(yaw)) * ASIDE : 0;
-        const plates = [];
-        for (const mark of marks) {
-          const p = anchor(mark.q, mark.r);
-          if (!p?.visible) continue;
-          const wide = p.scale * Math.sqrt(3);
-          if (wide < WIDE_ENOUGH && !mark.strong) continue;
-          const k = key(mark.q, mark.r);
-          shown.add(k);
-          const node = nodeFor(k);
-          const text = `${mark.food},${mark.prod},${mark.sci},${mark.strong}`;
-          if (text !== node.text) {
-            node.text = text;
-            node.el.classList.toggle('strong', mark.strong);
-            node.el.replaceChildren(...KINDS.filter(kind => mark[kind] > 0).map(kind => {
-              const part = document.createElement('span');
-              part.className = `yield-${kind}`;
-              part.textContent = String(mark[kind]);
-              return part;
-            }));
-          }
-          const next = iconSize(wide);
-          if (next !== size && mark === marks[0]) {
-            size = next;
-            layer.style.setProperty('--yield-icon', `${size}px`);
-          }
-          const x = p.x + (resources.has(k) ? aside * p.scale : 0);
-          const front = units.has(k) ? FRONT_UNIT : FRONT;
-          plates.push({
-            node,
-            x,
-            w: KINDS.filter(kind => mark[kind] > 0).length * (next + 1) + 4,
-            h: next * 2 + 4,
-            rows: STEPS.map(step => p.y + (front + step) * p.scale * tilt),
-          });
-        }
-        placePlates(plates, taken).forEach((y, i) => {
-          const { node, x } = plates[i];
-          const at = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`;
-          if (at === node.at) return;
-          node.at = at;
-          node.el.style.transform = at;
-        });
+    // { x, y, w, h } on screen that stay in sight. hexAt(x, y): the hex drawn
+    // at a point, so that no mark sits on a mountain in front of its hex.
+    update(marks, { anchor, tilt = 1, yaw = 0, taken = [], hexAt = null }) {
+      const plates = [];
+      const wide = marks.length ? Math.max(...marks.map(m => anchor(m.q, m.r)?.scale || 0)) * Math.sqrt(3) : 0;
+      const icon = iconSize(wide);
+      if (marks.length && icon !== size) {
+        size = icon;
+        layer.style.setProperty('--yield-icon', `${size}px`);
       }
+      // A mark keeps its spot while the map slides under the hand.
+      const next = `${yaw.toFixed(3)}/${tilt.toFixed(3)}/${Math.round(wide)}`;
+      const steady = next === view;
+      view = next;
+      for (const mark of marks) {
+        const p = anchor(mark.q, mark.r);
+        if (!p?.visible) continue;
+        const across = p.scale * Math.sqrt(3);
+        if (!mark.strong && (across < WIDE_ENOUGH || (mark.far >= FAR && across < WIDE_FOR_FAR))) continue;
+        const kinds = KINDS.filter(kind => mark[kind] > 0);
+        if (!kinds.length) continue;
+        const w = kinds.length * (icon + 1) + (mark.strong ? 6 : 0);
+        const h = icon * 2 + (mark.strong ? 3 : 1);
+        const own = (dx, dy) => {
+          if (!insideHex(dx, dy, { scale: p.scale, tilt, yaw })) return false;
+          const hit = hexAt?.(p.x + dx, p.y + dy);
+          return !hit || (hit.q === mark.q && hit.r === mark.r);
+        };
+        const spots = SPOTS.map(([right, front]) => {
+          const [dx, dy] = [right * p.scale, front * p.scale * tilt];
+          const inside = own(dx, dy) && insideHex(dx - w / 4, dy, { scale: p.scale, tilt, yaw }) && insideHex(dx + w / 4, dy, { scale: p.scale, tilt, yaw });
+          return inside ? { x: p.x + dx, y: p.y + dy } : null;
+        });
+        const node = nodes.get(key(mark.q, mark.r));
+        plates.push({ mark, kinds, w, h, spots, strong: mark.strong, keep: steady && node ? node.spot : -1 });
+      }
+      // The hex of the unit or the city chooses before the ones around it.
+      plates.sort((a, b) => a.mark.far - b.mark.far);
+      const shown = new Set();
+      placePlates(plates, taken).forEach((n, i) => {
+        if (n < 0) return;
+        const { mark, kinds, spots } = plates[i];
+        const node = nodeFor(mark);
+        shown.add(node);
+        write(node, mark, kinds);
+        node.spot = n;
+        node.box = boxOf(plates[i], spots[n]);
+        const at = `translate(${Math.round(spots[n].x)}px, ${Math.round(spots[n].y)}px) translate(-50%, -50%)`;
+        if (at === node.at) return;
+        node.at = at;
+        node.el.style.transform = at;
+      });
       for (const [k, node] of nodes) {
-        if (shown.has(k)) continue;
+        if (shown.has(node)) continue;
         node.el.remove();
         nodes.delete(k);
       }
+    },
+    // The hex whose mark is at this point of the view, or null: a tap on a mark
+    // is a tap on its hex.
+    hexAt(x, y) {
+      for (const { box, q, r } of nodes.values()) if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return { q, r };
+      return null;
     },
   };
 }

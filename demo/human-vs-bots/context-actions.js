@@ -261,6 +261,13 @@ export function placeCard({
   return { x: clampX(pick.x), y: clampY(pick.y), side: pick.side, fallback: true };
 }
 
+// Which of these places ({ placed: placeCard() }) a card takes: the first one
+// beside its anchor. A free corner of the map can be far from it, so the last
+// place, the one that asks for least, comes before any corner.
+export function nearestPlace(places) {
+  return places.find(p => p.placed && !p.placed.fallback && p.placed.side !== 'corner') || places.at(-1) || null;
+}
+
 // The smallest slide of the map ({ dx, dy } px) after which a card has a
 // clean side of its anchor, or null. args are placeCard's; the anchor and the
 // area to keep clear move with the map, the controls do not.

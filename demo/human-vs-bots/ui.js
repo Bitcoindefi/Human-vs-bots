@@ -57,6 +57,7 @@ import {
   payoffText,
   placeCard,
   screenWay,
+  nearestPlace,
   slideForCard,
   turnButtonModel,
   turnsLabel,
@@ -122,7 +123,6 @@ import {
   sideIntel,
   updateViewControls,
   viewport,
-  yieldsOnMap,
 } from './render.js';
 import {
   attackPreviewShort,
@@ -2343,19 +2343,18 @@ function cardTarget(kind) {
 
 const CITY_TAG_HALF_PX = 58;
 
-// The places a card can take: first one that keeps off the yields too, then one
-// that keeps off what it must.
+// The places a card can take, the best first: a unit's keeps off its moves, a
+// city's off the hexes it works when it still stands beside the city.
 function placementsFor(kind, r, ctx) {
   const target = cardTarget(kind);
   if (!target) return [];
-  const must = kind === 'unit' ? unitClearHexes(target) : [];
-  const yields = kind === 'unit' ? yieldsOnMap : target.owner === 'human' ? HEX_DIRS.map(([dq, dr]) => ({ q: target.q + dq, r: target.r + dr })) : [];
-  return (yields.length ? [[...must, ...yields], must] : [must]).map(hexes => placeAround(kind, target, r, ctx, hexes));
+  if (kind === 'unit') return [placeAround(kind, target, r, ctx, unitClearHexes(target))];
+  const worked = HEX_DIRS.map(([dq, dr]) => ({ q: target.q + dq, r: target.r + dr }));
+  return (target.owner === 'human' ? [worked, []] : [[]]).map(hexes => placeAround(kind, target, r, ctx, hexes));
 }
 
 function placementFor(kind, r, ctx) {
-  const places = placementsFor(kind, r, ctx);
-  return places.find(p => p.placed && !p.placed.fallback) || places.at(-1) || null;
+  return nearestPlace(placementsFor(kind, r, ctx));
 }
 
 // A place for the card that keeps these hexes clear.

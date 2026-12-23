@@ -72,6 +72,7 @@ import {
   arenaWrap,
   centerOnSelection,
   fitCamera,
+  hexAtClient,
   KEY_PAN_PX,
   ROTATE_STEP,
   setZoom,
@@ -384,7 +385,7 @@ function applyIntents(intents) {
           skipAnimation();
           break;
         }
-        const hex = r.pickClient(intent.x, intent.y);
+        const hex = hexAtClient(intent.x, intent.y);
         const cell = hex ? state.mapByKey[key(hex.q, hex.r)] : null;
         if (cell) handlePlayerCellClick(cell);
         break;
@@ -489,7 +490,7 @@ function updatePathTip(event) {
     hidePathTip();
     return;
   }
-  const hex = activeRenderer.pickClient(event.clientX, event.clientY);
+  const hex = hexAtClient(event.clientX, event.clientY);
   const text = hex ? pathTipText(hex.q, hex.r) : '';
   if (!text) {
     hidePathTip();

@@ -18,6 +18,8 @@ import { markerSpot } from './scene-layout.js';
 const SEEN_DIM = 0.55;
 const R90 = Math.PI / 2;
 const FIRE_AT = { x: -0.36, z: 0.2 };
+// How tall and wide a resource marker is drawn.
+export const MARKER_BOX = { tall: 0.28, wide: 0.4 };
 // Markers read at the fitted zoom: the parts below are drawn this much larger.
 const MARKER_SCALE = 1.55;
 
@@ -145,6 +147,7 @@ export function createBarbarianLayer({ scene }) {
   let resourceMeshes = [];
   let gemMesh = null;
   let glyphCount = 0;
+  let markers = []; // where each resource stands: { x, y, z }
   let campSignature = null;
   let resourceSignature = null;
   const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3(MARKER_SCALE, MARKER_SCALE, MARKER_SCALE), c: new THREE.Color(), up: new THREE.Vector3(0, 1, 0) };
@@ -229,6 +232,7 @@ export function createBarbarianLayer({ scene }) {
       mesh.dispose();
     }
     resourceMeshes = [];
+    markers = [];
     gemMesh = null;
     glyphCount = 0;
   }
@@ -269,6 +273,7 @@ export function createBarbarianLayer({ scene }) {
       if (status === 'unknown') continue;
       const dim = status === 'seen';
       const { x, y, z } = markerSpot(cell, ctx.heightAt, VIEW_SLOPE);
+      markers.push({ x, y, z });
       const baseId = `base:${RESOURCE_COLORS[item.resource]}`;
       if (!bases.has(baseId)) bases.set(baseId, []);
       bases.get(baseId).push({ x, y, z, dim });
@@ -326,6 +331,8 @@ export function createBarbarianLayer({ scene }) {
     camps() {
       return [...camps.entries()].map(([id, e]) => ({ id, q: e.q, r: e.r, hpPct: e.hpPct, remembered: e.remembered, at: e.group.position }));
     },
+    // The resource markers on the board: { x, y, z } each.
+    markers: () => markers,
     info() {
       return { camps: camps.size, fires: [...camps.values()].filter(e => e.flame).length, resources: glyphCount };
     },

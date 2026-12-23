@@ -142,6 +142,7 @@ import {
   DEG,
   fitCamera,
   HEX_SIZE,
+  hexAtClient,
   hexToClient,
   invalidate,
   loadAssets,
@@ -2485,7 +2486,7 @@ globalThis.HumanVsBotsDebug = {
   getAudioLog: () => audio.getLog(),
   getAudioState: () => ({ unlocked: audio.unlocked, context: audio.hasContext, buffers: audio.loadedCount(), settings: audio.settings }),
   getEventLog: () => gameEventLog.map(entry => ({ ...entry })),
-  pick: (clientX, clientY) => activeRenderer?.pickClient(clientX, clientY) || null,
+  pick: (clientX, clientY) => hexAtClient(clientX, clientY),
   getFog: side => (state.fog?.[side] ? { visible: [...state.fog[side].visible], seen: [...state.fog[side].seen] } : null),
   // The rules engine's movement ring for a unit, over its side's fogView.
   reachable: unitId => {
