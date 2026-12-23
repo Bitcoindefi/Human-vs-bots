@@ -52,7 +52,6 @@ import {
 } from './motion.js';
 import { createTerrainLayer } from './terrain3d.js';
 import { groundOf } from './ground.js';
-import { borderSides } from './borders.js';
 import { createPropsLayer } from './props3d.js';
 import { createWorksLayer } from './works3d.js';
 import { createBarbarianLayer, MARKER_BOX } from './barbarians3d.js';
@@ -89,7 +88,7 @@ function chooseTier(override, viewport) {
   return 'high';
 }
 
-const TIERS = {
+export const TIERS = {
   high: { pixelRatioCap: 2, antialias: true, shadowSize: 2048, rings: 9 },
   low: { pixelRatioCap: 1.5, antialias: false, shadowSize: 1024, rings: 6 },
 };
@@ -123,6 +122,7 @@ export function createRenderer3D(deps) {
   let groundSignature = null;
   let sun = null;
   let shadowSignature = '';
+  let shadowMoving = false; // something walked or fought in the last frame
   const unitObjects = new Map();
   const cityObjects = new Map();
   const labelNodes = new Map();
@@ -312,7 +312,6 @@ export function createRenderer3D(deps) {
     layout.radius = radius;
     layout.centre = { x: cx, z: cz };
     terrain.build(layout);
-    layout.heightAt = terrain.heightAt;
     groundSignature = null;
     ownerSignature = null;
   }
@@ -325,9 +324,7 @@ export function createRenderer3D(deps) {
   function updateGround(known) {
     if (known.signature === groundSignature) return;
     groundSignature = known.signature;
-    if (!terrain.update(known)) return;
-    layout.maxTop = 0;
-    for (const cell of layout.cells) layout.maxTop = Math.max(layout.maxTop, cell.top, terrain.peakOf(cell.q, cell.r));
+    terrain.update(known);
   }
 
   // ---- Units and cities --------------------------------------------------
@@ -1282,7 +1279,7 @@ export function createRenderer3D(deps) {
     const known = groundOf(frame);
     updateGround(known);
     if (frame.ownerSignature !== ownerSignature || nextFog !== fogSig) {
-      terrain.setBorders(borderSides(frame.cells, frame.mapByKey, (q, r) => statusOf(frame, q, r) !== 'unknown'));
+      terrain.setBorders(frame);
       fogLayer.update(layout.cells, frame.fog ? (q, r) => statusOf(frame, q, r) : null);
       ownerSignature = frame.ownerSignature;
       fogSig = nextFog;
@@ -1305,12 +1302,15 @@ export function createRenderer3D(deps) {
     updateHighlights(frame);
     updateOccupants(frame);
     const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0);
     const active = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.shakes.size > 0 || fx.dying.length > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
-    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || ((active || (on && workingInSight(frame))) && tierName === 'high'))) {
+    // Every tier draws the shadows once more when the last one stands still.
+    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || (shadowMoving && !moving) || ((active || (on && workingInSight(frame))) && tierName === 'high'))) {
       renderer.shadowMap.needsUpdate = true;
       shadowSignature = shadowKey;
     }
+    shadowMoving = moving;
     const pose = applyPose(currentRig());
     renderer.render(scene, camera);
     updateLabels(frame, pose);

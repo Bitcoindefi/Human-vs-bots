@@ -1961,15 +1961,20 @@ function renderUnitHint(unit) {
   const foes = !unit.acted && canGiveOrders() && canUnitAttack(unit)
     ? getNeighbors(unit.q, unit.r).map(n => foeSeenAt(n.q, n.r)).filter(Boolean)
     : [];
-  const way = foe => {
-    const from = activeRenderer?.anchorClient?.(unit.q, unit.r, 0);
+  const from = activeRenderer?.anchorClient?.(unit.q, unit.r, 0);
+  const near = foes.slice(0, 3).map(foe => {
     const to = activeRenderer?.anchorClient?.(foe.q, foe.r, 0);
-    return from && to ? screenWay(to.x - from.x, to.y - from.y) : '';
+    return { foe, y: to?.y ?? 0, way: from && to ? screenWay(to.x - from.x, to.y - from.y) : '' };
+  });
+  // Two alike on the same side: the upper and the lower one.
+  const wayTo = me => {
+    const twin = near.find(o => o !== me && o.way === me.way && o.foe.kind === me.foe.kind && o.foe.unitType === me.foe.unitType);
+    return twin ? `${me.way}, ${me.y < twin.y ? 'upper' : 'lower'} one` : me.way;
   };
   const text = foes.length === 1
     ? attackPreviewText(unit, foes[0])
     : foes.length
-      ? foes.slice(0, 3).map(foe => attackPreviewShort(unit, foe, way(foe))).join('\n')
+      ? near.map(me => attackPreviewShort(unit, me.foe, wayTo(me))).join('\n')
       : (compactHud() && unitHint.why) || unitHint.text;
   if (ui.unitCardHint.textContent !== text) ui.unitCardHint.textContent = text;
   ui.unitCardHint.classList.toggle('combat', foes.length > 0);
@@ -1978,6 +1983,7 @@ function renderUnitHint(unit) {
 }
 
 let cityCardSignature = '';
+let cityCardShown = null;
 
 // Farms, mines and roads on the 6 hexes a city works (its own hex is a road
 // by itself and is not counted).
@@ -2020,7 +2026,11 @@ function renderCityCard() {
   const manageable = canManageCity(city) && canPlay;
   const suggestion = isIdleHumanCity(city) ? idleSuggestion(city) : null;
   if (ui.cityCard.hidden) ui.cityCard.style.visibility = 'hidden';
+  const opened = ui.cityCard.hidden || cityCardShown !== city.id;
+  cityCardShown = city.id;
   ui.cityCard.hidden = false;
+  // Another city starts at its name, not where the last one was left.
+  if (opened) ui.cityCard.scrollTop = 0;
   const resources = cityResources(city);
   const signature = JSON.stringify([
     city.id, city.owner, city.name, city.capital, city.pop, city.food, city.buildings,

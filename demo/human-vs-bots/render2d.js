@@ -630,7 +630,9 @@ export function createRenderer2D(deps) {
     if (sprite) {
       ctx.imageSmoothingEnabled = true;
       if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(sprite, pos.x - size / 2, pos.y - size / 2, size, size);
+      // The art has blue roofs: a city of the rival is stained like its units.
+      const picture = (city.owner === 'bot' && figureOf(sprite, true)?.canvas) || sprite;
+      ctx.drawImage(picture, pos.x - size / 2, pos.y - size / 2, size, size);
     } else {
       ctx.fillStyle = sideColorOf(city.owner);
       ctx.fillRect(pos.x - 14, pos.y - 14, 28, 28);

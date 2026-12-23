@@ -5,8 +5,9 @@
 
 import * as THREE from 'three';
 import { createGround, createSeaField, SEA_REACH } from './ground.js';
-import { BORDER, BORDER_RIM, BORDER_TONE, BORDER_WIDTH, DASH_SHARE, DASHES } from './borders.js';
+import { BORDER, borderSides, BORDER_RIM, BORDER_TONE, BORDER_WIDTH, DASH_SHARE, DASHES } from './borders.js';
 import { cellPosition3d, EDGE_DIRS, GROUND_Y, HEX_INRADIUS, terrainStyle, WATER_Y } from './scene-layout.js';
+import { fogStatus } from './fog.js';
 import { key } from './hex.js';
 
 const RIVER_LIFT = 0.014;
@@ -198,6 +199,8 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     sea.uSea.value = seaTexture;
     sea.uSeaBox.value.set(field.minX, field.minZ, field.spanX, field.spanZ);
     seaMesh.position.set(layout.centre.x, WATER_Y, layout.centre.z);
+    // What picking needs (pick3d.js): the slopes, and how high the land goes.
+    layout.heightAt = ground.heightAt;
     board = { ground, slots, shared, sides, withIndex, low: part(slots.size - high, false), high: part(high, true), field, seaTexture, layout, version: 0, near: new Map() };
   }
 
@@ -241,6 +244,8 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     board.seaTexture.needsUpdate = true;
     buildRivers(isField);
     board.version += 1;
+    const { layout } = board;
+    layout.maxTop = Math.max(...layout.cells.map(c => Math.max(c.top, board.ground.peakOf(c.q, c.r))));
     return true;
   }
 
@@ -445,8 +450,9 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     return out;
   }
 
-  // list: what borderSides (borders.js) gave.
-  function setBorders(list) {
+  // The lines around the land of each side, as far as the frame shows it.
+  function setBorders({ cells, mapByKey, fog }) {
+    const list = borderSides(cells, mapByKey, (q, r) => fogStatus(fog, q, r) !== 'unknown');
     const { count } = board.ground.grid;
     const every = [];
     let changed = false;
