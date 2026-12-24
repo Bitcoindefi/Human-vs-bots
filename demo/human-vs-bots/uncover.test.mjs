@@ -51,16 +51,20 @@ test('a whole map comes to light over several frames and ends as it is', () => {
   assert.equal(u.slice(whole).more, false);
 });
 
-test('quick frames uncover more, slow ones less', () => {
-  const run = lastMs => {
+test('quick frames uncover more, and frames that stay slow get the rest at once', () => {
+  // ms: how long each frame took, in order; the last value goes on.
+  const run = (...ms) => {
     const u = createUncover();
     u.slice(frameOf(fogOf(all.slice(0, 5))));
     let n = 0;
-    while (u.slice(frameOf(null), { lastMs }).more) n += 1;
+    while (u.slice(frameOf(null), { lastMs: ms[Math.min(n, ms.length - 1)] }).more) n += 1;
     return n;
   };
   assert.ok(run(10) < run(50));
-  assert.ok(run(50) < run(200));
+  // Slow even with the fewest hexes: two slices, then all of it.
+  assert.equal(run(200), 2);
+  // One slow frame alone only makes the next slices smaller.
+  assert.ok(run(50, 200, 50) > run(50));
 });
 
 test('another map is shown whole from the start', () => {

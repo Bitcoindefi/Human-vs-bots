@@ -1,7 +1,8 @@
 // When a lot of the map comes to light at once (the end of a match, the whole
 // map view) the land is uncovered over a few frames, from the middle of the
 // view outwards, so the board never stands still. Until its turn a hex stays
-// under the fog, with everything on it. Pure: takes a frame and gives a frame.
+// under the fog, with everything on it. Where frames stay slow the rest comes
+// at once. Pure: takes a frame and gives a frame.
 
 import { fogSignature, fogStatus } from './fog.js';
 import { key } from './hex.js';
@@ -38,8 +39,13 @@ export function createUncover() {
       }
       const going = batch !== FIRST;
       if (fresh.length <= (going ? batch : AT_ONCE)) return all();
-      if (going) batch = lastMs > SLOW ? Math.max(FEWEST, batch >> 1) : lastMs < QUICK ? batch * 2 : batch;
-      else batch = FIRST + 1;
+      if (going) {
+        // Still slow with the fewest hexes: the time goes into the frame and
+        // not into the new land, so many small slices would only make the
+        // wait longer. The rest comes in one go.
+        if (lastMs > SLOW && batch === FEWEST) return all();
+        batch = lastMs > SLOW ? Math.max(FEWEST, batch >> 1) : lastMs < QUICK ? batch * 2 : batch;
+      } else batch = FIRST + 1;
       const far = c => (c.x - from.x) ** 2 + (c.y - from.y) ** 2;
       fresh.sort((a, b) => far(a) - far(b));
       for (const c of fresh.slice(0, batch)) shown.add(key(c.q, c.r));

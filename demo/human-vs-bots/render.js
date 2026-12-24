@@ -312,6 +312,10 @@ let renderer2d = null;
 const yieldPlates = createYieldMarks(mapLabels);
 const uncover = createUncover();
 let drawMs = 0;
+// While the map comes to light, the time from one frame to the next tells
+// more than the time of the draw call: slow painting only shows up there.
+let frameStart = 0;
+let uncovering = false;
 
 export const scheduler = createFrameScheduler({
   raf: callback => requestAnimationFrame(callback),
@@ -320,7 +324,10 @@ export const scheduler = createFrameScheduler({
   render: info => {
     if (!activeRenderer) return;
     const start = performance.now();
-    const { frame, more } = uncover.slice(buildFrame(), { from: state.camera, lastMs: drawMs });
+    const lastMs = uncovering ? Math.max(drawMs, start - frameStart) : drawMs;
+    frameStart = start;
+    const { frame, more } = uncover.slice(buildFrame(), { from: state.camera, lastMs });
+    uncovering = more;
     const out = activeRenderer.render(frame, info);
     drawMs = performance.now() - start;
     const tilted = activeRenderer.kind === '3d';
