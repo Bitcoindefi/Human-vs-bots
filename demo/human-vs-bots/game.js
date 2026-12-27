@@ -153,6 +153,7 @@ import {
   uxReset,
   uxStart,
   victoryListText,
+  winLabels,
 } from './ui.js';
 import {
   attackPreviewText,
@@ -183,8 +184,7 @@ export const UNIT_DEFS = Object.fromEntries(Object.entries(UNIT_LOOKS).map(([id,
 export const FAST_SCIENCE = new URLSearchParams(globalThis.location?.search || '').get('fastsci') === '1' ? 10 : 1;
 
 // The difficulty is a handicap on the bots' production and science (ciclo.js),
-// shown in the HUD and written into every proof. Measured with the same player on
-// both sides (docs/): see DIFFICULTY_HANDICAP.
+// shown in the HUD and written into every proof.
 export { DIFFICULTY_HANDICAP };
 
 export function handicapRecord() {
@@ -503,10 +503,14 @@ function choices(seed) {
 function dressBoard() {
   for (const cell of state.mapCells) Object.assign(cell, hexToPixel(cell.q, cell.r));
   for (const unit of [...state.humans, ...state.bots]) dressUnit(unit);
-  // The first pioneer is whoever the player is.
+  faceThePlayer();
+  state.mapVersion += 1;
+}
+
+// The first pioneer is whoever the player is.
+function faceThePlayer() {
   const first = state.humans.find(unit => unit.unitType === 'settler');
   if (first && PEOPLE[state.person]) first.person = state.person;
-  state.mapVersion += 1;
 }
 
 // Pioneers and Workers are somebody: a face of their own for life.
@@ -705,7 +709,12 @@ function hear(news, data) {
     if (news === 'world') data.news.filter(ev => ev.type === 'goal').forEach(writeGoal);
     return;
   }
-  HEARD[news]?.(data);
+  // Whatever goes wrong while it is told, the match itself goes on.
+  try {
+    HEARD[news]?.(data);
+  } catch (error) {
+    console.error(`The page could not tell '${news}'`, error);
+  }
 }
 
 function log(text, cls = '', options = {}) {
@@ -1186,7 +1195,7 @@ export function playAction(action) {
 
 // ---- Trips (rumbo.js) --------------------------------------------------------
 // "Go to" and "Explore". An order is a promise of the page, never of the rules:
-// it turns into plain one-hex moves through applyAction, so the fog opens as
+// it turns into plain one-hex moves through giveOrder, so the fog opens as
 // the unit walks and it can stop half way. It is walked at once as far as it
 // goes today, and again each time the player ends a turn.
 
@@ -2179,7 +2188,7 @@ function outcomeText({ winner, reason, turn, ahead }) {
     return t('end.stopped', { n: turn, how: ahead ? t('end.stopped.ahead', { who: sideLabel(ahead), ...points }) : t('end.stopped.level', points) });
   }
   const how = t(`goal.${reason}`);
-  if (winner) return state.matchMode === 'llm-vs-llm' ? t('end.head.side', { who: sideLabel(winner), how }) : t(`end.head.${winner}`, { how });
+  if (winner) return t('end.head.by', { win: winLabels()[winner], how });
   return reason === 'conquest' ? t('end.head.draw') : t('end.head.draw.by', { how });
 }
 
@@ -2258,7 +2267,8 @@ initInput();
 function mapIsStale() {
   const seed = normalizeSeed(ui.seedInput.value);
   return !match || (seed != null && seed !== state.seed) || normalizeMapSize(ui.mapSizeSelect.value) !== state.mapSize
-    || normalizeMode(state.mode) !== match.choices.mode;
+    || normalizeMode(state.mode) !== match.choices.mode
+    || (isWorld(state) && state.worldRival !== match.choices.rival);
 }
 
 // A new seed or size redraws the map right away, before the match starts.
@@ -2302,7 +2312,7 @@ export async function startGame({ mode, person } = {}) {
     // victory state and banner behind: Start clears all of it exactly like
     // Reset Arena before the new match begins.
     if (state.arenaUsed || state.matchOver || mapIsStale()) resetArena({ quiet: true });
-    else dressBoard();
+    else faceThePlayer();
     setUp(match, choices(state.seed));
     // Without a wallet the match is a practice game: proofs are tagged
     // walletless and the anti-farm metadata marks them not reward-eligible.
@@ -2446,6 +2456,7 @@ function openMatchFile(file) {
     selectedHumanModel: rivalId(start.self, state.selectedHumanModel),
     selectedDifficulty: start.difficulty,
     person: start.person,
+    worldRival: start.rival === 'calm' ? 'calm' : 'none',
     walletless: start.walletless,
     matchOver: false,
     proofs: [],

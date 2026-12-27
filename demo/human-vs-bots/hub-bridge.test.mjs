@@ -21,7 +21,8 @@ test('a loss or a draw scores what was built, always below a win', () => {
   assert.ok(matchScore(match({ winner: 'bot', turn: 999, humanCities: 10 })) < matchScore(match({ turn: 500, humanCities: 0, difficulty: 'easy' })));
 });
 
-test('simulations and manual endings do not count', () => {
+test('simulations, worlds and manual endings do not count', () => {
+  assert.equal(matchScore(match({ mode: 'world', winner: null })), null);
   assert.equal(matchScore(match({ mode: 'llm-vs-llm' })), null);
   assert.equal(matchScore(match({ manual: true })), null);
 });

@@ -257,7 +257,9 @@ export function renderCover() {
   renderNames();
   if (!open) return;
   ui.setupCard.classList.toggle('two-ais', ui.modeSelect.value === 'llm-vs-llm');
-  const outcome = state.matchOver ? state.outcome : '';
+  // How the last one ended, or why the saved one cannot be opened (libro.js).
+  const trouble = savedMatch() ? null : bookTrouble();
+  const outcome = state.matchOver ? state.outcome : trouble ? t(`saved.${trouble}`) : '';
   write(dom.outcome, outcome);
   dom.outcome.hidden = !outcome;
   const saved = savedMatch();

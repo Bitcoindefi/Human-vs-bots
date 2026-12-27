@@ -237,16 +237,16 @@ export function initPause() {
   for (const sheet of [dom.pause, dom.room]) {
     // A tap beside the sheet puts it away.
     sheet.addEventListener('click', event => { if (event.target === sheet) closeSheets(); });
-    sheet.addEventListener('keydown', event => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        closeSheets();
-      }
-    });
   }
   // Escape puts down what is held (input.js); with nothing in hand, it pauses.
+  // While a sheet is up the board hears no keys: Enter would end the turn.
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.repeat || open || !canGiveOrders()) return;
+    if (open) {
+      if (event.key === 'Escape') closeSheets();
+      if (event.key === 'Escape' || !open?.contains(event.target)) event.stopPropagation();
+      return;
+    }
+    if (event.key !== 'Escape' || event.repeat || !canGiveOrders()) return;
     if (event.target instanceof Element && event.target.closest('input, select, textarea')) return;
     const busy = state.selectedUnitId != null || state.cityCardId != null || state.goTo || state.captureMode || ui.panelDrawer.classList.contains('open');
     if (busy) return;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createAIOpponentController } from './ai-opponent.js';
-import { endByHand, giveOrder, heuristicAnswer, requestFor, round } from './ciclo.js';
+import { endByHand, giveOrder, heuristicAnswer, play, requestFor, round } from './ciclo.js';
 import { actionFor, bookText, openBook, playBook, readBook, sealNow, wordFor } from './libro.js';
 import { stateHash } from './proof.js';
 import { createSeededRng } from './rng.js';
@@ -51,7 +51,8 @@ test('matches of every size, rival and difficulty played again give the same boa
   for (let i = 0; i < 12; i++) {
     const { match, book } = record(300 + i, { size: SIZES[i % 5 === 4 ? 1 + (i % 2) : 0], rival: RIVALS[i % 4], difficulty: ['easy', 'normal', 'hard'][i % 3], turns: i % 4 === 0 ? Infinity : 16 });
     const file = fileOf(book);
-    const again = playBook(file);
+    // As the page does it, and with the machine thinking it all over.
+    const again = playBook(file, { strict: i % 2 === 0 });
     assert.equal(again.trouble, null, `seed ${300 + i} at turn ${again.turn}`);
     assert.equal(stateHash(again.match.state), stateHash(match.state));
     assert.equal(sealNow(again.book), sealNow(book));
@@ -64,23 +65,22 @@ test('one changed order gives another seal, and a file that says otherwise is fo
   const { book } = record(77, { turns: 12 });
   const file = fileOf(book);
   const at = file.turns.findIndex((line, i) => i > 2 && /^m|\sm/.test(line));
-  const [move] = /m\d+:-?\d+,-?\d+/.exec(file.turns[at]);
+  const [move] = /(?<=^|\s)m\d+:-?\d+,-?\d+/.exec(file.turns[at]);
   const { unitId, q, r } = actionFor(move);
-  // Somebody else's step, or the same unit one hex further along.
+  const orders = line => line.split(';')[0].split(' ').filter(word => word[0] !== '>');
   let other = null;
   for (const [dq, dr] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [-1, 1]]) {
     const changed = copy(file);
     changed.turns[at] = changed.turns[at].replace(move, wordFor({ type: 'move', unitId, q: q + dq, r: r + dr }));
-    const played = playBook(changed);
-    assert.equal(played.trouble, 'touched', 'the seal and the marks are the ones of the real match');
+    assert.equal(playBook(changed).trouble, 'touched', 'the marks and the seal are the ones of the real match');
     // The same changed order, played for real, is a match of its own.
     const match = createMatch(77, 'small', { handicap: null });
     let i = 0;
-    const own = openBook(match, { clock: () => parseInt(changed.turns[i].split(';')[2], 36) });
+    const own = openBook(match, { clock: () => parseInt(file.turns[i].split(';')[2], 36) });
     let fits = true;
     for (; i <= at && fits; i++) {
-      for (const word of changed.turns[i].split(';')[0].split(' ')) {
-        if (word === '.') { const moves = round(match); let step = moves.next(); while (!step.done) step = moves.next(step.value.ask ? heuristicAnswer(match, step.value.ask) : undefined); }
+      for (const word of orders(changed.turns[i])) {
+        if (word === '.') play(match, round(match));
         else if (!giveOrder(match, actionFor(word)).ok) { fits = false; break; }
       }
     }
@@ -89,6 +89,23 @@ test('one changed order gives another seal, and a file that says otherwise is fo
   assert.ok(other, 'some other step was legal');
   assert.notEqual(sealNow(other), book.seals[at + 1]);
   assert.equal(other.seals[at], book.seals[at]);
+});
+
+test('what the built-in AI decided cannot be changed either', () => {
+  const { book } = record(77, { turns: 8 });
+  const file = fileOf(book);
+  // Its last machine stays home that night, and everything after is made to fit.
+  const match = createMatch(77, 'small', { handicap: null });
+  let i = 0;
+  const own = openBook(match, { clock: () => parseInt(file.turns[i].split(';')[2], 36) });
+  for (; i < 8; i++) {
+    playPerson(match);
+    play(match, round(match), ask => (i === 4 && ask.kind === 'unit' ? { type: 'wait', unitId: ask.id } : heuristicAnswer(match, ask)));
+  }
+  const lie = fileOf(own);
+  assert.equal(playBook(lie).trouble, null, 'every order in it can be done');
+  const checked = playBook(lie, { strict: true });
+  assert.deepEqual([checked.trouble, checked.turn], ['touched', 5]);
 });
 
 test('a match cut anywhere goes on to the same end', () => {
@@ -112,12 +129,16 @@ test('a match cut anywhere goes on to the same end', () => {
   // The machine's turn had begun when the page was closed: it is played again.
   const closing = record(91, { turns: 9 });
   playPerson(closing.match);
-  closing.book.endTurn();
+  const moves = round(closing.match);
+  let step = moves.next();
+  for (let i = 0; i < 12; i++) step = moves.next(step.value.ask ? heuristicAnswer(closing.match, step.value.ask) : undefined);
+  assert.ok(closing.book.now.some(word => word[0] === '>'));
   const file = fileOf(closing.book);
   assert.equal(file.now.at(-1), '.');
   const next = playBook(file);
   assert.equal(next.trouble, null);
   assert.equal(next.match.state.turn, 11);
+  assert.equal(playBook(fileOf(next.book), { strict: true }).trouble, null, 'and it decided the same');
   assert.deepEqual(boardProblems(next.match.state), []);
   assert.equal(next.book.turns[9].split(';')[1], whole.book.turns[9].split(';')[1]);
 });
@@ -247,7 +268,9 @@ test('a touched file whose sum was fixed too is still found out when it is playe
     twice: f => { f.turns.splice(3, 0, f.turns[3]); },
     missing: f => { f.turns.splice(3, 1); },
     mark: f => { f.turns[5] = f.turns[5].replace(/;(.{8});/, ';00000000;'); },
-    said: f => { f.turns[4] = f.turns[4].replace('.;', '. >w8;'); },
+    said: f => { f.turns[4] = f.turns[4].replace(';', ' >w8;'); },
+    unsaid: f => { f.turns[4] = f.turns[4].replace(/ >[^ ;]*;/, ';'); },
+    dice: f => { f.turns[4] = f.turns[4].replace(/;[^;]*$/, ';1'); },
     now: f => { f.now = 'm1:999,999'; },
     huge: f => { f.now = 'p1:warrior '.repeat(4000).trim(); },
     seal: f => { f.seal = '0'.repeat(64); },

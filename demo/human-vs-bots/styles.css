@@ -269,6 +269,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .hoja { z-index: 12; }
 .pause-card { width: min(600px, 100%); }
 .pause-match { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding-bottom: 14px; }
+.pause-match > button { min-height: 58px; }
 .pause-match #btnPauseBack { grid-column: 1 / -1; min-height: 62px; }
 .ajustes { display: grid; grid-template-columns: 118px 1fr; align-items: center; gap: 7px 14px; }
 .opciones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
