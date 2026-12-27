@@ -118,8 +118,20 @@ export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbo
   return (!trade && PEOPLE[unit.person]) || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }
 
-/** Who brings a piece of news, and on what ground. me: who the player is, who tells whatever is nobody's trade. */
-export function speaker({ kind = 'system', side = null, cls = '', me = 'tomas' } = {}) {
+/** Nobody brings news of themselves: the other one of the same trade does. */
+export const STANDS_IN = Object.freeze({ alba: 'tomas', tomas: 'alba', ines: 'bruno', bruno: 'ines' });
+
+/**
+ * Who brings a piece of news, and on what ground. me: who the player is, who
+ * tells whatever is nobody's trade; text: the news, which starts with who it is
+ * about.
+ */
+export function speaker({ text = '', ...news } = {}) {
+  const { who, ground } = whoseTrade(news);
+  return { who: text.split(/[ :,]/, 1)[0] === PEOPLE[who] ? STANDS_IN[who] : who, ground };
+}
+
+function whoseTrade({ kind = 'system', side = null, cls = '', me = 'tomas' }) {
   const bad = cls === 'warn';
   if (kind === 'combat') return { who: 'bruno', ground: bad ? 'danger' : 'calm' };
   if (kind === 'city' || kind === 'work') return { who: 'ines', ground: bad && side === 'bot' ? 'danger' : 'calm' };

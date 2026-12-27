@@ -26,6 +26,7 @@ import { isWorld, landOf, rivalKind } from './mundo.js';
 import { unlockedItemIds, TECHS } from './tech-tree.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { cityName, t } from './textos.js';
+import { STANDS_IN } from './voces.js';
 
 /** Turns an idea is on the table before somebody comes up with another one. */
 export const IDEA_TURNS = 40;
@@ -241,7 +242,6 @@ const isDone = ({ have, need }) => have >= need;
 
 // Whoever the player is does not bring news to themselves: the other one of the
 // same trade does.
-const STANDS_IN = Object.freeze({ alba: 'tomas', tomas: 'alba', ines: 'bruno', bruno: 'ines' });
 const teller = (who, state) => (who === state.person ? STANDS_IN[who] : who);
 
 function news(type, goal, seen, state) {

@@ -517,7 +517,7 @@ function notice(text, cls = '', { kind = '', side = null, title = text, rank = 1
   const now = performance.now();
   // One at a time: the small print of the page does not wait its turn.
   if (kind === 'system' && rank <= 1 && liveNotice()) return;
-  const teller = speaker({ kind, side, cls, me: state.person });
+  const teller = speaker({ kind, side, cls, me: state.person, text });
   const person = who || teller.who;
   const item = {
     text: text.split(' | ')[0],

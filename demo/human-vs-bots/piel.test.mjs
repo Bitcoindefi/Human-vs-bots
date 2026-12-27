@@ -311,6 +311,9 @@ test('bad news of a fight comes on the ground of danger', () => {
   assert.deepEqual(speaker({ kind: 'combat', cls: 'warn' }), { who: 'bruno', ground: 'danger' });
   assert.equal(speaker({ kind: 'city', cls: 'ok' }).ground, 'calm');
   for (const kind of ['combat', 'city', 'research', 'system', 'odd']) assert.ok(PEOPLE[speaker({ kind }).who]);
+  // Nobody tells of themselves.
+  assert.equal(speaker({ kind: 'move', me: 'alba', text: 'Alba got there' }).who, 'tomas');
+  assert.equal(speaker({ kind: 'move', me: 'alba', text: 'Bruno got there' }).who, 'alba');
 });
 
 test('the first task never sends anybody to found where it cannot be done', () => {
