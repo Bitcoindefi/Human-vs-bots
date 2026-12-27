@@ -44,7 +44,7 @@ test('the same seed played twice gives the same final stateHash', () => {
 });
 
 // Measured over seeds 1 to 40 when rules 0.10 came in: both sides had founded
-// 2 cities by turn 20 on MEDIDO of 40 (32 of 40 with rules 0.9). It used to be
+// 2 cities by turn 20 on 36 of 40 (32 of 40 with rules 0.9). It used to be
 // asked of five seeds, too few to tell. The ones that miss it are not settlers
 // lost to an earlier war: they are alive, shut in behind units or the front.
 test('each side founds at least 2 cities by turn 20 on at least 16 of 20 seeds', () => {
