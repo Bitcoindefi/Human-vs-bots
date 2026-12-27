@@ -5,7 +5,7 @@
 
 import { t } from './textos.js';
 
-export const UNIT_ACTION_IDS = Object.freeze(['goto', 'explore', 'halt', 'found', 'improve', 'draw', 'sign', 'conquer', 'besiege', 'wait', 'next', 'close']);
+export const UNIT_ACTION_IDS = Object.freeze(['goto', 'visit', 'explore', 'halt', 'found', 'improve', 'draw', 'sign', 'conquer', 'besiege', 'wait', 'next', 'close']);
 
 const turnsText = n => t('turns', { n });
 const say = id => t(`order.${id}`);
@@ -26,6 +26,8 @@ const WORK_KEYS = Object.freeze([['road', 'R'], ['farm', 'I'], ['mine', 'I'], ['
 // order: the standing order it is on, { kind: 'go' | 'explore' | 'work', turns,
 // waiting }, the turns it still has to walk, and whether its own people hold it up
 // (game.js orderOf); a drawn work also has { work, done, total }
+// find: null, or { name }: a place of the island it can see to from here
+// stays: turns it is still busy where it is, seeing to one
 // sign (workers): undefined, or { reason }, null when one can be put up here
 // siege: the empty rival city next to a soldier, { name, left, max, blow,
 // reason }, reason null when it can be besieged now
@@ -38,7 +40,7 @@ const WORK_KEYS = Object.freeze([['road', 'R'], ['farm', 'I'], ['mine', 'I'], ['
 //
 // The orders come in the order the card shows them: where to go first, then
 // what the unit is for, then rest.
-export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false, sign = undefined }) {
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false, sign = undefined, find = null, stays = 0 }) {
   if (!unit) return null;
   const settler = unit.unitType === 'settler';
   const worker = unit.unitType === 'worker';
@@ -53,6 +55,10 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     hint = t('hint.wait');
   } else if (goTo) {
     hint = t('hint.goto');
+  } else if (stays > 0) {
+    hint = t('hint.stays', { turns: turnsText(stays) });
+  } else if (find && !unit.acted) {
+    hint = t('order.visit.why', { what: find.name });
   } else if (order?.kind === 'work') {
     hint = t('hint.work', { what: t(`thing.${order.work}`), done: order.done, total: order.total, turns: turnsText(Math.max(1, order.turns || 1)) });
   } else if (task && unit.acted) {
@@ -85,6 +91,7 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   const halt = () => actions.push({ id: 'halt', label: say('halt'), enabled: true, reason: t(`order.halt.${order.kind}`), key: 'X' });
   // Somebody at work takes no orders, but a drawn work can be left at any time.
   if (canPlay && task && unit.acted && order?.kind === 'work') halt();
+  if (canPlay && find && !unit.acted) actions.push({ id: 'visit', label: say('visit'), enabled: true, primary: true, reason: t('order.visit.why', { what: find.name }), key: 'Q' });
   if (canPlay && !(task && unit.acted)) {
     actions.push({
       id: 'goto',
@@ -149,6 +156,8 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   if (canPlay && otherIdle > 0) {
     actions.push({ id: 'next', label: say('next'), enabled: true, primary: !!unit.acted, reason: '', key: 'Space' });
   }
+  // One main order per card: what is right here, before anything else.
+  if (find) for (const action of actions) if (action.id !== 'visit') action.primary = false;
   actions.push({ id: 'close', label: say('close'), enabled: true, reason: '', key: 'Esc', icon: true });
 
   return {
@@ -171,19 +180,20 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
 // self: the hex it stands on; dist: how far the hex is
 // mate: null or { acted }, another unit of the player on the hex
 // foe: a rival, a raider or a camp in sight on it
-// city: null, 'own' or 'rival'; water: known to be water
+// city: null, 'own' or 'rival'; water: known to be water; place: something
+// somebody left on the island is there, and is still to be seen to
 //
 // 'go'       walk there, or next to whoever is there, for as many turns as it takes
-// 'attack', 'besiege', 'claim', 'select', 'city'
+// 'attack', 'besiege', 'claim', 'select', 'city', 'place'
 // 'release'  let go of the unit
 // 'unarmed'  it stands next to a foe and cannot fight
 // 'none'     nothing is selected and nothing is there
 //
 // With somebody selected, any hex to walk on is an order, near or far. What
 // has something on it keeps its own meaning (Go to walks there anyway).
-export function tapMeaning({ me = null, goTo = false, claiming = false, self = false, dist = Infinity, mate = null, foe = false, city = null, water = false } = {}) {
+export function tapMeaning({ me = null, goTo = false, claiming = false, self = false, dist = Infinity, mate = null, foe = false, city = null, water = false, place = false } = {}) {
   const look = mate && !mate.acted ? 'select' : 'city';
-  if (!me) return city ? look : mate ? 'select' : 'none';
+  if (!me) return city ? look : mate ? 'select' : place ? 'place' : 'none';
   if (goTo) return self || water ? 'release' : 'go';
   if (self) return city ? 'city' : 'release';
   if (claiming) return mate ? 'select' : 'claim';
@@ -194,6 +204,8 @@ export function tapMeaning({ me = null, goTo = false, claiming = false, self = f
   // opens the city, which is what the player wants from it most of the time.
   if (city) return city === 'own' && !mate && beside && !me.acted ? 'go' : look;
   if (mate) return 'select';
+  // From the next hex there is no need to stand on it.
+  if (place && beside) return 'place';
   if (water || (foe && beside) || (me.acted && me.working)) return 'release';
   return 'go';
 }

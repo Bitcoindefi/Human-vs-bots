@@ -5,7 +5,7 @@
 
 import { howSaid, sayAgain } from './textos.js';
 
-export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'goal', 'turn', 'system']);
+export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'goal', 'place', 'turn', 'system']);
 
 // Which kinds each filter chip shows. The Beacon belongs to both Cities and
 // Research: it is a city project that ends the science race. Roads, farms and
@@ -58,7 +58,10 @@ export function kindForEvent(type) {
     case 'work_started':
     case 'work_stopped':
     case 'improved':
+    case 'signed':
       return 'work';
+    case 'visited':
+      return 'place';
     case 'beacon_lost':
       return 'beacon';
     default:
@@ -70,7 +73,7 @@ export function kindForEvent(type) {
 // Beacon, research breakthroughs, something you got done); moves and system
 // lines do not.
 export function toastWorthy(entry) {
-  return entry.kind === 'goal' || entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
+  return entry.kind === 'goal' || entry.kind === 'place' || entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
 }
 
 // The tone of "a unit was destroyed" for one side: bad news when the unit was

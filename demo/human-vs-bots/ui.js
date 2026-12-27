@@ -44,7 +44,9 @@ import {
 import { buildBriefing, newlySighted } from './briefing.js';
 import { MARKS_MAX, placeName, signBlocker } from './obra.js';
 import { createMap, tallFor, viewOnMap } from './minimapa.js';
-import { renderWords, wordsOpen } from './renglon.js';
+import { renderWords } from './renglon.js';
+import { closePlace, initPlaceCard, placeBeside, placeOpen, renderPlaceCard } from './hallazgo.js';
+import { placeName as findName, placesSeen } from './lugares.js';
 import { createUxState, startGame as uxStartGame, updateOutcome } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
 import { barResources, nextMessage, ordersShown, PHONE_QUERY, placeSheet, placeToast, pushMessage, roomFor, shortToast, standing, winAlert } from './phone-hud.js';
@@ -216,6 +218,15 @@ export const ui = {
   cityCardBuild: document.getElementById('cityCardBuild'),
   cityCardHint: document.getElementById('cityCardHint'),
   btnCityClose: document.getElementById('btnCityClose'),
+  // A place somebody left (hallazgo.js).
+  placeCard: document.getElementById('placeCard'),
+  placeSheet: document.getElementById('placeSheet'),
+  placeFace: document.getElementById('placeFace'),
+  placeTitle: document.getElementById('placeTitle'),
+  placeSays: document.getElementById('placeSays'),
+  placeHint: document.getElementById('placeHint'),
+  placeWays: document.getElementById('placeWays'),
+  btnPlaceClose: document.getElementById('btnPlaceClose'),
   // One line in the player's own words (renglon.js).
   wordCard: document.getElementById('wordCard'),
   wordSheet: document.getElementById('wordSheet'),
@@ -491,7 +502,7 @@ const liveNotice = () => [...ui.toasts.children].find(node => !node.dataset.gone
 
 // A city card, and any card on a phone, has the screen: news waits, and the
 // event log has it.
-const cardHasTheScreen = () => !ui.cityCard.hidden || (compactHud() && !ui.unitCard.hidden);
+const cardHasTheScreen = () => !ui.cityCard.hidden || (compactHud() && (!ui.unitCard.hidden || !ui.placeCard.hidden));
 
 function showQueuedNotice() {
   if (liveNotice() || cardHasTheScreen()) return;
@@ -545,6 +556,8 @@ function mountNotice(item) {
 function notice(text, cls = '', { kind = '', side = null, title = text, rank = 1, at = null, go = null, look = '', who = '', ground = '' } = {}) {
   // Nobody speaks over the cover: the event log keeps it.
   if (!ui.toasts || (state.setupOpen && !state.inMatch)) return;
+  // The card of the place is telling it.
+  if (kind === 'place' && placeOpen()) return;
   const now = performance.now();
   // One at a time: the small print of the page does not wait its turn.
   if (kind === 'system' && rank <= 1 && liveNotice()) return;
@@ -761,6 +774,7 @@ export function initPhoneLayout() {
   initCover();
   initPause();
   initMaps();
+  initPlaceCard();
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, soundOfPress);
   // Holding the button does in one go what two taps do (input.js confirmTap).
   ui.btnEnd.addEventListener('held', () => {
@@ -1523,6 +1537,7 @@ function renderHud() {
   renderStatus();
   renderUnitCard();
   renderCityCard();
+  renderPlaceCard();
   renderWords();
   renderRival();
   // After the cards: whoever speaks at the bottom gives way to them.
@@ -2151,7 +2166,7 @@ function renderTurnDock() {
   siteShown = task?.site || null;
   const who = standing({
     canPlay,
-    cardOpen: !ui.cityCard.hidden || (!!selected && !unitAway),
+    cardOpen: !ui.cityCard.hidden || !ui.placeCard.hidden || (!!selected && !unitAway),
     away: unitAway && selected ? selected : null,
     task: task ? { unit: pioneer, ...task } : null,
     unit: waiting,
@@ -2202,7 +2217,7 @@ let unitAway = false;
 // The page of orders the card shows, when they do not fit in one.
 let ordersPage = 0;
 
-const ORDER_ICON = { 'draw:road': 'road', 'draw:fence': 'fence', 'improve:tower': 'tower', sign: 'sign', draft: 'craft', undraft: 'cross', goto: 'go', explore: 'explore', halt: 'cross', found: 'found', conquer: 'claim', besiege: 'siege', attack: 'attack', wait: 'rest', 'improve:farm': 'farm', 'improve:mine': 'mine', 'improve:road': 'road', more: 'more' };
+const ORDER_ICON = { visit: 'explore', 'draw:road': 'road', 'draw:fence': 'fence', 'improve:tower': 'tower', sign: 'sign', draft: 'craft', undraft: 'cross', goto: 'go', explore: 'explore', halt: 'cross', found: 'found', conquer: 'claim', besiege: 'siege', attack: 'attack', wait: 'rest', 'improve:farm': 'farm', 'improve:mine': 'mine', 'improve:road': 'road', more: 'more' };
 const ORDER_TONE = { besiege: 'harm', attack: 'harm' };
 
 function turnOrdersPage() {
@@ -2228,7 +2243,7 @@ function siegeNextTo(unit) {
 }
 
 function renderUnitCard() {
-  const unit = getSelectedHuman();
+  const unit = placeOpen() ? null : getSelectedHuman();
   if (!unit) {
     ui.unitCard.hidden = true;
     unitCardSignature = '';
@@ -2257,6 +2272,7 @@ function renderUnitCard() {
     : [];
   const signWhy = unit.unitType === 'worker' ? signBlocker(state, unit) : null;
   if (signWhy) blockers.sign = signWhy;
+  const find = unit.acted ? null : placeBeside(unit);
   const task = isWorking(unit) ? { label: thing(unit.task.improvement), a: thing(unit.task.improvement, { a: true }), turnsLeft: unit.task.turnsLeft } : null;
   const order = orderOf(unit);
   hearRoute(unit, order);
@@ -2274,6 +2290,8 @@ function renderUnitCard() {
     siege,
     otherIdle: idleHumanUnits().filter(u => u.id !== unit.id).length,
     improvements,
+    find: find && { name: findName(find) },
+    stays: unit.stays || 0,
     sign: unit.unitType === 'worker' ? { reason: signWhy && t(has(`words.no.${signWhy}`) ? `words.no.${signWhy}` : 'words.no.no', { n: MARKS_MAX }) } : undefined,
     task,
     explored,
@@ -2325,7 +2343,7 @@ function renderUnitCard() {
     ui.unitCardSteps.append(el('span', '', says));
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
-  const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
+  const telling = !!(state.goTo || order || task || siege || find || unit.stays || state.captureMode || (unit.acted && canGiveOrders()));
   unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? t('hint.first') : '', short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
   renderUnitHint(unit);
 
@@ -2793,7 +2811,7 @@ function placesNow() {
 }
 
 // The places that somebody found (lugares.js), with their names.
-const knownPlaces = () => [];
+const knownPlaces = () => placesSeen(state, fogViewer() === 'bot' ? 'bot' : 'human').map(place => ({ q: place.q, r: place.r, text: findName(place) }));
 
 function wayFrom(from, to) {
   const [a, b] = [hexToPixelRaw(from.q, from.r, 1), hexToPixelRaw(to.q, to.r, 1)];
@@ -2885,11 +2903,13 @@ function measureHud() {
 
 function cardTarget(kind) {
   if (kind === 'unit') return ui.unitCard.hidden ? null : getSelectedHuman();
+  if (kind === 'place') return ui.placeCard.hidden ? null : placeOpen();
   if (ui.cityCard.hidden || state.cityCardId == null) return null;
   return getCityById(state.cityCardId);
 }
 
-const LIFT = { '2d': { unit: 0.7, city: 0.75 }, '3d': { unit: 1.3, city: 1.15 } };
+const LIFT = { '2d': { unit: 0.7, city: 0.75, place: 0.7 }, '3d': { unit: 1.3, city: 1.15, place: 1.1 } };
+const SHEET_OF = { unit: ['unitCard', 'unitSheet'], city: ['cityCard', 'citySheet'], place: ['placeCard', 'placeSheet'] };
 
 // The card, what it is tied to and what it keeps clear, in px of the board.
 function cardJob(kind, r) {
@@ -2922,20 +2942,20 @@ function cardJob(kind, r) {
     if (at && Number.isFinite(at.x)) mind.push({ x: at.x - scale * 0.6, y: at.y - scale * 1.1, w: scale * 1.2, h: scale * 1.5 });
   }
   // A city is wider than its hex: its name is on a tag.
-  const half = kind === 'unit' ? scale * 0.8 : Math.max(scale * 1.15, 58);
+  const half = kind === 'city' ? Math.max(scale * 1.15, 58) : scale * 0.8;
   const body = { x: foot.x - half, y: Math.min(top.y, foot.y - scale) - 4, w: half * 2, h: 0 };
   body.h = foot.y + scale * 0.55 - body.y;
-  const sheet = kind === 'unit' ? ui.unitSheet : ui.citySheet;
+  const [card, sheet] = SHEET_OF[kind].map(name => ui[name]);
   const { w, h } = sizeOf(sheet);
   return {
     kind,
-    node: kind === 'unit' ? ui.unitCard : ui.cityCard,
+    node: card,
     sheet,
     args: {
       w,
       h,
       // How far the figure stands out over the card.
-      rise: kind === 'unit' ? (phone ? 50 : 54) : cityAll || target.owner !== 'human' ? 0 : (phone ? 88 : 62),
+      rise: kind === 'place' ? (phone ? 26 : 34) : kind === 'unit' ? (phone ? 50 : 54) : cityAll || target.owner !== 'human' ? 0 : (phone ? 88 : 62),
       foot: { x: foot.x, y: foot.y },
       body,
       keep,
@@ -2988,7 +3008,7 @@ export function positionCards() {
   // Several fights are told apart by their side of the screen.
   if (!ui.unitCard.hidden && Number(ui.unitCardHint.dataset.foes) > 1) renderUnitHint(getSelectedHuman());
   let away = false;
-  for (const kind of ['unit', 'city']) {
+  for (const kind of ['unit', 'city', 'place']) {
     const job = cardJob(kind, r);
     if (!job) continue;
     const seen = standsInView(job);
@@ -2996,7 +3016,7 @@ export function positionCards() {
     const strip = kind === 'unit' && ui.unitSheet.classList.contains('tira');
     applyPlace(job, strip ? stripSpot(job.args) : seen ? placeSheet(job.args) : null);
   }
-  if (ui.unitCard.hidden && ui.cityCard.hidden) {
+  if (ui.unitCard.hidden && ui.cityCard.hidden && ui.placeCard.hidden) {
     ui.dockChips.classList.remove('debajo');
     ui.toasts.classList.remove('debajo');
   }
@@ -3049,7 +3069,7 @@ function placeMessages() {
     style.transform = `translate(9px, ${arenaWrap.clientHeight - node.offsetHeight - up}px)`;
     return;
   }
-  const jobs = ['unit', 'city'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
+  const jobs = ['unit', 'city', 'place'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
   const cards = jobs.map(job => boxOf(job.node)).filter(Boolean).map((box, i) => ({ ...box, y: box.y - jobs[i].args.rise, h: box.h + jobs[i].args.rise }));
   const spot = placeToast({
     boxW: arenaWrap.clientWidth,

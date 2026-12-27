@@ -7,7 +7,7 @@ import { conquerTileBlocker, isCivilian } from './empire.js';
 import { eraIndex } from './tech-tree.js';
 import { key } from './hex.js';
 import { BARBARIAN, besiegedNow, siegeLeft, siegeMax } from './rules.js';
-import { fogSignature } from './fog.js';
+import { fogSignature, placesSeen } from './fog.js';
 import { IMPROVEMENTS, isWorking, workCode } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import {
@@ -539,6 +539,7 @@ export function buildFrame() {
     // M8: raider camps as the viewer knows them (remembered ones dimmed) and
     // resources on every hex it has seen.
     // The herds in sight. tame: whose, or null.
+    places: placesSeen(state, viewer || 'human'),
     herds: (state.herds || []).filter(herd => !fog || fog.visible.has(key(herd.q, herd.r))).map(herd => ({ ...herd, tame: herd.home == null ? null : herd.by })),
     camps,
     campsSignature: camps.map(c => `${c.id}:${c.q},${c.r}:${c.remembered ? 'm' : Math.round(c.hpPct * 20)}:${c.guarded ? 1 : 0}`).join(';'),
@@ -546,7 +547,6 @@ export function buildFrame() {
     resourcesSignature: resources.signature,
     // What the player wrote on the land (obra.js), and what others left on it.
     signs: viewer === 'bot' ? [] : state.signs || [],
-    places: [],
     highlights: computeHighlights(),
     trail: currentTrail(),
     yields: shownYields({

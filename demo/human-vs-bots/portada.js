@@ -138,6 +138,15 @@ function certain(mode) {
   return true;
 }
 
+// A phone starts on the small island, which is right for a match of sixty turns and
+// soon runs out for a world without an end: that one is a medium one, unless the
+// player picked a size or the address has one.
+let sizePicked = new URLSearchParams(location.search).has('size');
+let firstSize = ''; // what the page starts with (game.js)
+function sizeFor(mode) {
+  if (!sizePicked) ui.mapSizeSelect.value = mode === 'world' && firstSize === 'small' ? 'standard' : firstSize;
+}
+
 // Where and when the match was left: 'Haven, turn 14, yesterday', or 'World,
 // turn 43, 12 done, yesterday'.
 function whereLeft(saved) {
@@ -163,11 +172,19 @@ export function initCover() {
   // Before input.js, which starts whatever the page says: the big button is
   // always a match.
   ui.btnStart.addEventListener('click', event => {
-    if (certain('match')) state.mode = 'match';
-    else event.stopImmediatePropagation();
+    if (certain('match')) {
+      state.mode = 'match';
+      sizeFor('match');
+    } else event.stopImmediatePropagation();
   }, { capture: true });
   dom.goOn.addEventListener('click', goOn);
-  dom.world.addEventListener('click', () => { if (certain('world')) startGame({ mode: 'world', person: me() }); });
+  dom.world.addEventListener('click', () => {
+    if (!certain('world')) return;
+    sizeFor('world');
+    startGame({ mode: 'world', person: me() });
+  });
+  firstSize = ui.mapSizeSelect.value;
+  ui.mapSizeSelect.addEventListener('change', () => { sizePicked = true; });
   dom.worldRival.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest('[data-value]') : null;
     if (!button || state.inMatch) return;
