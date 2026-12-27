@@ -4,11 +4,11 @@
 // rival. Who goes and who is against change the big faces. The rest of the match
 // is on its own sheet, and the settings and the machine room are pausa.js.
 
-import { MAP_SIZES, normalizeMapSize } from './mapgen.js';
+import { normalizeMapSize } from './mapgen.js';
 import { BOOK_KEY, bookTrouble, savedMatch, resumeMatch } from './libro.js';
 import { rivalId, rivalOptions, RIVALS } from './rival-labels.js';
 import { SETTINGS_KEYS } from './settings.js';
-import { cityName, inLine, language, t } from './textos.js';
+import { cityName, language, t } from './textos.js';
 import { ago, PEOPLE } from './voces.js';
 import { dress, poster } from './piel.js';
 import { turnLimitFor } from './victory.js';
