@@ -22,8 +22,9 @@ export const BORDER = Object.freeze({ gap: 0.035, rim: 0.024, reach: 0.46 });
 export const BORDER_WIDTH = Object.freeze({ human: 0.095, bot: 0.075 });
 export const DASHES = 3;
 export const DASH_SHARE = 0.62;
-export const BORDER_TONE = Object.freeze({ human: '#6cb0ff', bot: '#ff7468' });
-export const BORDER_RIM = Object.freeze({ human: '#0c1426', bot: '#36090f' });
+export const BORDER_TONE = Object.freeze({ human: '#3f74c4', bot: '#e0482c' });
+// Both lines are inked with the same black.
+export const BORDER_RIM = Object.freeze({ human: '#14110d', bot: '#14110d' });
 
 // Which sides (bit i: EDGE_DIRS[i]) of each owned hex carry its owner's line:
 // [{ q, r, owner, sides }], hexes without any left out. A side at the end of
