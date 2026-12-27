@@ -133,6 +133,19 @@ test('a card never covers its unit, a control or the turn button, wherever the u
   assert.ok(clean / all > 0.4, `${clean} clean places of ${all}`);
 });
 
+test('a card stays by its unit even in a crowd: it would rather hide somebody than drift away', () => {
+  // People on every other hex around: no place near it is clear of them.
+  const crowd = [];
+  for (let x = 20; x < 1366; x += 90) for (let y = 60; y < 560; y += 80) crowd.push({ x, y, w: 40, h: 50 });
+  for (const [x, y] of [[470, 160], [683, 300], [300, 420], [900, 250]]) {
+    const unit = unitAt(x, y, 34);
+    const spot = placeSheet({ ...DESK, w: 366, h: 252, rise: 54, ...unit, mind: crowd });
+    const flat = spot.side === 'below' || spot.side === 'above';
+    const [at, from, span] = flat ? [x, spot.x, 366] : [y, spot.y, 252];
+    assert.ok(at > from - 20 && at < from + span + 20, `the card at ${spot.x},${spot.y} (${spot.side}) is out of reach of ${x},${y}`);
+  }
+});
+
 test('a card too tall for either side still leaves the controls alone', () => {
   const spot = placeSheet({ ...PHONE, w: 372, h: 633, ...unitAt(195, 400, 27) });
   assert.equal(spot.side, 'corner');

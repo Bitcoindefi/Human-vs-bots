@@ -192,6 +192,12 @@ function pointTo(side, x, y, { w, h, foot, body }) {
   };
 }
 
+// Sliding along its side is free this far, in px; each STRAY more weighs as much
+// as somebody hidden, and a point that does not reach, as FAR of them.
+const NEAR = 90;
+const STRAY = 70;
+const FAR = 6;
+
 // A place for a card of w x h beside its foot on the board, or the least bad
 // one. rise: how far its figure stands out over the top; body: the box of the
 // unit or city itself; keep: other boxes to leave in sight (the hexes around,
@@ -216,6 +222,10 @@ export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], b
   const boxes = (x, y) => [{ x, y, w, h }, ...(rise ? [{ x, y: y - rise, w: w * 0.5, h: rise }] : [])];
   const covers = (x, y, list, pad) => boxes(x, y).some(box => list.some(b => hits(box, b, pad)));
   const hides = (x, y) => mind.filter(b => boxes(x, y).some(box => hits(box, b))).length;
+  const reaches = (flat, along) => {
+    const [at, span] = flat ? [foot.x, w] : [foot.y, h];
+    return at > along - 20 && at < along + span + 20;
+  };
   let spare = null;
   let clean = null;
   for (const side of sides) {
@@ -240,7 +250,10 @@ export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], b
           spare ||= { ...spot, fallback: true };
           continue;
         }
-        const cost = hides(x, y);
+        // It would rather hide somebody than drift away from its own: past the
+        // reach of its point nobody knows whose card it is.
+        const slid = Math.abs(along - base);
+        const cost = hides(x, y) + Math.max(0, slid - NEAR) / STRAY + (reaches(flat, along) ? 0 : FAR);
         if (!cost || (side === last && cost <= 1)) return spot;
         if (!clean || cost < clean.cost) clean = { cost, spot };
       }

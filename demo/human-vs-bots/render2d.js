@@ -39,6 +39,7 @@ function sideColorOf(owner) {
 // The discs under the units and the tags of the cities, in the inks of piel.js.
 const TOKEN = Object.freeze({ human: '#2b5fb0', bot: '#c2412a' });
 const METAL = Object.freeze({ plate: '#15191c', glow: '#c9d3d8', rivet: '#99a6ad', watching: '#ff5a36' });
+const TAG_READ = 13.5; // px on the screen, at least
 const TAG_FONT = Object.freeze({
   human: "12.5px Gubia, 'Trebuchet MS', sans-serif",
   bot: "12.5px Troquel, 'Trebuchet MS', sans-serif",
@@ -818,8 +819,15 @@ export function createRenderer2D(deps) {
     const block = pop.length > 1 ? 19 : 15;
     const width = block + 5 + labelWidth + 5 + (city.idle ? 11 : 0);
     // Over the roofs: any higher and it would hide the units on the row behind.
-    const top = pos.y - 39;
-    const left = pos.x - width / 2;
+    // From here on everything is measured from the foot of the tag, which does
+    // not shrink with the map past what can be read.
+    const foot = pos.y - 23;
+    const k = Math.max(1, TAG_READ / (12.5 * deps.getCamera().zoom));
+    const top = -16;
+    const left = -width / 2;
+    ctx.save();
+    ctx.translate(pos.x, foot);
+    ctx.scale(k, k);
     ctx.fillStyle = mine ? PIGMENT.ink : METAL.rivet;
     ctx.fillRect(left - 1.8, top - 1.8, width + 3.6, 19.6);
     ctx.fillStyle = mine ? PIGMENT.paper : METAL.plate;
@@ -837,8 +845,10 @@ export function createRenderer2D(deps) {
     ctx.textAlign = 'center';
     ctx.font = TAG_FONT.pop;
     ctx.fillText(pop, left + block / 2, top + 12.4);
-    tags.push({ x: left, y: top, w: width, h: 16 });
-    if (city.siege) tags.push(drawSiege(city.siege, left + width + 3, top - 1));
+    const boxes = [{ x: left, y: top, w: width, h: 16 }];
+    if (city.siege) boxes.push(drawSiege(city.siege, left + width + 3, top - 1));
+    ctx.restore();
+    for (const box of boxes) tags.push({ x: pos.x + box.x * k, y: foot + box.y * k, w: box.w * k, h: box.h * k });
     ctx.lineWidth = 1;
   }
 
