@@ -565,7 +565,7 @@ function forgetEverything() {
 // hexes to know where something is.
 function nearText(q, r) {
   const city = nearestOwnCityName(q, r);
-  return city ? t('near', { city: cityName(city) }) : '';
+  return city ? t('near', { city }) : '';
 }
 
 // The first time the board's viewer sees a raider camp, the log says where.
@@ -724,8 +724,8 @@ function log(text, cls = '', options = {}) {
 
 // ---- The news of a world (metas.js) ----
 // Somebody proposes something, or it got done: one of the player's people says
-// it at the start of the turn, never in the way, and what got done stays in the
-// log with its turn.
+// it once, with the news of the morning, and what got done stays in the log
+// with its turn. What got done comes before any other good news.
 function writeGoal(ev) {
   chronicle.add({ text: aimText(ev, 'done'), kind: 'goal', side: 'human', turn: ev.turn, tone: 'ok', who: ev.who });
 }
@@ -736,12 +736,13 @@ function tellWorld(ev) {
     return;
   }
   const text = aimText(ev, ev.type === 'goal' ? 'done' : 'ask');
-  noteBriefing({ kind: ev.type, text, who: ev.who, q: ev.q, r: ev.r });
+  const at = ev.q == null ? null : { q: ev.q, r: ev.r };
+  noteBriefing({ kind: ev.type, text, who: ev.who, ...at });
   if (ev.type === 'idea') {
-    log(text, '', { toast: false, kind: 'turn', side: 'human', who: ev.who });
+    log(text, '', { toast: true, always: true, kind: 'turn', side: 'human', who: ev.who, at });
     return;
   }
-  log(text, 'ok', { toast: false, kind: 'goal', side: 'human', who: ev.who });
+  log(text, 'ok', { always: true, kind: 'goal', side: 'human', who: ev.who, rank: 2, at });
   if (replaying) return;
   if (ev.q != null && inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.7 });
   emitGameEvent('goal.done', { side: 'human' });

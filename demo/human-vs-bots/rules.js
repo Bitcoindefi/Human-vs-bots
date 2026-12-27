@@ -30,7 +30,7 @@
 
 import { CITY_BUILDINGS } from '../engine/city-model.js';
 import { applyCombatResult, calculateCombatPreview, formatCombatPreview } from '../engine/combat-model.js';
-import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { costQueue, HEX_DIRS, hexDistance, key } from './hex.js';
 import { improvementBlocker, IMPROVEMENT_IDS, startTask, stepCost } from './terrain-work.js';
 import {
   beaconTaken,
@@ -249,11 +249,9 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
   // Asked for thousands of times a turn: who has a city where, once.
   const cityOn = new Map((state.cities || []).map(city => [key(city.q, city.r), city]));
   const best = new Map([[key(unit.q, unit.r), 0]]);
-  const frontier = [{ q: unit.q, r: unit.r, cost: 0 }];
-  while (frontier.length) {
-    let pick = 0;
-    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
-    const cur = frontier.splice(pick, 1)[0];
+  const frontier = costQueue();
+  frontier.push({ q: unit.q, r: unit.r, cost: 0 });
+  for (let cur = frontier.pop(); cur; cur = frontier.pop()) {
     const curKey = key(cur.q, cur.r);
     if (curKey === goal) break;
     if (cur.cost > best.get(curKey)) continue;

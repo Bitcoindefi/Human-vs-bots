@@ -3,7 +3,7 @@
 // any randomness comes from the rng the caller passes (seeded per match), so
 // the same seed plays the same game.
 
-import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { costQueue, HEX_DIRS, hexDistance, key } from './hex.js';
 import { beaconTaken, bestMilitaryUnit, bordersShare, canQueueItem, chooseAutoBuild, foundCityBlocker, isCivilian, workersWanted } from './empire.js';
 import { improvementBlocker, stepCost } from './terrain-work.js';
 import { besiegedNow, combatPreview, mpMaxOf, queueContext, SIEGE, siegeLeft, THIRDS } from './rules.js';
@@ -147,11 +147,9 @@ export function travelCosts(view, from, { ignoreUnits = false, mover = null } = 
   blocked.delete(start);
   for (const hex of [from, mover]) if (hex) mates.delete(key(hex.q, hex.r));
   const best = new Map([[start, 0]]);
-  const frontier = [{ q: from.q, r: from.r, cost: 0 }];
-  while (frontier.length) {
-    let pick = 0;
-    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
-    const cur = frontier.splice(pick, 1)[0];
+  const frontier = costQueue();
+  frontier.push({ q: from.q, r: from.r, cost: 0 });
+  for (let cur = frontier.pop(); cur; cur = frontier.pop()) {
     const curKey = key(cur.q, cur.r);
     if (cur.cost > best.get(curKey)) continue;
     const here = view.mapByKey?.[curKey];
@@ -180,19 +178,15 @@ function stepToward(view, unit, goal, moves) {
   return step && remaining(step) < remaining(unit) ? step : null;
 }
 
-// The cheapest known path between two hexes (inclusive), ignoring units, or
-// null. Used to plan roads between cities.
-function roadPath(view, from, to) {
-  const goal = key(to.q, to.r);
+// The cheapest known paths out of a hex, ignoring units: hex -> the one before
+// it. Used to plan roads between cities.
+function roadsFrom(view, from) {
   const best = new Map([[key(from.q, from.r), 0]]);
   const parent = new Map();
-  const frontier = [{ q: from.q, r: from.r, cost: 0 }];
-  while (frontier.length) {
-    let pick = 0;
-    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
-    const cur = frontier.splice(pick, 1)[0];
+  const frontier = costQueue();
+  frontier.push({ q: from.q, r: from.r, cost: 0 });
+  for (let cur = frontier.pop(); cur; cur = frontier.pop()) {
     const curKey = key(cur.q, cur.r);
-    if (curKey === goal) break;
     if (cur.cost > best.get(curKey)) continue;
     for (const [dq, dr] of HEX_DIRS) {
       const q = cur.q + dq;
@@ -208,13 +202,7 @@ function roadPath(view, from, to) {
       frontier.push({ q, r, cost });
     }
   }
-  if (!best.has(goal)) return null;
-  const out = [];
-  for (let k = goal; k; k = parent.get(k)) {
-    out.push(k);
-    if (k === key(from.q, from.r)) break;
-  }
-  return out.reverse();
+  return parent;
 }
 
 const ROAD_REACH = 8;
@@ -247,14 +235,14 @@ export function workerJobs(view, side) {
     }
   }
   const capital = own.find(city => city.capital) || own[0];
-  if (capital) {
+  if (capital && own.length > 1) {
+    const parent = roadsFrom(view, capital);
     for (const city of own) {
       if (city === capital || hexDistance(city.q, city.r, capital.q, capital.r) > ROAD_REACH) continue;
-      const path = roadPath(view, capital, city) || [];
-      path.forEach(k => {
+      for (let k = parent.get(key(city.q, city.r)); k; k = parent.get(k)) {
         const [q, r] = k.split(',').map(Number);
         add(q, r, 'road', 40 - hexDistance(q, r, capital.q, capital.r));
-      });
+      }
     }
   }
   return [...jobs.values()].sort((a, b) => b.score - a.score || a.r - b.r || a.q - b.q || a.improvement.localeCompare(b.improvement));
