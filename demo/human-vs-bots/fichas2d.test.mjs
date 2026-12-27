@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 
 import { blockOutline, CITY, createPieces, groundOfPiece, PIECE } from './fichas2d.js';
-import { modelIdFor } from './model-manifest.js';
+import { herdSubject, placeSubject, subjectOf } from './retratos.js';
+import { sheetOf } from './retratos-hojas.js';
 import { PEOPLE } from './voces.js';
 
 // A canvas that only writes down what is asked of it.
@@ -20,10 +21,13 @@ function pad() {
 globalThis.Image ??= class { set src(value) { this.at = value; } };
 
 test('everybody who can stand on the map has a portrait', () => {
-  const subjects = new Set([...Object.keys(PEOPLE), 'unit-raider', 'city-human', 'city-bot']);
-  for (const unitType of ['warrior', 'car', 'tank']) subjects.add(modelIdFor({ kind: 'human', unitType }));
-  for (const unitType of ['robot', 'robot_mk2', 'sentinel', 'settler', 'worker']) subjects.add(modelIdFor({ kind: 'bot', unitType }));
-  for (const subject of subjects) assert.ok(existsSync(new URL(`../assets/portraits/${subject}.webp`, import.meta.url)), subject);
+  const subjects = new Set([...Object.keys(PEOPLE), 'unit-raider']);
+  for (const owner of ['human', 'bot']) for (const pop of [1, 5, 12]) subjects.add(subjectOf({ id: 1, owner, pop, buildings: ['walls'] }));
+  for (const kind of ['guanaco', 'capybara', 'rhea']) subjects.add(herdSubject({ kind, tame: 'human' }));
+  for (const kind of ['ruin', 'workshop', 'hermit', 'tower', 'bridge', 'sleeper']) subjects.add(placeSubject({ kind, tale: 'any' }));
+  for (const unitType of ['warrior', 'car', 'tank']) subjects.add(subjectOf({ kind: 'human', unitType }));
+  for (const unitType of ['robot', 'robot_mk2', 'sentinel', 'settler', 'worker']) subjects.add(subjectOf({ kind: 'bot', unitType }));
+  for (const subject of subjects) assert.ok(existsSync(new URL(`../assets/portraits/${sheetOf(subject)}.webp`, import.meta.url)), subject);
 });
 
 test('the ground says how somebody is doing', () => {

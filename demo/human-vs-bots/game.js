@@ -57,6 +57,7 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
+import { createTeller } from './cuentos.js';
 import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
@@ -565,6 +566,7 @@ function initializeArena() {
 function forgetEverything() {
   campsSighted.clear();
   placesSighted.clear();
+  around.reset();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -691,11 +693,15 @@ export function whoIs(unit, { hit = false } = {}) {
 // What a rival raises is worth a warning; a neighbour's walls are its own business.
 const toneOf = side => (side === 'human' ? 'ok' : isWorld(state) ? '' : 'warn');
 
+// The herds, and a village that becomes a town (cuentos.js).
+const around = createTeller({ state, log, inSight, nearText, cityNear: nearestOwnCityName, whoIs, unitById: getUnitById, pushFx, ours: side => ours(side) });
+
 const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
   fog: () => {
     noteCampSightings();
     notePlaceSightings();
+    around.look();
   },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
@@ -703,6 +709,7 @@ const HEARD = {
     // With four cities somebody grows every turn: the notebook has them together.
     if (side === 'human') noteBriefing({ kind: 'grew', city: city.name, pop: city.pop, q: city.q, r: city.r });
     if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { toast: ours(side) && citiesOf(side).length < 4, kind: 'city', side });
+    around.grew({ side, city });
     emitGameEvent('city.grew', { side });
   },
   built: ({ side, city, item }) => {
@@ -744,6 +751,7 @@ const HEARD = {
   raider: ({ events, unit }) => queueActionFx(events, BARBARIAN, { q: unit.q, r: unit.r }),
   beacons: ({ cancelled, winners }) => reportBeacons(cancelled, winners),
   places: ({ news }) => news.forEach(tellPlace),
+  fauna: news => around.fauna(news),
   world: ({ news }) => news.forEach(tellWorld),
   turn: () => closeOnPage(),
   over: ({ result }) => {

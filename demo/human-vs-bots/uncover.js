@@ -39,8 +39,7 @@ function partOf(frame, shown, fogs, keep = null) {
     cities: frame.cities.filter(has),
     units: frame.units.filter(u => has(u) || keep?.has(u.id)),
     herds: (frame.herds || []).filter(has),
-    // A place under the paper still has its birds.
-    places: (frame.places || []).filter(place => place.stage === 'hidden' || has(place)),
+    places: (frame.places || []).filter(has),
     placesSignature: `${frame.placesSignature || ''}${part}`,
     camps: (frame.camps || []).filter(has),
     campsSignature: `${frame.campsSignature}${part}`,

@@ -163,7 +163,7 @@ const sideOf = i => EDGE_DIRS.findIndex(([q, r]) => q === HEX_DIRS[i][0] && r ==
 // signature changes when factsOf could give another answer.
 export function groundOf(frame) {
   const cityKeys = new Set(frame.cities.map(c => key(c.q, c.r)));
-  const level = new Set([...cityKeys, ...(frame.camps || []).map(c => key(c.q, c.r)), ...(frame.places || []).filter(p => p.stage !== 'hidden' && p.kind !== 'bridge').map(p => key(p.q, p.r))]);
+  const level = new Set([...cityKeys, ...(frame.camps || []).map(c => key(c.q, c.r)), ...(frame.places || []).filter(p => p.kind !== 'bridge').map(p => key(p.q, p.r))]);
   const workAt = (q, r) => frame.works?.get(key(q, r)) || '';
   const isField = (q, r) => workAt(q, r).includes('f');
   const isRoad = (q, r) => workAt(q, r).includes('r');

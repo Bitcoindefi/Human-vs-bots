@@ -7,7 +7,7 @@ import { MODEL_IDS, modelIdFor, normalizeFit, parseManifest, resolveModel } from
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
 const manifestText = readFileSync(new URL('../assets/models/manifest.json', import.meta.url), 'utf8');
 
-test('the shipped manifest parses and lists exactly the 7 ids, all available with a licence', () => {
+test('the shipped manifest parses and lists exactly the 7 ids, each with a licence, and the cities are not asked for', () => {
   const raw = JSON.parse(manifestText);
   assert.deepEqual(Object.keys(raw.models).sort(), [...MODEL_IDS].sort());
   const m = parseManifest(manifestText);
@@ -15,7 +15,8 @@ test('the shipped manifest parses and lists exactly the 7 ids, all available wit
   for (const id of MODEL_IDS) {
     const entry = m.models[id];
     assert.equal(entry.file, `${id}.glb`);
-    assert.equal(entry.available, true, id);
+    // Cities are made by code (caserio3d.js): nobody downloads their files.
+    assert.equal(entry.available, id.startsWith('unit-'), id);
     assert.equal(entry.kind, id.split('-')[0], id);
     assert.match(entry.license, /Tripo/, id);
     // What the manifest says must survive parsing (no silent fallback).

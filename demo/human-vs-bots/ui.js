@@ -66,6 +66,7 @@ import {
 } from './chronicle.js';
 import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
+import { deedLine, herdDeed } from './fauna.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
 import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, listText, onLanguage, sayAgain, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
@@ -2326,7 +2327,7 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? t('hint.first') : '', short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
+  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : (canGiveOrders() && deedLine(herdDeed(state, unit))) || (state.turn <= 1 && canGiveOrders() ? t('hint.first') : ''), short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
   renderUnitHint(unit);
 
   const orders = draft

@@ -15,7 +15,7 @@ const look = (sun, power, dir, up, down, air, night) => ({ sun: new THREE.Color(
 const HOURS = [
   [0, look('#ffe6c4', 1.9, [-0.3, 1, 0.5], '#d9e8ff', '#4a4438', 1.42, 0)],
   [0.35, look('#fff3dc', 2.05, [-0.42, 1.06, 0.4], '#dbeafe', '#4a4232', 1.42, 0)],
-  [1, look('#ffd9a0', 1.92, [-0.68, 0.86, 0.3], '#e4dfe8', '#4c4034', 1.3, 0.22)],
+  [1, look('#ffc98a', 2.15, [-0.66, 0.88, 0.3], '#efe0d8', '#54432f', 1.36, 0.22)],
   [2, look('#a9bcf2', 1.2, [-0.55, 0.98, 0.42], '#aabce6', '#343a4c', 1.24, 1)],
 ];
 /** With motion off it is always the same clear hour. */

@@ -910,6 +910,8 @@ export function createRenderer2D(deps) {
       for (const city of frame.cities) pieces.drawCity(city, hexToPixel(city.q, city.r));
       for (const city of frame.cities) if (city.siege) drawSoot(city);
       for (const camp of frame.camps || []) drawCamp(camp);
+      for (const place of frame.places || []) pieces.drawPlace(place, hexToPixel(place.q, place.r), hexSize);
+      for (const herd of frame.herds || []) pieces.drawHerd(herd, hexToPixel(herd.q, herd.r), hexSize);
       for (const unit of frame.units) drawUnit(unit);
       tags.length = 0;
       for (const city of frame.cities) drawCityOverlay(city);

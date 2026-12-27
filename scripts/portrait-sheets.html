@@ -28,13 +28,13 @@
   import { paint } from '../demo/human-vs-bots/retratos3d.js';
   import { seedOf, SUBJECTS } from '../demo/human-vs-bots/sujetos.js';
 
-  const GROUND = { calm: '#CBD9DC', chosen: '#E8C766', work: '#D3DCC2', hit: '#DDA08C', weak: '#D9CDB1', think: '#CBD9DC', fallen: '#D9CDB1', talk: '#CBD9DC', cheer: '#E8C766' };
+  const GROUND = { calm: '#CBD9DC', chosen: '#E8C766', work: '#D3DCC2', hit: '#DDA08C', weak: '#D9CDB1', think: '#CBD9DC', fallen: '#D9CDB1', talk: '#CBD9DC', cheer: '#E8C766', lit: '#E8C766', done: '#D9CDB1' };
   const faces = document.getElementById('faces');
   const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas') });
   const lib = createModelLibrary({ baseUrl: '../demo/assets/models/' });
   await lib.loadManifest();
   lib.startLoading();
-  while (!MODEL_IDS.every(id => lib.hasTemplate(id))) await new Promise(done => setTimeout(done, 50));
+  while (!MODEL_IDS.filter(id => lib.manifest.models[id].available).every(id => lib.hasTemplate(id))) await new Promise(done => setTimeout(done, 50));
 
   // One drawing at a time, in the order they are asked for.
   const orders = [];
@@ -60,6 +60,9 @@
   // The moment of each drawing of the sheets.
   function momentOf(subject, pose) {
     const seed = seedOf(subject);
+    // A herd grazes and looks up on its own time; a hermit has her mate.
+    if (subject.startsWith('herd-')) return { calm: ['calm', 0.2], turn2: ['calm', 2.9], turn3: ['calm', 4.7], chosen: ['chosen', 1.4], work: ['work', 0.6], hit: ['hit', 0.16], weak: ['weak', 0.9] }[pose];
+    if (subject === 'place-hermit' && pose === 'work') return ['calm', 2.9];
     const looks = isMachine(subject) ? t => sweep(t, seed) / 2 : t => glance(t, seed);
     const when = test => { for (let t = 0; t < 200; t += 1 / 12) if (test(t)) return t; return 0; };
     const steady = t => !blink(t, seed) && looks(t) === looks(t - 0.4) && looks(t) === looks(t + 0.2);
@@ -75,6 +78,8 @@
       case 'weak': return ['weak', 0.9];
       case 'think': return ['think', 0.5];
       case 'fallen': return ['fallen', 4];
+      case 'lit': return ['lit', 1.1];
+      case 'done': return ['done', 2];
       case 'work': return ['work', 0.75, 0.22];
       case 'work2': return ['work', 0.95, 0.55];
       case 'work3': return ['work', 0.75, 0.9];
@@ -137,7 +142,7 @@
     return files;
   }
 
-  async function look({ subjects = SUBJECTS, moods = MOODS.slice(0, 7), size = 96, times = { calm: 0, chosen: 1.4, work: 0.75, hit: 0.16, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2 } } = {}) {
+  async function look({ subjects = SUBJECTS, moods = MOODS.slice(0, 7), size = 96, times = { calm: 0, chosen: 1.4, work: 0.75, hit: 0.16, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2, lit: 1.1, done: 2 } } = {}) {
     faces.replaceChildren();
     for (const subject of subjects) {
       const row = document.createElement('div');

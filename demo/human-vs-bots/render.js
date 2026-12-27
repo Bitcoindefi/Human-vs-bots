@@ -537,17 +537,16 @@ export function buildFrame() {
     // out of sight): Map key -> work code ('r', 'f', 'm', 'rf', 'rm').
     works: known.works,
     worksSignature: known.signature,
-    // M8: raider camps as the viewer knows them (remembered ones dimmed) and
-    // resources on every hex it has seen.
     // The herds, the places and the hour of the day (paisaje.js).
     ...landscapeOf(state, viewer, fog),
+    // M8: raider camps as the viewer knows them (remembered ones dimmed) and
+    // resources on every hex it has seen.
     camps,
     campsSignature: camps.map(c => `${c.id}:${c.q},${c.r}:${c.remembered ? 'm' : Math.round(c.hpPct * 20)}:${c.guarded ? 1 : 0}`).join(';'),
     resources: resources.list,
     resourcesSignature: resources.signature,
-    // What the player wrote on the land (obra.js), and what others left on it.
+    // What the player wrote on the land (obra.js).
     signs: viewer === 'bot' ? [] : state.signs || [],
-    places: [],
     highlights: computeHighlights(),
     trail: currentTrail(),
     yields: shownYields({

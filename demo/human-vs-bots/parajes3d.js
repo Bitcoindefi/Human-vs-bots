@@ -121,7 +121,7 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
       const next = `${frame.mapVersion}|${frame.placesSignature || ''}`;
       if (next !== signature) {
         signature = next;
-        const known = (frame.places || []).filter(place => place.stage !== 'hidden');
+        const known = frame.places || [];
         const seen = new Set(known.map(place => place.id));
         for (const id of [...entries.keys()]) if (!seen.has(id)) remove(id);
         for (const place of known) put(place, layout, ctx);

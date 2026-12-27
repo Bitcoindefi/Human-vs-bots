@@ -188,7 +188,13 @@ const BUILDERS = {
     ], cut);
     solid(site, [piece(tube(0.09, 0.09, 0.14, 8), LIGHT, [0, 0.72, 0])], lamp);
     const beam = pivot(site, 0, 0.72, 0);
-    solid(beam, sides.map(k => piece(cone(0.12, 0.62, 5), '#fff0b8', [k * 0.42, 0, 0], { turn: [0, 0, k * Math.PI / 2], size: [1, 1, 0.3] })), lamp);
+    beam.name = 'beam';
+    // Light as a gouge cuts it: rays that open, thinner and shorter toward the edges.
+    solid(beam, sides.flatMap(k => [-2, -1, 0, 1, 2].map(i => {
+      const long = 0.5 - Math.abs(i) * 0.08 - (i % 2 ? 0.05 : 0);
+      const way = i * 0.2;
+      return piece(tube(0.021 - Math.abs(i) * 0.002, 0.004, long, 4), '#fff0b8', [k * Math.cos(way) * (0.15 + long / 2), Math.sin(way) * (0.15 + long / 2), 0], { turn: [0, 0, k > 0 ? way - Math.PI / 2 : Math.PI / 2 - way] });
+    })), lamp).name = 'beam';
     return t => { beam.rotation.y = t * 0.9; };
   },
 };

@@ -1724,9 +1724,39 @@ const D = {
   'favour.carrier': ['It goes with {who}.', 'Va a cargo de {who}.'],
 };
 
-export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O, ...D });
+// ---- Block E: the herds, and how a city grows (part 3b) --------------------------------
+
+const E = {
+  'herd.guanaco': ['Guanacos', 'Guanacos'],
+  'herd.guanaco.one': ['a guanaco', 'un guanaco'],
+  'herd.guanaco.says': ['They look down on you, in every sense.', 'Te miran desde arriba, en todo sentido.'],
+  'herd.capybara': ['Capybaras', 'Carpinchos'],
+  'herd.capybara.one': ['a capybara', 'un carpincho'],
+  'herd.capybara.says': ['Nothing worries them. It is catching.', 'Nada los preocupa. Es contagioso.'],
+  'herd.rhea': ['Rheas', 'Ñandúes'],
+  'herd.rhea.one': ['a rhea', 'un ñandú'],
+  'herd.rhea.says': ['They run first and ask later.', 'Primero corren y después preguntan.'],
+  'herd.few': ['There are two left. Nobody bothers them.', 'Quedan dos. Nadie los molesta.'],
+  'herd.tame': ['They live in {city}.', 'Viven en {city}.'],
+  // What the unit beside them does to them if its day ends there.
+  'herd.deed.hunt': ['If the day ends here, there is meat: +{n} food for {city}.', 'Si termina el día acá, hay carne: +{n} de comida para {city}.'],
+  'herd.deed.tend': ['If the day ends here, they get used to people. {n} more day and they move to {city}.|If the day ends here, they get used to people. {n} more days and they move to {city}.', 'Si termina el día acá, se acostumbran a la gente. Falta {n} día y se mudan a {city}.|Si termina el día acá, se acostumbran a la gente. Faltan {n} días y se mudan a {city}.'],
+  'news.herd.seen': ['{herd} {near}. {says}', '{herd} {near}. {says}'],
+  'news.herd.hunted': ['{who} came back with {one}. {city} eats: +{n}.', '{who} volvió con {one}. En {city} se come: +{n}.'],
+  'news.herd.hunted.two': ['{who} came back with {one}. {city} eats: +{n}. There are two left, and those stay.', '{who} volvió con {one}. En {city} se come: +{n}. Quedan dos, y ésos se quedan.'],
+  'news.herd.tended': ['{who} sat down among the {herd}. They looked, and went on eating.', '{who} se sentó entre los {herd}. Miraron, y siguieron comiendo.'],
+  'news.herd.tamed': ['The {herd} moved to {city}. Nobody asked them to.', 'Los {herd} se mudaron a {city}. Nadie se lo pidió.'],
+  'news.herd.robbed': ['Somebody hunted the {herd} of {city}. The rest are gone.', 'Alguien cazó a los {herd} de {city}. Los demás se fueron.'],
+  'town.0': ['Village', 'Aldea'],
+  'town.1': ['Town', 'Pueblo'],
+  'town.2': ['City', 'Ciudad'],
+  'news.town.1': ['{city} is a town now. Somebody is already complaining about the noise.', '{city} ya es un pueblo. Alguien ya se queja del ruido.'],
+  'news.town.2': ['{city} is a city now. The clock on the tower runs two minutes late, on purpose.', '{city} ya es una ciudad. El reloj de la torre atrasa dos minutos, a propósito.'],
+};
+
+export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O, ...D, ...E });
 /** The blocks, for the test that keeps a key in one of them only. */
-export const BLOCKS = Object.freeze({ A, B, C, D, O });
+export const BLOCKS = Object.freeze({ A, B, C, D, E, O });
 
 // ---- Which language ----------------------------------------------------------------
 
