@@ -396,7 +396,7 @@ function renderLog() {
   ui.log.dataset.empty = ui.log.children.length ? 'false' : 'true';
 }
 
-// short: what a phone's message says instead of the first statement of text;
+// short: what the notice says instead of text;
 // phone: false when the phone's bars already show it; rank: how much the
 // player needs it (pushMessage); always: it floats up in an opponent turn too;
 // at: the hex it is about, for a Look button.
@@ -424,7 +424,7 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   if (!showToast || (busy && !always && !toastWorthy(entry))) return;
   const small = compactHud();
   if (small && !phone) return;
-  notice(small ? short || shortToast(text) : text, cls, { kind: entry.kind, side: entry.side, title: text, rank, at });
+  notice(short || (small ? shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at });
 }
 
 export function setLogFilter(filter) {
@@ -1660,6 +1660,7 @@ function scheduleFeedRender() {
 const CELLS = 9;
 let plateOpen = false; // a phone shows only the face until it is tapped
 let plateBusy = false;
+let rivalMet = false; // somebody has seen it in this match
 let planSignature = '';
 
 function onRivalPlate() {
@@ -1703,6 +1704,8 @@ function renderRival() {
   const viewer = fogViewer();
   const intel = sideIntel(side, viewer);
   const near = !intel.full && intel.units > 0;
+  if (state.turn <= 1) rivalMet = false;
+  rivalMet ||= intel.cities > 0 || intel.units > 0;
   const name = usesLlmProvider() ? aiName({ side }) : rival.name;
   if (ui.rivalName.textContent !== name) ui.rivalName.textContent = name;
   ui.rivalName.classList.toggle('largo', name.length > 9);
@@ -1732,7 +1735,7 @@ function renderRival() {
     streak: state.dominion[side],
     hold: DOMINION_HOLD_TURNS,
     siege: gatesOf(),
-    met: intel.cities > 0 || !!state.fog?.human?.metRival,
+    met: rivalMet,
   });
   if (ui.rivalLine.textContent !== line) ui.rivalLine.textContent = line;
   ui.rivalPlate.setAttribute('aria-expanded', String(phone ? plateOpen : busy));
@@ -2584,7 +2587,10 @@ function drawCover() {
     seam = metal;
     if (tall) dress(ui.posterFoot, { kind: 'card', tone: 'calm', seed: 'foot', bleed: 'left right bottom', hatch: null, line: 6 });
   }
-  face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round((tall ? 392 : 668) * u), live: true });
+  // Her hat may brush the title, never cover it: the title ends at 203 of the
+  // sheet (at 212, with BOTS, on an upright phone).
+  const room = tall ? h - foot + 16 - 212 * u : h - 203 * u;
+  face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
   face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round((tall ? 330 : 618) * u), live: true });
   if (same) return;
   // The machine never crosses the seam.

@@ -293,7 +293,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .map-pop { font: 22px/1 var(--cut); color: var(--paper); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
 /* What a hex gives: a sign over a figure. yield-marks.js knows these sizes. */
 .yield-mark { display: flex; gap: 0; color: var(--ink); font: calc(var(--yield-icon, 13px) + 1px)/.95 var(--cut); text-align: center; -webkit-text-stroke: 3px var(--paper); paint-order: stroke fill; }
-.yield-mark.strong { padding: 1px 3px 2px; background: var(--paper); box-shadow: 0 0 0 2px var(--ink); -webkit-text-stroke: 0; }
+/* The ones further off speak lower: the route and the flag come first. */
+.yield-mark:not(.strong) { opacity: .62; }
 .yield-mark span { display: block; width: calc(var(--yield-icon, 13px) + 1px); }
 .yield-mark span::before { content: ""; display: block; width: var(--yield-icon, 13px); height: var(--yield-icon, 13px); background: center / contain no-repeat; }
 .yield-mark .yield-food::before { background-image: var(--ico-food); }
