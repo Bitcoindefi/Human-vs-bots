@@ -97,7 +97,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.9');
+  assert.equal(RULES_VERSION, '0.10');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);

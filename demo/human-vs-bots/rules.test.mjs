@@ -10,6 +10,7 @@ import {
   reachable,
   refreshMoves,
   THIRDS,
+  UNIT_MOVES,
 } from './rules.js';
 import { getLegalUnitActions } from './ai-opponent.js';
 import { createHexCity } from './empire.js';
@@ -55,46 +56,45 @@ function city(state, owner, q, r, pop = 3) {
 
 const moveKeys = actions => actions.filter(a => a.type === 'move').map(a => key(a.q, a.r)).sort();
 
-test('a car on plains reaches 2 hexes, a warrior 1', () => {
-  const s = board(['ppppp']);
-  const car = put(s, 'human', 'car', 0, 0);
-  const warrior = put(s, 'human', 'warrior', 4, 0);
-  const carReach = reachable(s, car);
-  assert.equal(carReach.get('2,0')?.cost, 6);
-  assert.equal(carReach.get('1,0')?.cost, 3);
-  assert.equal(carReach.has('3,0'), false);
-  const warriorReach = reachable(s, warrior);
-  assert.deepEqual([...warriorReach.keys()].sort(), ['3,0']);
+test('3 hexes of open ground on foot, 6 on wheels, 2 for a raider', () => {
+  assert.deepEqual({ ...UNIT_MOVES }, { warrior: 3, robot: 3, settler: 3, worker: 3, car: 6, robot_mk2: 6, tank: 6, sentinel: 6, raider: 2 });
+  for (const [unitType, steps] of Object.entries(UNIT_MOVES)) {
+    const s = board(['ppppppppp']);
+    const reach = reachable(s, put(s, 'human', unitType, 0, 0));
+    assert.deepEqual([...reach.values()].map(h => h.q), Array.from({ length: steps }, (_, i) => i + 1), unitType);
+    assert.equal(reach.get(`${steps},0`).cost, steps * THIRDS, unitType);
+    assert.equal(reach.get('1,0').cost, THIRDS, unitType);
+  }
 });
 
 test('forest and hill cost 6; desert costs 3', () => {
-  const s = board(['pfp', 'php', 'pdp']);
-  const car = put(s, 'human', 'car', 0, 0);
-  const reach = reachable(s, car);
-  assert.equal(reach.get('1,0').cost, 6);
-  // Beyond the forest would cost 9: out of reach this turn.
-  assert.equal(reach.has('2,0'), false);
-  const s2 = board(['pdp']);
-  const car2 = put(s2, 'human', 'car', 0, 0);
-  assert.equal(reachable(s2, car2).get('2,0').cost, 6);
-  const s3 = board(['php']);
-  const car3 = put(s3, 'human', 'car', 0, 0);
-  assert.equal(reachable(s3, car3).get('1,0').cost, 6);
-  assert.equal(reachable(s3, car3).has('2,0'), false);
+  const cost = (row, unitType, q) => {
+    const s = board([row]);
+    return reachable(s, put(s, 'human', unitType, 0, 0)).get(`${q},0`)?.cost;
+  };
+  assert.equal(cost('pfp', 'warrior', 1), 6);
+  assert.equal(cost('php', 'warrior', 1), 6);
+  assert.equal(cost('pdp', 'warrior', 2), 6);
+  // A warrior's 9 thirds end just beyond one forest, and never two.
+  assert.equal(cost('pfpp', 'warrior', 2), 9);
+  assert.equal(cost('pfpp', 'warrior', 3), undefined);
+  assert.equal(cost('pffp', 'warrior', 2), undefined);
+  assert.equal(cost('pffp', 'car', 3), 15);
 });
 
 test('a unit with all its moves can always step once, and only then', () => {
+  // Every unit has moves enough for a forest now; one with fewer still steps.
   const s = board(['pfp']);
-  const warrior = put(s, 'human', 'warrior', 0, 0);
-  const reach = reachable(s, warrior);
+  const slow = put(s, 'human', 'warrior', 0, 0, { mpMax: 3, movesLeft: 3 });
+  const reach = reachable(s, slow);
   assert.equal(reach.get('1,0').cost, THIRDS, 'the step spends every move');
-  const done = applyAction(s, { type: 'move', unitId: warrior.id, q: 1, r: 0 }, 'human');
+  const done = applyAction(s, { type: 'move', unitId: slow.id, q: 1, r: 0 }, 'human');
   assert.equal(done.ok, true);
-  assert.equal(warrior.movesLeft, 0);
-  assert.equal(warrior.acted, true);
-  // A car that already spent half its moves cannot enter forest.
+  assert.equal(slow.movesLeft, 0);
+  assert.equal(slow.acted, true);
+  // A car down to its last 3 thirds cannot enter forest.
   const s2 = board(['ppf']);
-  const car = put(s2, 'human', 'car', 0, 0);
+  const car = put(s2, 'human', 'car', 0, 0, { movesLeft: 6 });
   assert.equal(applyAction(s2, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human').ok, true);
   assert.equal(car.movesLeft, 3);
   assert.equal(car.acted, false, 'a car with moves left keeps acting');
@@ -126,7 +126,8 @@ test('occupied hexes are never offered, and units never pass through them', () =
   assert.ok(actions.some(a => a.type === 'attack' && a.targetId === bot.id));
 });
 
-test('entering a rival city captures it and ends the move; settlers never enter', () => {
+// How a siege goes, point by point: siege.test.mjs.
+test('a rival city is somewhere to go, not a way through; settlers never enter', () => {
   const s = board(['pppp']);
   const car = put(s, 'human', 'car', 0, 0);
   const target = city(s, 'bot', 1, 0, 3);
@@ -135,10 +136,13 @@ test('entering a rival city captures it and ends the move; settlers never enter'
   assert.equal(reach.has('2,0'), false, 'no passing through a rival city');
   const result = applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human');
   assert.equal(result.ok, true);
+  assert.equal(target.owner, 'bot', 'walking up to it is not enough any more');
+  assert.equal(car.acted, true);
+  target.siege = { turn: s.turn, left: 1 };
+  refreshMoves(car);
+  assert.ok(applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human').events.some(e => e.type === 'captured'));
   assert.equal(target.owner, 'human');
   assert.equal(target.pop, 2);
-  assert.equal(car.acted, true);
-  assert.ok(result.events.some(e => e.type === 'captured'));
   const s2 = board(['pp']);
   const settler = put(s2, 'human', 'settler', 0, 0);
   city(s2, 'bot', 1, 0);
@@ -149,12 +153,14 @@ test('capture of a pop-1 city razes it; a Beacon there goes dark', () => {
   const s = board(['ppp']);
   const car = put(s, 'human', 'car', 0, 0);
   const target = city(s, 'bot', 1, 0, 1);
+  target.siege = { turn: s.turn, left: 1 };
   s.beacons = { human: null, bot: { cityId: target.id, turnsLeft: 3 } };
   const result = applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human');
   assert.equal(result.ok, true);
   assert.equal(s.cities.length, 0);
   assert.equal(s.beacons.bot, null);
-  assert.deepEqual(result.events.map(e => e.type), ['moved', 'beacon_lost', 'razed']);
+  assert.deepEqual(result.events.map(e => e.type), ['besieged', 'moved', 'beacon_lost', 'razed']);
+  assert.deepEqual([result.events[3].q, result.events[3].r], [1, 0]);
 });
 
 test('attack, conquer, found and wait end the turn', () => {
@@ -179,7 +185,7 @@ test('attack, conquer, found and wait end the turn', () => {
   assert.equal(w2.acted, true);
   assert.equal(applyAction(s, { type: 'wait', unitId: w2.id }, 'human').ok, false, 'an acted unit gets no second order');
   refreshMoves(w2);
-  assert.equal(movesLeftOf(w2), 3);
+  assert.equal(movesLeftOf(w2), movePoints('warrior'));
 });
 
 test('a fogView never offers a move onto an unseen hex', () => {
@@ -270,19 +276,19 @@ function workBoard(rows) {
   return state;
 }
 
-test('a car on a road chain moves farther than 2 hexes; off the road it moves 2', () => {
-  const state = workBoard(['pppppppppp']);
+test('a road takes a car 18 hexes and a warrior 9; off the road they walk 6 and 3', () => {
+  const state = workBoard(['p'.repeat(24)]);
+  const far = unit => Math.max(...[...reachable(state, unit).values()].map(h => h.q));
   const car = put(state, 'human', 'car', 0, 0);
-  for (let q = 0; q <= 6; q++) state.mapByKey[key(q, 0)].road = true;
-  const reach = reachable(state, car);
-  assert.equal(reach.get('6,0').cost, 6);
-  assert.equal(reach.get('3,0').cost, 3);
-  // The road ends at q 6 with every third spent.
-  assert.equal(reach.has('7,0'), false);
-  const far = Math.max(...[...reach.values()].map(h => h.q));
-  assert.ok(far >= 6, `reached q=${far}`);
+  for (const cell of state.mapCells) cell.road = true;
+  assert.equal(reachable(state, car).get('6,0').cost, 6);
+  assert.equal(far(car), 18);
+  assert.equal(far({ ...car, unitType: 'warrior', mpMax: 9, movesLeft: 9 }), 9);
+  // A road that stops: the rest of the way costs what the ground costs.
+  for (const cell of state.mapCells) cell.road = cell.q <= 6;
+  assert.equal(far(car), 10);
   for (const cell of state.mapCells) cell.road = false;
-  assert.equal(Math.max(...[...reachable(state, car).values()].map(h => h.q)), 2);
+  assert.equal(far(car), 6);
 });
 
 test('a worker gets improve actions only where the rules allow, and they apply', () => {
@@ -377,7 +383,7 @@ function combatBoard(rows) {
 }
 
 function raider(s, q, r, extra = {}) {
-  const unit = { id: s.nextId++, kind: 'barbarian', unitType: 'raider', q, r, hp: 70, hpMax: 70, atk: 16, def: 10, mpMax: 3, movesLeft: 3, acted: false, alive: true, ...extra };
+  const unit = { id: s.nextId++, kind: 'barbarian', unitType: 'raider', q, r, hp: 70, hpMax: 70, atk: 16, def: 10, mpMax: movePoints('raider'), movesLeft: movePoints('raider'), acted: false, alive: true, ...extra };
   s.barbarians.push(unit);
   s.barbariansByPos[key(q, r)] = unit.id;
   return unit;

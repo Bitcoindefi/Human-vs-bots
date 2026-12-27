@@ -331,7 +331,7 @@ test('found_city round-trips through normalizeAction and isLegalAction', () => {
 test('serializeGameStateForAI includes cities only when the state has them', () => {
   const gameState = makeCityFixture();
   const withCities = serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions: [] });
-  assert.deepEqual(withCities.cities, [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 }]);
+  assert.deepEqual(withCities.cities, [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1, siegeLeft: 6, siegeMax: 6 }]);
 
   const without = { ...gameState };
   delete without.cities;
@@ -748,7 +748,7 @@ test('serialize with extra carries only the own empire, never the rival queue or
   const ownerOf = id => state.cities.find(c => c.id === id)?.owner;
   assert.ok(out.myCities.every(c => ownerOf(c.id) === 'bot'), 'myCities holds a rival city');
   // The public city list stays the legacy one (no queues).
-  assert.deepEqual(out.cities.find(c => c.id === 50), { id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 });
+  assert.deepEqual(out.cities.find(c => c.id === 50), { id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1, siegeLeft: 6, siegeMax: 6 });
 });
 
 test('serialize without extra deep-equals the legacy output', () => {
@@ -765,13 +765,18 @@ test('serialize without extra deep-equals the legacy output', () => {
     ],
     cells: gameState.mapCells.map(c => ({ q: c.q, r: c.r, terrain: c.terrain, owner: c.owner })),
     legalActions,
-    cities: [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1 }],
+    cities: [{ id: 50, owner: 'human', name: 'Haven', q: 0, r: 2, pop: 1, siegeLeft: 6, siegeMax: 6 }],
   });
   // An explicit unit subject is the same as none.
   assert.deepEqual(
     serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions, subject: { kind: 'unit', id: 4 } }),
     serializeGameStateForAI({ gameState, unit: gameState.bots[0], teamKind: 'bot', legalActions }),
   );
+});
+
+test('the provider prompt tells a model how a siege works, and never that walking in takes a city', () => {
+  for (const word of ['lays siege', 'siegeLeft', 'siegeMax', '12 HP', 'keeps it safe']) assert.ok(PROVIDER_PROMPT.includes(word), word);
+  assert.ok(!/captures it/.test(PROVIDER_PROMPT));
 });
 
 test('the provider prompt describes contract v2: subjects, produce, research and reason', () => {
