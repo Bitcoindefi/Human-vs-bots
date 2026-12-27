@@ -94,9 +94,14 @@ const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
 const SHADOW_EVERY = 3;
+// The attack clips take 1.8 s: played this much faster, the blow comes with the
+// damage.
+const STRIKE_PACE = 2.6;
+const STRIKE_MS = 700;
 // The share of the warrior model's height that is its plinth.
 const PLINTH = 0.0615;
 // What the legs of a rigged model do more of than their walk clip.
+const SMALL_BONES = /Index|Mid|Ring|Pinky|Thumb|Eye|Facial/;
 const LEG_BONES = ['L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Upperarm', 'R_Upperarm'];
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
@@ -148,12 +153,14 @@ export function createRenderer3D(deps) {
   let shadowMoving = false; // something walked or fought in the last frame
   let shadowWait = 0; // frames since the shadows were last drawn
   const brakes = createBrakes();
+  let worked = 0; // ms the last frame took to work out
   const unitObjects = new Map();
   const cityObjects = new Map();
   const labelNodes = new Map();
   const hpNodes = new Map();
   let lastFrame = null;
   let occupants = [];
+  const groundSeen = { from: '', at: new Map() }; // answers of groundAt
   const perfSamples = [];
 
   // Motion (see motion.js): what is animating right now. Game rules are
@@ -236,7 +243,7 @@ export function createRenderer3D(deps) {
     // A hard dark patch where a unit touches the ground. It goes with the unit in
     // every frame, which the shadows of the sun do not.
     footGeometry = track(flatGeometry(new THREE.CircleGeometry(0.25, 12)));
-    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     footMaterials = { human: foot('#12203a'), bot: foot('#33120c'), barbarian: foot('#33220a') };
 
     terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
@@ -330,9 +337,9 @@ export function createRenderer3D(deps) {
 
   // The land as the viewer knows it.
   function updateGround(known) {
-    if (known.signature === groundSignature) return;
+    if (known.signature === groundSignature) return false;
     groundSignature = known.signature;
-    terrain.update(known);
+    return terrain.update(known);
   }
 
   // ---- Units and cities --------------------------------------------------
@@ -415,12 +422,14 @@ export function createRenderer3D(deps) {
 
   // True while someone is still turning, leaning or stepping into place.
   let settling = false;
+  let frames = 0;
 
   function reconcileUnits(frame) {
     const seen = new Set();
     const on = animOn();
     const ms = Math.min(100, Math.max(0, now - lastNow));
     settling = false;
+    frames += 1;
     for (const u of frame.units) {
       seen.add(u.id);
       let entry = unitObjects.get(u.id);
@@ -438,15 +447,16 @@ export function createRenderer3D(deps) {
         foot.position.y = 0.012;
         foot.renderOrder = 2;
         group.add(foot);
+        const body = new THREE.Group();
         const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person });
         measured(model.object);
+        const still = model.animator ? stiffen(model.object, body) : null;
         const plinth = u.modelId === 'unit-warrior' && model.source === 'glb' ? offPlinth(model) : 0;
         // Units read a bit larger than life so sides and types stay clear
         // at the fitted zoom.
         model.object.scale.multiplyScalar(UNIT_SCALE);
         model.height *= UNIT_SCALE;
         // The body leans over its feet, and a rigged one carries its own turn.
-        const body = new THREE.Group();
         body.rotation.order = 'YXZ';
         body.add(model.object);
         body.position.y = -plinth * UNIT_SCALE;
@@ -458,7 +468,7 @@ export function createRenderer3D(deps) {
         const a = anchorAt(u);
         group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, way: 0, rolled: 0, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, striking: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
       const path = on ? fx.steps.get(u.id) : null;
@@ -552,6 +562,7 @@ export function createRenderer3D(deps) {
         if (!lunge.swung) {
           lunge.swung = true;
           entry.pendingClip = 'attack';
+          entry.striking = now + STRIKE_MS;
         }
         const t = now - lunge.start;
         const target = anchorAt(lunge.to);
@@ -597,17 +608,29 @@ export function createRenderer3D(deps) {
       const anim = entry.model.animator;
       if (anim) {
         if (on) {
+          const acting = moving || entry.pendingClip || entry.group.position.distanceToSquared(entry.lastAt) > 1e-8 || entry.yaw !== before || entry.pitch || entry.roll || fx.spawns.has(`u${u.id}`);
+          if (acting) entry.busy = now + 2500;
+          entry.lastAt.copy(entry.group.position);
           if (entry.pendingClip) {
             anim.oneShot(entry.pendingClip);
             entry.pendingClip = null;
           }
           anim.setBase(moving ? 'walk' : 'idle');
+          // While others walk, whoever just stands there breathes in every few
+          // frames, one after the other, and in between nothing of it is worked out.
+          entry.saved += ms;
+          const rests = fx.walks.size > 0 && now > entry.busy && (frames + u.id) % (tierName === 'high' ? 2 : 4) !== 0;
+          entry.still(rests);
+          if (rests) continue;
+          const spent = entry.saved;
+          entry.saved = 0;
           if (entry.legs) relax(entry.legs);
           // The legs go with the ground: no way, no step.
-          anim.update((moving ? Math.max(ms * 0.2, clipMsFor(u.modelId, way)) : ms) / 1000);
+          anim.update((moving ? Math.max(ms * 0.2, clipMsFor(u.modelId, way)) : now < entry.striking ? spent * STRIKE_PACE : spent) / 1000);
           if (entry.legs) reachOut(entry, moving ? ratio : 0, ms);
           entry.stilled = false;
         } else if (!entry.stilled) {
+          entry.still(false);
           if (entry.legs) relax(entry.legs);
           anim.still();
           entry.stilled = true;
@@ -625,6 +648,7 @@ export function createRenderer3D(deps) {
       if (on && fx.deaths.has(id)) {
         // A destroyed unit stays a moment to tip over and sink, where it is.
         entry.anchor = { ...entry.group.position };
+        entry.still?.(false);
         fx.walks.delete(id);
         fx.dying.push({ entry, start: fx.deaths.get(id), fell: false });
         fx.deaths.delete(id);
@@ -993,11 +1017,13 @@ export function createRenderer3D(deps) {
     const list = l => (l || []).map(x => `${x.q},${x.r}${x.capture ? '!' : ''}`).join(' ');
     const { trail } = frame;
     const at = entry?.group.position;
-    const signature = `${groundSignature}|${at ? `${chosen.id}:${at.x.toFixed(3)},${at.z.toFixed(3)}` : ''}|${trail ? `${trail.unitId}:${trail.today}/${trail.turns}:${list(trail.path)}` : ''}|${list(h.move)}|${list(h.attack)}|${list(h.conquer)}|${frame.cities.find(c => c.selected)?.id ?? ''}|${going ? 'w' : ''}`;
+    // In steps, so the marks are not made again with every bit of zoom.
+    const tracksScale = Math.round((hexSize * deps.getCamera().zoom) / 11) * 11;
+    const signature = `${groundSignature}|${at ? `${chosen.id}:${at.x.toFixed(3)},${at.z.toFixed(3)}` : ''}|${trail ? `${trail.unitId}:${trail.today}/${trail.turns}:${list(trail.path)}` : ''}|${list(h.move)}|${list(h.attack)}|${list(h.conquer)}|${frame.cities.find(c => c.selected)?.id ?? ''}|${going ? 'w' : ''}|${tracksScale}`;
     if (signature === tracksKey) return;
     tracksKey = signature;
     const s = going?.walk.at(now - going.start);
-    const made = tracksOf(frame, { spotOf: anchorAt, foot: at, pull: pastCity, walk: going && { path: going.walk.path, line: going.walk.line, d: s.d } });
+    const made = tracksOf(frame, { spotOf: anchorAt, foot: at, pull: pastCity, scale: tracksScale, walk: going && { path: going.walk.path, line: going.walk.line, d: s.d } });
     flagAt = made.flag;
     routeAt = made.marks.filter(m => m.key.startsWith('way:')).map(m => ({ x: (m.x0 + m.x1) / 2, z: (m.z0 + m.z1) / 2 }));
     tracks.set(made.marks, { heightAt: (x, z) => groundUnder(x, z, GROUND_Y), now, on });
@@ -1019,6 +1045,28 @@ export function createRenderer3D(deps) {
         spheres.set(node.geometry, node.boundingSphere);
       } else node.boundingSphere = spheres.get(node.geometry).clone();
     });
+  }
+
+  // A rigged figure has sixty bones and half of them are fingers and the face, too
+  // small to be seen on the board: they keep the pose they have. Returns a switch
+  // that leaves the whole figure as it is, bones and all, until it is let go.
+  function stiffen(object, body) {
+    const skeletons = [];
+    object.updateMatrixWorld(true);
+    object.traverse(node => {
+      if (node.isSkinnedMesh) skeletons.push(node.skeleton);
+      if (node.isBone && SMALL_BONES.test(node.name)) node.matrixAutoUpdate = false;
+    });
+    const nothing = () => {};
+    let off = false;
+    return stop => {
+      if (stop === off) return;
+      off = stop;
+      for (const thing of [...skeletons.map(s => [s, 'update']), [body, 'updateMatrixWorld']]) {
+        if (stop) thing[0][thing[1]] = nothing;
+        else delete thing[0][thing[1]];
+      }
+    };
   }
 
   // The warrior's file has it on a round plinth that bends with its feet. Its
@@ -1123,21 +1171,33 @@ export function createRenderer3D(deps) {
       el.className = 'map-flag';
       el.style.cssText = `position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-transform:uppercase;font:${FLAG_FONT};line-height:1;color:${PIGMENT.ink}`;
       labels.appendChild(el);
-      flag = { el, text: null, transform: '' };
+      flag = { el, said: null, transform: '', left: null, wide: 0 };
     }
-    if (flag.text !== want.text) {
-      flag.text = want.text;
+    // Measured again once its letters have come.
+    const said = `${want.text}|${document.fonts?.status}`;
+    if (flag.said !== said) {
+      flag.said = said;
+      flag.left = null;
       flag.el.innerHTML = '<svg style="position:absolute;overflow:visible;left:0;top:0" width="1" height="1" aria-hidden="true"></svg><span style="position:absolute;transform:translateY(-100%)"></span>';
       const [svg, words] = flag.el.children;
       words.textContent = want.text;
       flag.el.hidden = false;
-      const { ink, face, text } = flagShape(words.offsetWidth);
+      flag.wide = words.offsetWidth;
+      const { ink, face } = flagShape(flag.wide);
       svg.innerHTML = `${ink.map(d => `<path d="${d}" fill="${PIGMENT.ink}"/>`).join('')}<path d="${face}" fill="${PIGMENT.ochre}"/>`;
-      words.style.left = `${text.x}px`;
-      words.style.top = `${text.y + 4}px`;
     }
     const p = projectPoint(pose, viewport, { x: want.x, y: groundUnder(want.x, want.z, GROUND_Y), z: want.z });
     flag.el.hidden = !p.visible;
+    const { width, text } = flagShape(flag.wide);
+    const left = p.x + width > viewport.width - 4;
+    if (left !== flag.left) {
+      flag.left = left;
+      const [svg, words] = flag.el.children;
+      svg.style.transform = left ? 'scaleX(-1)' : '';
+      svg.style.transformOrigin = '0 0';
+      words.style.left = `${left ? -text.x - flag.wide : text.x}px`;
+      words.style.top = `${text.y + 4}px`;
+    }
     const t = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
     if (t !== flag.transform) flag.el.style.transform = flag.transform = t;
   }
@@ -1449,7 +1509,7 @@ export function createRenderer3D(deps) {
     if (!deps.perfWatchdog || !info?.backToBack) return;
     // Frames a little slow for long: the shadows stand still, then the picture gets
     // coarser. (The portraits give way before, on their own: retratos3d.js.)
-    if (brakes.feed(now - lastNow) && brakes.level === 2) renderer.setPixelRatio(Math.min(1, renderer.getPixelRatio()));
+    if (brakes.feed(now - lastNow, worked) && brakes.level === 2) renderer.setPixelRatio(Math.min(1, renderer.getPixelRatio()));
     perfSamples.push(info.time - info.requestedAt);
     if (perfSamples.length < 30) return;
     const sorted = [...perfSamples].sort((a, b) => a - b);
@@ -1545,6 +1605,7 @@ export function createRenderer3D(deps) {
     lastNow = now || performance.now();
     now = Number.isFinite(info?.time) ? info.time : performance.now();
     absorbStall(stallShift(now - lastNow));
+    const began = performance.now();
     const mode = deps.getMotion ? deps.getMotion() : 'off';
     if (mode !== motionMode) {
       motionMode = mode;
@@ -1562,7 +1623,8 @@ export function createRenderer3D(deps) {
     }
     const nextFog = frame.fogSignature || '';
     const known = groundOf(frame);
-    updateGround(known);
+    const newLand = performance.now();
+    if (updateGround(known) && escort.going) escort.took(performance.now() - newLand);
     if (frame.ownerSignature !== ownerSignature || nextFog !== fogSig) {
       terrain.setBorders(frame);
       fogLayer.update(layout.cells, frame.fog ? (q, r) => statusOf(frame, q, r) : null);
@@ -1605,6 +1667,7 @@ export function createRenderer3D(deps) {
     shadowMoving = moving;
     const pose = applyPose(currentRig());
     renderer.render(scene, camera);
+    worked = performance.now() - began;
     updateLabels(frame, pose);
     placeFlag(flagAt, pose);
     updatePops(pose);
@@ -1711,7 +1774,18 @@ export function createRenderer3D(deps) {
     },
     // The hex whose ground is drawn at a point of the canvas, or null.
     groundAt(x, y) {
-      return canvas ? pickHex(screenRay(poseOf(currentRig()), viewport, { x, y }), layout, []) : null;
+      if (!canvas) return null;
+      // The marks over the hexes ask for the same points in every frame.
+      const pose = poseOf(currentRig());
+      const { position: p, target: t } = pose;
+      const from = `${p.x},${p.y},${p.z}|${t.x},${t.y},${t.z}|${viewport.width}x${viewport.height}|${groundSignature}|${mapVersion}`;
+      if (from !== groundSeen.from || groundSeen.at.size > 4000) {
+        groundSeen.from = from;
+        groundSeen.at.clear();
+      }
+      const id = `${Math.round(x * 2)},${Math.round(y * 2)}`;
+      if (!groundSeen.at.has(id)) groundSeen.at.set(id, pickHex(screenRay(pose, viewport, { x, y }), layout, []));
+      return groundSeen.at.get(id);
     },
     loseContext() {
       const ext = renderer?.getContext()?.getExtension('WEBGL_lose_context');

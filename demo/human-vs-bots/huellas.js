@@ -28,6 +28,9 @@ export const CHIP = Object.freeze([[0, 0], [0.28, 1], [0.62, 0.9], [1, 0], [0.62
 const WIDE = Object.freeze({ today: 0.165, later: 0.125, reach: 0.085, ring: 0.105, target: 0.12 });
 export const RING = 0.52;
 const CLEAR = 0.6;
+// Where a hex radius takes fewer px than this there is one cut less per side and
+// per step, or they would touch.
+const SMALL = 44;
 
 // The point a crossing bends toward: past a city a unit keeps to the side it
 // stands on when it is in there.
@@ -40,20 +43,20 @@ function ring(id, at, radius, n, wide, tone, cover, turn = 0.06) {
   return Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2 + turn;
     const b = a + ((Math.PI * 2) / n) * cover;
-    return { key: `${id}:${i}`, order: i * 0.4, tone, wide, over: 0.05, x0: at.x + Math.cos(a) * radius, z0: at.z + Math.sin(a) * radius, x1: at.x + Math.cos(b) * radius, z1: at.z + Math.sin(b) * radius };
+    return { key: `${id}:${i}`, order: i * 0.4, tone, wide, over: 0.22, about: at, x0: at.x + Math.cos(a) * radius, z0: at.z + Math.sin(a) * radius, x1: at.x + Math.cos(b) * radius, z1: at.z + Math.sin(b) * radius };
   });
 }
 
-// Three cuts per hex along a walk line. from: way already behind the unit. today:
+// `per` cuts per hex along a walk line. from: way already behind the unit. today:
 // how many hexes of the path it walks this turn. last: leave room for the flag.
-function route(path, line, { from = 0, today = Infinity, last = true, order = 0 }) {
+function route(path, line, { from = 0, today = Infinity, last = true, order = 0, per = 3 }) {
   const out = [];
   for (let i = 0; i < path.length - 1; i++) {
     const start = line.middle[i];
     const way = line.middle[i + 1] - start;
-    for (let j = 0; j < 3; j++) {
-      const d0 = start + (way * (j + 0.12)) / 3;
-      const d1 = start + (way * (j + 0.8)) / 3;
+    for (let j = 0; j < per; j++) {
+      const d0 = start + (way * (j + 0.12)) / per;
+      const d1 = start + (way * (j + 0.8)) / per;
       if (d0 < from || (last && d1 > line.length - 0.02)) continue;
       const a = pointOn(line, d0);
       const b = pointOn(line, d1);
@@ -88,25 +91,27 @@ const steps = n => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 // Everything to draw for a frame.
 // spotOf(hex): where a unit stands in a hex, { x, z }. foot: where the chosen unit
 // is drawn right now, and around: how far off its ring lies. walk: { path, line,
-// d } while it is on its way.
+// d } while it is on its way. scale: CSS px per hex radius on the screen.
 // Returns { marks, flag }: marks as { key, order, tone, wide, over, x0, z0, x1, z1 }
-// in hex radii (over: how much of what stands in front of it a mark ignores), and
-// flag as { x, z, text } or null.
-export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null, around = RING }) {
+// in hex radii (over: how much of what stands in front of it a mark ignores; about:
+// the point a ring goes round, so it stays level on a slope), and flag as
+// { x, z, text } or null.
+export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null, around = RING, scale = 60 }) {
   const h = frame.highlights || {};
   const chosen = frame.units.find(u => u.selected);
   const city = frame.cities.find(c => c.selected);
   const marks = [];
   let flag = null;
+  const per = scale < SMALL ? 2 : 3;
   if (chosen) {
     const at = foot || spotOf(chosen);
-    marks.push(...ring(`ring:${chosen.id}`, at, around, 12, WIDE.ring, PIGMENT.ochre, 0.76));
-    if (walk) marks.push(...route(walk.path, walk.line, { from: walk.d + CLEAR, last: false }));
+    marks.push(...ring(`ring:${chosen.id}`, at, around, per * 4, WIDE.ring, PIGMENT.ochre, 0.76));
+    if (walk) marks.push(...route(walk.path, walk.line, { from: walk.d + CLEAR, last: false, per }));
     const { trail } = frame;
     if (trail?.unitId === chosen.id && trail.path?.length > 1) {
       const goal = trail.path[trail.path.length - 1];
       const line = walkLine(trail.path, { from: spotOf(chosen), to: spotOf(goal), pull });
-      marks.push(...route(trail.path, line, { from: walk ? 0.1 : CLEAR, today: trail.today, order: 3 }));
+      marks.push(...route(trail.path, line, { from: walk ? 0.1 : CLEAR, today: trail.today, order: 3, per }));
       const end = line.points[line.points.length - 1];
       if (trail.turns > 0) flag = { x: end.x, z: end.z, text: steps(trail.turns) };
     }
@@ -127,10 +132,10 @@ export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null,
   if (reach.length) {
     const all = [...reach, chosen];
     const room = MAX_MARKS - marks.length;
-    let around = edge(all, 2);
-    if (around.length > room) around = edge(all, 1);
-    for (const m of around) m.order = hexDistance(chosen.q, chosen.r, ...m.key.slice(5).split(':')[0].split(',').map(Number));
-    marks.push(...around);
+    let sides = edge(all, per - 1);
+    if (sides.length > room) sides = edge(all, 1);
+    for (const m of sides) m.order = hexDistance(chosen.q, chosen.r, ...m.key.slice(5).split(':')[0].split(',').map(Number));
+    marks.push(...sides);
   }
   marks.length = Math.min(marks.length, MAX_MARKS);
   return { marks, flag };
@@ -150,8 +155,9 @@ export function chipPath(x0, y0, x1, y1, wide) {
 
 export const FLAG_FONT = "20px Gubia, 'Trebuchet MS', sans-serif";
 
-// The flag, with the foot of its pole at 0, 0 and up as negative y. wide: how much
-// room its words take. The outline is cut by hand: no side is square.
+// The flag, with the foot of its pole at 0, 0 and up as negative y; it flies to the
+// right, and mirrored when there is no room there. wide: how much room its words
+// take. The outline is cut by hand: no side is square.
 export function flagShape(wide) {
   const w = Math.round(wide) + 27;
   return {

@@ -198,6 +198,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     seaMesh.position.set(layout.centre.x, WATER_Y, layout.centre.z);
     // What picking needs (pick3d.js): the slopes, and how high the land goes.
     layout.heightAt = ground.heightAt;
+    layout.peakOf = ground.peakOf;
     board = { ground, slots, shared, sides, withIndex, low: part(slots.size - high, false), high: part(high, true), field, seaTexture, layout, version: 0, near: new Map() };
   }
 

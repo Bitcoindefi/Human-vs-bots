@@ -234,6 +234,10 @@ test('orders given hex by hex make one walk: the pace goes on', () => {
   near(start.z, at.z, 1e-9);
   near(start.speed, at.speed, 1e-9);
   assert.equal(hexOn(BEND, walkLine(BEND), 1e6), BEND.length - 1);
+  // There and back: the second visit is not taken for the first.
+  const back = [BEND[0], BEND[1], BEND[2], BEND[1], BEND[0]];
+  const line = walkLine(back);
+  assert.deepEqual(line.middle.map(d => hexOn(back, line, d)), [0, 1, 2, 3, 4]);
 });
 
 test('the body leans into its pace, and a machine rocks when it stops', () => {
@@ -259,6 +263,9 @@ test('brakes: a long slow spell takes one thing away at a time, a hiccup nothing
   for (let i = 0; i < 600; i++) if (slow.feed(33)) levels.push(i);
   assert.deepEqual(levels, [75, 151]);
   assert.equal(slow.level, 2);
+  const busy = createBrakes();
+  for (let i = 0; i < 600; i++) busy.feed(33, 25);
+  assert.equal(busy.level, 1, 'fewer pixels do not help a busy processor');
   const quick = createBrakes();
   for (let i = 0; i < 2000; i++) quick.feed(i % 100 ? 16.7 : 120);
   assert.equal(quick.level, 0);

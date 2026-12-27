@@ -120,6 +120,8 @@ test('the edge of the reach goes round all of it once, and never through it', ()
   const { marks } = tracksOf(frameOf({ highlights: { move } }), { spotOf });
   const edge = marks.filter(m => m.key.startsWith('edge:'));
   assert.equal(edge.length, 42 * 2); // 42 sides around 37 hexes
+  const far = tracksOf(frameOf({ highlights: { move } }), { spotOf, scale: 34 }).marks;
+  assert.equal(far.filter(m => m.key.startsWith('edge:')).length, 42, 'one per side where hexes are small');
   for (const m of edge) assert.equal(hexDistance(0, 0, ...Object.values(hexAtPoint((m.x0 + m.x1) / 2, (m.z0 + m.z1) / 2))), 3);
 });
 
@@ -171,6 +173,10 @@ test('on the board: one mesh for all of it, cut one after the other, at once wit
   assert.equal(tracks.tick(9001, 0.001), false);
   lay(9000, true, [...marks, { ...marks[0], key: 'another' }]);
   assert.equal(tracks.tick(9001, 0.001), true);
+  // A ring stays level where the ground does not.
+  const [first] = marks.filter(m => m.key.startsWith('ring:'));
+  tracks.set([first], { heightAt: x => x * 9, now: 9400, on: true });
+  assert.ok(Math.abs(tracks.object.geometry.attributes.tipA.getY(0)) < 0.1);
   lay(9500, true, []);
   assert.equal(tracks.object.geometry.instanceCount, 0);
   lay(9600, false);

@@ -207,12 +207,20 @@ export function pointOn({ points }, d) {
   return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, yaw: a.yaw + angleGap(a.yaw, b.yaw) * t };
 }
 
-// Which hex of the path a unit is in after `d` of way, as an index.
+// Which hex of the path a unit is in after `d` of way, as an index. A path may
+// come through the same hex twice: the visit nearest to that point of the way.
 export function hexOn(path, line, d) {
   const p = pointOn(line, d);
   const h = hexAtPoint(p.x, p.z);
-  const i = path.findIndex(x => x.q === h.q && x.r === h.r);
-  return i < 0 ? 0 : i;
+  let best = 0;
+  let gap = Infinity;
+  path.forEach((x, i) => {
+    const off = Math.abs(line.middle[i] - d);
+    if (x.q !== h.q || x.r !== h.r || off >= gap) return;
+    best = i;
+    gap = off;
+  });
+  return best;
 }
 
 // A walk from its first moment to the last. yaw: where the unit faces before it
@@ -507,23 +515,28 @@ export function stallShift(gap) {
 
 // When frames stay a little slow the view gives something up, one thing at a time,
 // and does not ask for it back in this session: level 1, the shadows stop following
-// what moves; level 2, the picture gets coarser. feed(ms) takes the time between two
-// frames in a row and returns true when the level went up.
+// what moves; level 2, the picture gets coarser. feed(ms, work) takes the time
+// between two frames in a row, and how much of it went into working the frame out,
+// and returns true when the level went up. Fewer pixels only help who waits for the
+// graphics card: where the time goes into the work, level 2 never comes.
 export const BRAKE_SLOW = 21; // ms between frames, on average
 export const BRAKE_AFTER = 2500; // for this long
 export function createBrakes(levels = 2) {
   let level = 0;
   let spent = 0;
+  let worked = 0;
   let frames = 0;
   return {
     get level() { return level; },
-    feed(ms) {
+    feed(ms, work = 0) {
       if (!(ms > 0) || ms > 400 || level >= levels) return false;
       spent += ms;
+      worked += work;
       frames += 1;
       if (spent < BRAKE_AFTER) return false;
-      const slow = spent / frames > BRAKE_SLOW;
+      const slow = spent / frames > BRAKE_SLOW && (!level || worked < spent / 2);
       spent = 0;
+      worked = 0;
       frames = 0;
       if (slow) level += 1;
       return slow;
