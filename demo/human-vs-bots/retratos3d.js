@@ -107,7 +107,7 @@ function createPress(renderer) {
     const into = renderer.getRenderTarget();
     const alpha = renderer.getClearAlpha();
     renderer.getClearColor(clear);
-    const { calls, triangles, points, lines, frame } = renderer.info.render;
+    const { calls, triangles, points, lines } = renderer.info.render;
     renderer.shadowMap.needsUpdate = false;
     renderer.localClippingEnabled = true;
     renderer.autoClear = true;
@@ -120,7 +120,7 @@ function createPress(renderer) {
       renderer.autoClear = autoClear;
       renderer.localClippingEnabled = localClippingEnabled;
       renderer.shadowMap.needsUpdate = shadows;
-      Object.assign(renderer.info.render, { calls, triangles, points, lines, frame });
+      Object.assign(renderer.info.render, { calls, triangles, points, lines });
     }
   }
 

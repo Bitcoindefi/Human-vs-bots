@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { smooth } from './gestos.js';
+
 export const TAU = Math.PI * 2;
 export const rad = degrees => degrees * Math.PI / 180;
 
@@ -115,14 +117,18 @@ export function smoke(parent, { at, size, count = 4, color = '#f2ead8', rise = 0
 
 /** Sparks of a blow or a short circuit, around `at`. Returns fly(age): nothing shows out of 0 to 1. */
 export function sparks(parent, at, size = 1) {
-  const bits = [0, 1, 2, 3, 4].map(i => {
-    const bit = solid(parent, [piece(box(0.035 * size, (0.16 + (i % 2) * 0.08) * size, 0.02 * size), '#ffe680')], { glow: true });
-    bit.rotation.z = i * 1.25 + 0.4;
+  const count = 7;
+  const angle = i => i * TAU / count + (i % 3) * 0.22;
+  const bits = Array.from({ length: count }, (_, i) => {
+    const long = (0.07 + (i % 3) * 0.035) * size;
+    const bit = solid(parent, [piece(new THREE.OctahedronGeometry(1), '#ffe680', [0, 0, 0], { size: [0.02 * size, long, 0.02 * size] })], { glow: true });
+    bit.rotation.z = angle(i);
     return bit;
   });
   return age => bits.forEach((bit, i) => {
-    bit.visible = age >= 0 && age < 1 && (Math.floor(age * 6) + i) % 3 !== 0;
-    const out = (0.1 + age * 0.3 + (i % 2) * 0.06) * size;
-    bit.position.set(at[0] - Math.sin(i * 1.25 + 0.4) * out, at[1] + Math.cos(i * 1.25 + 0.4) * out, at[2]);
+    bit.visible = age >= 0 && age < 1 && (i % 2 === 0 || age < 0.6);
+    const out = (0.07 + smooth(age * 1.4) * 0.16 + (i % 3) * 0.02) * size;
+    bit.scale.y = 1.1 - age * 0.7;
+    bit.position.set(at[0] - Math.sin(angle(i)) * out, at[1] + Math.cos(angle(i)) * out - age * age * 0.08 * size, at[2]);
   });
 }

@@ -52,7 +52,7 @@ const HEADS = {
     ]);
     const lamps = [solid(head, [piece(box(0.4, 0.08, 0.02), LAMP)], { at: [0, 0.36, 0.355], glow: true })];
     const shutter = solid(head, [piece(box(0.46, 0.09, 0.03), STEEL)], { at: [0, 0.43, 0.365] });
-    return { lamps, move(t, thinking) { shutter.position.y = 0.43 - (thinking ? (Math.floor(t * 3) % 3) * 0.022 : t % 4.3 < 0.13 ? 0.07 : 0); } };
+    return { lamps, move(t, thinking) { shutter.position.y = 0.43 - (thinking ? (Math.floor(t * 3) % 3) * 0.022 : (t + 2) % 4.3 < 0.13 ? 0.07 : 0); } };
   },
   swarm(head) { // Seven cells that look about on their own and agree when they think.
     const cells = Array.from({ length: 7 }, (_, i) => {
@@ -95,7 +95,7 @@ export function rival(style, seed = 0) {
   ]);
   const head = pivot(group, 0, 0.08, 0);
   const { lamps, move } = HEADS[style](head);
-  const spark = sparks(group, [0.3, 0.3, 0.34]);
+  const spark = sparks(group, [0.2, 0.2, 0.4]);
 
   return {
     group,
@@ -109,7 +109,7 @@ export function rival(style, seed = 0) {
       head.rotation.set(falls ? 0.25 * drop : 0, yaw, falls ? rad(24) * drop : mood === 'weak' ? rad(-15) : mood === 'hit' ? shudder(t) * 0.3 : 0);
       head.position.set(mood === 'hit' ? shudder(t) * 0.1 : 0, 0.08 - drop * 0.08, 0);
       move(falls ? 0 : t, thinking, stares);
-      const lit = falls ? t < 1.1 && flicker(t, seed) : mood === 'weak' ? flicker(t, seed) : mood === 'hit' ? t > 0.5 || flicker(t, seed) : t % 3.7 > 0.1;
+      const lit = falls ? t < 1.1 && flicker(t, seed) : mood === 'weak' ? flicker(t, seed) : mood === 'hit' ? t > 0.5 || flicker(t, seed) : (t + 1) % 3.7 > 0.1;
       for (const lamp of lamps) lamp.visible = lit;
       spark(mood === 'hit' ? t / 0.5 : mood === 'weak' ? ((t % 3.1) - 2.6) / 0.4 : -1);
     },
