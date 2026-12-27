@@ -47,37 +47,38 @@ export function poseAt(subject, { mood, seconds, progress = 0 }) {
   return look < -0.6 ? 'left' : look > 0.6 ? 'right' : 'calm';
 }
 
-const files = new Map(); // name -> { image, ready }
+const files = new Map(); // name -> { image, ready, missing }
 
 function fileOf(name) {
   if (!files.has(name)) {
     const image = new Image();
-    const file = { image, ready: false };
+    const file = { image, ready: false, missing: false };
     image.onload = () => { file.ready = true; };
+    image.onerror = () => { file.missing = true; };
     image.src = new URL(`${name}.webp`, BASE).href;
     files.set(name, file);
   }
   return files.get(name);
 }
 
-/** Draws the moment of an order (retratos.js) on its canvas; false until the file is here. */
+/** Draws the moment of an order (retratos.js) on its canvas; false while the file is on its way. */
 export function drawSheet(ctx, side, order, px) {
   const { subject, mood, seconds } = order;
   const poster = px >= POSTERS.from && POSTERS.subjects.includes(subject);
   const file = fileOf(poster ? `${subject}-poster` : subject);
-  if (!file.ready) return false;
+  if (!file.ready) return file.missing; // the name is always written beside it
   const row = poster ? 0 : posesOf(subject).indexOf(poseAt(subject, order));
   const cell = poster ? POSTERS.side : CELL;
-  const still = order.age === undefined || mood === 'fallen' || !PEOPLE.includes(subject);
-  const breath = still ? 0 : wave(seconds, mood === 'weak' ? 1.5 : 3.2) * 0.008;
+  const breathes = PEOPLE.includes(subject) && mood !== 'fallen';
+  const breath = breathes ? wave(seconds, mood === 'weak' ? 1.5 : 3.2) * 0.008 : 0;
   const jolt = mood === 'hit' && !subject.startsWith('city-') ? shudder(seconds) * side * 0.08 : 0;
-  const tilt = mood === 'hit' ? (chance(Math.floor(seconds * 12)) - 0.5) * 0.04 : 0;
+  const tilt = jolt ? (chance(Math.floor(seconds * 12)) - 0.5) * 0.04 : 0;
   ctx.clearRect(0, 0, side, side);
   ctx.save();
   ctx.imageSmoothingQuality = 'high';
   // Feet on the edge of the card: it grows and shakes from there.
   ctx.translate(side / 2 + jolt, side);
-  ctx.rotate(tilt * (jolt ? 1 : 0));
+  ctx.rotate(tilt);
   ctx.scale(1, 1 + breath);
   ctx.drawImage(file.image, 0, row * cell, cell, cell, -side / 2, -side, side, side);
   ctx.restore();

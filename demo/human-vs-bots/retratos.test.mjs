@@ -319,6 +319,9 @@ test('one portrait at a time, and a still one draws once', () => {
   assert.ok(drawn.filter(s => s === 'alba').length <= DRAWINGS.people + 1);
   listeners.get('pointerenter')();
   assert.equal([1100, 1200, 1300, 1400].map(t => page.desk.next(start + t)?.subject).filter(s => s === 'granary').length >= 2, true, 'it moves under the pointer');
+  // The board and the page may both ask in the same frame.
+  const both = [2000, 2002].map(t => page.desk.next(start + t));
+  assert.ok(both[0] && !both[1], 'one for each frame');
   still.remove();
 
   // A blow passes by itself and leaves the mood it found.
