@@ -104,7 +104,7 @@ export function seenDoing({ subject = '', text = '', kind = 'unit' } = {}) {
   if (kind === 'research') return what.replace(/^study /, 'Studying ');
   if (kind === 'produce') return `${who} starts on ${what.replace(/^produce /, '')}`;
   const [verb, ...rest] = what.replace(/^claim (the|its) hex/, 'claim land').split(' ');
-  return [who, `${verb}s`, ...rest].join(' ').replace(/ (\d+ hex(es)? )?(north|south|east|west)\w* (near|toward|at) /, ' $4 ');
+  return [who, `${verb}s`, ...rest].join(' ').replace(/ (\d+ hex(es)? )?(north|south|east|west)\w* (near|toward|at) /, ' $4 ').replace(/ moves at /, ' moves into ');
 }
 
 /** Who brings a piece of news, and on what ground. */

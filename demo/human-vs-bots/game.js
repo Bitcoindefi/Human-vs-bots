@@ -1332,7 +1332,7 @@ export function orderOf(unit) {
   const order = unit ? orders.get(unit.id) : null;
   if (!order?.goal) return null;
   const route = routeTo(unit, order.goal);
-  return { kind: order.kind, goal: order.goal, route, turns: route ? turnsToWalk(route) : null };
+  return { kind: order.kind, goal: order.goal, route, turns: route ? turnsToWalk(route) : null, waiting: !!order.waited };
 }
 
 export function isUnderWay(unit) {
@@ -1388,6 +1388,9 @@ function aimExplorer(unit, order) {
   return { ...order, goal: scoutGoal(view, unit, unseen, { bonus }), left: null, path: null };
 }
 
+// How long somebody on the way waits behind the player's own people.
+const WAIT_TURNS = 2;
+
 // Walks an order as far as it goes today, hex by hex, and shows it as one
 // walk: one line in the event log, one sound, one animation. source: 'player'
 // when the order was just given, 'order' when it goes on by itself.
@@ -1431,8 +1434,14 @@ function walkOrder(unit, source, { patient = false } = {}) {
     orders.set(unit.id, order);
     return { ok: true, stop, path };
   }
+  // Behind its own people it waits for them a couple of turns, and says nothing.
+  const waited = path.length > 1 ? 0 : order.waited || 0;
+  if (stop === 'blocked' && source === 'order' && waited < WAIT_TURNS && ownInTheWay(humanView(), unit, order.goal)) {
+    orders.set(unit.id, { ...order, waited: waited + 1 });
+    return { ok: true, stop: null, turns: order.left, path };
+  }
   if (stop) orders.delete(unit.id);
-  else orders.set(unit.id, order);
+  else orders.set(unit.id, { ...order, waited: 0 });
   const turns = stop ? 0 : order.left;
   if (stop) tellStop(unit, order, stop, foe, source);
   else if (source === 'player') {

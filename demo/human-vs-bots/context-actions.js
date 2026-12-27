@@ -18,8 +18,9 @@ const turnsText = n => `${n} ${plural(n, 'turn', 'turns')}`;
 // conquerTargets: adjacent tiles this unit could conquer
 // captureMode: the conquer picker is on
 // goTo: the Go to picker is on
-// order: the standing order it is on, { kind: 'go' | 'explore', turns }, the
-// turns it still has to walk (game.js orderOf)
+// order: the standing order it is on, { kind: 'go' | 'explore', turns, waiting },
+// the turns it still has to walk, and whether its own people hold it up
+// (game.js orderOf)
 // siege: the empty rival city next to a soldier, { name, left, max, blow,
 // reason }, reason null when it can be besieged now
 // otherIdle: other units that can still act this turn
@@ -48,6 +49,8 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     hint = `Building a ${task.label.toLowerCase()}: ${turnsText(task.turnsLeft)} left.`;
   } else if (task) {
     hint = `Building a ${task.label.toLowerCase()}: ${turnsText(task.turnsLeft)} left. Moving away stops the work.`;
+  } else if (order?.waiting) {
+    hint = 'Waiting for your own people to clear the way. It walks on by itself.';
   } else if (order) {
     hint = order.kind === 'explore'
       ? 'Exploring: it goes on every time you end the turn.'

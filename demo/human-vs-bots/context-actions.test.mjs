@@ -75,6 +75,7 @@ test('unitCardModel: a unit under way says how long is left and offers Stop', ()
   assert.deepEqual(ids(going), ['goto', 'halt', 'next', 'close']);
   assert.match(going.hint, /3 turns to go/);
   assert.match(unitCardModel({ unit: warrior, canPlay: true, order: { kind: 'go', turns: 1 } }).hint, /1 turn to go/);
+  assert.match(unitCardModel({ unit: warrior, canPlay: true, order: { kind: 'go', turns: null, waiting: true } }).hint, /^Waiting for your own people/);
   const scout = unitCardModel({ unit: warrior, canPlay: true, order: { kind: 'explore', turns: 1 } });
   assert.deepEqual(ids(scout), ['goto', 'halt', 'conquer', 'wait', 'close']);
   assert.match(scout.hint, /Exploring/);
