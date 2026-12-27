@@ -216,7 +216,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 /* ---- The little map, a sheet under the corner ---------------------------------- */
 .mapita { position: absolute; left: 0; bottom: 0; z-index: 3; padding: 7px 8px calc(5px + var(--safe-b)) calc(5px + var(--safe-l)); }
 .mapita canvas { display: block; touch-action: none; }
-body[data-notebook] .mapita { visibility: hidden; }
+body[data-notebook] .mapita, .mapita.atras { visibility: hidden; }
 
 /* ---- The bottom edge: who speaks, and the sun -------------------------------- */
 .turn-dock { position: absolute; right: calc(26px + var(--safe-r)); bottom: 0; z-index: 4; width: 250px; height: calc(108px + var(--safe-b)); padding-bottom: var(--safe-b); }

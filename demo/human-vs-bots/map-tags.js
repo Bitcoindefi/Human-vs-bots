@@ -34,10 +34,26 @@ const FAR = 26;
 // seen: a sign in front, by the road; a flag behind and to the left, and taller.
 const POST = { cartel: { x: 0, y: 0.8 }, banderin: { x: -0.52, y: -0.05 } };
 
+// About how much room words take, in px, without asking the page: a letter of the
+// skin is some 10 px wide.
+const LETTER = 10;
+const wordsBox = ({ text, flag }, { x, y }) => {
+  const w = text.length * LETTER + 24;
+  return flag ? { x, y: y - 62, w, h: 26 } : { x: x - w / 2, y: y - 37, w, h: 26 };
+};
+// The tag of a city: over its roofs, with how many live there and what it lacks.
+const tagBox = ({ name }, at) => {
+  if (!at?.visible) return null;
+  const w = name.length * LETTER + 44;
+  return { x: at.x - w / 2, y: at.y - at.scale * 1.05 - 24, w, h: 26 };
+};
+
 /**
  * The player's signs and flags over the board. host: the node they go in. update(list,
  * anchor): list is [{ q, r, text, flag }], anchor(q, r) gives the middle of a hex in
- * px of the board as the renderers do. What they say is only ever written as text.
+ * px of the board as the renderers do; cities: [{ q, r, name }], whose tags come
+ * first: a sign that would lie over one keeps only its post. What they say is only
+ * ever written as text.
  */
 export function createMarks(host) {
   const nodes = new Map(); // 'q,r' -> { el, words, look, at }
@@ -52,8 +68,9 @@ export function createMarks(host) {
     return { el, words, look: '', at: '' };
   }
   return {
-    update(list, anchor) {
+    update(list, anchor, cities = []) {
       const left = new Set(nodes.keys());
+      const tags = list.length ? cities.map(city => tagBox(city, anchor(city.q, city.r, 0))).filter(Boolean) : [];
       for (const mark of list) {
         const id = `${mark.q},${mark.r}${mark.flag ? 'f' : ''}`;
         const at = anchor(mark.q, mark.r, 0);
@@ -62,10 +79,12 @@ export function createMarks(host) {
         if (!nodes.has(id)) nodes.set(id, make(mark));
         const node = nodes.get(id);
         const kind = mark.flag ? 'banderin' : 'cartel';
-        const look = `${kind}${mark.text ? '' : ' mudo'}${at.scale < FAR ? ' lejos' : ''}`;
+        const foot = { x: at.x + at.scale * POST[kind].x, y: at.y + at.scale * POST[kind].y };
+        const over = tags.some(tag => shared(tag, wordsBox(mark, foot)) > 0);
+        const look = `${kind}${mark.text ? '' : ' mudo'}${at.scale < FAR || over ? ' lejos' : ''}`;
         if (node.look !== look) node.el.className = node.look = look;
         if (node.words.textContent !== mark.text) node.words.textContent = mark.text;
-        const to = `translate(${Math.round(at.x + at.scale * POST[kind].x)}px, ${Math.round(at.y + at.scale * POST[kind].y)}px)`;
+        const to = `translate(${Math.round(foot.x)}px, ${Math.round(foot.y)}px)`;
         if (node.at !== to) node.el.style.transform = node.at = to;
       }
       for (const id of left) {

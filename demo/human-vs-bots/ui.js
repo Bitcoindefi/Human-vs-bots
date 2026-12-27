@@ -2323,7 +2323,7 @@ function renderUnitCard() {
   ui.unitSheet.classList.toggle('tira', strip);
   ui.unitSheet.classList.toggle('trazo', !!draft);
   ui.unitSheet.classList.toggle('larga', order?.kind === 'work');
-  face(ui.unitFace, { subject, mood, px: strip ? STRIP_FACE_PX : facePx('unit'), live: true });
+  face(ui.unitFace, { subject, mood, px: strip ? (draft && compactHud() ? 76 : STRIP_FACE_PX) : facePx('unit'), live: true });
   ui.unitSheet.dataset.tone = { weak: 'hurt', hit: 'danger', work: 'work', chosen: 'chosen' }[mood] || 'calm';
   const name = nameOf(unit) || PEOPLE[subject] || model.title;
   const title = draft ? thing(draft.work) : name;
@@ -2757,6 +2757,8 @@ function initMaps() {
 
 const CORNER_W = [150, 212]; // px, at least and at most
 const CORNER_SHARE = 0.155;
+// On a board with less room than this, in px, the map steps back while a card is open.
+const ROOMY = 1366 * 780;
 
 function renderMapPage() {
   const on = state.inMatch || state.matchOver;
@@ -2777,6 +2779,11 @@ function renderMapPage() {
       [ui.littleMap.style.width, ui.littleMap.style.height] = size.split('x').map(n => `${n}px`);
     }
   }
+  const back = corner && arenaWrap.clientWidth * arenaWrap.clientHeight < ROOMY && !(ui.unitCard.hidden && ui.cityCard.hidden && ui.placeCard.hidden);
+  if (ui.btnLittleMap.classList.contains('atras') !== back) {
+    ui.btnLittleMap.classList.toggle('atras', back);
+    hudBoxes = null;
+  }
   ui.hud.style.setProperty('--mapita', corner ? `${ui.btnLittleMap.offsetWidth}px` : '0px');
   if (on && menuOpen()) {
     const w = ui.bookMap.parentElement.clientWidth;
@@ -2787,7 +2794,7 @@ function renderMapPage() {
 
 /** Both maps, from the frame the board has just drawn. */
 export function drawMaps(frame, { hexSize }) {
-  const corner = !ui.btnLittleMap.hidden;
+  const corner = !ui.btnLittleMap.hidden && !ui.btnLittleMap.classList.contains('atras');
   const book = menuOpen();
   if (!maps || !(corner || book) || !(state.inMatch || state.matchOver)) return;
   const stamp = `${frame.mapVersion}|${frame.ownerSignature}|${frame.fogSignature}|${frame.worksSignature}`;
@@ -2897,7 +2904,7 @@ function measureHud() {
     w,
     h,
     fixed: [
-      boxOf(ui.hudStatus), boxOf(ui.rivalPlate), sun, boxOf(ui.boardAlert), boxOf(ui.btnLittleMap), boxOf(ui.wordCard),
+      boxOf(ui.hudStatus), boxOf(ui.rivalPlate), sun, boxOf(ui.boardAlert), ui.btnLittleMap.classList.contains('atras') ? null : boxOf(ui.btnLittleMap), boxOf(ui.wordCard),
       // The strips beside a notch (a phone held sideways).
       left && { x: 0, y: 0, w: left, h },
       right && { x: w - right, y: 0, w: right, h },

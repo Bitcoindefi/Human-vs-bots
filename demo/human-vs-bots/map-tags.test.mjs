@@ -48,6 +48,11 @@ test('signs and flags of the player: words only as text, and off the board when 
     assert.equal(host.children[0].style.transform, transform);
     marks.update(list, anchor(20));
     assert.ok(host.children.every(node => node.className.includes('lejos')));
+    // Over the tag of a city there is only room for the post.
+    marks.update([{ q: 1, r: 0, text: 'Paso' }], anchor(40), [{ q: 1, r: 1, name: 'Haven' }]);
+    assert.ok(!host.children[0].className.includes('lejos'));
+    marks.update([{ q: 1, r: 0, text: 'Paso' }], (q, r) => ({ x: 100, y: 100 + r * 50, scale: 40, visible: true }), [{ q: 1, r: 1, name: 'Haven' }]);
+    assert.ok(host.children[0].className.includes('lejos'));
     // The words change; the other one was taken down.
     marks.update([{ q: 1, r: 2, text: 'Paso' }], anchor(60));
     assert.deepEqual(host.children.map(node => node.children[0].textContent), ['Paso']);

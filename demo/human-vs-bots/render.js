@@ -351,7 +351,7 @@ export const scheduler = createFrameScheduler({
       taken: frame.yields.length ? activeRenderer.takenBoxes(frame) : [],
       hexAt: activeRenderer.groundAt,
     });
-    marksOnLand.update(frame.signs, activeRenderer.anchorClient);
+    marksOnLand.update(frame.signs, activeRenderer.anchorClient, frame.cities);
     positionCards();
     drawMaps(frame, { hexSize: HEX_SIZE });
     // Running animations ask for the next frame; idle life (water, smoke,
@@ -367,6 +367,15 @@ export function hexAtClient(clientX, clientY) {
   if (!activeRenderer) return null;
   const box = arenaWrap.getBoundingClientRect();
   return yieldPlates.hexAt(clientX - box.left, clientY - box.top) || activeRenderer.pickClient(clientX, clientY);
+}
+
+// The hex whose ground is at a point of the page, whoever stands in front of it: for
+// a line drawn over the land.
+export function groundAtClient(clientX, clientY) {
+  if (!activeRenderer) return null;
+  if (!activeRenderer.groundAt) return activeRenderer.pickClient(clientX, clientY);
+  const box = arenaWrap.getBoundingClientRect();
+  return activeRenderer.groundAt(clientX - box.left, clientY - box.top);
 }
 
 const AMBIENT_MS = 40;
