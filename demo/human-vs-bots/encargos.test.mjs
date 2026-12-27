@@ -133,6 +133,11 @@ test('nobody waits for ever, and what somebody carried is where it was if they f
   carrier.alive = false;
   const back = stepFavour(state, next.favour);
   assert.deepEqual([back.what, back.favour.step, back.favour.unitId], [null, 0, null]);
+  // Somebody else picks it up: it is not told again, and nobody waits any longer for it.
+  const heir = spawnUnit(state, 'human', 'warrior', favour.steps[0].q, favour.steps[0].r);
+  state.turn += 3;
+  const again = stepFavour(state, back.favour);
+  assert.deepEqual([again.what, again.favour.step, again.favour.unitId, again.favour.since], [null, 1, heir.id, next.favour.since]);
 });
 
 test('whoever plays for the person sees to them: the nearest one goes, the worker lays the road', () => {
