@@ -782,18 +782,18 @@ export function initInput() {
         if (!event.repeat) selectNextUnit();
         return;
       case 'Escape':
-        // The topmost thing first: the drawer, the end card, the goals
-        // details, the briefing, capture mode, then the selection.
+        // The topmost thing first: the drawer, the end card, a picker, the
+        // selection, then the goals details and the briefing.
         if (aiPacing()) skipAnimation();
         else if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
         else if (endCardOpen) {
           hideBanner();
           syncUi();
-        } else if (goalsExpanded) setGoalsExpanded(false);
-        else if (briefingOpen && !ui.briefing.hidden) closeBriefing();
-        else if (state.captureMode) toggleConquer();
+        } else if (state.captureMode) toggleConquer();
         else if (state.goTo) armGoTo(false);
-        else deselectAll();
+        else if (getSelectedHuman() || state.cityCardId != null) deselectAll();
+        else if (goalsExpanded) setGoalsExpanded(false);
+        else if (briefingOpen && !ui.briefing.hidden) closeBriefing();
         return;
       case 'g':
       case 'G':

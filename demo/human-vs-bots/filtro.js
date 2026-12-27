@@ -52,18 +52,21 @@ float depth(vec2 u) {
 
 // 1 on the outline: outside the silhouette, and inside where the depth breaks.
 float outline(vec2 u, float here) {
-  vec2 w = uTexel * uLine;
+  float line = 0.;
   if (here < .5) {
-    float near = max(max(cover(u + vec2(w.x, 0.)), cover(u - vec2(w.x, 0.))), max(cover(u + vec2(0., w.y)), cover(u - vec2(0., w.y))));
+    vec2 w = uTexel * uLine;
+    line = max(max(cover(u + vec2(w.x, 0.)), cover(u - vec2(w.x, 0.))), max(cover(u + vec2(0., w.y)), cover(u - vec2(0., w.y))));
     w *= .7;
-    near = max(near, max(max(cover(u + w), cover(u - w)), max(cover(u + vec2(w.x, -w.y)), cover(u + vec2(-w.x, w.y)))));
-    return step(.5, near);
+    line = max(line, max(max(cover(u + w), cover(u - w)), max(cover(u + vec2(w.x, -w.y)), cover(u + vec2(-w.x, w.y)))));
+    line = step(.5, line);
+  } else {
+    vec2 q = uTexel * max(1., uLine * .55);
+    float d = 2. * depth(u);
+    float dx = depth(u + vec2(q.x, 0.)) + depth(u - vec2(q.x, 0.)) - d;
+    float dy = depth(u + vec2(0., q.y)) + depth(u - vec2(0., q.y)) - d;
+    line = step(uCrease, max(dx, dy));
   }
-  vec2 q = uTexel * max(1., uLine * .55);
-  float d = 2. * depth(u);
-  float dx = depth(u + vec2(q.x, 0.)) + depth(u - vec2(q.x, 0.)) - d;
-  float dy = depth(u + vec2(0., q.y)) + depth(u - vec2(0., q.y)) - d;
-  return step(uCrease, max(dx, dy));
+  return line;
 }
 
 vec4 carved(vec2 u) {
@@ -106,7 +109,7 @@ vec4 stamped(vec2 u) {
   vec3 o = mix(PLATE, p * tone, drawn);
   if (uSweep > 0.) o *= mix(1., .66, step(.62, fract(u.y * uSize / uSweep)));
   o = mix(o, PLATE * .45, outline(u, c.a) * drawn);
-  if (drawn > .5 && s.r > .72 && red > .72) o = uEye;
+  if (drawn > .5 && s.r > .72 && red > .75) o = uEye;
   if (drawn > .5 && s.r > .95 && warm > .4 && red < .3) o = AMBER;
   return vec4(o, 1.);
 }

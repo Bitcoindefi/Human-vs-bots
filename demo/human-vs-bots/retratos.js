@@ -191,6 +191,9 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
     point.addEventListener('pointerleave', leave);
   }
 
+  // A city that falls changes its flag; everybody else gets a stamp.
+  const seal = age => { if (!subject.startsWith('city-')) drawSeal(ctx, side, { machine, low: machine || subject === 'unit-car' }, age); };
+
   const passes = () => current === 'hit' && !subject.startsWith('city-');
 
   function set(next, now = performance.now()) {
@@ -242,7 +245,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
     show(pixels, order) {
       if (gone || pixels.width !== side) return;
       ctx.putImageData(pixels, 0, 0);
-      if (order.mood === 'fallen') drawSeal(ctx, side, machine, order.age);
+      if (order.mood === 'fallen') seal(order.age);
     },
     /** The model is not loaded yet: the printed sheet serves until then. */
     wait(now) {
@@ -252,7 +255,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
     waiting: now => now < waitUntil,
     sheet(order) {
       if (!drawSheet(ctx, side, order)) return;
-      if (order.mood === 'fallen') drawSeal(ctx, side, machine, order.age);
+      if (order.mood === 'fallen') seal(order.age);
     },
     /** A new mood; `built` (0 to 1) is how far along a building is. */
     mood(name, built = progress) {

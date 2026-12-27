@@ -487,8 +487,8 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     peakOf: (q, r) => (board ? board.ground.peakOf(q, r) : GROUND_Y),
     // choosing: a unit is selected, so the lines between hexes stand out.
     setChoosing(on) {
-      line.uHexLine.value = on ? 0.5 : 0.17;
-      line.uHexWide.value = on ? 0.016 : 0.01;
+      line.uHexLine.value = on ? 0.26 : 0.17;
+      line.uHexWide.value = on ? 0.012 : 0.01;
     },
     // Slow life of the sea, in seconds.
     drift(seconds) {
