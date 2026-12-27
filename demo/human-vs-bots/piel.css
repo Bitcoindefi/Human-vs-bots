@@ -237,7 +237,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .jugar[data-skinned] { justify-content: flex-start; padding-inline: 20px; font-size: max(34px, calc(62 * var(--u))); }
 .alto .jugar[data-skinned] { font-size: 56px; }
 .mas-opciones[data-skinned] { justify-content: flex-start; padding-inline: 18px; font-size: 24px; gap: 13px; }
-.mas-opciones small { font-size: 16px; }
+.mas-opciones small { font-size: 16px; white-space: nowrap; }
 .setup-outcome { font: 21px/1.05 var(--cut); text-transform: uppercase; }
 .rivales { color: var(--glow); font-size: 16.5px; line-height: 1.14; }
 .rivales-tx strong { font: 30px/.95 var(--punched); text-transform: uppercase; letter-spacing: .02em; color: var(--thinking); }

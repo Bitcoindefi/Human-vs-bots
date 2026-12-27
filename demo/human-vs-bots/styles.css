@@ -140,6 +140,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .city-now .cara { position: absolute; left: 12px; bottom: 0; height: 0; }
 .city-now.idle { padding-left: 18px; }
 .now-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.now-line svg { flex: none; }
 .now-line { display: flex; align-items: center; gap: 9px; }
 .city-next { grid-column: 1 / -1; margin: 7px 14px 0; min-height: 25px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .city-build { grid-column: 1 / -1; margin: 6px 14px 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -223,7 +224,9 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .poster-vs { z-index: 3; left: calc(50% + 23 * var(--u)); top: calc(58 * var(--u)); width: calc(104 * var(--u)); height: calc(88 * var(--u)); display: grid; place-items: center; }
 .poster-b { z-index: 2; right: calc(50% - 637 * var(--u)); top: calc(44 * var(--u)); }
 .setup-card > .poster-human { z-index: 2; left: calc(50% - 49 * var(--u) - var(--face) / 2); bottom: 0; height: var(--face); width: var(--face); }
-.setup-card > .poster-bot { z-index: 1; left: calc(50% + 65 * var(--u)); bottom: calc(14 * var(--u)); height: var(--face); width: var(--face); }
+/* The picture brings its own dark ground: the lighter of the two shows, so
+   the plate has no seams of its own at any width. */
+.setup-card > .poster-bot { mix-blend-mode: lighten; z-index: 1; left: calc(50% + 65 * var(--u)); bottom: calc(14 * var(--u)); height: var(--face); width: var(--face); }
 .poster-foot { display: contents; }
 .poster-foot > .talla { display: none; }
 .poster-menu { position: absolute; z-index: 4; left: max(18px, calc(50% - 633 * var(--u))); top: calc(262 * var(--u)); width: max(calc(300 * var(--u)), 230px); display: grid; gap: 12px; }
@@ -280,7 +283,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .board-alert { top: calc(58px + var(--safe-t)); left: 9px; transform: none; }
   .view-note { top: calc(110px + var(--safe-t)); }
 
-  .unit-card .ficha { width: min(372px, calc(100vw - 18px)); min-height: 172px; padding: 13px 9px 10px; grid-template-columns: 148px 1fr; }
+  .unit-card .ficha { width: min(372px, calc(100vw - 18px)); min-height: 172px; padding: 13px 9px 10px; grid-template-columns: 154px 1fr; }
   .unit-card .cara { left: -16px; bottom: 4px; }
   .unit-card .card-tx { padding-bottom: 7px; }
   .unit-card .card-steps { margin-top: 5px; }
@@ -359,9 +362,18 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 /* Held sideways: height is scarce. The card goes beside its unit, low, and the
    sun keeps the other corner. */
 @media (max-height: 540px) and (min-width: 541px) {
-  .poster-menu { top: calc(232 * var(--u)); }
+  .poster-menu { left: calc(18px + var(--safe-l)); top: calc(232 * var(--u)); }
   .rivales-tx { width: 150px; }
-  .city-card .todo .city-build { max-height: 92px; }
-  .overlay { padding-top: 44px; }
+  .rival.piensa { top: 0; }
+  /* Everything a city can build, beside its figures. */
+  .city-card .todo { width: 620px; grid-template-columns: 296px 1fr; grid-template-rows: auto auto auto 1fr; }
+  .city-card .todo .card-tx { grid-area: 1 / 1; }
+  .todo .city-now { grid-area: 2 / 1; padding-right: 8px; }
+  .todo .city-more { grid-area: 3 / 1 / 5 / 2; }
+  .city-card .todo .city-next { grid-area: 1 / 2; margin-top: 0; }
+  .city-card .todo .city-build { grid-area: 2 / 2 / 5 / 3; max-height: 246px; align-content: start; margin-top: 0; }
+  .overlay { padding-top: 36px; }
+  .end-card .ficha { padding: 12px 16px 14px; gap: 7px; }
   .end-body { grid-template-columns: 1fr 240px; }
+  .end-timeline .tl-chip:nth-child(n + 2) { display: none; }
 }

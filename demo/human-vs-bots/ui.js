@@ -566,6 +566,8 @@ export function showBanner(text, winner = null) {
   if (full) renderEndCard();
   // The machine's win comes on its own metal; anything else, on paper.
   dress(ui.endSheet, won === 'bot' ? { kind: 'plate', notch: 0.12 } : { kind: 'card', tone: won === 'human' ? 'chosen' : 'calm', seed: 'end', hatch: [14, 60] });
+  // The notebook would lie over it.
+  if (full && menuOpen()) setDrawerOpen(false);
   ui.endCard.hidden = false;
   ui.resultBanner.classList.add('show');
   endCardOpen = true;
@@ -1765,6 +1767,7 @@ function renderPlan(said) {
   const signature = rows.map(feedLine).join('|');
   if (signature === planSignature) return;
   planSignature = signature;
+  hudBoxes = null;
   ui.rivalPlan.replaceChildren(...rows.map((row, i) => {
     const line = el('span', i === rows.length - 1 ? 'va' : 'hecho');
     line.append(icon(PLAN_ICON[row.kind] || 'advance', 22), el('span', '', `${row.subject}: ${row.text}`));
@@ -2377,7 +2380,7 @@ function renderBench({ city, head, prod, manageable, idle, mine }) {
     const turns = turnsToBuild(head.cost, progress, prod);
     const line = el('span', 'now-line');
     line.innerHTML = marks(Math.min(WORK_MARKS, Math.floor((progress / head.cost) * WORK_MARKS)), WORK_MARKS, { tone: 'ochre', outline: 'paper', step: 14, height: 17 });
-    line.append(el('span', 'now-eta', eta(turns)));
+    line.append(el('span', 'now-eta', cityAll ? etaShort(turns) : eta(turns)));
     words.append(el('strong', 'now-label', head.label), line);
   } else {
     slot.hidden = true;
@@ -2789,6 +2792,9 @@ function standsInView(job) {
   return foot.x >= 0 && foot.x <= boxW && foot.y >= 0 && foot.y <= boxH;
 }
 
+// Where news shows up on a desktop, when nobody was there to be measured.
+const NOTICE_CORNER = () => ({ x: 18, y: arenaWrap.clientHeight - 98, w: 420, h: 78 });
+
 function applyPlace(job, spot) {
   const { node, sheet, args } = job;
   if (!spot) {
@@ -2801,9 +2807,10 @@ function applyPlace(job, spot) {
   if (node.style.transform !== transform) node.style.transform = transform;
   point(sheet, spot.point);
   // Whoever speaks at the bottom left steps back when the card needs the room.
-  const notice = measureHud().notice;
+  const notice = measureHud().notice || NOTICE_CORNER();
   const under = !!notice && spot.x < notice.x + notice.w && spot.x + args.w > notice.x && spot.y < notice.y + notice.h && spot.y + args.h > notice.y;
   ui.dockChips.classList.toggle('debajo', under);
+  ui.toasts.classList.toggle('debajo', under && !compactHud());
 }
 
 export function positionCards() {
@@ -2819,7 +2826,10 @@ export function positionCards() {
     if (kind === 'unit') away = !seen;
     applyPlace(job, seen ? placeSheet(job.args) : null);
   }
-  if (ui.unitCard.hidden && ui.cityCard.hidden) ui.dockChips.classList.remove('debajo');
+  if (ui.unitCard.hidden && ui.cityCard.hidden) {
+    ui.dockChips.classList.remove('debajo');
+    ui.toasts.classList.remove('debajo');
+  }
   if (away !== unitAway) {
     unitAway = away;
     renderTurnDock();
