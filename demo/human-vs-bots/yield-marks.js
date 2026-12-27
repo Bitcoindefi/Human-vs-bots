@@ -12,7 +12,8 @@ const SPOTS = [[0, 0.2], [0, 0.42], [-0.26, 0.2], [0.26, 0.2], [0, -0.05], [0, 0
 // How far a mark may reach over the edge of something, in px: the boxes are a
 // little larger than what is in them.
 const SLACK = 3;
-const iconSize = wide => Math.round(Math.max(9, Math.min(14, wide * 0.2)));
+// The figure is 1 px taller than its icon, and no letter goes under 14 px.
+const iconSize = wide => Math.round(Math.max(13, Math.min(15, wide * 0.2)));
 // Hexes narrower than this (px) show only the marks that count most; the ones
 // furthest from the unit need more room.
 const WIDE_ENOUGH = 38;

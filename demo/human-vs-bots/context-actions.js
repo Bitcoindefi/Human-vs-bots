@@ -3,11 +3,13 @@
 // and no game state here; game.js passes plain values in and renders what
 // comes back, so node tests cover the decisions.
 
-export const UNIT_ACTION_IDS = Object.freeze(['found', 'improve', 'conquer', 'wait', 'next', 'close']);
+export const UNIT_ACTION_IDS = Object.freeze(['goto', 'explore', 'halt', 'found', 'improve', 'conquer', 'besiege', 'wait', 'next', 'close']);
 
 function plural(n, one, many) {
   return n === 1 ? one : many;
 }
+
+const turnsText = n => `${n} ${plural(n, 'turn', 'turns')}`;
 
 // The card over the selected unit.
 // unit: { name, kind, unitType, acted, hpPct }
@@ -15,78 +17,120 @@ function plural(n, one, many) {
 // foundReason: null when a city can be founded here, else the reason text
 // conquerTargets: adjacent tiles this unit could conquer
 // captureMode: the conquer picker is on
+// goTo: the Go to picker is on
+// order: the standing order it is on, { kind: 'go' | 'explore', turns }, the
+// turns it still has to walk (game.js orderOf)
+// siege: the empty rival city next to a soldier, { name, left, max, blow,
+// reason }, reason null when it can be besieged now
 // otherIdle: other units that can still act this turn
 // improvements (workers): [{ id, label, turns, reason, effect }] for this
 // hex, reason null when it can be built here
 // task (workers): the job in progress { label, turnsLeft }
-export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, otherIdle = 0, improvements = [], task = null }) {
+//
+// The orders come in the order the card shows them: where to go first, then
+// what the unit is for, then rest.
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null }) {
   if (!unit) return null;
   const settler = unit.unitType === 'settler';
   const worker = unit.unitType === 'worker';
   const actions = [];
-  let hint;
   const buildable = improvements.filter(item => !item.reason);
   // Why the order this unit is for cannot be given here (a phone shows only
   // this line of the hint).
   let why = '';
+  let hint;
 
   if (!canPlay) {
     hint = 'Wait for your turn to give orders.';
+  } else if (goTo) {
+    hint = 'Tap the place to go. You can move the map first.';
   } else if (task && unit.acted) {
-    hint = `Building a ${task.label.toLowerCase()}: ${task.turnsLeft} ${plural(task.turnsLeft, 'turn', 'turns')} left.`;
+    hint = `Building a ${task.label.toLowerCase()}: ${turnsText(task.turnsLeft)} left.`;
   } else if (task) {
-    hint = `Building a ${task.label.toLowerCase()}: ${task.turnsLeft} ${plural(task.turnsLeft, 'turn', 'turns')} left. Moving away stops the work.`;
+    hint = `Building a ${task.label.toLowerCase()}: ${turnsText(task.turnsLeft)} left. Moving away stops the work.`;
+  } else if (order) {
+    hint = order.kind === 'explore'
+      ? 'Exploring: it goes on every time you end the turn.'
+      : `On its way: ${turnsText(Math.max(1, order.turns || 1))} to go. It walks on when you end the turn.`;
   } else if (unit.acted) {
     hint = otherIdle > 0
       ? `Done for this turn. ${otherIdle} ${plural(otherIdle, 'unit', 'units')} can still act.`
-      : 'Done for this turn.';
+      : 'Done for this turn. Tap a place to send it there next turn.';
   } else if (captureMode) {
     hint = 'Tap a hex with a gold outline to claim it.';
+  } else if (siege) {
+    hint = siege.reason || `${siege.name} holds out for ${siege.left} more ${plural(siege.left, 'blow', 'blows')}. Each one costs ${siege.blow} HP.`;
   } else if (worker) {
     const best = buildable.find(item => item.id !== 'road') || buildable[0];
     hint = best
-      ? `${best.label} here: ${best.effect}. Or tap a green hex to move.`
-      : `${improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.'} Tap a green hex to move.`;
+      ? `${best.label} here: ${best.effect}. Or tap a place to go.`
+      : `${improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.'} Tap a place to go.`;
   } else if (settler) {
     hint = foundReason
-      ? `Tap a green hex to move. ${foundReason}`
-      : 'Found a city here, or tap a green hex to move.';
+      ? `Tap a place to go. ${foundReason}`
+      : 'Found a city here, or tap a place to go.';
   } else {
-    hint = 'Tap a green hex to move or a red ring to attack.';
+    hint = 'Tap a place to go, near or far, or a red ring to attack.';
   }
 
+  if (canPlay && !(task && unit.acted)) {
+    actions.push({
+      id: 'goto',
+      label: 'Go to',
+      enabled: true,
+      active: goTo,
+      reason: goTo ? 'Tap the place, or press again to leave it.' : 'Pick a place, as far as you like: it walks there turn after turn.',
+      key: 'G',
+    });
+    if (order) {
+      actions.push({ id: 'halt', label: 'Stop', enabled: true, reason: order.kind === 'explore' ? 'Stop exploring.' : 'Leave the trip here.', key: 'X' });
+    } else if (!unit.acted && !task) {
+      actions.push({ id: 'explore', label: 'Explore', enabled: true, reason: 'Walk to what nobody has seen yet, turn after turn.', key: 'X' });
+    }
+  }
   if (canPlay && !unit.acted && !task) {
     if (settler) why = foundReason || '';
     else if (worker && !buildable.length) why = improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.';
+    else if (siege) why = siege.reason || '';
     if (worker) {
       // Road first, then the farm or mine this terrain takes. Only one of
       // farm and mine ever fits a hex, so both use the key I.
-      const order = ['road', 'farm', 'mine'];
-      const shown = [...improvements].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      const list = ['road', 'farm', 'mine'];
+      const shown = [...improvements].sort((a, b) => list.indexOf(a.id) - list.indexOf(b.id));
       for (const item of shown) {
         actions.push({
           id: `improve:${item.id}`,
           label: item.label,
-          detail: `${item.turns} ${plural(item.turns, 'turn', 'turns')}`,
+          detail: turnsText(item.turns),
           enabled: !item.reason,
-          primary: !item.reason && item.id !== 'road',
+          primary: !item.reason && item.id !== 'road' && !order,
           reason: item.reason || item.effect,
           key: item.id === 'road' ? 'R' : 'I',
         });
       }
     } else if (settler) {
       actions.push({ id: 'found', label: 'Found city', enabled: !foundReason, primary: !foundReason, reason: foundReason || '', key: 'B' });
+    } else if (siege && !captureMode) {
+      actions.push({
+        id: 'besiege',
+        label: 'Besiege',
+        detail: `${siege.left} of ${siege.max} left, -${siege.blow} HP`,
+        enabled: !siege.reason,
+        primary: !siege.reason,
+        reason: siege.reason || `Wear ${siege.name} down. It costs ${siege.blow} HP and ends the turn of this unit.`,
+        key: '',
+      });
     } else {
       actions.push({
         id: 'conquer',
-        label: captureMode ? 'Cancel' : 'Conquer tile',
+        label: captureMode ? 'Cancel' : 'Claim',
         enabled: captureMode || conquerTargets > 0,
         active: captureMode,
-        reason: conquerTargets > 0 ? '' : 'No loose tile next to this unit.',
+        reason: conquerTargets > 0 ? 'Make the land next to this unit yours.' : 'No loose land next to this unit.',
         key: 'C',
       });
     }
-    actions.push({ id: 'wait', label: 'Wait', enabled: true, reason: 'Skip this unit for the turn.', key: 'H' });
+    actions.push({ id: 'wait', label: 'Rest', enabled: true, reason: 'Stay put this turn. With every move left it digs in (+25% defence) and heals.', key: 'H' });
   }
   if (canPlay && otherIdle > 0) {
     actions.push({ id: 'next', label: 'Next unit', enabled: true, primary: !!unit.acted, reason: '', key: 'Space' });
@@ -97,18 +141,47 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     title: unit.name,
     side: unit.kind,
     hpPct: Math.max(0, Math.min(1, Number(unit.hpPct) || 0)),
-    status: task ? 'working' : unit.acted ? 'done' : 'ready',
+    status: task ? 'working' : order ? 'going' : unit.acted ? 'done' : 'ready',
     hint,
     why,
     actions,
     task,
+    order,
   };
 }
 
-// A tap on a foe next to a unit that can still attack is an attack, whatever
-// else stands on that hex (a garrison in its city): the red ring says so.
-export function tapAttacks({ canAct = false, canAttack = false, picking = false, foeSeen = false, distance = Infinity } = {}) {
-  return canAct && canAttack && !picking && foeSeen && distance === 1;
+// What a tap on a hex of the player's turn means. The hover preview asks the
+// same question, so what the board draws is what the tap does.
+// me: the selected unit, null or { acted, canAttack, working }
+// goTo, claiming: the picker that is on
+// self: the hex it stands on; dist: how far the hex is
+// mate: null or { acted }, another unit of the player on the hex
+// foe: a rival, a raider or a camp in sight on it
+// city: null, 'own' or 'rival'; water: known to be water
+//
+// 'go'       walk there, or next to whoever is there, for as many turns as it takes
+// 'attack', 'besiege', 'claim', 'select', 'city'
+// 'release'  let go of the unit
+// 'unarmed'  it stands next to a foe and cannot fight
+// 'none'     nothing is selected and nothing is there
+//
+// With somebody selected, any hex to walk on is an order, near or far. What
+// has something on it keeps its own meaning (Go to walks there anyway).
+export function tapMeaning({ me = null, goTo = false, claiming = false, self = false, dist = Infinity, mate = null, foe = false, city = null, water = false } = {}) {
+  const look = mate && !mate.acted ? 'select' : 'city';
+  if (!me) return city ? look : mate ? 'select' : 'none';
+  if (goTo) return self || water ? 'release' : 'go';
+  if (self) return city ? 'city' : 'release';
+  if (claiming) return mate ? 'select' : 'claim';
+  const beside = dist === 1;
+  if (foe && beside && !me.acted) return me.canAttack ? 'attack' : 'unarmed';
+  if (city === 'rival' && me.canAttack && !me.acted) return beside ? 'besiege' : 'go';
+  // Into a free city of its own from the next hex; from further away the tap
+  // opens the city, which is what the player wants from it most of the time.
+  if (city) return city === 'own' && !mate && beside && !me.acted ? 'go' : look;
+  if (mate) return 'select';
+  if (water || (foe && beside) || (me.acted && me.working)) return 'release';
+  return 'go';
 }
 
 const SCREEN_WAYS = ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right'];
@@ -189,10 +262,11 @@ export function turnButtonModel({
 }
 
 // The next unit that can still act, after `currentId` in id order, wrapping
-// around. Returns null when none can.
-export function nextIdleUnit(units, currentId = null) {
+// around. Returns null when none can. busy(unit): true for one that goes on by
+// itself (it is under way).
+export function nextIdleUnit(units, currentId = null, busy = () => false) {
   // A worker on a job (unit.task) keeps working on its own: not idle.
-  const idle = units.filter(unit => unit && unit.alive && !unit.acted && !unit.task).sort((a, b) => a.id - b.id);
+  const idle = units.filter(unit => unit && unit.alive && !unit.acted && !unit.task && !busy(unit)).sort((a, b) => a.id - b.id);
   if (!idle.length) return null;
   if (currentId == null) return idle[0];
   return idle.find(unit => unit.id > currentId) || idle[0];

@@ -1,5 +1,6 @@
-// Pure helpers for the phone layout: one bar on top, one at the bottom, and
-// everything else in the menu panel. ui.js draws what these decide.
+// Pure helpers for what sits over the board: who speaks and when, which orders
+// a card shows, and where a card goes so that it hides nothing that matters.
+// ui.js draws what these decide.
 
 // Phones, upright or held sideways. styles.css uses the same query.
 export const PHONE_QUERY = '(max-width: 760px), (max-height: 540px)';
@@ -22,14 +23,22 @@ export function shortToast(text, max = SHORT_MAX) {
   return out.replace(/[.,:;]+$/, '');
 }
 
-// What the empire makes each turn, for the top bar. yields: one
-// { food, prod } per city; science is the side's income.
-export function barResources(yields = [], science = 0) {
+// What the empire has, for the turn bar. yields: one { food, prod } per city;
+// store: the food its cities keep; study: how far the current research is, or
+// null when nobody studies; people: everybody in its cities. Each item is
+// { id, value, gain, says }: gain is null when value is already a turn's worth.
+export function barResources({ yields = [], science = 0, store = 0, study = null, people = 0 } = {}) {
   const sum = id => yields.reduce((total, y) => total + (Number(y?.[id]) || 0), 0);
+  const food = sum('food');
+  const prod = sum('prod');
+  const sci = Number(science) || 0;
   return [
-    { id: 'food', value: sum('food'), label: 'Food' },
-    { id: 'prod', value: sum('prod'), label: 'Production' },
-    { id: 'sci', value: Number(science) || 0, label: 'Science' },
+    { id: 'food', value: store, gain: food, says: `Food: ${store} in store, +${food} a turn` },
+    { id: 'prod', value: prod, gain: null, says: `Production: ${prod} a turn` },
+    study == null
+      ? { id: 'sci', value: sci, gain: null, says: `Science: ${sci} a turn, and nothing to study` }
+      : { id: 'sci', value: study, gain: sci, says: `Science: ${study} into this research, +${sci} a turn` },
+    { id: 'people', value: people, gain: null, says: `People: ${people} in your cities` },
   ];
 }
 
@@ -40,42 +49,57 @@ export function tapIsStale(id, shownAt, now) {
   return id.startsWith('act:') && now - shownAt < SWAP_GUARD_MS;
 }
 
-// The one button beside End turn. With a unit selected: the order its card
-// puts first (actions come from unitCardModel), else the next unit, else Wait
-// for the last one. With nothing selected: the next unit that can act, then a
-// city with nothing to build. away: the name of the selected unit when it is
-// off screen; no order goes to a unit the player cannot see.
-export function mainAction({ canPlay = false, actions = null, idleUnits = 0, idleCities = [], away = '' } = {}) {
-  if (!canPlay) return null;
-  if (actions && away) return { id: 'show', label: `Show ${away}`, title: 'Bring the selected unit back into view' };
-  if (actions) {
-    const usable = actions.filter(a => a.enabled && a.id !== 'close');
-    const pick = usable.find(a => a.active) || usable.find(a => a.primary) || usable.find(a => a.id === 'next') || usable.find(a => a.id === 'wait') || usable[0];
-    if (pick) return { id: `act:${pick.id}`, label: pick.active ? 'Cancel conquest' : pick.label, title: pick.reason || pick.label, order: pick.primary || !!pick.active };
+// Who speaks at the bottom left while there is no news: { id, who, name, text,
+// look, title }, where id is what a tap does (input.js: next, show, city:7) and
+// who is the face. Nobody while a card is open, which has the orders already,
+// unless its unit is out of sight. First the task a match starts with, then
+// the next one that waits for orders, then a city with idle hands.
+export function standing({ canPlay = false, cardOpen = false, away = null, task = null, unit = null, idle = 0, cities = [], nameOf = u => u.name, faceOf = u => u.unitType } = {}) {
+  if (!canPlay || cardOpen) return null;
+  if (away) return { id: 'show', who: faceOf(away), name: nameOf(away), text: 'I am off the map you see.', look: 'Find me', title: 'Bring the selected unit back into view' };
+  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, look: task.look, title: 'Select this unit (Space)' };
+  if (unit) {
+    const more = idle - 1;
+    return {
+      id: 'next',
+      who: faceOf(unit),
+      name: nameOf(unit),
+      text: more > 0 ? `Waiting for orders, and ${more} more behind.` : 'Waiting for orders. The last one today.',
+      look: 'Look',
+      title: 'Select the next unit that can act (Space or N)',
+    };
   }
-  if (idleUnits > 0) return { id: 'next', label: `Next unit (${idleUnits})`, title: 'Select the next unit that can act' };
-  if (idleCities.length) {
-    const [city] = idleCities;
+  if (cities.length) {
+    const [city] = cities;
     return {
       id: `city:${city.id}`,
-      label: idleCities.length === 1 ? `${city.name}: pick a build` : `${idleCities.length} cities idle`,
+      who: 'ines',
+      name: city.name,
+      text: cities.length > 1 ? `Idle hands here, and in ${cities.length - 1} more.` : 'Idle hands. What do we build?',
+      look: 'Choose',
       title: 'Open the city and pick what it builds',
-      warn: true,
     };
   }
   return null;
 }
 
-// The small second button of the bottom bar: a city has nothing to build
-// while units still wait (without units the main button says it).
-export function cityChip(main, idleCities = []) {
-  if (!main || !idleCities.length || main.id.startsWith('city:')) return null;
-  const [city] = idleCities;
-  return {
-    id: `city:${city.id}`,
-    label: String(idleCities.length),
-    title: idleCities.length === 1 ? `${city.name} builds nothing: pick a build` : `${idleCities.length} cities build nothing: open ${city.name}`,
-  };
+// The orders a unit card shows, at most four. Close and Next unit are not
+// orders: tapping the unit again, Escape and Space do that. Of farm and mine
+// only one ever fits a hex, so the other is left out. When there are still
+// more than four, the fourth is More, which turns to the rest.
+const MORE = { id: 'more', label: 'More', enabled: true, reason: 'The other orders', key: '' };
+export function ordersShown(actions = [], page = 0, room = 4) {
+  let orders = actions.filter(a => a.id !== 'close' && a.id !== 'next');
+  const digs = orders.filter(a => a.id === 'improve:farm' || a.id === 'improve:mine');
+  const keep = digs.find(a => a.enabled) || digs[0];
+  orders = orders.filter(a => !digs.includes(a) || a === keep);
+  if (orders.length <= room) return orders;
+  // What the unit is for goes on the first page.
+  const main = orders.find(a => a.primary) || orders.find(a => a.active);
+  if (main && orders.indexOf(main) >= room - 1) orders = [orders[0], main, ...orders.slice(1).filter(a => a !== main)];
+  const pages = Math.ceil(orders.length / (room - 1));
+  const from = (page % pages) * (room - 1);
+  return [...orders.slice(from, from + room - 1), MORE];
 }
 
 // A win under way, for the button over the board: the rival's first. sides:
@@ -89,7 +113,7 @@ export function winAlert(sides = []) {
   return { text: lines[0].text, side: lines[0].side, more: lines.length - 1, full: lines.map(l => l.full).join('. ') };
 }
 
-// Messages: one at a time on a phone. rank 2 is news the player must not miss
+// Messages, one at a time. rank 2 is news the player must not miss
 // (a city lost, a Beacon, the last turns), 0 is a receipt for an order whose
 // result is on the board anyway. `at` is when it came, in ms.
 const STALE_MS = [4000, 9000, 25000];
@@ -108,14 +132,6 @@ export function pushMessage({ item, shown = null, shownFor = 0, queue = [] }) {
     next.splice(next.findIndex(m => m.rank === low), 1);
   }
   return { show: !waits, queue: next };
-}
-
-// Desktop shows a few at once. When they are all taken, which one leaves for
-// the new one: the least important, then the oldest; -1 when each of them
-// matters more than the new one, which then stays in the event log only.
-export function messageToDrop(ranks, rank) {
-  const low = Math.min(...ranks);
-  return low > rank ? -1 : ranks.indexOf(low);
 }
 
 // The message to show once the screen is free: the most important, then the
@@ -146,6 +162,119 @@ export function placeToast({ boxW, boxH, w, h, avoid = [], margin = 6, gap = 6 }
   for (const [x, y] of spots) {
     if (x < margin - 0.5 || y < margin - 0.5 || x + w > boxW - margin + 0.5 || y + h > boxH - margin + 0.5) continue;
     if (!boxes.some(b => overlaps({ x, y, w, h }, b, gap - 1))) return { x: Math.round(x), y: Math.round(y) };
+  }
+  return null;
+}
+
+// ---- Where a card goes ------------------------------------------------------
+
+const hits = (a, b, pad = 0) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
+
+// The point that ties a card to a foot on the board: which side it leaves
+// from, where (0 to 1), how far it reaches and how much its tip leans.
+function pointTo(side, x, y, { w, h, foot, body }) {
+  const flat = side === 'below' || side === 'above';
+  const span = flat ? w : h;
+  const want = flat ? foot.x - x : foot.y - y;
+  const from = clamp(want, 34, span - 34);
+  const long = {
+    left: body.x - (x + w),
+    right: x - (body.x + body.w),
+    below: y - (body.y + body.h),
+    above: body.y - (y + h),
+  }[side];
+  return {
+    side: { left: 'right', right: 'left', below: 'top', above: 'bottom' }[side],
+    at: from / span,
+    long: clamp(long, 0, 96),
+    lean: clamp(want - from, -40, 40),
+  };
+}
+
+// A place for a card of w x h beside its foot on the board, or the least bad
+// one. rise: how far its figure stands out over the top; body: the box of the
+// unit or city itself; keep: other boxes to leave in sight (the hexes around,
+// the goal of the trip); mind: what it would rather not hide, among sides that
+// are as good; blocked: the controls, which it never covers; order: the sides
+// to try; last: the side it is on, which it keeps while it can.
+// { x, y, side, point, fallback }: fallback when it covers something of keep.
+export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14 }) {
+  const minX = margin;
+  const maxX = Math.max(minX, boxW - w - margin);
+  const minY = margin + rise;
+  const maxY = Math.max(minY, boxH - h - margin);
+  const near = [body, ...keep.filter(box => Math.hypot(box.x + box.w / 2 - foot.x, box.y + box.h / 2 - foot.y) < Math.max(body.w, body.h) * 2.2)];
+  const edge = {
+    left: Math.min(...near.map(box => box.x)),
+    right: Math.max(...near.map(box => box.x + box.w)),
+    top: Math.min(...near.map(box => box.y)),
+    bottom: Math.max(...near.map(box => box.y + box.h)),
+  };
+  const sides = order.includes(last) ? [last, ...order.filter(side => side !== last)] : order;
+  // The figure leans over the top left of the card.
+  const boxes = (x, y) => [{ x, y, w, h }, ...(rise ? [{ x, y: y - rise, w: w * 0.5, h: rise }] : [])];
+  const covers = (x, y, list, pad) => boxes(x, y).some(box => list.some(b => hits(box, b, pad)));
+  const hides = (x, y) => mind.filter(b => boxes(x, y).some(box => hits(box, b))).length;
+  let spare = null;
+  let clean = null;
+  for (const side of sides) {
+    const flat = side === 'below' || side === 'above';
+    // Along the side: first with its head at the foot's height, then sliding.
+    const base = flat ? clamp(foot.x - w * 0.5, minX, maxX) : clamp(foot.y - h * 0.3, minY, maxY);
+    const [lo, hi] = flat ? [minX, maxX] : [minY, maxY];
+    const slides = [base];
+    for (let d = 16; d <= Math.max(base - lo, hi - base) + 16; d += 16) slides.push(clamp(base + d, lo, hi), clamp(base - d, lo, hi));
+    for (const close of [false, true]) {
+      // Close: only the unit itself stays clear, for a board too small.
+      const from = close ? { left: body.x, right: body.x + body.w, top: body.y, bottom: body.y + body.h } : edge;
+      const across = { left: from.left - gap - w, right: from.right + gap, below: from.bottom + gap + rise * 0.5, above: from.top - gap - h }[side];
+      const fits = flat ? across >= minY && across <= maxY : across >= minX && across <= maxX;
+      if (!fits) continue;
+      for (const along of slides) {
+        const x = Math.round(flat ? along : across);
+        const y = Math.round(flat ? across : along);
+        if (covers(x, y, blocked, 4) || covers(x, y, [body], 0)) continue;
+        const spot = { x, y, side, point: pointTo(side, x, y, { w, h, foot, body }) };
+        if (close || covers(x, y, keep, 0)) {
+          spare ||= { ...spot, fallback: true };
+          continue;
+        }
+        const cost = hides(x, y);
+        if (!cost || (side === last && cost <= 1)) return spot;
+        if (!clean || cost < clean.cost) clean = { cost, spot };
+      }
+    }
+  }
+  if (clean) return clean.spot;
+  if (spare) return spare;
+  // Nowhere beside it: the corner of the board that covers least.
+  let best = null;
+  for (const x of [minX, maxX]) {
+    for (const y of [maxY, minY]) {
+      const cost = blocked.filter(box => hits({ x, y, w, h }, box, 4)).length * 4 + (hits({ x, y, w, h }, body) ? 2 : 0);
+      if (!best || cost < best.cost) best = { x: Math.round(x), y: Math.round(y), cost };
+    }
+  }
+  return { x: best.x, y: best.y, side: 'corner', point: { side: null }, fallback: true };
+}
+
+// The smallest slide of the board ({ dx, dy } px) after which the card has a
+// clean place beside its unit or city, or null when it has one already or no
+// slide gives it. args are placeSheet's: what stands on the board moves, the
+// controls do not.
+export function roomFor(args, { step = 24, reach = 480 } = {}) {
+  if (!placeSheet(args).fallback) return null;
+  const move = (box, dx, dy) => ({ ...box, x: box.x + dx, y: box.y + dy });
+  const steps = [];
+  for (let dx = -reach; dx <= reach; dx += step) for (let dy = -reach; dy <= reach; dy += step) steps.push({ dx, dy, far: Math.hypot(dx, dy) });
+  steps.sort((a, b) => a.far - b.far);
+  for (const { dx, dy } of steps) {
+    const body = move(args.body, dx, dy);
+    if (body.x < 0 || body.x + body.w > args.boxW || body.y < 0 || body.y + body.h > args.boxH) continue;
+    if (args.blocked.some(box => hits(body, box))) continue;
+    const spot = placeSheet({ ...args, foot: move(args.foot, dx, dy), body, keep: args.keep.map(box => move(box, dx, dy)), mind: [], last: '' });
+    if (!spot.fallback) return { dx, dy };
   }
   return null;
 }

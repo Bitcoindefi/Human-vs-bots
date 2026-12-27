@@ -2,20 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { aiPlayerName, BUILT_IN, inSentence, modeName, requestedModel, rivalOptions, spectatedSides } from './rival-labels.js';
+import { aiPlayerName, BUILT_IN, inSentence, modelOptions, modeName, requestedModel, rivalId, rivalOptions, RIVALS, spectatedSides } from './rival-labels.js';
+import { STYLE_PERSONALITY } from './tech-tree.js';
 
-const MODELS = {
-  'model-a': { name: 'Model A', style: 'balanced' },
-  'model-b': { name: 'Model B', style: 'aggressive' },
-  'model-c': { name: 'Model C', style: 'balanced' },
-};
-const names = Object.fromEntries(Object.entries(MODELS).map(([id, m]) => [id, m.name]));
+const names = { 'model-a': 'Model A', 'model-b': 'Model B', 'model-c': 'Model C' };
 
-test('the heuristic is the built-in AI, whatever model id is selected', () => {
+test('the heuristic is the built-in AI or its rival by name, never a model', () => {
   assert.equal(aiPlayerName({ provider: 'heuristic', model: 'model-a', names }), BUILT_IN);
-  assert.equal(aiPlayerName({ provider: 'heuristic', model: 'model-b', names, style: 'aggressive' }), 'Built-in AI (aggressive)');
+  assert.equal(aiPlayerName({ provider: 'heuristic', model: 'model-b', names, style: 'aggressive' }), 'Ram');
   assert.equal(aiPlayerName(), BUILT_IN);
-  assert.equal(inSentence(aiPlayerName({ style: 'swarm' })), 'built-in AI (swarm)');
+  assert.equal(inSentence(aiPlayerName({ style: 'swarm' })), 'Swarm');
 });
 
 test('a configured language model shows the model it is asked for', () => {
@@ -44,18 +40,32 @@ test('a model that never answered is not named as the player', () => {
   assert.equal(inSentence(aiPlayerName({ ...ask, stats: { calls: 1, fallbacks: 1 } })), 'built-in AI (Model A did not answer)');
 });
 
-test('the rival select shows a model typed by hand', () => {
-  assert.deepEqual(rivalOptions(MODELS, { llm: true, asked: 'own-model' })[0], { value: '', label: 'own-model' });
-  assert.equal(rivalOptions(MODELS, { llm: true, asked: 'model-b' }).length, 3);
-  assert.deepEqual(rivalOptions(MODELS, { llm: true, asked: 'llama3.1', fixed: true }), [{ value: '', label: 'llama3.1' }]);
+test('the rival select lists the four rivals by how they play, whoever answers for them', () => {
+  assert.deepEqual(rivalOptions().map(o => o.value), ['balanced', 'aggressive', 'defensive', 'swarm']);
+  assert.deepEqual(rivalOptions().map(o => o.label), ['Ballast (balanced)', 'Ram (aggressive)', 'Deadbolt (defensive)', 'Swarm']);
+  for (const [id, rival] of Object.entries(RIVALS)) {
+    assert.equal(rival.id, id);
+    assert.ok(rival.line.length > 10 && rival.line.endsWith('.'));
+    assert.ok(STYLE_PERSONALITY[id], `${id} is a style the built-in AI knows`);
+  }
+  assert.deepEqual(modelOptions(names)[0], { value: 'model-a', label: 'Model A' });
 });
 
-test('the rival select lists styles for the built-in AI and names for models', () => {
-  assert.deepEqual(rivalOptions(MODELS, { llm: true }).map(o => o.label), ['Model A', 'Model B', 'Model C']);
-  const own = rivalOptions(MODELS, { selected: 'model-a' });
-  assert.deepEqual(own, [{ value: 'model-a', label: 'Built-in AI, balanced' }, { value: 'model-b', label: 'Built-in AI, aggressive' }]);
-  // The selected id survives even when another id has the same style.
-  assert.deepEqual(rivalOptions(MODELS, { selected: 'model-c' }).map(o => o.value), ['model-c', 'model-b']);
+test('a rival id from an old match or a stale page still finds its rival', () => {
+  assert.equal(rivalId('swarm'), 'swarm');
+  assert.equal(rivalId('clawbot-v2'), 'swarm');
+  assert.equal(rivalId('claude-3-opus'), 'aggressive');
+  for (const odd of ['', null, undefined, 'toString', 'no-such']) assert.equal(rivalId(odd), 'balanced');
+  assert.equal(rivalId('', 'swarm'), 'swarm');
+});
+
+test('the game names no retired model, and its default is one of the list', () => {
+  const code = readFileSync(new URL('./game.js', import.meta.url), 'utf8');
+  const list = code.match(/export const LLM_MODELS = \{([\s\S]*?)\};/)[1];
+  const ids = [...list.matchAll(/'([^']+)': '/g)].map(m => m[1]);
+  assert.ok(ids.length >= 4);
+  assert.ok(ids.includes(code.match(/export const DEFAULT_MODEL = '([^']+)'/)[1]));
+  assert.doesNotMatch(list, /claude-3|gpt-4|o1-mini|clawbot/);
 });
 
 test('sides and modes say LLM only with a language model', () => {

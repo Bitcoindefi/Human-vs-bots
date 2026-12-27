@@ -18,14 +18,12 @@ function board() {
   return { cells, byKey, workAt, q: inland.q, r: inland.r };
 }
 
-test('the marks show for a Pioneer, a free Worker and an open city, and for nothing else', () => {
+test('the marks show for a Pioneer and a free Worker, and for nothing else', () => {
   const at = { q: 3, r: 4 };
   assert.deepEqual(yieldFocus({ unit: { unitType: 'settler', ...at } }), { for: 'found', ...at });
   assert.deepEqual(yieldFocus({ unit: { unitType: 'worker', ...at } }), { for: 'work', ...at });
   assert.equal(yieldFocus({ unit: { unitType: 'worker', task: { id: 'farm' }, ...at } }), null, 'it already has work');
-  assert.equal(yieldFocus({ unit: { unitType: 'warrior', ...at }, city: at }), null);
-  const worked = new Set([key(3, 4)]);
-  assert.deepEqual(yieldFocus({ city: at, worked }), { for: 'city', ...at, worked });
+  assert.equal(yieldFocus({ unit: { unitType: 'warrior', ...at } }), null);
   assert.equal(yieldFocus(), null);
   assert.deepEqual(yieldMarks({ cells: board().cells, focus: null }), []);
 });
@@ -42,7 +40,7 @@ test('a mark never lies on an unknown hex or on the sea', () => {
   const { cells, byKey, workAt } = board();
   const isKnown = (q, r) => (q * 7 + r * 3) % 4 !== 0;
   for (const c of cells) {
-    for (const why of ['found', 'work', 'city']) {
+    for (const why of ['found', 'work']) {
       for (const m of yieldMarks({ cells, focus: { for: why, q: c.q, r: c.r }, isKnown, workAt })) {
         assert.ok(isKnown(m.q, m.r));
         assert.notEqual(byKey[key(m.q, m.r)].terrain, 'water');
@@ -58,7 +56,7 @@ test('a mark says what a city is paid for that hex', () => {
   // A resource adds its own, whatever the ground.
   near.find(c => c.terrain !== 'water' && !c.improvement).resource = 'iron';
   const economy = cityEconomy(createHexCity({ id: 1, owner: 'human', name: 'A', q, r, pop: 6 }), byKey);
-  const marks = yieldMarks({ cells, focus: { for: 'city', q, r }, isKnown: everything, workAt });
+  const marks = yieldMarks({ cells, focus: { for: 'found', q, r }, isKnown: everything, workAt });
   const by = new Map(marks.map(({ q: mq, r: mr, food, prod, sci }) => [key(mq, mr), { food, prod, sci }]));
   assert.ok(economy.workedTiles.length > 4);
   const total = { food: 0, prod: 0, sci: 0 };
@@ -88,41 +86,25 @@ test('a Worker sees its own land and free land, not land of the rival', () => {
   for (const m of marks) assert.equal(m.strong, m.q === q);
 });
 
-test('an open city marks the hexes it works', () => {
-  const { cells, workAt, q, r } = board();
-  const worked = new Set([key(q, r), key(q + 1, r)]);
-  const marks = yieldMarks({ cells, focus: { for: 'city', q, r, worked }, isKnown: everything, workAt });
-  assert.ok(marks.every(m => hexDistance(m.q, m.r, q, r) <= 1));
-  assert.deepEqual(marks.filter(m => m.strong).map(m => key(m.q, m.r)).sort(), [...worked].sort());
-});
-
 test('the marks show on the turn of the player only, and never past the fog', () => {
   const { cells, byKey, q, r } = board();
   const near = (radius, set = new Set()) => { for (const c of cells) if (hexDistance(c.q, c.r, q, r) <= radius) set.add(key(c.q, c.r)); return set; };
-  const fog = { visible: near(1), seen: near(2) };
+  const fog = { visible: near(0), seen: near(1) };
   const now = { playing: true, unit: { unitType: 'settler', q, r }, cells, mapByKey: byKey, fog, works: new Map() };
   const marks = shownYields(now);
-  assert.ok(marks.length > 7 && marks.every(m => fog.seen.has(key(m.q, m.r))), 'three hexes away is still unknown');
-  assert.ok(shownYields({ ...now, fog: null }).some(m => m.far === 3));
+  assert.ok(marks.length > 3 && marks.every(m => fog.seen.has(key(m.q, m.r))), 'two hexes away is still unknown');
+  const all = shownYields({ ...now, fog: null });
+  assert.ok(all.some(m => m.far === 2) && all.every(m => m.far <= 2), 'two hexes around, however far it walks');
   assert.deepEqual(shownYields({ ...now, playing: false }), []);
   assert.deepEqual(shownYields({ ...now, unit: { unitType: 'warrior', q, r } }), []);
 
   // Out of sight a farm counts as far as the player remembers it.
   const farm = cells.find(c => c.terrain === 'plains' && hexDistance(c.q, c.r, q, r) === 2);
-  const food = works => shownYields({ ...now, works }).find(m => m.q === farm.q && m.r === farm.r).food;
+  const food = works => shownYields({ ...now, fog: { visible: near(1), seen: near(2) }, works }).find(m => m.q === farm.q && m.r === farm.r).food;
   const plain = food(new Map());
   farm.improvement = 'farm';
   assert.equal(food(new Map()), plain);
   assert.ok(food(new Map([[key(farm.q, farm.r), 'f']])) > plain);
-});
-
-test('an open city shows the hexes it works, a city of the rival nothing', () => {
-  const { cells, byKey, q, r } = board();
-  const city = createHexCity({ id: 1, owner: 'human', name: 'A', q, r, pop: 3 });
-  const now = { playing: true, city, cells, mapByKey: byKey, works: new Map() };
-  const worked = cityEconomy(city, byKey).workedTiles.map(tile => key(tile.x, tile.y));
-  assert.deepEqual(shownYields(now).filter(m => m.strong).map(m => key(m.q, m.r)).sort(), worked.sort());
-  assert.deepEqual(shownYields({ ...now, city: { ...city, owner: 'bot' } }), []);
 });
 
 const covers = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 3 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 3;

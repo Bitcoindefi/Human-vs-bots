@@ -5,9 +5,10 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { giveHead, headPart, headPlace } from './gorros.js';
+import { merged, part } from './hecho.js';
 import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
 
 const HUMAN = '#3b82f6';
@@ -16,37 +17,6 @@ const BOT = '#dc3c3c';
 const GRAPHITE = '#3a3f47';
 const CREAM = '#e3d3b0';
 const TIRE = '#222222';
-
-// One primitive, moved into place and painted with a vertex colour.
-function part(geometry, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = {}) {
-  let g = geometry.index ? geometry.toNonIndexed() : geometry;
-  if (g !== geometry) geometry.dispose();
-  g.deleteAttribute('uv');
-  const m = new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(sx, sy, sz),
-  );
-  g.applyMatrix4(m);
-  const c = new THREE.Color(color);
-  const count = g.attributes.position.count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g;
-}
-
-function merged(parts) {
-  const g = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
-}
 
 const R90 = Math.PI / 2;
 
@@ -116,8 +86,10 @@ const STEEL = '#9aa1ab';
 const HANDLE = '#8a5a2b';
 const DARK = '#2a2d33';
 
+// A worker is somebody: with a person (gorros.js) the plain head and the yellow
+// hat give way to theirs.
 const PROCEDURAL_BUILDERS = {
-  'unit-worker': () => [
+  'unit-worker': person => [
     { name: 'legL', at: [-0.065, 0.22, 0], parts: [
       part(new THREE.BoxGeometry(0.075, 0.2, 0.085), '#2c4f8f', { y: -0.1 }),
       part(new THREE.BoxGeometry(0.085, 0.045, 0.12), '#4a3122', { y: -0.2, z: 0.015 }),
@@ -131,9 +103,11 @@ const PROCEDURAL_BUILDERS = {
       part(new THREE.BoxGeometry(0.15, 0.12, 0.02), CREAM, { y: 0.43, z: 0.12 }),
       part(new THREE.BoxGeometry(0.14, 0.16, 0.08), BRONZE, { y: 0.36, z: -0.14 }),
       part(new THREE.CylinderGeometry(0.145, 0.145, 0.03, 8), '#6b4a2b', { y: 0.24 }),
-      part(new THREE.SphereGeometry(0.09, 8, 6), SKIN, { y: 0.56 }),
-      part(new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), HAT, { y: 0.585 }),
-      part(new THREE.CylinderGeometry(0.13, 0.13, 0.014, 10), HAT, { y: 0.588, z: 0.012 }),
+      ...(person ? [headPart(person, { y: 0.59, radius: 0.115 })] : [
+        part(new THREE.SphereGeometry(0.09, 8, 6), SKIN, { y: 0.56 }),
+        part(new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), HAT, { y: 0.585 }),
+        part(new THREE.CylinderGeometry(0.13, 0.13, 0.014, 10), HAT, { y: 0.588, z: 0.012 }),
+      ]),
       part(new THREE.BoxGeometry(0.06, 0.2, 0.07), HUMAN, { x: -0.165, y: 0.36, rz: -0.18 }),
     ] },
     // The tool arm: pivot at the shoulder; a pickaxe in the hand.
@@ -270,6 +244,9 @@ function createAnimator(object, clips) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
     }
+    // The idle clips do not end where they begin (the forearm is 5.5 degrees
+    // away): there and back, so nobody jumps every few seconds.
+    if (role === 'idle') action.setLoop(THREE.LoopPingPong, Infinity);
     actions[role] = action;
   }
   let current = null;
@@ -323,6 +300,11 @@ function createAnimator(object, clips) {
   };
 }
 
+// The library of the board on screen: the portraits (nucleo.js) copy the models
+// it has loaded instead of loading their own.
+let onBoard = null;
+export const boardModels = () => onBoard;
+
 export function createModelLibrary({ baseUrl = '../assets/models/', onChange = () => {}, warn = (...a) => console.warn(...a) } = {}) {
   const geometries = new Set();
   const materialsSet = new Set();
@@ -359,11 +341,12 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   }
 
   // A worker template: a group of named nodes sharing one material.
-  function proceduralTemplate(id) {
-    if (!procedural.has(id)) {
+  function proceduralTemplate(id, person) {
+    const name = person ? `${id}/${person}` : id;
+    if (!procedural.has(name)) {
       const root = new THREE.Group();
       const nodes = new Map();
-      for (const spec of PROCEDURAL_BUILDERS[id]()) {
+      for (const spec of PROCEDURAL_BUILDERS[id](person)) {
         const geometry = track(geometries, merged(spec.parts));
         const mesh = new THREE.Mesh(geometry, materials.normal);
         mesh.name = spec.name;
@@ -374,9 +357,9 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       }
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root);
-      procedural.set(id, { object: root, height: box.max.y - box.min.y });
+      procedural.set(name, { object: root, height: box.max.y - box.min.y });
     }
-    return procedural.get(id);
+    return procedural.get(name);
   }
 
   function rigOf(object) {
@@ -484,6 +467,17 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     return actedVariants.get(material);
   }
 
+  // A copy on the first frame of its idle clip, to measure where things go.
+  function standing(template) {
+    const object = SkeletonUtils.clone(template.object);
+    if (template.clips.idle) {
+      const mixer = new THREE.AnimationMixer(object);
+      mixer.clipAction(template.clips.idle).play();
+      mixer.update(0);
+    }
+    return object;
+  }
+
   const baseMaterials = new WeakMap();
   function applyGlbActed(object, acted) {
     object.traverse(node => {
@@ -496,16 +490,23 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
 
   // A unit or city model: the GLB clone when loaded, else the placeholder.
   // Rigged GLBs come with an animator (see createAnimator); others get null.
-  function createObject(id, { acted = false } = {}) {
+  // person: whose head a pioneer or a worker wears (retratos.js, subjectOf).
+  function createObject(id, { acted = false, person = null } = {}) {
     const template = templates.get(id);
     if (template) {
       const object = SkeletonUtils.clone(template.object);
+      if (person && id === 'unit-pioneer') {
+        template.head ||= headPlace(standing(template), template.height);
+        giveHead(object, person, template.head, materials.normal);
+      }
       if (acted) applyGlbActed(object, true);
       const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
-      return { object, height: template.height, source: 'glb', animator };
+      // The pioneer of the file ends at the shoulders.
+      const height = template.height * (person && template.head ? 1.17 : 1);
+      return { object, height, source: 'glb', animator };
     }
     if (PROCEDURAL_BUILDERS[id]) {
-      const template = proceduralTemplate(id);
+      const template = proceduralTemplate(id, id === 'unit-worker' ? person : null);
       const object = template.object.clone(true);
       if (acted) object.traverse(node => { if (node.isMesh) node.material = materials.acted; });
       return { object, height: template.height, source: 'procedural', animator: null, rig: rigOf(object) };
@@ -527,12 +528,14 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     });
   }
 
-  return {
+  const library = {
     loadManifest,
     startLoading,
     createObject,
     setActed,
     hasTemplate: id => templates.has(id),
+    // A loaded GLB as { object, height, clips }, to be copied, or null.
+    template: id => templates.get(id) || null,
     // Debug: loaded GLB ids and their fitted heights (hex units).
     templateHeights: () => Object.fromEntries([...templates].map(([id, t]) => [id, t.height])),
     placeholderHeight: id => placeholderGeometry(id).height,
@@ -540,6 +543,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     get version() { return version; },
     dispose() {
       disposed = true;
+      if (onBoard === library) onBoard = null;
       for (const g of geometries) g.dispose();
       for (const m of materialsSet) m.dispose();
       for (const t of textures) t.dispose();
@@ -552,4 +556,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       actedVariants.clear();
     },
   };
+  onBoard = library;
+  return library;
 }

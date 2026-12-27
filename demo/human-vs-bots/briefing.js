@@ -3,11 +3,14 @@
 // records plain events while the round runs and renders what comes back.
 //
 // Event shapes (q, r: the hex a click centres on):
-//   { kind: 'lost', what, near, q, r }            a unit of yours destroyed
 //   { kind: 'captured', city, by, q, r }          a city of yours taken or razed
+//   { kind: 'besieged', city, left, max, q, r }   a blow against a city of yours
+//   { kind: 'lost', what, near, q, r }            a unit of yours destroyed
+//   { kind: 'halted', text, id, q, r }            a trip that stopped on the way
 //   { kind: 'plundered', city, loss, q, r }       raiders raided a city
 //   { kind: 'sighted', what, near, q, r }         a rival or raider came into view
 //   { kind: 'tech', name, opens: [], era }        research completed
+//   { kind: 'arrived', text, id, q, r }           a trip that got there
 //   { kind: 'grew', city, pop, q, r }             a city grew
 //   { kind: 'built', city, item, q, r }           a city finished a build
 //   { kind: 'intro', text, focus, q, r, id }      turn 1 pointers
@@ -19,12 +22,15 @@ export const BRIEFING_MAX = 3;
 export const BRIEFING_PRIORITY = Object.freeze({
   intro: 0,
   captured: 1,
-  lost: 2,
-  plundered: 3,
-  sighted: 4,
-  tech: 5,
-  grew: 6,
-  built: 7,
+  besieged: 2,
+  lost: 3,
+  plundered: 4,
+  halted: 5,
+  sighted: 6,
+  tech: 7,
+  arrived: 8,
+  grew: 9,
+  built: 10,
 });
 
 function joinNames(names) {
@@ -46,6 +52,22 @@ function itemFor(kind, list) {
   switch (kind) {
     case 'captured':
       return { kind, text: count === 1 ? `${first.city} fell to ${first.by}` : `${joinNames(list.map(e => e.city))} fell`, focus, ...hex, count };
+    case 'besieged': {
+      // One line per city: the last blow says how long it still holds.
+      const byCity = [...new Map(list.map(e => [e.city, e])).values()];
+      const last = byCity.at(-1);
+      return {
+        kind,
+        text: byCity.length === 1 ? `${last.city} is under siege: ${last.left} of ${last.max} left` : `${joinNames(byCity.map(e => e.city))} are under siege`,
+        focus,
+        ...hex,
+        count: byCity.length,
+      };
+    }
+    case 'halted':
+    case 'arrived':
+      // Straight to the unit: it waits for an order.
+      return { kind, text: count === 1 ? first.text : `${count} trips ${kind === 'halted' ? 'cut short' : 'done'}. ${first.text}`, focus: first.id != null ? 'unit' : focus, id: first.id ?? null, ...hex, count };
     case 'lost':
       return { kind, text: count === 1 ? `${first.what} lost${near(first.near)}` : `${count} units lost, the last${near(first.near)}`, focus, ...hex, count };
     case 'plundered':

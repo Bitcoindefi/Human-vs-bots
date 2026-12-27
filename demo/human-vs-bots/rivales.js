@@ -1,0 +1,117 @@
+// The four machines you can play against, one head per way of playing: Ballast
+// weighs, Ram comes straight on, Deadbolt lowers its shutter and Swarm looks
+// seven ways at once. Shapes made by code, no marks of any company.
+
+import * as THREE from 'three';
+import { ball, box, dome, piece, pivot, rad, ring, solid, sparks, TAU, tube } from './hecho.js';
+import { flicker, shudder, smooth, sweep, wave } from './gestos.js';
+
+const STEEL = '#a3adb4';
+const DARK = '#4a535a';
+const RED = '#c8452b';
+const LAMP = '#ff2a10'; // the filter prints this red as a light (filtro.js)
+
+const FLAT = [Math.PI / 2, 0, 0]; // a tube that faces the front
+const sides = [-1, 1];
+
+// Each head returns its lamps and what moves while it thinks (thinking) or idles.
+const HEADS = {
+  balanced(head) { // Two equal lenses on a beam that tips one way and the other.
+    solid(head, [
+      piece(box(0.52, 0.4, 0.36), STEEL, [0, 0.36, 0]),
+      piece(box(0.56, 0.06, 0.4), RED, [0, 0.58, 0]),
+      piece(box(0.24, 0.045, 0.03), DARK, [0, 0.21, 0.18]),
+    ]);
+    const beam = pivot(head, 0, 0.38, 0.2);
+    solid(beam, sides.map(k => piece(tube(0.115, 0.115, 0.08, 14), DARK, [k * 0.14, 0, 0], { turn: FLAT })));
+    const lamps = sides.map(k => solid(beam, [piece(tube(0.07, 0.07, 0.1, 14), LAMP, [k * 0.14, 0, 0.01], { turn: FLAT })], { glow: true }));
+    return { lamps, move(t, thinking) { beam.rotation.z = thinking ? Math.round(wave(t, 2) * 3) * 0.1 : 0; } };
+  },
+  aggressive(head) { // A wedge of a face, two slashes of light, a steel brow and horns.
+    solid(head, [
+      piece(tube(0.36, 0.21, 0.44, 4), RED, [0, 0.36, 0], { turn: [0, Math.PI / 4, 0], size: [1, 1, 0.82] }),
+      piece(box(0.54, 0.075, 0.44), STEEL, [0, 0.595, 0]),
+      piece(tube(0.115, 0.09, 0.26, 6), STEEL, [0, 0.25, 0.2], { turn: [0.1, 0, 0] }),
+      ...[0.2, 0.27].map(y => piece(box(0.13, 0.018, 0.02), DARK, [0, y, 0.305])),
+      ...sides.map(k => piece(ring(0.15, 0.05, 12, Math.PI * 1.05), STEEL, [k * 0.36, 0.56, 0], { turn: [0, k > 0 ? 0 : Math.PI, -0.5] })),
+      ...sides.map(k => piece(tube(0.075, 0.075, 0.1, 8), DARK, [k * 0.27, 0.46, 0], { turn: [0, 0, Math.PI / 2] })),
+    ]);
+    const lamps = sides.map(k => {
+      const lamp = solid(head, [piece(box(0.19, 0.055, 0.04), LAMP)], { at: [k * 0.125, 0.455, 0.232], glow: true });
+      lamp.rotation.z = k * 0.38;
+      return lamp;
+    });
+    return { lamps, move(t, thinking) { lamps.forEach((lamp, i) => { lamp.scale.x = thinking ? 0.35 + 0.65 * ((Math.floor(t * 6 + i * 2) % 4) / 3) : 1; }); } };
+  },
+  defensive(head) { // A turret with a shutter that comes down.
+    solid(head, [
+      piece(tube(0.34, 0.38, 0.3, 14), STEEL, [0, 0.28, 0]),
+      piece(dome(0.34), RED, [0, 0.43, 0], { size: [1, 0.62, 1] }),
+      piece(box(0.5, 0.14, 0.2), DARK, [0, 0.36, 0.25]),
+      ...[0, 1, 2, 3, 4, 5, 6].map(i => piece(ball(0.022, 6, 5), DARK, [Math.sin(-1.2 + i * 0.4) * 0.37, 0.17, Math.cos(-1.2 + i * 0.4) * 0.37])),
+    ]);
+    const lamps = [solid(head, [piece(box(0.4, 0.08, 0.02), LAMP)], { at: [0, 0.36, 0.355], glow: true })];
+    const shutter = solid(head, [piece(box(0.46, 0.09, 0.03), STEEL)], { at: [0, 0.43, 0.365] });
+    return { lamps, move(t, thinking) { shutter.position.y = 0.43 - (thinking ? (Math.floor(t * 3) % 3) * 0.022 : (t + 2) % 4.3 < 0.13 ? 0.07 : 0); } };
+  },
+  swarm(head) { // Seven cells that look about on their own and agree when they think.
+    const cells = Array.from({ length: 7 }, (_, i) => {
+      const angle = i * TAU / 6;
+      const out = i === 6 ? 0 : 0.215;
+      const cell = pivot(head, Math.cos(angle) * out, 0.38 + Math.sin(angle) * out, 0);
+      solid(cell, [
+        piece(tube(0.11, 0.1, 0.16, 6), i % 2 ? STEEL : RED, [0, 0, 0], { turn: FLAT }),
+        piece(tube(0.075, 0.075, 0.03, 10), DARK, [0, 0, 0.085], { turn: FLAT }),
+      ]);
+      const lamp = solid(cell, [piece(tube(0.042, 0.042, 0.04, 10), LAMP, [0, 0, 0.095], { turn: FLAT })], { glow: true });
+      return { cell, lamp, angle, out };
+    });
+    return {
+      lamps: cells.map(c => c.lamp),
+      move(t, thinking, gathered) {
+        cells.forEach(({ cell, angle, out }, i) => {
+          const turn = gathered ? 0 : thinking ? 1 : 0.35;
+          cell.rotation.set(Math.round(wave(t, 3, i * 0.33) * 2) * 0.17 * turn, Math.round(wave(t, 2.6, i * 0.21 + 0.25) * 2) * 0.2 * turn, 0);
+          const spread = 1 + (thinking ? 0.12 : 0.03) * wave(t, 2.8, i * 0.16);
+          cell.position.set(Math.cos(angle) * out * spread, 0.38 + Math.sin(angle) * out * spread, gathered ? 0 : wave(t, 1.9, i * 0.16) * 0.03);
+        });
+      },
+    };
+  },
+};
+
+export const RIVALS = Object.freeze(Object.keys(HEADS));
+
+/** The portrait of a rival: { group, frame, pose(mood, seconds) }. */
+export function rival(style, seed = 0) {
+  const group = new THREE.Group();
+  solid(group, [
+    piece(box(0.74, 0.22, 0.4), DARK, [0, -0.04, -0.03]),
+    ...sides.flatMap(k => [
+      piece(box(0.24, 0.26, 0.42), RED, [k * 0.42, 0, -0.03]),
+      piece(ball(0.026, 6, 5), STEEL, [k * 0.42, 0.04, 0.19]),
+    ]),
+    piece(tube(0.1, 0.12, 0.14, 10), DARK, [0, 0.12, 0]),
+  ]);
+  const head = pivot(group, 0, 0.08, 0);
+  const { lamps, move } = HEADS[style](head);
+  const spark = sparks(group, [0.2, 0.2, 0.4]);
+
+  return {
+    group,
+    frame: { at: [0, 0.385, 0], half: 0.565, fov: 20, yaw: 22, pitch: 3 },
+    pose(mood, t) {
+      const thinking = mood === 'think';
+      const stares = mood === 'chosen';
+      const falls = mood === 'fallen';
+      const drop = falls ? smooth(t / 0.35) : 0;
+      const yaw = stares ? rad(22) : falls || mood === 'hit' ? 0 : sweep(t, seed, thinking ? 1 : 2) * rad(15);
+      head.rotation.set(falls ? 0.25 * drop : 0, yaw, falls ? rad(24) * drop : mood === 'weak' ? rad(-12) : mood === 'hit' ? shudder(t) * 0.3 : 0);
+      head.position.set(mood === 'hit' ? shudder(t) * 0.1 : 0, 0.08 - drop * 0.08, 0);
+      move(falls ? 0 : t, thinking, stares);
+      const lit = falls ? t < 1.1 && flicker(t, seed) : mood === 'weak' ? flicker(t, seed) : mood === 'hit' ? t > 0.5 || flicker(t, seed) : (t + 1) % 3.7 > 0.1;
+      for (const lamp of lamps) lamp.visible = lit;
+      spark(mood === 'hit' ? t / 0.5 : mood === 'weak' ? ((t % 3.1) - 2.6) / 0.4 : -1);
+    },
+  };
+}
