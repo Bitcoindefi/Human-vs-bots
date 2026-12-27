@@ -259,6 +259,9 @@ test('brakes: a long slow spell takes one thing away at a time, a hiccup nothing
   for (let i = 0; i < 600; i++) if (slow.feed(33)) levels.push(i);
   assert.deepEqual(levels, [75, 151]);
   assert.equal(slow.level, 2);
+  const busy = createBrakes();
+  for (let i = 0; i < 600; i++) busy.feed(33, 25);
+  assert.equal(busy.level, 1, 'fewer pixels do not help a busy processor');
   const quick = createBrakes();
   for (let i = 0; i < 2000; i++) quick.feed(i % 100 ? 16.7 : 120);
   assert.equal(quick.level, 0);
