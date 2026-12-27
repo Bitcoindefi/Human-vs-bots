@@ -50,6 +50,7 @@ import {
   transferCityTerritory,
   unitDisplayName,
 } from './empire.js';
+import { atPeace, crowdOf, isCalm, isWorld } from './mundo.js';
 import { findTech, getAvailableTechs, selectResearch } from './tech-tree.js';
 
 export { MOVE_COST, moveCost, stepCost } from './terrain-work.js';
@@ -286,10 +287,10 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
   return out;
 }
 
-// The reachable hex closest to `goal` (ties: cheaper, then map order).
-function bestStepToward(reach, goal) {
+// The hex closest to `goal` (ties: cheaper, then the first one).
+function bestStepToward(hexes, goal) {
   let pick = null;
-  for (const hex of reach.values()) {
+  for (const hex of hexes) {
     if (!pick) { pick = hex; continue; }
     const d = hexDistance(hex.q, hex.r, goal.q, goal.r) - hexDistance(pick.q, pick.r, goal.q, goal.r);
     if (d < 0 || (d === 0 && hex.cost < pick.cost)) pick = hex;
@@ -342,16 +343,20 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
   if (left <= 0) return [{ type: 'wait', unitId: unit.id }];
   const enemy = otherSide(side);
   const actions = [];
+  // The calm rival of a world besieges nobody and never throws the first blow.
+  const calm = isCalm(state, side);
+  const peace = atPeace(state, side);
 
   const reach = reachable(state, unit);
-  const ordered = [...reach.values()].sort((a, b) => (
+  const hexes = [...reach.values()].filter(hex => !(calm && hex.capture));
+  const ordered = [...hexes].sort((a, b) => (
     hexDistance(unit.q, unit.r, a.q, a.r) - hexDistance(unit.q, unit.r, b.q, b.r)
     || a.cost - b.cost || a.r - b.r || a.q - b.q
   ));
   const chosen = new Set(ordered.slice(0, MOVE_CAP).map(hex => key(hex.q, hex.r)));
   const city = nearestKnownEnemyCity(state, unit);
   for (const goal of [city, besiegedHome(state, unit), ...goals].filter(Boolean)) {
-    const step = bestStepToward(reach, goal);
+    const step = bestStepToward(hexes, goal);
     if (step) chosen.add(key(step.q, step.r));
   }
   for (const hex of ordered) {
@@ -362,7 +367,7 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
     for (const [dq, dr] of HEX_DIRS) {
       const q = unit.q + dq;
       const r = unit.r + dr;
-      const target = unitAt(state, q, r, enemy) || barbarianTargetAt(state, q, r);
+      const target = (!peace && unitAt(state, q, r, enemy)) || barbarianTargetAt(state, q, r);
       if (target) {
         actions.push({ type: 'attack', unitId: unit.id, targetId: target.id });
         continue;
@@ -386,15 +391,24 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
 
 // ---- Empire decisions (M7) ------------------------------------------------
 
+// What canQueueItem needs to know beyond the city: whether the side has its
+// Beacon under way and, in a world, how many more people it has room for.
+export function queueContext(state, side) {
+  const taken = beaconTaken(state.beacons || {}, state.cities || [], side);
+  if (!isWorld(state)) return { beaconTaken: taken };
+  const { room, pioneerRoom } = crowdOf(state, side);
+  return { beaconTaken: taken, room, pioneerRoom };
+}
+
 // What a city may start building: one produce action per production item
 // its side has unlocked (productionOptionsFor) that the city can queue now
 // (canQueueItem: a settler needs pop 2, a building is built once, one Beacon
-// per side).
+// per side, and in a world there has to be room for one more).
 export function getLegalCityActions(state, city) {
   if (!city?.queue) return [];
   const side = city.owner;
   const researched = state.research?.[side]?.researched || null;
-  const ctx = { beaconTaken: beaconTaken(state.beacons || {}, state.cities || [], side) };
+  const ctx = queueContext(state, side);
   return productionOptionsFor(side, researched)
     .filter(option => canQueueItem(city, option.id, ctx).ok)
     .map(option => ({ type: 'produce', cityId: city.id, itemId: option.id }));
@@ -413,7 +427,7 @@ export function getLegalResearchActions(state, side) {
 function applyProduce(state, action, side) {
   const city = (state.cities || []).find(candidate => candidate.id === action.cityId);
   if (!city || city.owner !== side) return fail('no-city');
-  const queued = queueItem(city, action.itemId, { beaconTaken: beaconTaken(state.beacons || {}, state.cities || [], side) });
+  const queued = queueItem(city, action.itemId, queueContext(state, side));
   if (!queued.ok) return fail(queued.reason);
   city.queue = queued.city.queue;
   return { ok: true, events: [{ type: 'queued', side, cityId: city.id, cityName: city.name, itemId: action.itemId, label: itemLabel(action.itemId, side) }] };
@@ -598,10 +612,17 @@ function clearCamp(state, camp, side, events) {
   if (state.campsByPos && state.campsByPos[key(camp.q, camp.r)] === camp.id) delete state.campsByPos[key(camp.q, camp.r)];
   const city = side === BARBARIAN ? null : nearestOwnCity(state, side, camp.q, camp.r);
   if (city) city.prodBonus = (city.prodBonus || 0) + CAMP_REWARD;
+  if (side === 'human' && isWorld(state)) state.world = { ...state.world, cleared: (state.world?.cleared || 0) + 1 };
   events.push({ type: 'camp_cleared', side, campId: camp.id, q: camp.q, r: camp.r, cityId: city?.id ?? null, cityName: city?.name ?? null, reward: city ? CAMP_REWARD : 0 });
 }
 
+// The calm rival of a world remembers when it was last hit.
+function noteBlow(state, victim) {
+  if (isCalm(state, victim)) state.world = { ...state.world, hurt: state.turn ?? 0 };
+}
+
 function resolveAttack(state, unit, target, side, events) {
+  noteBlow(state, target.kind);
   const { preview, a, d, text } = combatPreview(state, unit, target);
   const result = applyCombatResult(a, d, preview);
   const camp = target.unitType === 'camp' ? campById(state, target.id) : null;
@@ -771,6 +792,7 @@ function besiege(state, unit, reach, dest, side, events) {
   const stand = path.slice(0, -1);
   if (stand.length > 1) walkTo(state, unit, stand, reach.get(dest.prev).cost, side, events);
   const turn = state.turn ?? 0;
+  noteBlow(state, city.owner);
   const max = siegeMax(city);
   const left = Math.max(0, siegeLeft(city, turn) - 1);
   city.siege = { turn, left };
@@ -820,6 +842,7 @@ export function applyAction(state, action, side) {
     const dest = reach.get(key(action.q, action.r));
     if (!dest) return fail('unreachable');
     if (dest.capture) {
+      if (isCalm(state, side)) return fail('calm');
       besiege(state, unit, reach, dest, side, events);
       return { ok: true, events };
     }
@@ -836,6 +859,7 @@ export function applyAction(state, action, side) {
     if (isCivilian(unit.unitType)) return fail(`${unit.unitType}-cannot-attack`);
     const target = combatTarget(state, action.targetId);
     if (!target?.alive || target.kind === side) return fail('no-target');
+    if (target.kind !== BARBARIAN && atPeace(state, side)) return fail('calm');
     if (hexDistance(unit.q, unit.r, target.q, target.r) !== 1) return fail('not-adjacent');
     // A camp is attacked only when no raider stands on it.
     if (target.unitType === 'camp' && raiderAt(state, target.q, target.r)) return fail('camp-guarded');
