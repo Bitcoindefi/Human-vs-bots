@@ -1039,13 +1039,13 @@ export function inSight(q, r) {
   return !viewer || !!state.fog?.[viewer]?.visible?.has(key(q, r));
 }
 
-// Whether what goes on at a hex is any business of the player's: one of theirs is
-// close, or a city of theirs. Whoever watches two AIs looks at everything.
-const NEAR_US = Object.freeze({ unit: 2, city: 3 });
+// Whether what goes on at a hex is any business of the player's: it is on one of
+// theirs or right beside it, a city or somebody. Whoever watches two AIs looks at
+// everything.
 function nearUs(q, r) {
   return state.matchMode !== 'human-vs-llm'
-    || state.humans.some(unit => unit.alive && hexDistance(unit.q, unit.r, q, r) <= NEAR_US.unit)
-    || state.cities.some(city => city.owner === 'human' && hexDistance(city.q, city.r, q, r) <= NEAR_US.city);
+    || state.humans.some(unit => unit.alive && hexDistance(unit.q, unit.r, q, r) <= 1)
+    || state.cities.some(city => city.owner === 'human' && hexDistance(city.q, city.r, q, r) <= 1);
 }
 
 // What the 3D view should play for one applied action; also how long an AI
@@ -1156,11 +1156,13 @@ function pause(ms) {
 // A rival's turn that is over in a blink would never be seen: its plate stays
 // up this long, counted from the moment the turn became its own.
 const RIVAL_PLATE_MS = { full: 1600, fast: 800, off: 1600 };
+// Half that when it had nothing to do with the player.
+let roundTouched = false;
 
 async function holdRivalPlate(since) {
   // A page driven by a test has nobody to read it.
   if (motion === 'off' && navigator.webdriver) return;
-  const left = RIVAL_PLATE_MS[motion] - (performance.now() - since);
+  const left = RIVAL_PLATE_MS[motion] * (roundTouched ? 1 : 0.5) - (performance.now() - since);
   if (left <= 0 || skipAiAnimation) return;
   const wait = pause(left);
   syncUi();
@@ -1208,6 +1210,7 @@ async function beforeAiAction(action) {
 const PASSING_MS = 60;
 
 async function afterAiAction() {
+  if (lastActionPace?.ours && lastActionPace.visible) roundTouched = true;
   if (!paced() || !lastActionPace) return;
   // What has nothing to do with the player goes by all at once, one hard on the
   // heels of the other: nobody waits for it.
@@ -2225,6 +2228,7 @@ export function endPlayerTurn() {
 // Runs what is left of a round with the controls out of the player's hands.
 async function playOut(run) {
   roundInFlight = true;
+  roundTouched = false;
   skipAiAnimation = false;
   roundPaced = animating3d() && motion === 'full';
   state.captureMode = false;
