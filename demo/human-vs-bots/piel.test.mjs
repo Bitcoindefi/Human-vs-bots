@@ -1,0 +1,281 @@
+// The skin: the same piece always comes out the same and no two alike, the
+// colours are the ones of the sheet and can be read, the letters can write
+// every sign the game asks of them, and nothing of the old look creeps back.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { brotliDecompressSync } from 'node:zlib';
+
+import { unitCardModel, turnButtonModel } from './context-actions.js';
+import { CITY_NAMES, productionOptionsFor, unitDisplayName } from './empire.js';
+import { iconMarkup, ICONS } from './iconos.js';
+import { ordersShown } from './phone-hud.js';
+import { BUTTON_STATES, BUTTON_TONES, cells, drawing, INKS, marks, poster } from './piel.js';
+import { RIVALS } from './rival-labels.js';
+import { cityLine, eta, etaShort, firstTask, PEOPLE, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
+
+const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+const css = { 'styles.css': read('./styles.css'), 'piel.css': read('./piel.css') };
+const html = read('./index.html');
+const KINDS = ['card', 'strip', 'block', 'band', 'slot', 'button', 'plate', 'switch', 'sun', 'stamp'];
+
+// ---- The pieces ----------------------------------------------------------------
+
+test('a piece always comes out the same, and two alike never do', () => {
+  for (const kind of KINDS) assert.equal(drawing(kind, 180, 52, { seed: 'a' }).svg, drawing(kind, 180, 52, { seed: 'a' }).svg, kind);
+  for (const kind of ['card', 'strip', 'block', 'band', 'slot', 'button', 'stamp']) {
+    assert.notEqual(drawing(kind, 180, 52, { seed: 'rest' }).svg, drawing(kind, 180, 52, { seed: 'explore' }).svg, kind);
+  }
+});
+
+test('every state of a button draws something of its own, in every tone', () => {
+  for (const kind of ['button', 'switch']) {
+    for (const tone of kind === 'button' ? Object.keys(BUTTON_TONES) : ['plain']) {
+      const seen = new Map();
+      for (const state of BUTTON_STATES) {
+        const options = state === 'focus' ? { tone, focus: true } : { tone, state, progress: 0.5 };
+        const { svg, vars } = drawing(kind, 160, 50, options);
+        assert.ok(!/NaN|undefined/.test(svg), `${kind} ${tone} ${state}`);
+        assert.ok(vars.letter && vars.sink, `${kind} ${tone} ${state} says where its letters go`);
+        assert.ok(!seen.has(svg), `${kind} ${tone}: ${state} looks like ${seen.get(svg)}`);
+        seen.set(svg, state);
+      }
+    }
+  }
+});
+
+test('pressing changes the shape: the scored edge sinks by its whole height', () => {
+  for (const [h, edge] of [[50, '6px'], [62, '9px']]) {
+    assert.equal(drawing('button', 160, h, { state: 'rest' }).vars.sink, '0px');
+    assert.equal(drawing('button', 160, h, { state: 'pressed' }).vars.sink, edge);
+    assert.equal(drawing('button', 160, h, {}).vars.edge, edge);
+  }
+});
+
+test('the sun has a long ray for each one that can still act', () => {
+  const long = n => drawing('sun', 250, 108, { left: n, total: 7 }).svg.split(INKS.ochre).length;
+  assert.equal(long(3) - long(0), 3);
+  assert.equal(long(7) - long(3), 4);
+});
+
+test('life, steps and work are counted cuts', () => {
+  const inked = svg => svg.split(`fill="${INKS.indigo}"`).length - 1;
+  assert.equal(inked(marks(2, 3, { tone: 'indigo' })), 2);
+  assert.equal(marks(2, 6, {}).split('<path').length - 1, 6);
+  assert.equal(cells(4, 9).split(INKS.thinking).length - 1, 4);
+});
+
+test('the poster keeps its seam inside the page at any size', () => {
+  for (const [w, h, o] of [[1366, 820, { u: 1 }], [1920, 1080, { u: 1.31 }], [1024, 768, { u: 0.75 }], [390, 844, { u: 1, tall: true, floor: 268 }], [844, 390, { u: 0.47 }]]) {
+    const { svg, metal } = poster(w, h, o);
+    assert.ok(!/NaN|undefined/.test(svg));
+    const inside = metal.filter(([x]) => x > w * 0.12 && x < w * 0.9).length;
+    assert.ok(inside >= 8, `${w}x${h}: ${inside}`);
+  }
+});
+
+test('every icon draws, and the machine keeps its bridges', () => {
+  assert.ok(Object.keys(ICONS).length >= 30);
+  for (const [name, sign] of Object.entries(ICONS)) {
+    const markup = iconMarkup(name, 22);
+    assert.match(markup, /aria-hidden="true"/, name);
+    assert.ok(!/NaN|undefined/.test(markup), name);
+    if (sign.p) assert.ok(sign.b.length, `${name} has bridges`);
+    else assert.ok(sign.m.length, name);
+  }
+  assert.equal(iconMarkup('no-such-icon'), '');
+});
+
+// ---- Colours ---------------------------------------------------------------------
+
+const channel = v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const light = hex => [1, 3, 5].map(i => channel(parseInt(hex.slice(i, i + 2), 16) / 255)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => {
+  const [hi, lo] = [light(INKS[a] || a), light(INKS[b] || b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test('piel.css and piel.js have the same inks', () => {
+  const root = css['piel.css'].match(/:root \{([\s\S]*?)\n\}/)[1];
+  const vars = Object.fromEntries([...root.matchAll(/--([a-z-]+): (#[0-9A-F]{6});/g)].map(m => [m[1], m[2]]));
+  for (const [name, value] of Object.entries(INKS)) assert.equal(vars[name], value, name);
+});
+
+test('every pair of text and ground can be read: 4.5 or more', () => {
+  const pairs = [
+    ...['paper', 'calm', 'chosen', 'hurt', 'danger', 'work', 'ochre'].map(ground => ['ink', ground]),
+    ...['paper', 'calm', 'chosen', 'hurt', 'work'].map(ground => ['pencil', ground]),
+    ['paper', 'indigo'], ['paper', 'red'], ['paper', 'ink'], ['paper', 'bottle'], ['#2A6146', 'calm'],
+    ['thinking', 'ink'], ['indigo', 'calm'], ['red', 'calm'],
+    ['glow', 'metal'], ['rivet', 'metal'], ['watching', 'metal'], ['thinking', 'metal'], ['off', 'metal'], ['metal', 'watching'],
+    ['glow', '#2a3238'], ['off', '#2a3238'], ['thinking', '#3a3a26'], ['#fff2cf', '#5a2a14'], ['metal', 'thinking'], ['off', '#0A0D0F'],
+  ];
+  const low = pairs.filter(([a, b]) => contrast(a, b) < 4.5).map(([a, b]) => `${a} on ${b}: ${contrast(a, b).toFixed(2)}`);
+  assert.deepEqual(low, []);
+});
+
+test('no colour comes from a catalogue: only the inks and the shades of the metal', () => {
+  const known = new Set([...Object.values(INKS), '#2A6146', '#0D1012', '#05080A', '#4A545A', '#0A0D0F'].map(c => c.toUpperCase()));
+  for (const [file, text] of Object.entries(css)) {
+    const strange = [...text.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map(m => m[0].toUpperCase()).filter(c => !known.has(c) && !/^#HUD|^#AI/.test(c));
+    assert.deepEqual([...new Set(strange)], [], file);
+  }
+});
+
+// ---- What must not come back --------------------------------------------------------
+
+test('no gradient, blur, soft shadow or round corner anywhere on the page', () => {
+  const page = { ...css, 'index.html': html, 'ui.js': read('./ui.js'), 'piel.js': read('./piel.js'), 'iconos.js': read('./iconos.js') };
+  for (const [file, text] of Object.entries(page)) {
+    assert.doesNotMatch(text, /(linear|radial|conic)-?gradient/i, file);
+    assert.doesNotMatch(text, /backdrop-filter|blur\(|drop-shadow\(/, file);
+    for (const [, radius] of text.matchAll(/border-radius:\s*([^;]+);/g)) assert.match(radius, /^0$/, file);
+    for (const [, shadow] of text.matchAll(/box-shadow:\s*([^;}]+)/g)) {
+      if (shadow.trim() === 'none') continue;
+      // offset, offset, blur: the third length is always 0.
+      for (const one of shadow.split(/,(?![^(]*\))/)) assert.match(one.trim(), /^(inset )?-?\d+(px)? -?\d+(px)? 0 /, `${file}: ${shadow}`);
+    }
+  }
+});
+
+test('no letter under 14 px, and none of the letters everybody uses', () => {
+  for (const [file, text] of Object.entries(css)) {
+    for (const [line, size] of text.replace(/calc\([^;]*?\)\//g, '14px/').matchAll(/(?:font-size|font):[^;}]*?(\d+(?:\.\d+)?)px/g)) assert.ok(Number(size) >= 14, `${file}: ${line}`);
+    assert.doesNotMatch(text, /system-ui|Inter\b|Roboto|Segoe|Georgia|Helvetica|monospace/, file);
+  }
+  // The running text has one name, in one place.
+  assert.equal(css['piel.css'].split('Candara').length, 2);
+  assert.ok(!css['styles.css'].includes('Candara'));
+});
+
+test('an icon never stands alone, and nothing asks for one that does not exist', () => {
+  for (const [, tag, attrs, inside] of html.matchAll(/<(button|summary)([^>]*)>([\s\S]*?)<\/\1>/g)) {
+    if (!inside.includes('data-ico')) continue;
+    assert.ok(inside.replace(/<[^>]+>/g, '').trim(), `${tag} ${attrs}`);
+  }
+  for (const [, name] of html.matchAll(/data-ico="([^"]+)"/g)) assert.ok(ICONS[name], name);
+  for (const [, name] of read('./ui.js').matchAll(/\bicon\('([a-z]+)'/g)) assert.ok(ICONS[name], name);
+});
+
+// ---- The letters ------------------------------------------------------------------------
+
+// The signs of a woff2: its tables come one after the other in one brotli
+// stream, and cmap is never transformed.
+function signsOf(file) {
+  const data = readFileSync(new URL(file, import.meta.url));
+  assert.equal(data.toString('latin1', 0, 4), 'wOF2');
+  const TAGS = ['cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep', 'CFF ', 'VORG', 'EBDT', 'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH', 'PCLT', 'VDMX', 'vhea', 'vmtx', 'BASE', 'GDEF', 'GPOS', 'GSUB'];
+  let at = 48;
+  const number = () => {
+    let n = 0;
+    for (;;) {
+      const byte = data[at++];
+      n = n * 128 + (byte & 127);
+      if (byte < 128) return n;
+    }
+  };
+  let from = 0;
+  let cmap = null;
+  for (let i = 0; i < data.readUInt16BE(12); i += 1) {
+    const flags = data[at++];
+    let tag = TAGS[flags & 63];
+    if ((flags & 63) === 63) {
+      tag = data.toString('latin1', at, at + 4);
+      at += 4;
+    }
+    const length = number();
+    const version = flags >> 6;
+    const changed = tag === 'glyf' || tag === 'loca' ? version !== 3 : version !== 0;
+    const size = changed ? number() : length;
+    if (tag === 'cmap') cmap = [from, size];
+    from += size;
+  }
+  const table = brotliDecompressSync(data.subarray(at, at + data.readUInt32BE(20))).subarray(cmap[0], cmap[0] + cmap[1]);
+  const signs = new Set();
+  for (let i = 0; i < table.readUInt16BE(2); i += 1) {
+    const sub = table.subarray(table.readUInt32BE(4 + i * 8 + 4));
+    if (sub.readUInt16BE(0) !== 4) continue;
+    const segments = sub.readUInt16BE(6) / 2;
+    for (let s = 0; s < segments; s += 1) {
+      const end = sub.readUInt16BE(14 + s * 2);
+      const start = sub.readUInt16BE(16 + segments * 2 + s * 2);
+      for (let c = start; c <= end && c !== 0xffff; c += 1) signs.add(String.fromCharCode(c));
+    }
+  }
+  return signs;
+}
+
+test('the letters of people and of the machine can write every label', () => {
+  const cut = signsOf('./letra/Gubia.woff2');
+  const punched = signsOf('./letra/Troquel.woff2');
+  assert.ok(cut.size > 60 && punched.size > 50);
+  const card = (unit, extra) => unitCardModel({ unit: { name: 'U', kind: 'human', acted: false, hpPct: 1, ...unit }, canPlay: true, ...extra });
+  const orders = [
+    card({ unitType: 'settler' }, {}), card({ unitType: 'warrior' }, { captureMode: true }), card({ unitType: 'warrior' }, { order: { kind: 'go', turns: 2 } }),
+    card({ unitType: 'warrior' }, { siege: { name: 'X', left: 3, max: 6, blow: 12, reason: null } }),
+    card({ unitType: 'worker' }, { improvements: ['road', 'farm', 'mine'].map(id => ({ id, label: id, turns: 2, reason: null, effect: '' })) }),
+  ].flatMap(model => model.actions.map(a => a.label));
+  const things = ['human', 'bot'].flatMap(side => productionOptionsFor(side).map(option => option.label));
+  const units = ['warrior', 'car', 'tank', 'settler', 'worker', 'robot', 'robot_mk2', 'sentinel'].flatMap(type => ['human', 'bot'].map(side => unitDisplayName(side, type)));
+  const suns = [{ inMatch: false }, { inMatch: true }, { inMatch: true, manual: false }, { inMatch: false, matchOver: true }].map(o => turnButtonModel(o).label);
+  const page = [...html.matchAll(/data-skin="(?:button|switch)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)</g)].map(m => m[1]);
+  const people = [...orders, ...things, ...units, ...suns, ...page, ...Object.values(PEOPLE), ...CITY_NAMES.human, '0123456789+/%', 'Turn 14', 'And next', 'What will it build?', 'Hold to end it', 'Tap again to end'];
+  const machine = [...page, ...Object.values(RIVALS).map(r => r.name), ...CITY_NAMES.bot, 'Thinking', 'Auto-play', 'Pause', 'Skip', 'It holds out for', '0123456789'];
+  for (const [signs, labels, name] of [[cut, people, 'Gubia'], [punched, machine, 'Troquel']]) {
+    const missing = labels.flatMap(label => [...label].filter(c => c.trim() && !signs.has(c)).map(c => `${c} in ${label}`));
+    assert.deepEqual(missing, [], name);
+  }
+});
+
+// ---- What the pieces say -------------------------------------------------------------------
+
+test('a unit, a city and a wait are told in words', () => {
+  assert.equal(unitLine({ trade: 'Pioneer', hp: 40, hpMax: 40 }), 'Pioneer, unhurt.');
+  assert.equal(unitLine({ trade: 'Warrior', hp: 28, hpMax: 95, level: 2, dug: true }), 'Warrior, badly hurt: 28 of 95. Level 2, dug in.');
+  assert.equal(cityLine({ pop: 1, food: 0, need: 10, gain: 5 }), 'One soul. Two in 2 turns.');
+  assert.equal(cityLine({ pop: 3, food: 9, need: 10, gain: 5 }), 'Three people. Four next turn.');
+  assert.equal(cityLine({ pop: 14, food: 0, need: 10, gain: 0 }), '14 people. No food to spare.');
+  assert.equal(eta(2), 'two turns more');
+  assert.equal(eta(null), 'nobody works on it');
+  assert.equal(etaShort(1), 'next turn');
+});
+
+test('why an order cannot be given fits its button and talks about the world', () => {
+  for (const [id, reason] of [['found', 'too-close-to-city'], ['found', 'water'], ['farm', 'wrong-terrain'], ['mine', 'wrong-terrain'], ['mine', 'needs-tech'], ['conquer', 'none'], ['road', 'already-built'], ['x', 'odd']]) {
+    const why = shortWhy(id, reason);
+    assert.ok(why.length > 4 && why.length <= 22, `${id} ${reason}: ${why}`);
+  }
+  assert.equal(shortWhy('found', null), '');
+});
+
+test('the plate of the rival says the most urgent thing first', () => {
+  const all = { line: 'Comes straight at you.', beacon: 3, siege: 'Haven', streak: 1, units: 2, cities: 1, met: true };
+  assert.equal(rivalLine(all), 'Its Beacon is sending. Three turns left.');
+  assert.equal(rivalLine({ ...all, beacon: null }), 'It is at the gates of Haven.');
+  assert.equal(rivalLine({ ...all, beacon: null, siege: '' }), 'It holds most of the land. Two turns more.');
+  assert.equal(rivalLine({ units: 1 }), 'One of its machines is in sight.');
+  assert.equal(rivalLine({ cities: 2 }), 'You know two of its cities.');
+  assert.equal(rivalLine({ line: 'Comes straight at you.' }), 'Comes straight at you.');
+  assert.equal(rivalLine({ met: true }), 'Out of sight, for now.');
+});
+
+test('bad news of a fight comes on the ground of danger', () => {
+  assert.deepEqual(speaker({ kind: 'combat', cls: 'warn' }), { who: 'bruno', ground: 'danger' });
+  assert.equal(speaker({ kind: 'city', cls: 'ok' }).ground, 'calm');
+  for (const kind of ['combat', 'city', 'research', 'system', 'odd']) assert.ok(PEOPLE[speaker({ kind }).who]);
+});
+
+test('the first task never sends anybody to found where it cannot be done', () => {
+  assert.match(firstTask({ here: true }).text, /right here/);
+  assert.match(firstTask({ here: false, steps: 3 }).text, /three steps away.*marked/);
+  assert.doesNotMatch(firstTask({ here: false, steps: null }).text, /marked|right here/);
+});
+
+test('a card shows four orders, and the fourth is More when there are others', () => {
+  const card = (unit, extra) => unitCardModel({ unit: { name: 'U', kind: 'human', acted: false, hpPct: 1, ...unit }, canPlay: true, otherIdle: 2, ...extra }).actions;
+  assert.deepEqual(ordersShown(card({ unitType: 'settler' })).map(a => a.id), ['goto', 'explore', 'found', 'wait']);
+  const worker = card({ unitType: 'worker' }, { improvements: [{ id: 'road', label: 'Road', turns: 2, reason: null, effect: '' }, { id: 'farm', label: 'Farm', turns: 3, reason: null, effect: '' }, { id: 'mine', label: 'Mine', turns: 4, reason: 'No.', effect: '' }] });
+  assert.deepEqual(ordersShown(worker).map(a => a.id), ['goto', 'improve:farm', 'explore', 'more']);
+  assert.deepEqual(ordersShown(worker, 1).map(a => a.id), ['improve:road', 'wait', 'more']);
+  assert.deepEqual(ordersShown(worker, 2), ordersShown(worker, 0));
+});
