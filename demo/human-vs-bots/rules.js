@@ -264,7 +264,7 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null, until
       const k = key(q, r);
       const cell = cellAt(state, q, r);
       if (!cell) continue;
-      const step = stepCost(here, cell);
+      const step = stepCost(here, cell, side);
       if (!Number.isFinite(step)) continue;
       const mate = k !== goal && matesAt(state, side, q, r);
       if (k !== goal && !mate && occupied(state, q, r)) continue;

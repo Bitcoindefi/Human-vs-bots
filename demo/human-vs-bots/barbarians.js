@@ -268,11 +268,25 @@ export function campPhase(state, { turn = state.turn, mapSize = state.mapSize, d
 
 // ---- Raiders -------------------------------------------------------------------
 
-// The city a raider heads for: the nearest one by hex distance (ties: lower id).
-export function raiderTarget(state, unit) {
+// The city a raider heads for: the nearest one by hex distance (ties: lower id)
+// it can get to, and with a fence around every one of them the nearest all the
+// same: it goes nowhere.
+export function raiderTarget(state, unit, costCache = new Map()) {
+  const cities = state.cities || [];
+  if (!(state.mapCells || []).some(cell => cell.improvement === 'fence')) return nearestCity(cities, unit);
+  const reached = cities.filter(city => {
+    if (hexDistance(unit.q, unit.r, city.q, city.r) === 1) return true;
+    const id = `city:${city.id}`;
+    if (!costCache.has(id)) costCache.set(id, costsTo(state, city));
+    return costCache.get(id).has(key(unit.q, unit.r));
+  });
+  return nearestCity(reached.length ? reached : cities, unit);
+}
+
+function nearestCity(cities, unit) {
   let pick = null;
   let best = Infinity;
-  for (const city of state.cities || []) {
+  for (const city of cities) {
     const d = hexDistance(unit.q, unit.r, city.q, city.r);
     if (d < best || (d === best && city.id < pick.id)) {
       pick = city;
@@ -282,8 +296,8 @@ export function raiderTarget(state, unit) {
   return pick;
 }
 
-// Travel cost (thirds) from every land hex to `goal` over known terrain,
-// ignoring units (Dijkstra; roads count).
+// Travel cost (thirds) for a raider from every land hex to `goal` over known
+// terrain, ignoring units (Dijkstra; roads count, and no fence is crossed).
 export function costsTo(state, goal) {
   const best = new Map([[key(goal.q, goal.r), 0]]);
   const frontier = [{ q: goal.q, r: goal.r, cost: 0 }];
@@ -299,7 +313,7 @@ export function costsTo(state, goal) {
       const k = key(q, r);
       const cell = state.mapByKey?.[k];
       if (!cell) continue;
-      const cost = cur.cost + stepCost(cell, here);
+      const cost = cur.cost + stepCost(cell, here, BARBARIAN);
       if (!Number.isFinite(cost) || (best.has(k) && best.get(k) <= cost)) continue;
       best.set(k, cost);
       frontier.push({ q, r, cost });
@@ -334,7 +348,7 @@ export function raiderAction(state, unit, costCache = new Map(), turn = state.tu
   const victims = adjacentVictims(state, unit);
   if (victims.length) return { type: 'attack', unitId: unit.id, targetId: victims[0].id };
   if (unit.homeUntil != null && turn < unit.homeUntil) return rideHome(state, unit, costCache, null);
-  const city = raiderTarget(state, unit);
+  const city = raiderTarget(state, unit, costCache);
   if (!city) return { type: 'wait', unitId: unit.id };
   if (hexDistance(unit.q, unit.r, city.q, city.r) === 1) {
     if (canPlunder(city, turn)) return { type: 'plunder', unitId: unit.id, cityId: city.id };

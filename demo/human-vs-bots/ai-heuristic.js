@@ -5,7 +5,7 @@
 
 import { costQueue, HEX_DIRS, hexDistance, key } from './hex.js';
 import { beaconTaken, bestMilitaryUnit, bordersShare, canQueueItem, chooseAutoBuild, foundCityBlocker, isCivilian, workersWanted } from './empire.js';
-import { improvementBlocker, stepCost } from './terrain-work.js';
+import { improvementBlocker, isTilled, stepCost } from './terrain-work.js';
 import { besiegedNow, combatPreview, mpMaxOf, queueContext, SIEGE, siegeLeft, THIRDS } from './rules.js';
 import { atPeace, isCalm, isWorld, landOf } from './mundo.js';
 
@@ -225,7 +225,7 @@ export function workerJobs(view, side) {
   };
   for (const city of own) {
     const ring = HEX_DIRS.map(([dq, dr]) => ({ q: city.q + dq, r: city.r + dr }));
-    const improved = ring.filter(h => view.mapByKey?.[key(h.q, h.r)]?.improvement).length;
+    const improved = ring.filter(h => isTilled(view.mapByKey?.[key(h.q, h.r)])).length;
     const urgent = improved < Math.max(1, Math.min(city.pop, 3));
     for (const { q, r } of ring) {
       // M8: improve a resource hex first (the city works it anyway).

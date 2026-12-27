@@ -10,6 +10,7 @@ import {
   decodeWork,
   improvementBlocker,
   IMPROVEMENTS,
+  isTilled,
   isWorking,
   moveCost,
   roadLinks,
@@ -18,6 +19,8 @@ import {
   stepCost,
   TERRAIN_YIELD,
   tickWork,
+  TOWER_SIGHT,
+  towersOf,
   workCode,
 } from './terrain-work.js';
 import { key } from './hex.js';
@@ -138,14 +141,14 @@ test('composite keys and the yield table: +1 food on a farm, +1 prod on a mine',
 });
 
 test('work codes round-trip and count by owner; road links follow HEX_DIRS', () => {
-  for (const c of [cell('plains'), cell('plains', { road: true }), cell('hill', { road: true, improvement: 'mine' }), cell('desert', { improvement: 'farm' })]) {
+  for (const c of [cell('plains'), cell('plains', { road: true }), cell('hill', { road: true, improvement: 'mine' }), cell('desert', { improvement: 'farm' }), cell('hill', { improvement: 'tower' }), cell('forest', { road: true, improvement: 'fence' })]) {
     assert.deepEqual(decodeWork(workCode(c)), { road: !!c.road, improvement: c.improvement || null });
   }
   const c = cell('plains');
   applyImprovement(c, 'road');
   applyImprovement(c, 'farm');
   assert.equal(workCode(c), 'rf');
-  assert.deepEqual(countWorks([{ ...c, owner: 'human' }, { ...c, owner: 'bot' }, { q: 1, r: 1, terrain: 'hill', improvement: 'mine', owner: 'human' }], 'human'), { roads: 1, farms: 1, mines: 1 });
+  assert.deepEqual(countWorks([{ ...c, owner: 'human' }, { ...c, owner: 'bot' }, { q: 1, r: 1, terrain: 'hill', improvement: 'mine', owner: 'human' }], 'human'), { roads: 1, farms: 1, mines: 1, towers: 0, fences: 0 });
   const roads = new Set(['1,0', '0,1']);
   assert.deepEqual(roadLinks(0, 0, (q, r) => roads.has(key(q, r))), [0, 5]);
 });
@@ -162,4 +165,36 @@ test('roadLinks (drawing): two roads beside the same city meet through it, not d
   assert.deepEqual(roadLinks(1, 0, has, isCity), [1, 3]);
   // The city keeps every link.
   assert.deepEqual(roadLinks(0, 0, has, isCity), roadLinks(0, 0, has));
+});
+
+test('a watchtower and a fence go on any land, give nothing, take the place of a farm and stay with whoever built them', () => {
+  for (const id of ['tower', 'fence']) {
+    for (const terrain of ['plains', 'desert', 'forest', 'hill']) {
+      assert.equal(improvementBlocker(cell(terrain), id, { side: 'human' }), null, `${id} ${terrain}`);
+      assert.deepEqual(cellYield(cell(terrain, { improvement: id })), TERRAIN_YIELD[terrain]);
+    }
+    assert.equal(improvementBlocker(cell('plains', { improvement: 'farm' }), id, { side: 'human' }), 'already-built');
+    assert.equal(improvementBlocker(cell('plains', { road: true }), id, { side: 'human' }), null);
+    assert.equal(isTilled(cell('plains', { improvement: id })), false);
+  }
+  assert.ok(isTilled(cell('plains', { improvement: 'farm' })));
+  assert.equal(isTilled(cell('plains')), false);
+  // On nobody's land: it is theirs from now on, and whoever holds the land looks from the tower.
+  const state = smallState();
+  state.humans[0].q = 2;
+  startTask(state.humans[0], 'tower');
+  for (let i = 0; i < IMPROVEMENTS.tower.turns; i++) tickWork(state, 'human');
+  assert.deepEqual([state.mapByKey['2,0'].improvement, state.mapByKey['2,0'].owner], ['tower', 'human']);
+  assert.deepEqual(towersOf(state.mapCells, 'human'), [{ q: 2, r: 0, sight: TOWER_SIGHT }]);
+  state.mapByKey['2,0'].owner = 'bot';
+  assert.deepEqual([towersOf(state.mapCells, 'human').length, towersOf(state.mapCells, 'bot').length], [0, 1]);
+  assert.equal(towersOf([cell('hill', { improvement: 'tower', owner: 'bot' })], 'bot')[0].sight, TOWER_SIGHT + 1);
+});
+
+test('a fence is shut to raiders and to nobody else, road or no road', () => {
+  const gate = cell('plains', { improvement: 'fence', road: true });
+  assert.equal(stepCost(cell('plains'), gate, 'barbarian'), Infinity);
+  for (const side of ['human', 'bot', null]) assert.equal(stepCost(cell('plains'), gate, side), moveCost('plains'));
+  assert.equal(stepCost(cell('plains', { road: true }), gate, 'human'), ROAD_COST);
+  assert.equal(stepCost(gate, cell('plains'), 'barbarian'), moveCost('plains'));
 });

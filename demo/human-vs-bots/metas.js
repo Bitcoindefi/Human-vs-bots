@@ -24,7 +24,7 @@ import { foundCityBlocker } from './empire.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { isWorld, landOf, rivalKind } from './mundo.js';
 import { unlockedItemIds, TECHS } from './tech-tree.js';
-import { IMPROVEMENTS } from './terrain-work.js';
+import { IMPROVEMENTS, isTilled } from './terrain-work.js';
 import { cityName, t } from './textos.js';
 import { STANDS_IN } from './voces.js';
 
@@ -90,8 +90,8 @@ const about = city => (city ? { place: city.name, ...at(city) } : {});
 // How much of the land around a city is worked: { have, need }.
 function fieldsOf(state, city) {
   const ring = HEX_DIRS.map(([dq, dr]) => state.mapByKey[key(city.q + dq, city.r + dr)])
-    .filter(cell => isLand(cell) && Object.values(IMPROVEMENTS).some(def => def.field === 'improvement' && def.terrains.includes(cell.terrain)));
-  return { have: ring.filter(cell => cell.improvement).length, need: ring.length, ...about(city) };
+    .filter(cell => isLand(cell) && Object.values(IMPROVEMENTS).some(def => def.field === 'improvement' && !def.guard && def.terrains.includes(cell.terrain)));
+  return { have: ring.filter(isTilled).length, need: ring.length, ...about(city) };
 }
 
 function roomForACity(state) {
@@ -119,7 +119,7 @@ const GOALS = [
   {
     id: 'field', who: 'ines',
     look: s => {
-      const cell = s.mapCells.find(c => c.owner === SIDE && c.improvement);
+      const cell = s.mapCells.find(c => c.owner === SIDE && isTilled(c));
       return { have: cell ? 1 : 0, need: 1, ...at(cell) };
     },
     ready: s => knows(s, 'surveying'),
@@ -182,7 +182,7 @@ const GOALS = [
     id: 'fields', who: 'ines',
     look: s => citiesOf(s).map(city => fieldsOf(s, city)).filter(f => f.need > 2)
       .sort((a, b) => (a.need - a.have) - (b.need - b.have))[0] || { have: 0, need: 6 },
-    ready: s => knows(s, 'smeltery') && s.mapCells.some(c => c.owner === SIDE && c.improvement) && citiesOf(s).some(city => fieldsOf(s, city).need > 2),
+    ready: s => knows(s, 'smeltery') && s.mapCells.some(c => c.owner === SIDE && isTilled(c)) && citiesOf(s).some(city => fieldsOf(s, city).need > 2),
   },
   {
     id: 'roads', who: 'bruno',

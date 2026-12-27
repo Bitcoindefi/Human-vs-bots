@@ -114,6 +114,7 @@ export function hashInput(state) {
       fortified: !!unit.fortified,
       movesLeft: unit.acted ? 0 : unit.movesLeft ?? null,
       task: unit.task ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft } : null,
+      ...(unit.name ? { name: unit.name } : {}),
     }))
     .sort((a, b) => a.id - b.id);
   const barbarians = (state.barbarians || [])
@@ -169,6 +170,8 @@ export function hashInput(state) {
     nextId: state.nextId ?? null,
     dice: state.dice ?? null,
     planted: !!state.barbarianInfo?.planted,
+    // What the player wrote on the land (obra.js).
+    ...(state.signs?.length ? { signs: state.signs.map(({ q, r, text, side, flag }) => [q, r, side, flag ? 1 : 0, text]).sort() } : {}),
     scienceCarry: { human: state.scienceCarry?.human || 0, bot: state.scienceCarry?.bot || 0 },
     fog: { human: memoryOf(state.fog?.human, land), bot: memoryOf(state.fog?.bot, land) },
   };
