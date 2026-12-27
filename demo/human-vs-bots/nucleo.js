@@ -246,7 +246,7 @@ function city(template, side) {
   const top = tower.y + mast * 0.78;
   const own = flag(group, [tower.x, top, tower.z], wide * 0.17, FLAGS[side]);
   const taken = flag(group, [tower.x, top, tower.z], wide * 0.17, FLAGS[side === 'bot' ? 'human' : 'bot']);
-  const hearth = smoke(group, { at: [second.x, second.y, second.z], size: wide * 0.03, rise: wide * 0.2, lean: wide * 0.08 });
+  const hearth = smoke(group, { at: [second.x, second.y, second.z], size: wide * 0.03, rise: wide * 0.17, lean: wide * 0.07, count: 6, period: 4 });
   const fires = [second, third, tower].map((p, i) => smoke(group, { at: [p.x, p.y - (i === 2 ? wide * 0.12 : 0), p.z], size: wide * [0.085, 0.055, 0.045][i], color: '#2b2622', rise: wide * [0.42, 0.3, 0.26][i], lean: wide * 0.1, period: 2.3 + i * 0.4, count: 5 }));
 
   return {
