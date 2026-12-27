@@ -3,13 +3,12 @@
 // and no game state here; game.js passes plain values in and renders what
 // comes back, so node tests cover the decisions.
 
+import { t } from './textos.js';
+
 export const UNIT_ACTION_IDS = Object.freeze(['goto', 'explore', 'halt', 'found', 'improve', 'conquer', 'besiege', 'wait', 'next', 'close']);
 
-function plural(n, one, many) {
-  return n === 1 ? one : many;
-}
-
-const turnsText = n => `${n} ${plural(n, 'turn', 'turns')}`;
+const turnsText = n => t('turns', { n });
+const say = id => t(`order.${id}`);
 
 // The card over the selected unit.
 // unit: { name, kind, unitType, acted, hpPct }
@@ -24,9 +23,10 @@ const turnsText = n => `${n} ${plural(n, 'turn', 'turns')}`;
 // siege: the empty rival city next to a soldier, { name, left, max, blow,
 // reason }, reason null when it can be besieged now
 // otherIdle: other units that can still act this turn
-// improvements (workers): [{ id, label, turns, reason, effect }] for this
+// improvements (workers): [{ id, label, a, turns, reason, effect }] for this
 // hex, reason null when it can be built here
-// task (workers): the job in progress { label, turnsLeft }
+// task (workers): the job in progress { label, a, turnsLeft }; a is the label
+// with its article, for the middle of a sentence
 //
 // The orders come in the order the card shows them: where to go first, then
 // what the unit is for, then rest.
@@ -42,58 +42,54 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   let hint;
 
   if (!canPlay) {
-    hint = 'Wait for your turn to give orders.';
+    hint = t('hint.wait');
   } else if (goTo) {
-    hint = 'Tap the place to go. You can move the map first.';
+    hint = t('hint.goto');
   } else if (task && unit.acted) {
-    hint = `Building a ${task.label.toLowerCase()}: ${turnsText(task.turnsLeft)} left.`;
+    hint = t('hint.working', { what: task.a || task.label, turns: turnsText(task.turnsLeft) });
   } else if (task) {
-    hint = `Building a ${task.label.toLowerCase()}: ${turnsText(task.turnsLeft)} left. Moving away stops the work.`;
+    hint = t('hint.working.go', { what: task.a || task.label, turns: turnsText(task.turnsLeft) });
   } else if (order?.waiting) {
-    hint = 'Waiting for your own people to clear the way. It walks on by itself.';
+    hint = t('hint.behind');
   } else if (order) {
     hint = order.kind === 'explore'
-      ? 'Exploring: it goes on every time you end the turn.'
-      : `On its way: ${turnsText(Math.max(1, order.turns || 1))} to go. It walks on when you end the turn.`;
+      ? t('hint.exploring')
+      : t('hint.going', { turns: turnsText(Math.max(1, order.turns || 1)) });
   } else if (unit.acted) {
-    hint = otherIdle > 0
-      ? `Done for this turn. ${otherIdle} ${plural(otherIdle, 'unit', 'units')} can still act.`
-      : 'Done for this turn. Tap a place to send it there next turn.';
+    hint = otherIdle > 0 ? t('hint.done.others', { n: otherIdle }) : t('hint.done');
   } else if (captureMode) {
-    hint = 'Tap a hex with a gold outline to claim it.';
+    hint = t('hint.claim');
   } else if (siege) {
-    hint = siege.reason || `${siege.name} holds out for ${siege.left} more ${plural(siege.left, 'blow', 'blows')}. Each one costs ${siege.blow} HP.`;
+    hint = siege.reason || t('hint.siege', { city: siege.name, n: siege.left, blow: siege.blow });
   } else if (worker) {
     const best = buildable.find(item => item.id !== 'road') || buildable[0];
     hint = best
-      ? `${best.label} here: ${best.effect}. Or tap a place to go.`
-      : `${improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.'} Tap a place to go.`;
+      ? t('hint.worker', { what: best.label, gives: best.effect })
+      : t('hint.worker.no', { why: improvements.find(item => item.id !== 'road')?.reason || t('hint.nothing') });
   } else if (settler) {
-    hint = foundReason
-      ? `Tap a place to go. ${foundReason}`
-      : 'Found a city here, or tap a place to go.';
+    hint = foundReason ? t('hint.settler.no', { why: foundReason }) : t('hint.settler');
   } else {
-    hint = 'Tap a place to go, near or far, or a red ring to attack.';
+    hint = t('hint.fighter');
   }
 
   if (canPlay && !(task && unit.acted)) {
     actions.push({
       id: 'goto',
-      label: 'Go to',
+      label: say('goto'),
       enabled: true,
       active: goTo,
-      reason: goTo ? 'Tap the place, or press again to leave it.' : 'Pick a place, as far as you like: it walks there turn after turn.',
+      reason: t(goTo ? 'order.goto.on' : 'order.goto.why'),
       key: 'G',
     });
     if (order) {
-      actions.push({ id: 'halt', label: 'Stop', enabled: true, reason: order.kind === 'explore' ? 'Stop exploring.' : 'Leave the trip here.', key: 'X' });
+      actions.push({ id: 'halt', label: say('halt'), enabled: true, reason: t(order.kind === 'explore' ? 'order.halt.explore' : 'order.halt.go'), key: 'X' });
     } else if (!unit.acted && !task) {
-      actions.push({ id: 'explore', label: 'Explore', enabled: true, reason: 'Walk to what nobody has seen yet, turn after turn.', key: 'X' });
+      actions.push({ id: 'explore', label: say('explore'), enabled: true, reason: t('order.explore.why'), key: 'X' });
     }
   }
   if (canPlay && !unit.acted && !task) {
     if (settler) why = foundReason || '';
-    else if (worker && !buildable.length) why = improvements.find(item => item.id !== 'road')?.reason || 'Nothing to build here.';
+    else if (worker && !buildable.length) why = improvements.find(item => item.id !== 'road')?.reason || t('hint.nothing');
     else if (siege) why = siege.reason || '';
     if (worker) {
       // Road first, then the farm or mine this terrain takes. Only one of
@@ -112,33 +108,33 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
         });
       }
     } else if (settler) {
-      actions.push({ id: 'found', label: 'Found city', enabled: !foundReason, primary: !foundReason, reason: foundReason || '', key: 'B' });
+      actions.push({ id: 'found', label: say('found'), enabled: !foundReason, primary: !foundReason, reason: foundReason || '', key: 'B' });
     } else if (siege && !captureMode) {
       actions.push({
         id: 'besiege',
-        label: 'Besiege',
-        detail: `${siege.left} of ${siege.max} left, -${siege.blow} HP`,
+        label: say('besiege'),
+        detail: t('order.besiege.detail', siege),
         enabled: !siege.reason,
         primary: !siege.reason,
-        reason: siege.reason || `Wear ${siege.name} down. It costs ${siege.blow} HP and ends the turn of this unit.`,
+        reason: siege.reason || t('order.besiege.why', { city: siege.name, blow: siege.blow }),
         key: '',
       });
     } else {
       actions.push({
         id: 'conquer',
-        label: captureMode ? 'Cancel' : 'Claim',
+        label: say(captureMode ? 'cancel' : 'conquer'),
         enabled: captureMode || conquerTargets > 0,
         active: captureMode,
-        reason: conquerTargets > 0 ? 'Make the land next to this unit yours.' : 'No loose land next to this unit.',
+        reason: t(conquerTargets > 0 ? 'order.conquer.why' : 'order.conquer.no'),
         key: 'C',
       });
     }
-    actions.push({ id: 'wait', label: 'Rest', enabled: true, reason: 'Stay put this turn. With every move left it digs in (+25% defence) and heals.', key: 'H' });
+    actions.push({ id: 'wait', label: say('wait'), enabled: true, reason: t('order.wait.why'), key: 'H' });
   }
   if (canPlay && otherIdle > 0) {
-    actions.push({ id: 'next', label: 'Next unit', enabled: true, primary: !!unit.acted, reason: '', key: 'Space' });
+    actions.push({ id: 'next', label: say('next'), enabled: true, primary: !!unit.acted, reason: '', key: 'Space' });
   }
-  actions.push({ id: 'close', label: 'Close', enabled: true, reason: '', key: 'Esc', icon: true });
+  actions.push({ id: 'close', label: say('close'), enabled: true, reason: '', key: 'Esc', icon: true });
 
   return {
     title: unit.name,
@@ -187,11 +183,10 @@ export function tapMeaning({ me = null, goTo = false, claiming = false, self = f
   return 'go';
 }
 
-const SCREEN_WAYS = ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right'];
-
-// Where a point (dx, dy) px from here is on the screen, y going down.
+// Where a point (dx, dy) px from here is on the screen, y going down: right,
+// lower right and so on, clockwise.
 export function screenWay(dx, dy) {
-  return SCREEN_WAYS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+  return t(`way.${(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8}`);
 }
 
 // The nearest completions for the End turn button (M9): items are
@@ -207,7 +202,7 @@ export function payoffText(items = [], max = 2) {
   for (const item of list) {
     if (seen.has(item.label)) continue;
     seen.add(item.label);
-    out.push(`${item.label} in ${item.turns}`);
+    out.push(t('sun.payoff', { what: item.label, n: item.turns }));
     if (out.length >= max) break;
   }
   return out.join(', ');
@@ -229,32 +224,32 @@ export function turnButtonModel({
 }) {
   if (!inMatch) {
     return {
-      label: matchOver ? 'New match' : 'Start match',
+      label: t(matchOver ? 'sun.again' : 'sun.start'),
       action: 'start',
       disabled: roundInFlight || startInFlight,
       busy: startInFlight,
       tone: 'start',
-      note: matchOver ? 'Pick a rival and play again.' : '',
+      note: matchOver ? t('sun.again.why') : '',
     };
   }
   if (!manual) {
     return {
-      label: roundInFlight ? 'Round running' : 'Run round',
+      label: t(roundInFlight ? 'sun.rounding' : 'sun.round'),
       action: 'end',
       disabled: roundInFlight,
       busy: roundInFlight,
       tone: 'end',
-      note: llm ? 'Both sides are played by a language model.' : 'The built-in AI plays both sides.',
+      note: t(llm ? 'sun.llm' : 'sun.builtin'),
     };
   }
   if (phase !== 'player' || roundInFlight) {
-    return { label: 'Bots are playing', action: null, disabled: true, busy: true, tone: 'wait', note: '' };
+    return { label: t('sun.wait'), action: null, disabled: true, busy: true, tone: 'wait', note: '' };
   }
-  let note = 'Every unit has acted.';
-  if (idleUnits > 0) note = `${idleUnits} ${plural(idleUnits, 'unit', 'units')} can still act.`;
-  else if (idleCities > 0) note = `${idleCities} ${plural(idleCities, 'city is', 'cities are')} not building anything.`;
+  let note = t('sun.none');
+  if (idleUnits > 0) note = t('sun.idle', { n: idleUnits });
+  else if (idleCities > 0) note = t('sun.cities', { n: idleCities });
   return {
-    label: 'End turn',
+    label: t('sun.end'),
     action: 'end',
     disabled: false,
     busy: false,
@@ -285,7 +280,7 @@ export function turnsToBuild(cost, progress, prodPerTurn) {
 }
 
 export function turnsLabel(turns) {
-  if (turns === null) return 'no production';
-  if (turns === 0) return 'next turn';
-  return `${turns} ${plural(turns, 'turn', 'turns')}`;
+  if (turns === null) return t('eta.production.none');
+  if (turns === 0) return t('turn.next');
+  return turnsText(turns);
 }

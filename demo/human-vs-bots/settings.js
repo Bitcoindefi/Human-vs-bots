@@ -10,6 +10,9 @@ export const SETTINGS_KEYS = Object.freeze({
   fallback: 'hvb-renderer-fallback-v1',
   audio: 'hvb-audio-v1',
   motion: 'hvb-motion-v1',
+  language: 'hvb-language-v1',
+  quality: 'hvb-quality-v1',
+  person: 'hvb-person-v1',
 });
 
 // The retired prototype saved its sound settings here as

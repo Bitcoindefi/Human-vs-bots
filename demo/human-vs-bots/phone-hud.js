@@ -2,6 +2,8 @@
 // a card shows, and where a card goes so that it hides nothing that matters.
 // ui.js draws what these decide.
 
+import { t } from './textos.js';
+
 // Phones, upright or held sideways. styles.css uses the same query.
 export const PHONE_QUERY = '(max-width: 760px), (max-height: 540px)';
 
@@ -33,12 +35,12 @@ export function barResources({ yields = [], science = 0, store = 0, study = null
   const prod = sum('prod');
   const sci = Number(science) || 0;
   return [
-    { id: 'food', value: store, gain: food, says: `Food: ${store} in store, +${food} a turn` },
-    { id: 'prod', value: prod, gain: null, says: `Production: ${prod} a turn` },
+    { id: 'food', value: store, gain: food, says: t('bar.food', { n: store, gain: food }) },
+    { id: 'prod', value: prod, gain: null, says: t('bar.prod', { n: prod }) },
     study == null
-      ? { id: 'sci', value: sci, gain: null, says: `Science: ${sci} a turn, and nothing to study` }
-      : { id: 'sci', value: study, gain: sci, says: `Science: ${study} into this research, +${sci} a turn` },
-    { id: 'people', value: people, gain: null, says: `People: ${people} in your cities` },
+      ? { id: 'sci', value: sci, gain: null, says: t('bar.sci.idle', { n: sci }) }
+      : { id: 'sci', value: study, gain: sci, says: t('bar.sci', { n: study, gain: sci }) },
+    { id: 'people', value: people, gain: null, says: t('bar.people', { n: people }) },
   ];
 }
 
@@ -56,17 +58,17 @@ export function tapIsStale(id, shownAt, now) {
 // the next one that waits for orders, then a city with idle hands.
 export function standing({ canPlay = false, cardOpen = false, away = null, task = null, unit = null, idle = 0, cities = [], nameOf = u => u.name, faceOf = u => u.unitType } = {}) {
   if (!canPlay || cardOpen) return null;
-  if (away) return { id: 'show', who: faceOf(away), name: nameOf(away), text: 'I am off the map you see.', look: 'Find me', title: 'Bring the selected unit back into view' };
-  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, look: task.look, title: 'Select this unit (Space)' };
+  if (away) return { id: 'show', who: faceOf(away), name: nameOf(away), text: t('wait.away'), look: t('wait.away.do'), title: t('wait.away.why') };
+  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, look: task.look, title: t('wait.task.why') };
   if (unit) {
     const more = idle - 1;
     return {
       id: 'next',
       who: faceOf(unit),
       name: nameOf(unit),
-      text: more > 0 ? `Waiting for orders, and ${more} more behind.` : 'Waiting for orders. The last one today.',
-      look: 'Look',
-      title: 'Select the next unit that can act (Space or N)',
+      text: more > 0 ? t('wait.units', { n: more }) : t('wait.unit'),
+      look: t('look'),
+      title: t('wait.unit.why'),
     };
   }
   if (cities.length) {
@@ -75,9 +77,9 @@ export function standing({ canPlay = false, cardOpen = false, away = null, task 
       id: `city:${city.id}`,
       who: 'ines',
       name: city.name,
-      text: cities.length > 1 ? `Idle hands here, and in ${cities.length - 1} more.` : 'Idle hands. What do we build?',
-      look: 'Choose',
-      title: 'Open the city and pick what it builds',
+      text: cities.length > 1 ? t('wait.cities', { n: cities.length - 1 }) : t('wait.city'),
+      look: t('wait.city.do'),
+      title: t('wait.city.why'),
     };
   }
   return null;
@@ -87,7 +89,7 @@ export function standing({ canPlay = false, cardOpen = false, away = null, task 
 // orders: tapping the unit again, Escape and Space do that. Of farm and mine
 // only one ever fits a hex, so the other is left out. When there are still
 // more than four, the fourth is More, which turns to the rest.
-const MORE = { id: 'more', label: 'More', enabled: true, reason: 'The other orders', key: '' };
+const more = () => ({ id: 'more', label: t('order.more'), enabled: true, reason: t('order.more.why'), key: '' });
 export function ordersShown(actions = [], page = 0, room = 4) {
   let orders = actions.filter(a => a.id !== 'close' && a.id !== 'next');
   const digs = orders.filter(a => a.id === 'improve:farm' || a.id === 'improve:mine');
@@ -99,15 +101,15 @@ export function ordersShown(actions = [], page = 0, room = 4) {
   if (main && orders.indexOf(main) >= room - 1) orders = [orders[0], main, ...orders.slice(1).filter(a => a !== main)];
   const pages = Math.ceil(orders.length / (room - 1));
   const from = (page % pages) * (room - 1);
-  return [...orders.slice(from, from + room - 1), MORE];
+  return [...orders.slice(from, from + room - 1), more()];
 }
 
 // A win under way, for the button over the board: the rival's first. sides:
 // [{ name, streak, hold, beacon }], beacon being the turns left or null.
 export function winAlert(sides = []) {
   const lines = sides.flatMap(s => [
-    s.beacon != null ? { text: `${s.name}: Beacon ${s.beacon}`, side: s.side, full: `${s.name}: Beacon, ${s.beacon} ${s.beacon === 1 ? 'turn' : 'turns'} to a Science win` } : null,
-    s.streak > 0 ? { text: `${s.name}: dominion ${s.streak}/${s.hold}`, side: s.side, full: `${s.name}: dominion held ${s.streak} of ${s.hold} turns` } : null,
+    s.beacon != null ? { text: t('alert.beacon', { who: s.name, n: s.beacon }), side: s.side, full: t('alert.beacon.says', { who: s.name, n: s.beacon }) } : null,
+    s.streak > 0 ? { text: t('alert.dominion', { who: s.name, n: s.streak, hold: s.hold }), side: s.side, full: t('alert.dominion.says', { who: s.name, n: s.streak, hold: s.hold }) } : null,
   ]).filter(Boolean);
   if (!lines.length) return null;
   return { text: lines[0].text, side: lines[0].side, more: lines.length - 1, full: lines.map(l => l.full).join('. ') };

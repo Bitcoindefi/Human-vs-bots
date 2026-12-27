@@ -86,7 +86,7 @@ test('unitCardModel: a soldier at the gates of an empty rival city offers Besieg
   const model = unitCardModel({ unit: warrior, canPlay: true, siege, conquerTargets: 1 });
   assert.deepEqual(ids(model), ['goto', 'explore', 'besiege', 'wait', 'close']);
   assert.equal(act(model, 'besiege').primary, true);
-  assert.match(act(model, 'besiege').detail, /4 of 7 left, -12 HP/);
+  assert.match(act(model, 'besiege').detail, /4 of 7 left, -12 life/);
   assert.match(model.hint, /Node Prime holds out for 4 more blows/);
   const tired = unitCardModel({ unit: warrior, canPlay: true, siege: { ...siege, reason: 'Not enough moves left.' } });
   assert.equal(act(tired, 'besiege').enabled, false);
@@ -180,12 +180,12 @@ test('unitCardModel: a worker offers Road and the farm or mine this hex takes', 
 });
 
 test('unitCardModel: a working worker shows its job and can only be sent away from it', () => {
-  const task = { label: 'Farm', turnsLeft: 2 };
+  const task = { label: 'Farm', a: 'a farm', turnsLeft: 2 };
   const fresh = unitCardModel({ unit: workerUnit, canPlay: true, improvements: offers, task, otherIdle: 1 });
   assert.equal(fresh.status, 'working');
   assert.deepEqual(ids(fresh), ['goto', 'next', 'close']);
   assert.match(fresh.hint, /Building a farm: 2 turns left\. Moving away stops the work\./);
-  const today = unitCardModel({ unit: { ...workerUnit, acted: true }, canPlay: true, task: { label: 'Road', turnsLeft: 1 } });
+  const today = unitCardModel({ unit: { ...workerUnit, acted: true }, canPlay: true, task: { label: 'Road', a: 'a road', turnsLeft: 1 } });
   assert.deepEqual(ids(today), ['close'], 'not on the turn it started');
   assert.match(today.hint, /Building a road: 1 turn left\./);
 });
