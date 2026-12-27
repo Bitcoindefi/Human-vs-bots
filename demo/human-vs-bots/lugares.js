@@ -56,6 +56,9 @@ export const PLACE_GAP = 3;
 export const PLACE_CAPITAL_GAP = 4;
 /** Turns until a hermit shows up again somewhere else. */
 export const HERMIT_BACK = 12;
+/** In a world: open places at most, and turns until one that is spent is only grass. */
+export const PLACE_MOST = Object.freeze({ small: 5, standard: 8, large: 11 });
+export const PLACE_FADES = 40;
 
 // ---- The tales --------------------------------------------------------------------
 // Two ways each, and one of them always costs nothing but the turn. n: plus the
@@ -317,8 +320,8 @@ export function buildOver(state, q, r) {
 
 /**
  * The places at the end of a turn: a forge sends what it made, a hermit who left
- * shows up somewhere else. Returns the news: [{ type: 'place', why: 'back',
- * placeId, kind, tale, q, r }].
+ * shows up somewhere else and, in a world, grass grows over what is spent.
+ * Returns the news: [{ type: 'place', why: 'back', placeId, kind, tale, q, r }].
  */
 export function stepPlaces(state) {
   const news = [];
@@ -332,7 +335,12 @@ export function stepPlaces(state) {
       place.left -= 1;
       if (!place.left) place.lit = false;
     }
-    if (place.back != null && turn >= place.back) {
+    if (isWorld(state) && place.state === 'done' && !place.lit && place.back == null && turn - place.turn >= PLACE_FADES) {
+      fade(state, place);
+      continue;
+    }
+    // She does not move out while somebody is on the way to her with something.
+    if (place.back != null && turn >= place.back && !state.world?.favour?.steps.some(step => step.q === place.q && step.r === place.r)) {
       Object.assign(place, { back: null, lit: false });
       const home = cityNear(state, place.by, place.q, place.r);
       if (!home) continue;
@@ -341,10 +349,52 @@ export function stepPlaces(state) {
       if (!hex) continue;
       const again = newPlace(state, { kind: 'hermit', tale: nextTale(state, 'hermit', rng, { from: AGAIN[place.mood] }), q: hex.q, r: hex.r }, rng, turn);
       state.places.push(again);
-      news.push({ type: 'place', why: 'back', placeId: again.id, kind: again.kind, tale: again.tale, q: again.q, r: again.r });
+      news.push({ type: 'place', why: 'back', n: 0, placeId: again.id, kind: again.kind, tale: again.tale, q: again.q, r: again.r, home: home.name });
     }
   }
   return news;
+}
+
+function fade(state, place) {
+  state.places = state.places.filter(other => other !== place);
+  state.world.told = [...(state.world.told || []), `${place.kind}.${place.tale}`];
+}
+
+const openKnown = state => state.places.filter(place => isOpen(place) && state.fog?.human?.places?.[place.id]);
+
+/**
+ * In a world, one more place that nobody had seen, with its news, or null when
+ * the island has no room: { type: 'place', why: 'new', n, ... }. The tales nobody
+ * has heard come first. With too many waiting, the one that has waited the longest
+ * is gone.
+ */
+export function placeArrives(state) {
+  const turn = state.turn ?? 0;
+  const rng = createSeededRng(`${state.seed}:arrives:${turn}`);
+  const waiting = openKnown(state);
+  if (waiting.length >= (PLACE_MOST[state.mapSize] || PLACE_MOST.standard)) {
+    const old = waiting.filter(place => place.since > 0 && place.kind !== 'bridge').sort((a, b) => a.since - b.since || a.id - b.id)[0];
+    if (old) fade(state, old);
+  }
+  const land = landOf(state, 'human');
+  const seen = state.fog.human.seen;
+  const look = land.filter(hex => !seen.has(key(hex.q, hex.r))).length > land.length / 10;
+  const last = [...state.places].reverse().find(place => place.since > 0)?.kind;
+  const kinds = shuffled(PLACE_KINDS.filter(kind => kind !== 'bridge' && kind !== last), rng);
+  const { bridge } = state.mapInfo?.crossing || {};
+  // The way to the islet is never lost for good.
+  if (bridge && !state.mapByKey[key(bridge.q, bridge.r)].road && !placeAt(state, bridge.q, bridge.r)) kinds.unshift('bridge');
+  for (const kind of kinds) {
+    const tale = nextTale(state, kind, rng, { look });
+    const hex = kind === 'bridge' ? bridge : pickHex(state, kind, freeLand(state).length ? freeLand(state) : freeLand(state, { gap: 2 }), rng);
+    if (!tale || !hex) continue;
+    const place = { ...newPlace(state, { kind, tale, q: hex.q, r: hex.r }, rng, turn), state: 'known' };
+    state.places.push(place);
+    // Word gets round: it is on the map before anybody goes.
+    state.fog.human = { ...state.fog.human, places: { ...state.fog.human.places, [place.id]: 'known' } };
+    return { type: 'place', why: 'new', n: place.id % 2, placeId: place.id, kind, tale, q: place.q, r: place.r, home: cityNear(state, 'human', place.q, place.r)?.name ?? null };
+  }
+  return null;
 }
 
 // ---- What came of it: rules.js applies the rest ------------------------------------------------
@@ -360,7 +410,8 @@ export function settlePlace(state, place, option, side) {
     lit: option.lit || !!option.later,
     watch: option.gives.watch || 0,
     left: option.gives.work?.turns || 0,
-    back: option.later ? turn + HERMIT_BACK + place.luck * 2 : null,
+    // She moves once: the second time she stays, and asks for things (encargos.js).
+    back: option.later && !SECOND.has(place.tale) ? turn + HERMIT_BACK + place.luck * 2 : null,
     mood: option.later,
   });
 }
@@ -464,6 +515,13 @@ export function optionGives({ gives, later, city }) {
 
 /** Why a way is closed now, in a few words. */
 export const whyNot = option => (option.why ? t(`deal.why.${option.why}`, { city: cityName(option.city) }) : '');
+
+/** Word of a place that turned up, from its news. part: '' or 'brief'. */
+export function rumourLine({ why, kind, n, home }, part = '') {
+  const near = home ? t('near', { city: cityName(home) }) : '';
+  if (why === 'back') return t(`place.back.${part || 'says'}`, { near });
+  return t(`place.new.${kind}.${part || n}`, { near });
+}
 
 /** What came of a visit, from its event or from the place itself. */
 export function visitLine({ kind, tale, choice, cityName: city = '' }) {

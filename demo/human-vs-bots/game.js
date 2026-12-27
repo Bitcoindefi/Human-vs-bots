@@ -56,7 +56,7 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
-import { placeAt, placeName, placesSeen, visitLine } from './lugares.js';
+import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
@@ -614,7 +614,8 @@ function notePlaceSightings() {
 function tellPlace(ev) {
   const place = state.places.find(other => other.id === ev.placeId);
   if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
-  log(t('news.place.back', { near: nearText(ev.q, ev.r) }), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
+  placesSighted.add(place.id);
+  log(rumourLine(ev), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
@@ -788,6 +789,10 @@ function tellWorld(ev) {
     log(aimText(ev), 'warn', { kind: 'combat', side: null, who: ev.who });
     return;
   }
+  if (['favour', 'favour_gone', 'favour_done', 'place'].includes(ev.type)) {
+    tellFavour(ev);
+    return;
+  }
   const text = aimText(ev, ev.type === 'goal' ? 'done' : 'ask');
   const at = ev.q == null ? null : { q: ev.q, r: ev.r };
   noteBriefing({ kind: ev.type, text, who: ev.who, ...at });
@@ -799,6 +804,26 @@ function tellWorld(ev) {
   if (replaying) return;
   if (ev.q != null && inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.7 });
   emitGameEvent('goal.done', { side: 'human' });
+}
+
+// Somebody asks for a favour, or got it, or a place turned up: one of the
+// player's people says it, like an idea.
+function tellFavour(ev) {
+  const done = ev.type === 'favour_done';
+  // Who carries it is worth knowing: nobody else can deliver it.
+  const carrier = ev.type === 'favour' && ev.step > 0 ? getUnitById(ev.unitId) : null;
+  const text = `${aimText(ev, done ? 'done' : 'ask')}${carrier ? ` ${t('favour.carrier', { who: whoIs(carrier, { hit: true }) })}` : ''}`;
+  const at = ev.q == null ? null : { q: ev.q, r: ev.r };
+  if (ev.type === 'place') placesSighted.add(ev.placeId);
+  if (ev.type === 'favour_gone') {
+    log(text, '', { toast: false, kind: 'turn', side: 'human', who: ev.who });
+    return;
+  }
+  noteBriefing({ kind: done ? 'goal' : 'idea', text, who: ev.who, ...at });
+  log(text, done ? 'ok' : '', { toast: true, always: true, kind: done ? 'place' : 'turn', side: 'human', who: ev.who, at, ...(done ? {} : { brief: aimText(ev, 'brief') }) });
+  if (replaying || !done) return;
+  if (at && inSight(at.q, at.r)) pushFx({ type: 'pulse', ...at, tone: 'gold', size: 1.5 });
+  emitGameEvent('favour.done', { side: 'human' });
 }
 
 // The player's own side, for the lines that say "we".

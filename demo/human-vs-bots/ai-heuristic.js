@@ -5,6 +5,7 @@
 
 import { costQueue, HEX_DIRS, hexDistance, key } from './hex.js';
 import { beaconTaken, bestMilitaryUnit, bordersShare, canQueueItem, chooseAutoBuild, foundCityBlocker, isCivilian, workersWanted } from './empire.js';
+import { favourNow } from './encargos.js';
 import { isOpen, placeAt, placeOptions } from './lugares.js';
 import { improvementBlocker, isBridge, isTilled, stepCost } from './terrain-work.js';
 import { besiegedNow, combatPreview, mpMaxOf, queueContext, SIEGE, siegeLeft, THIRDS } from './rules.js';
@@ -247,6 +248,17 @@ export function workerJobs(view, side) {
       }
     }
   }
+  // Somebody asked for a road, or for a piece of land to be put to work.
+  const favour = side === 'human' && isWorld(view) ? favourNow(view) : null;
+  if (favour?.do === 'work') for (const id of ['mine', 'farm']) add(favour.q, favour.r, id, 90);
+  if (favour?.do === 'road') {
+    const { target: city } = nearestOf(favour, own);
+    const parent = city ? roadsFrom(view, city) : new Map();
+    for (let k = parent.get(key(favour.q, favour.r)); k; k = parent.get(k)) {
+      const [q, r] = k.split(',').map(Number);
+      add(q, r, 'road', 80 - hexDistance(q, r, city.q, city.r));
+    }
+  }
   return [...jobs.values()].sort((a, b) => b.score - a.score || a.r - b.r || a.q - b.q || a.improvement.localeCompare(b.improvement));
 }
 
@@ -349,6 +361,36 @@ function placeFor(unit, side, view, reach) {
   return pick;
 }
 
+/**
+ * What a unit does about the favour somebody waits for in a world (encargos.js):
+ * whoever is nearest goes, whoever carries something takes it where it belongs.
+ * null when it is not its business. Roads and fields are in workerJobs.
+ */
+export function favourAction(unit, side, legalActions, view) {
+  const favour = side === 'human' && isWorld(view) ? favourNow(view) : null;
+  if (!favour || ['road', 'work'].includes(favour.do)) return null;
+  const own = ['carry', 'take'].includes(favour.do) ? favour.unitId === unit.id : null;
+  if (own === false) return null;
+  const spot = { q: favour.q, r: favour.r };
+  const d = hexDistance(unit.q, unit.r, spot.q, spot.r);
+  if (own === null) {
+    const wanted = favour.do === 'gather' ? 3 : 1;
+    const nearer = view.humans.filter(u => u.alive && u.id !== unit.id && !isCivilian(u.unitType) && (hexDistance(u.q, u.r, spot.q, spot.r) - d || u.id - unit.id) < 0).length;
+    if (nearer >= wanted) return null;
+  }
+  const wait = legalActions.find(action => action.type === 'wait') || null;
+  if (favour.do === 'visit') return bestVisit(unit, legalActions.filter(action => action.placeId === favour.steps[favour.step].placeId), view) || goThere(unit, view, spot, legalActions);
+  if (favour.do === 'flag') return legalActions.find(action => action.type === 'conquer' && action.q === spot.q && action.r === spot.r) || goThere(unit, view, spot, legalActions);
+  if (favour.do === 'clear') return goThere(unit, view, spot, legalActions);
+  // On the way it does not stop for anything else; once there, it stays put.
+  return d <= (favour.do === 'take' ? 0 : 1) ? wait : goThere(unit, view, spot, legalActions) || null;
+}
+
+const goThere = (unit, view, spot, legalActions) => {
+  const moves = legalActions.filter(action => action.type === 'move' && !(view.cities || []).some(city => city.owner !== unit.kind && city.q === action.q && city.r === action.r));
+  return moves.length ? stepToward(view, unit, spot, moves) : null;
+};
+
 /** Sees to a place at hand, or takes a step toward the nearest one, or null. */
 export function visitNear(unit, side, legalActions, view, { reach = PLACE_REACH_IDLE } = {}) {
   if (isCalm(view, side)) return null;
@@ -430,8 +472,8 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
     || ownCities.some(city => hexDistance(city.q, city.r, target.q, target.r) <= BARBARIAN_REACH);
   const barbarians = [...raidersIn(view), ...campsIn(view)].filter(close);
   if (!enemies.length && !enemyCities.length && !barbarians.length) {
-    const visit = visitNear(unit, side, legalActions, view);
-    if (visit) return visit;
+    const errand = favourAction(unit, side, legalActions, view) || visitNear(unit, side, legalActions, view);
+    if (errand) return errand;
     // No enemy in sight: walk toward the nearest hex this side never saw.
     if (!explore || !moves.length) return wait;
     return closerOrWait(unit, [...moves].sort(byDistanceTo(explore))[0], explore, wait);
@@ -451,7 +493,7 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
   if (guards(unit, ownCities, enemies)) return wait;
   if (siege) return siege;
   const pressed = besieged || enemies.some(foe => !isCivilian(foe.unitType) && hexDistance(foe.q, foe.r, unit.q, unit.r) <= PLACE_SAFE);
-  const visit = !pressed && visitNear(unit, side, legalActions, view, { reach: PLACE_REACH[style] ?? PLACE_REACH.balanced });
+  const visit = !pressed && (favourAction(unit, side, legalActions, view) || visitNear(unit, side, legalActions, view, { reach: PLACE_REACH[style] ?? PLACE_REACH.balanced }));
   if (visit) return visit;
 
   const conquerChance = style === 'defensive' ? 0.7 : style === 'swarm' ? 0.55 : 0.4;
@@ -532,7 +574,7 @@ function chooseCalmAction(unit, side, legalActions, view, { rng = Math.random, e
   const callers = [...raidersIn(view), ...campsIn(view), ...(angry ? rivals.filter(u => !isCivilian(u.unitType)) : [])].filter(foe => nearHome(foe, BARBARIAN_REACH));
   const { target: caller } = nearestOf(unit, callers);
   if (caller) return toward(caller);
-  const visit = visitNear(unit, side, legalActions, view, { reach: PLACE_REACH.calm });
+  const visit = favourAction(unit, side, legalActions, view) || visitNear(unit, side, legalActions, view, { reach: PLACE_REACH.calm });
   if (visit) return visit;
 
   const conquer = legalActions.find(action => action.type === 'conquer' && nearHome(action, CALM_HOME) && leavesSpace(view, side, action.q, action.r));

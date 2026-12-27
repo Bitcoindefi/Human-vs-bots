@@ -954,6 +954,7 @@ function visit(state, unit, place, option, side, events) {
     city.queue = { ...city.queue, progress: city.queue.progress - (cost.prod - spare) };
   }
   settlePlace(state, place, option, side);
+  if (side === 'human' && isWorld(state)) state.world = { ...state.world, visits: (state.world?.visits || 0) + 1 };
   const shows = shownBy(state, side, place, gives);
   if (gives.point && !shows.length) gives.sci = (gives.sci || 0) + NOTHING_NEW;
   if (gives.prod) city.prodBonus = (city.prodBonus || 0) + gives.prod;
