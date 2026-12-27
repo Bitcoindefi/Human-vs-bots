@@ -39,12 +39,19 @@ function hashSeed(seed) {
   return hash >>> 0;
 }
 
-export function createSeededRng(seed) {
-  let state = hashSeed(seed) || 1;
-  return () => {
+/**
+ * Seeded random numbers from 0 to 1. save() gives where the generator is, a
+ * whole number, and createSeededRng(null, that) goes on from there: what is put
+ * away with a match comes back rolling the same.
+ */
+export function createSeededRng(seed, saved = null) {
+  let state = saved ?? (hashSeed(seed) || 1);
+  const next = () => {
     state = Math.imul(state, 1664525) + 1013904223;
     return (state >>> 0) / 4294967296;
   };
+  next.save = () => state >>> 0;
+  return next;
 }
 
 function distance(a, b) {

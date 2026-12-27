@@ -14,7 +14,7 @@
  * here count turns the way rules.applyAction spends them.
  */
 
-import { cityAt, isOccupied, mpMaxOf, movesLeftOf, stepCost, unitAt } from './rules.js';
+import { cityAt, isOccupied, matesAt, mpMaxOf, movesLeftOf, stepCost, unitAt } from './rules.js';
 import { foundCityBlocker } from './empire.js';
 import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
 import { cellYield } from './terrain-work.js';
@@ -40,33 +40,50 @@ const DETOUR_TURNS = 2;
 // what the unit has spent today, so the hexes with a clock up to one full turn
 // are the ones it reaches today.
 
+const roomAt = (clock, full) => full - (clock % full);
+
 function clockAfter(clock, step, full) {
-  const used = clock % full;
-  const room = used === 0 ? full : full - used;
+  const room = roomAt(clock, full);
   // Same rule as rules.reachable: what does not fit waits for the next turn,
   // and a unit with all its moves can always take one step.
-  return step <= room ? clock + step : clock + (used === 0 ? 0 : room) + Math.min(step, full);
+  return step <= room ? clock + step : clock + (room === full ? 0 : room) + Math.min(step, full);
+}
+
+// A unit walks past its own people and never stops on top of them: a hex with
+// one of them is crossed within a turn, with moves to spare to get off it. From
+// a hex where it can rest that is now, or first thing in the next turn; from
+// another crossing, now or never.
+function clocksOnto(clock, step, full, { crossing, resting }) {
+  const room = roomAt(clock, full);
+  if (!crossing) return resting ? [clockAfter(clock, step, full)] : step <= room ? [clock + step] : [];
+  const out = step < room ? [clock + step] : [];
+  if (resting && room < full && step < full) out.push(clock + room + step);
+  return out;
 }
 
 const turnsOf = (clock, full) => Math.max(1, Math.ceil(clock / full));
 
 /**
  * Every hex the unit can walk to over the land its side knows, and when.
- * Hold on to it to trace several goals from the same spot.
+ * Hold on to it to trace several goals from the same spot. clocks: the hexes it
+ * can stop on; across: the ones it only walks through, with a clock per turn.
  */
 export function routes(view, unit) {
   const full = Math.max(1, mpMaxOf(unit));
   const start = key(unit.q, unit.r);
   const first = full - Math.min(full, movesLeftOf(unit));
   const clocks = new Map([[start, first]]);
+  const across = new Map();
   // Clocks are small whole numbers: one list per clock is the whole queue.
   const queue = [];
   const push = (clock, hex) => (queue[clock] ||= []).push(hex);
   push(first, { q: unit.q, r: unit.r });
   for (let clock = first; clock < queue.length; clock++) {
     for (const { q: hq, r: hr } of queue[clock] || []) {
-      if (clocks.get(key(hq, hr)) !== clock) continue;
-      const here = view.mapByKey?.[key(hq, hr)];
+      const from = key(hq, hr);
+      const resting = clocks.has(from);
+      if (resting ? clocks.get(from) !== clock : !across.get(from).includes(clock)) continue;
+      const here = view.mapByKey?.[from];
       for (const [dq, dr] of HEX_DIRS) {
         const q = hq + dq;
         const r = hr + dr;
@@ -75,28 +92,39 @@ export function routes(view, unit) {
         if (!cell || k === start) continue;
         const step = stepCost(here, cell);
         if (!Number.isFinite(step)) continue;
-        const next = clockAfter(clock, step, full);
-        if (clocks.has(k) && clocks.get(k) <= next) continue;
-        if (closed(view, unit, q, r)) continue;
-        clocks.set(k, next);
-        push(next, { q, r });
+        const crossing = matesAt(view, unit.kind, q, r);
+        if (!crossing && closed(view, unit, q, r)) continue;
+        for (const next of clocksOnto(clock, step, full, { crossing, resting })) {
+          if (!crossing) {
+            if (clocks.has(k) && clocks.get(k) <= next) continue;
+            clocks.set(k, next);
+          } else {
+            // The soonest of each turn is the only one that counts.
+            const known = across.get(k) || [];
+            const turn = turnsOf(next, full);
+            if (known.some(other => turnsOf(other, full) === turn && other <= next)) continue;
+            across.set(k, [...known.filter(other => turnsOf(other, full) !== turn), next]);
+          }
+          push(next, { q, r });
+        }
       }
     }
   }
-  return { q: unit.q, r: unit.r, full, first, clocks };
+  return { q: unit.q, r: unit.r, full, first, clocks, across };
 }
 
-// Hexes nobody walks into: somebody stands there, or it is a rival city,
-// which is besieged from the next hex and never walked through.
+// Hexes nobody stops on: somebody stands there, or it is a rival city, which is
+// besieged from the next hex and never walked through.
 function closed(view, unit, q, r) {
   if (isOccupied(view, q, r)) return true;
   const city = cityAt(view, q, r);
   return !!city && city.owner !== unit.kind;
 }
 
-// The way back from a hex to the unit. Hex grids are full of ties: the steps of
-// `keep` win (the route the player was shown is the one that is walked), then
-// the ones closest to the straight line, so it never zigzags for nothing.
+// The way back from a hex to the unit, as [{ q, r, clock }]. Hex grids are full
+// of ties: the steps of `keep` win (the route the player was shown is the one
+// that is walked), then the ones closest to the straight line, so it never
+// zigzags for nothing.
 function wayTo(view, tree, goal, keep) {
   const from = hexToPixelRaw(tree.q, tree.r, 1);
   const to = hexToPixelRaw(goal.q, goal.r, 1);
@@ -108,20 +136,23 @@ function wayTo(view, tree, goal, keep) {
     return Math.abs((p.x - from.x) * (to.y - from.y) - (p.y - from.y) * (to.x - from.x)) / len;
   };
   const start = key(tree.q, tree.r);
-  const out = [{ q: goal.q, r: goal.r }];
+  const out = [{ q: goal.q, r: goal.r, clock: tree.clocks.get(key(goal.q, goal.r)) }];
   for (let at = out[0]; key(at.q, at.r) !== start; at = out[out.length - 1]) {
-    const clock = tree.clocks.get(key(at.q, at.r));
     const cell = view.mapByKey[key(at.q, at.r)];
+    const crossing = tree.across.has(key(at.q, at.r));
     let pick = null;
     let best = Infinity;
     for (const [dq, dr] of HEX_DIRS) {
       const q = at.q + dq;
       const r = at.r + dr;
-      const was = tree.clocks.get(key(q, r));
-      if (was === undefined || was >= clock) continue;
-      if (clockAfter(was, stepCost(view.mapByKey[key(q, r)], cell), tree.full) !== clock) continue;
-      const off = drift(q, r, key(at.q, at.r));
-      if (off < best - 1e-9) { best = off; pick = { q, r }; }
+      const k = key(q, r);
+      const resting = tree.clocks.has(k);
+      for (const was of resting ? [tree.clocks.get(k)] : tree.across.get(k) || []) {
+        if (was >= at.clock) continue;
+        if (!clocksOnto(was, stepCost(view.mapByKey[k], cell), tree.full, { crossing, resting }).includes(at.clock)) continue;
+        const off = drift(q, r, key(at.q, at.r));
+        if (off < best - 1e-9) { best = off; pick = { q, r, clock: was }; }
+      }
     }
     if (!pick) return null;
     out.push(pick);
@@ -160,11 +191,11 @@ export function trace(view, unit, goal, { tree = routes(view, unit), keep = null
   const clock = end ? tree.clocks.get(key(end.q, end.r)) : undefined;
   if (clock === undefined) return null;
   if (end.q === unit.q && end.r === unit.r) return { path: [{ q: unit.q, r: unit.r }], today: 0, turns: 0 };
-  const path = wayTo(view, tree, end, keep);
-  if (!path) return null;
+  const way = wayTo(view, tree, end, keep);
+  if (!way) return null;
   let today = 0;
-  while (today + 1 < path.length && tree.clocks.get(key(path[today + 1].q, path[today + 1].r)) <= tree.full) today += 1;
-  return { path, today, turns: turnsOf(clock, tree.full) };
+  while (today + 1 < way.length && way[today + 1].clock <= tree.full) today += 1;
+  return { path: way.map(({ q, r }) => ({ q, r })), today, turns: turnsOf(clock, tree.full) };
 }
 
 /**
@@ -272,7 +303,8 @@ export function arrived(view, unit, order) {
 }
 
 /**
- * The next step of an order: { action, way } to apply now, { wait, way } when
+ * The next step of an order: { action, way } to apply now (one hex, or more
+ * when it walks past its own people: the event says which), { wait, way } when
  * the unit has no moves left for it today, or { stop } with the reason
  * ('arrived', 'enemy', 'hurt', 'weak', 'blocked') and the foe that caused it.
  * way: the trace of what is still ahead.
@@ -284,7 +316,8 @@ export function nextStep(view, unit, order) {
   const way = trace(view, unit, order.goal, { keep: order.path });
   if (!way || (order.left != null && way.turns > order.left + DETOUR_TURNS)) return { stop: 'blocked' };
   if (!way.today) return { wait: true, way };
-  const [, to] = way.path;
+  // Past its own people in one go: there is no stopping on top of them.
+  const to = way.path.slice(1).find(hex => !matesAt(view, unit.kind, hex.q, hex.r));
   return { action: { type: 'move', unitId: unit.id, q: to.q, r: to.r }, way };
 }
 

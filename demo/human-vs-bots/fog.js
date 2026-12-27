@@ -26,16 +26,20 @@ export function sightRadius(unit, mapByKey) {
   return sight;
 }
 
-// The hexes around 0,0 by radius: a walk asks for the same few circles
-// thousands of times.
-const circles = new Map();
+// The hexes of a map around each hex, by radius: a turn asks for the same few
+// circles thousands of times.
+const circles = new WeakMap(); // mapByKey -> { 'q,r,radius': [hex keys] }
 
 function addCircle(out, mapByKey, q, r, radius) {
-  if (!circles.has(radius)) circles.set(radius, hexesInRadius(0, 0, radius));
-  for (const hex of circles.get(radius)) {
-    const k = key(q + hex.q, r + hex.r);
-    if (mapByKey[k]) out.add(k);
+  let known = circles.get(mapByKey);
+  if (!known) circles.set(mapByKey, known = new Map());
+  const id = `${q},${r},${radius}`;
+  let circle = known.get(id);
+  if (!circle) {
+    circle = hexesInRadius(q, r, radius).map(hex => key(hex.q, hex.r)).filter(k => mapByKey[k]);
+    known.set(id, circle);
   }
+  for (const k of circle) out.add(k);
 }
 
 // Keys of every map hex that `side` sees this moment. state.sightBonus
@@ -81,19 +85,25 @@ export function updateFog(state, side, prev = null, along = null) {
   };
 }
 
-// Seen hexes never go back to unknown.
+// Seen hexes never go back to unknown. With nothing new it is the same set.
 export function mergeSeen(seen, visible) {
-  const out = new Set(seen || []);
-  for (const k of visible || []) out.add(k);
+  let out = seen || new Set();
+  for (const k of visible || []) {
+    if (out.has(k)) continue;
+    if (out === seen) out = new Set(seen);
+    out.add(k);
+  }
   return out;
 }
 
 // { hexKey: workCode } of every improved hex the side has seen, as it stood
 // the last time the side saw it. prev is the side's last memory.
 export function rememberWorks(prev, visible, mapByKey) {
-  const out = { ...(prev || {}) };
+  let out = prev || {};
   for (const k of visible || []) {
     const code = workCode(mapByKey[k]);
+    if ((out[k] || '') === code) continue;
+    if (out === prev) out = { ...prev };
     if (code) out[k] = code;
     else delete out[k];
   }
@@ -104,22 +114,56 @@ export function rememberWorks(prev, visible, mapByKey) {
 // stood the last time the side looked at that hex. prev is the last memory.
 export function rememberCamps(prev, visible, camps) {
   const out = { ...(prev || {}) };
-  const byKey = new Map();
-  for (const camp of camps || []) if (!camp.cleared) byKey.set(key(camp.q, camp.r), camp);
-  for (const k of visible || []) {
-    const camp = byKey.get(k);
-    if (camp) out[k] = { id: camp.id, q: camp.q, r: camp.r };
-    else delete out[k];
+  const looked = visible instanceof Set ? visible : new Set(visible || []);
+  for (const k of Object.keys(out)) if (looked.has(k)) delete out[k];
+  for (const camp of camps || []) {
+    const k = key(camp.q, camp.r);
+    if (!camp.cleared && looked.has(k)) out[k] = { id: camp.id, q: camp.q, r: camp.r };
   }
   return out;
 }
 
-// The cell as the side knows it: the cell itself while in sight, else (only
-// when the memory differs) a copy with the remembered road and improvement.
-function knownCell(cell, k, visible, works) {
-  if (visible.has(k)) return cell;
-  const code = works?.[k] || '';
-  return workCode(cell) === code ? cell : { ...cell, ...decodeWork(code) };
+// The land a side knows, { mapCells, mapByKey }: each cell as it is while in
+// sight, else (only when the memory differs) a copy with the remembered road and
+// improvement. An AI asks for it with every decision and it only changes when
+// the side sees something else, so the last one of each side is kept.
+const lands = new WeakMap(); // seen -> { cells, visible, works, mapCells, mapByKey, stale }
+
+function knownLand(cells, seen, visible, works) {
+  let land = lands.get(seen);
+  if (land?.cells !== cells || land.visible !== visible || land.works !== works) {
+    const fresh = land?.cells === cells && !land.stale.length ? { ...land } : { cells, mapCells: [], mapByKey: null };
+    if (!fresh.mapByKey) {
+      fresh.mapByKey = {};
+      for (const cell of cells) {
+        const k = key(cell.q, cell.r);
+        if (!seen.has(k)) continue;
+        fresh.mapCells.push(cell);
+        fresh.mapByKey[k] = cell;
+      }
+    }
+    land = { ...fresh, visible, works, stale: [] };
+    let copied = false;
+    land.mapCells.forEach((cell, i) => {
+      const k = key(cell.q, cell.r);
+      if (visible.has(k)) return;
+      const code = works?.[k] || '';
+      if (workCode(cell) === code) return;
+      if (!copied) {
+        copied = true;
+        land.mapCells = [...land.mapCells];
+        land.mapByKey = { ...land.mapByKey };
+      }
+      const copy = { ...cell };
+      land.stale.push([copy, cell, decodeWork(code)]);
+      land.mapCells[i] = copy;
+      land.mapByKey[k] = copy;
+    });
+    lands.set(seen, land);
+  }
+  // What is remembered is the works; who owns the hex is no secret.
+  for (const [copy, cell, was] of land.stale) Object.assign(copy, cell, was);
+  return land;
 }
 
 // 'visible', 'seen' or 'unknown' for one hex.
@@ -139,6 +183,8 @@ export function fogSignature(fog, mapCells) {
   return out;
 }
 
+const NO_CELLS = [];
+
 // What `side` may know of the board. fog is { visible, seen, works } for
 // that side; it is computed from state when omitted. With workers on
 // (state.rules) the view also carries the rules and the side's own research.
@@ -146,11 +192,7 @@ export function fogView(state, side, fog = null) {
   const visible = fog?.visible || computeVisible(state, side);
   const seen = mergeSeen(fog?.seen, visible);
   const enemy = side === 'human' ? 'bot' : 'human';
-  const mapCells = (state.mapCells || [])
-    .filter(cell => seen.has(key(cell.q, cell.r)))
-    .map(cell => knownCell(cell, key(cell.q, cell.r), visible, fog?.works));
-  const mapByKey = {};
-  for (const cell of mapCells) mapByKey[key(cell.q, cell.r)] = cell;
+  const { mapCells, mapByKey } = knownLand(state.mapCells || NO_CELLS, seen, visible, fog?.works);
   const shows = (owner, q, r) => owner !== enemy || visible.has(key(q, r));
   const humans = (state.humans || []).filter(u => shows(u.kind, u.q, u.r));
   const bots = (state.bots || []).filter(u => shows(u.kind, u.q, u.r));

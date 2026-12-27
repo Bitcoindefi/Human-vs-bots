@@ -45,9 +45,13 @@ export function hasRival(state) {
   return rivalKind(state) !== 'none';
 }
 
-/** state.world as a world begins. */
+/**
+ * state.world as a world begins. hurt: the last turn somebody hit the calm
+ * rival; cleared: camps the player cleared; quiet: since when there is no camp;
+ * the rest is what metas.js writes.
+ */
 export function newWorld({ rival = MODES.world.rival } = {}) {
-  return { rival: rival === 'calm' ? 'calm' : 'none' };
+  return { rival: rival === 'calm' ? 'calm' : 'none', hurt: null, cleared: 0, quiet: null, done: [], idea: null, rested: 0, shelved: [] };
 }
 
 // ---- How many people a side can keep -------------------------------------------
@@ -63,4 +67,42 @@ export function peopleCap(state, side = 'human') {
   const own = (state.cities || []).filter(city => city.owner === side);
   const pop = own.reduce((sum, city) => sum + (city.pop || 0), 0);
   return PEOPLE_CAP.base + PEOPLE_CAP.perCity * own.length + Math.floor(pop / PEOPLE_CAP.popPerHead);
+}
+
+/**
+ * What a side has against its cap: { people, cap, room, pioneers, pioneerRoom }.
+ * Whoever is being trained counts already. Pioneers take no room, or a full
+ * house could never found the city that makes some; there is one per city at
+ * most, so they do not fill the island either.
+ */
+export function crowdOf(state, side = 'human') {
+  const cap = peopleCap(state, side);
+  if (cap === Infinity) return { people: 0, cap, room: Infinity, pioneers: 0, pioneerRoom: Infinity };
+  const own = state.cities.filter(city => city.owner === side);
+  const roster = (side === 'human' ? state.humans : state.bots).filter(unit => unit.alive);
+  const types = [...roster.map(unit => unit.unitType), ...own.flatMap(city => city.queue.items.filter(item => item.kind === 'unit').map(item => item.unitType))];
+  const pioneers = types.filter(type => type === 'settler').length;
+  const people = types.length - pioneers;
+  return { people, cap, room: cap - people, pioneers, pioneerRoom: own.length - pioneers };
+}
+
+// ---- The calm rival ----------------------------------------------------------------
+
+/** For how many turns after a blow the calm rival hits back. */
+export const GRUDGE_TURNS = 4;
+
+/** Whether this side is the calm rival of a world: it never besieges a city. */
+export function isCalm(state, side) {
+  return side === 'bot' && rivalKind(state) === 'calm';
+}
+
+/** Whether somebody hit the calm rival lately. */
+export function isHurt(state) {
+  const hurt = state?.world?.hurt;
+  return hurt != null && (state.turn ?? 0) - hurt <= GRUDGE_TURNS;
+}
+
+/** Whether this side may not lift a hand against the other one now. */
+export function atPeace(state, side) {
+  return isCalm(state, side) && !isHurt(state);
 }

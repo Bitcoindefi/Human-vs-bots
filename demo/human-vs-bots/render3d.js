@@ -1020,7 +1020,7 @@ export function createRenderer3D(deps) {
     const at = entry?.group.position;
     // In steps, so the marks are not made again with every bit of zoom.
     const tracksScale = Math.round((hexSize * deps.getCamera().zoom) / 11) * 11;
-    const signature = `${groundSignature}|${at ? `${chosen.id}:${at.x.toFixed(3)},${at.z.toFixed(3)}` : ''}|${trail ? `${trail.unitId}:${trail.today}/${trail.turns}:${list(trail.path)}` : ''}|${list(h.move)}|${list(h.attack)}|${list(h.conquer)}|${frame.cities.find(c => c.selected)?.id ?? ''}|${going ? 'w' : ''}|${tracksScale}`;
+    const signature = `${groundSignature}|${at ? `${chosen.id}:${at.x.toFixed(3)},${at.z.toFixed(3)}` : ''}|${trail ? `${trail.unitId}:${trail.today}/${trail.turns}:${list(trail.path)}` : ''}|${list(h.move)}|${list(h.attack)}|${list(h.conquer)}|${list(h.cursor && [h.cursor])}|${frame.cities.find(c => c.selected)?.id ?? ''}|${going ? 'w' : ''}|${tracksScale}`;
     if (signature === tracksKey) return;
     tracksKey = signature;
     const s = going?.walk.at(now - going.start);

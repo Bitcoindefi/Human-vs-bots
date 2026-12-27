@@ -4,9 +4,10 @@
 // the same seed plays the same game.
 
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { beaconTaken, bestMilitaryUnit, chooseAutoBuild, foundCityBlocker, isCivilian } from './empire.js';
+import { beaconTaken, bestMilitaryUnit, bordersShare, canQueueItem, chooseAutoBuild, foundCityBlocker, isCivilian, workersWanted } from './empire.js';
 import { improvementBlocker, stepCost } from './terrain-work.js';
-import { besiegedNow, combatPreview, mpMaxOf, SIEGE, siegeLeft, THIRDS } from './rules.js';
+import { besiegedNow, combatPreview, mpMaxOf, queueContext, SIEGE, siegeLeft, THIRDS } from './rules.js';
+import { atPeace, isCalm, isWorld } from './mundo.js';
 
 function enemyOf(side) {
   return side === 'human' ? 'bot' : 'human';
@@ -61,13 +62,14 @@ const byDistanceTo = goal => (a, b) => hexDistance(a.q, a.r, goal.q, goal.r) - h
 // away from existing cities and clear of enemy units.
 export function chooseSettlerAction(unit, side, legalActions, view) {
   const found = legalActions.find(action => action.type === 'found_city');
-  if (found) return found;
+  const calm = isCalm(view, side);
+  if (found && (!calm || leavesSpace(view, side, unit.q, unit.r))) return found;
   const wait = legalActions.find(action => action.type === 'wait') || null;
   const moves = legalActions.filter(action => action.type === 'move');
   if (!moves.length) return wait;
 
   const enemy = enemyOf(side);
-  const enemies = [...((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType)), ...raidersIn(view)];
+  const enemies = threatsTo(side, view);
   const knownCities = view.cities || [];
   const ownCities = knownCities.filter(city => city.owner === side);
 
@@ -75,7 +77,7 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   const resourcesNear = (q, r) => [{ q, r }, ...HEX_DIRS.map(([dq, dr]) => ({ q: q + dq, r: r + dr }))]
     .filter(h => view.mapByKey?.[key(h.q, h.r)]?.resource).length;
 
-  const isSite = (q, r) => !foundCityBlocker(view.mapByKey || {}, knownCities, q, r, side);
+  const isSite = (q, r) => !foundCityBlocker(view.mapByKey || {}, knownCities, q, r, side) && (!calm || leavesSpace(view, side, q, r));
   const score = (q, r) => {
     const nearestCity = knownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
     const nearestOwn = ownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
@@ -85,6 +87,9 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
     if (Number.isFinite(nearestOwn)) value += nearestOwn <= 5 ? nearestOwn : 5 - (nearestOwn - 5) * 2;
     return value;
   };
+
+  // Nowhere left to settle that leaves its neighbour room: it waits at home.
+  if (calm && !(view.mapCells || []).some(cell => isSite(cell.q, cell.r))) return wait;
 
   // Nowhere to found within this turn's walk: head for the best site it
   // knows, its worth against the way there. (Judged by the hexes at hand
@@ -118,18 +123,29 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   return best;
 }
 
-// Travel cost (thirds) from `from` to every known land hex of the view, with
-// road costs; other units block (except on `from` itself and `mover`).
+// Who a settler or a worker keeps away from: soldiers of the other side, but for
+// the ones of a neighbour at peace, and raiders.
+function threatsTo(side, view) {
+  const rivals = atPeace(view, side) ? [] : (side === 'human' ? view.bots : view.humans) || [];
+  return [...rivals.filter(u => u.alive && !isCivilian(u.unitType)), ...raidersIn(view)];
+}
+
+// Travel cost (thirds) from `from` to every known land hex of the view where a
+// unit of the same side (mover's, or else from's) could stop, with road costs.
+// Its own people are walked past; units of others block. `from` itself and
+// `mover` never count as somebody in the way.
 export function travelCosts(view, from, { ignoreUnits = false, mover = null } = {}) {
   const blocked = new Set();
+  const mates = new Set();
   if (!ignoreUnits) {
+    const side = (mover || from).kind;
     for (const list of [view.humans || [], view.bots || []]) {
-      for (const u of list) if (u.alive) blocked.add(key(u.q, u.r));
+      for (const u of list) if (u.alive) (u.kind === side ? mates : blocked).add(key(u.q, u.r));
     }
   }
   const start = key(from.q, from.r);
   blocked.delete(start);
-  if (mover) blocked.delete(key(mover.q, mover.r));
+  for (const hex of [from, mover]) if (hex) mates.delete(key(hex.q, hex.r));
   const best = new Map([[start, 0]]);
   const frontier = [{ q: from.q, r: from.r, cost: 0 }];
   while (frontier.length) {
@@ -151,6 +167,7 @@ export function travelCosts(view, from, { ignoreUnits = false, mover = null } = 
       frontier.push({ q, r, cost });
     }
   }
+  for (const k of mates) best.delete(k);
   return best;
 }
 
@@ -250,8 +267,7 @@ export function chooseWorkerAction(unit, side, legalActions, view) {
   const wait = legalActions.find(action => action.type === 'wait') || null;
   if (unit.task) return wait;
   const moves = legalActions.filter(action => action.type === 'move');
-  const enemy = enemyOf(side);
-  const threats = [...((enemy === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && !isCivilian(u.unitType)), ...raidersIn(view)];
+  const threats = threatsTo(side, view);
   const near = nearestOf(unit, threats);
   if (near.target && near.dist <= 2 && moves.length) {
     const away = [...moves].sort((a, b) => nearestOf(b, threats).dist - nearestOf(a, threats).dist || a.r - b.r || a.q - b.q)[0];
@@ -340,6 +356,7 @@ function cityToRelieve(unit, ownCities, view) {
 export function chooseHeuristicAction(unit, side, legalActions, view, { style = 'balanced', rng = Math.random, explore = null } = {}) {
   if (unit.unitType === 'settler') return chooseSettlerAction(unit, side, legalActions, view);
   if (unit.unitType === 'worker') return chooseWorkerAction(unit, side, legalActions, view);
+  if (style === 'calm' || isCalm(view, side)) return chooseCalmAction(unit, side, legalActions, view, { rng, explore });
   const wait = legalActions.find(action => action.type === 'wait') || null;
   const moves = legalActions.filter(action => action.type === 'move');
 
@@ -415,6 +432,49 @@ function postFor(unit, side, ownCities, view) {
   return dist <= (open.length ? 0 : GUARD_REACH) ? null : target;
 }
 
+// ---- The calm way of playing (a world, mundo.js) ---------------------------------
+// It settles where there is room for two, keeps its people off the land of the
+// others, sees to raiders, and lifts a hand only against whoever hit it lately
+// (rules.js does not even offer it anything else). It never besieges a city.
+
+// Hexes it leaves between a city of its own and one of somebody else, how close
+// to home it claims land, and the share of the island it stops growing at.
+export const CALM_SPACE = 6;
+export const CALM_HOME = 3;
+export const CALM_SHARE = 0.3;
+
+function leavesSpace(view, side, q, r) {
+  return (view.cities || []).every(city => city.owner === side || hexDistance(city.q, city.r, q, r) >= CALM_SPACE);
+}
+
+function chooseCalmAction(unit, side, legalActions, view, { rng = Math.random, explore = null } = {}) {
+  const wait = legalActions.find(action => action.type === 'wait') || null;
+  const rivals = ((side === 'human' ? view.bots : view.humans) || []).filter(u => u.alive);
+  const own = (view.cities || []).filter(city => city.owner === side);
+  const nearHome = (hex, reach) => own.some(city => hexDistance(city.q, city.r, hex.q, hex.r) <= reach);
+  const angry = isCalm(view, side) ? !atPeace(view, side) : false;
+  const attack = bestAttack(unit, legalActions.filter(action => action.type !== 'attack' || angry || !rivals.some(u => u.id === action.targetId)), view);
+  if (attack) return attack;
+
+  const land = hex => view.mapByKey?.[key(hex.q, hex.r)];
+  const theirs = hex => land(hex)?.owner === enemyOf(side) || (view.cities || []).some(city => city.owner !== side && city.q === hex.q && city.r === hex.r);
+  const moves = legalActions.filter(action => action.type === 'move' && !theirs(action));
+  const toward = goal => (moves.length ? closerOrWait(unit, [...moves].sort(byDistanceTo(goal))[0], goal, wait) : wait);
+
+  const besieged = cityToRelieve(unit, own, view);
+  if (besieged) return unit.q === besieged.q && unit.r === besieged.r ? wait : toward(besieged);
+  const callers = [...raidersIn(view), ...campsIn(view), ...(angry ? rivals.filter(u => !isCivilian(u.unitType)) : [])].filter(foe => nearHome(foe, BARBARIAN_REACH));
+  const { target: caller } = nearestOf(unit, callers);
+  if (caller) return toward(caller);
+
+  const conquer = legalActions.find(action => action.type === 'conquer' && nearHome(action, CALM_HOME) && leavesSpace(view, side, action.q, action.r));
+  if (conquer && rng() < 0.4) return conquer;
+  // One in three goes out to see the world; the others stay with their own.
+  if (explore && moves.length && unit.id % 3 === 0) return toward(explore);
+  const post = postFor(unit, side, own, view);
+  return post ? toward(post) : wait;
+}
+
 // The attack worth making (M8): the most damage dealt minus damage taken,
 // a kill counting double (a kill draws no counter-blow). Never one whose
 // counter-blow would kill the unit, nor one that costs more HP than it
@@ -478,9 +538,14 @@ export function orderUnitsForAi(units, side, view) {
     .map(entry => entry.unit);
 }
 
+/** What chooseCityBuild answers when a city of a world has all it needs. */
+export const REST = 'rest';
+
 // The produce action for the heuristic's pick (chooseCityBuild), else the
-// first legal one (a military unit comes first in the production list).
+// first legal one (a military unit comes first in the production list). null
+// for REST: the city is left alone.
 export function produceActionFor(legalActions, itemId) {
+  if (itemId === REST) return null;
   const produce = (legalActions || []).filter(action => action.type === 'produce');
   return produce.find(action => action.itemId === itemId) || produce[0] || null;
 }
@@ -495,8 +560,10 @@ export function researchActionFor(legalActions, techId) {
 // The build a side's AI queues in an idle city (the bot build order, also
 // used for the AI-run human side and for one-click suggestions). The
 // capital builds the Beacon as soon as Deep Signal opens it. turn (optional):
-// with it, a city under siege arms itself before anything else.
-export function chooseCityBuild({ city, side, cities, units, beacons, turn = null }) {
+// with it, a city under siege arms itself before anything else. state (optional):
+// with the one of a world, the order for a world (chooseWorldBuild).
+export function chooseCityBuild({ city, side, cities, units, beacons, turn = null, state = null }) {
+  if (isWorld(state)) return chooseWorldBuild(state, city, side);
   const own = (cities || []).filter(candidate => candidate.owner === side);
   const roster = (units || []).filter(unit => unit.kind === side && unit.alive);
   const queued = (test) => own.reduce((sum, c) => sum + c.queue.items.filter(test).length, 0);
@@ -509,4 +576,44 @@ export function chooseCityBuild({ city, side, cities, units, beacons, turn = nul
   const available = city.queue.options.map(option => option.id);
   if (turn != null && besiegedNow(city, turn)) return bestMilitaryUnit(side, available);
   return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount, workerCount, available, beaconCity });
+}
+
+// ---- What a city builds in a world ----------------------------------------------
+// Nobody is going to win, so nothing is built for its own sake: hands for the
+// land, a pioneer while there is somewhere to settle, enough soldiers to keep
+// the raiders out, every building once, the Beacon for whoever plays (it is the
+// tallest thing on the island), and then the city rests.
+
+const WORLD_BUILD_ORDER = ['granary', 'workshop', 'library', 'market', 'walls', 'datahall'];
+
+export function chooseWorldBuild(state, city, side) {
+  const ctx = queueContext(state, side);
+  const can = id => canQueueItem(city, id, ctx).ok;
+  const own = state.cities.filter(c => c.owner === side);
+  const roster = (side === 'human' ? state.humans : state.bots).filter(u => u.alive);
+  const queued = type => own.reduce((sum, c) => sum + c.queue.items.filter(item => item.unitType === type).length, 0);
+  const soldiers = roster.filter(u => !isCivilian(u.unitType)).length
+    + own.reduce((sum, c) => sum + c.queue.items.filter(item => item.kind === 'unit' && !isCivilian(item.unitType)).length, 0);
+  const workers = roster.filter(u => u.unitType === 'worker').length + queued('worker');
+  const pioneers = roster.filter(u => u.unitType === 'settler').length + queued('settler');
+  const military = bestMilitaryUnit(side, city.queue.options.map(option => option.id));
+  const calm = isCalm(state, side);
+
+  if (besiegedNow(city, state.turn) && can(military)) return military;
+  if (!calm && can('beacon')) return 'beacon';
+  if (workers < workersWanted(own.length) && can('worker')) return 'worker';
+  if (!pioneers && can('settler') && roomToSettle(state, side)) return 'settler';
+  if (soldiers <= own.length && can(military)) return military;
+  return WORLD_BUILD_ORDER.find(can) || REST;
+}
+
+// Whether the side knows of a place for one more city. The calm rival stops at
+// its share of the island and leaves space around the cities of the others.
+export function roomToSettle(state, side) {
+  const calm = isCalm(state, side);
+  if (calm && bordersShare(state.mapCells, state.cities, side) >= CALM_SHARE) return false;
+  const seen = state.fog?.[side]?.seen;
+  return state.mapCells.some(cell => (!seen || seen.has(key(cell.q, cell.r)))
+    && !foundCityBlocker(state.mapByKey, state.cities, cell.q, cell.r, side)
+    && (!calm || leavesSpace(state, side, cell.q, cell.r)));
 }

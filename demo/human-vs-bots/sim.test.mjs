@@ -1,5 +1,5 @@
-// Headless heuristic-vs-heuristic games over mapgen, rules, empire, fog and
-// tech-tree (turn.js, the pure turn engine): 5 seeds, 80 turns each. Guards the rules engine.
+// Whole matches with nobody at the page (turn.js over ciclo.js, the same turn the
+// browser plays): 5 seeds, 80 turns each. Guards the rules engine.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -107,7 +107,7 @@ test('barbarians on: camps from turn 8 on every seed, raiders spawn and fight, c
 // error, a unit order for a city), every decision through the AI controller
 // with a 12-call turn budget. Nothing it returns may fail to apply.
 import { createAIOpponentController, createTurnBudget } from './ai-opponent.js';
-import { heuristicDecider, legalUnitActionsFor, playControlledRound } from './turn.js';
+import { heuristicDecider, playControlledRound } from './turn.js';
 import { createSeededRng } from './rng.js';
 
 const GARBAGE = [
@@ -160,7 +160,6 @@ test('LLM vs LLM with a random-legal mock provider plus 10% garbage: 60 turns, 0
     return createAIOpponentController({
       provider: mocks[side].provider,
       fallbackDecider: heuristicDecider(m, side),
-      getLegalActions: legalUnitActionsFor(m),
       timeoutMs: 2000,
       budget,
     });

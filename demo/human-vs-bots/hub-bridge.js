@@ -15,7 +15,7 @@
 const DIFFICULTY_BONUS = { easy: 0, normal: 250, hard: 500 };
 
 // Score of a finished match, or null when the match does not count:
-//  - LLM vs LLM simulations (nobody played),
+//  - LLM vs LLM simulations (nobody played) and worlds (nobody wins),
 //  - a manual "End Game" (it would let anyone pick the moment to stop).
 // A win is worth 1000 plus the difficulty bonus, plus up to 600 for winning
 // fast and 50 per city held. A loss or a draw still scores what was built,

@@ -21,7 +21,7 @@ test('filters: combat, cities (with the Beacon), research (with the Beacon)', ()
   assert.deepEqual(c.list('cities').map(e => e.kind).sort(), ['beacon', 'city']);
   assert.deepEqual(c.list('research').map(e => e.kind).sort(), ['beacon', 'research']);
   assert.equal(c.list('all').length, 7);
-  assert.deepEqual(c.counts(), { all: 7, combat: 1, cities: 2, research: 2 });
+  assert.deepEqual(c.counts(), { all: 7, combat: 1, cities: 2, research: 2, goals: 0 });
 });
 
 test('a filtered view drops empty turns', () => {
@@ -36,6 +36,20 @@ test('the chronicle keeps at most `limit` entries, dropping the oldest', () => {
   for (let i = 1; i <= 5; i++) c.add({ text: `e${i}`, turn: i });
   assert.equal(c.size, 3);
   assert.deepEqual(c.list().map(e => e.text), ['e5', 'e4', 'e3']);
+});
+
+test('what you got done in a world stays however long it is, with its turn and who told it', () => {
+  const c = createChronicle({ limit: 5 });
+  c.add({ text: 'We have neighbours', kind: 'goal', side: 'human', turn: 3, who: 'tomas' });
+  for (let i = 4; i < 400; i++) c.add({ text: `e${i}`, kind: 'move', turn: i });
+  c.add({ text: 'A whole year', kind: 'goal', turn: 366, who: 'alba' });
+  assert.equal(c.size, 5);
+  assert.deepEqual(c.groups('goals').map(g => [g.turn, g.entries[0].text, g.entries[0].who]), [[366, 'A whole year', 'alba'], [3, 'We have neighbours', 'tomas']]);
+  assert.ok(toastWorthy({ kind: 'goal' }));
+  // Nothing but goals: they still have to fit.
+  const only = createChronicle({ limit: 2 });
+  for (let i = 1; i <= 4; i++) only.add({ text: `g${i}`, kind: 'goal', turn: i });
+  assert.deepEqual(only.list().map(e => e.text), ['g4', 'g3']);
 });
 
 test('unknown kinds, sides, tones and filters fall back safely', () => {

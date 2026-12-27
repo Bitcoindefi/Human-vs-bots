@@ -29,7 +29,12 @@ import { scoreBoard } from './victory.js';
 // empty rival city is besieged before it falls (rules.js SIEGE). The hash
 // commits to every siege under way: the turn of its last attempt and what the
 // city has left.
-export const RULES_VERSION = '0.10';
+// 0.11: one cycle for the browser and the simulator (ciclo.js) and a match can
+// be played again from its orders (libro.js), so the hash commits to all that
+// shapes what comes next: what each city builds and has stored, the moves each
+// unit has left, what each side has seen, the dice, the next id and the mode
+// (a world has no rival and no end).
+export const RULES_VERSION = '0.11';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -71,9 +76,21 @@ function aiStatsOf(state) {
   return { human: side(stats.human), bot: side(stats.bot) };
 }
 
+// What a side has seen and remembers, as one short text. cells: in a fixed order.
+function memoryOf(fog, cells) {
+  if (!fog) return null;
+  let seen = '';
+  for (const cell of cells) {
+    const k = `${cell.q},${cell.r}`;
+    seen += fog.seen.has(k) ? (fog.works?.[k] || '1') + (fog.camps?.[k]?.id ?? '') : '0';
+  }
+  return fnv1a(seen);
+}
+
 // The part of the match a hash commits to: the turn, who owns each hex and
-// what was built on it, every living unit and its job, every city, each side's research and era, and any
-// transmitting Beacon. Lists are sorted so the order the game happened to
+// what was built on it, every living unit and its job, every city and what it
+// makes, each side's research and era, any transmitting Beacon, what each side
+// has seen and the dice. Lists are sorted so the order the game happened to
 // store them in never changes the hash.
 export function hashInput(state) {
   const cells = (state.mapCells || [])
@@ -94,6 +111,7 @@ export function hashInput(state) {
       xp: unit.xp || 0,
       level: unit.level || 1,
       fortified: !!unit.fortified,
+      movesLeft: unit.acted ? 0 : unit.movesLeft ?? null,
       task: unit.task ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft } : null,
     }))
     .sort((a, b) => a.id - b.id);
@@ -125,6 +143,10 @@ export function hashInput(state) {
       r: city.r,
       pop: city.pop,
       buildings: [...(city.buildings || [])].sort(),
+      food: city.food || 0,
+      queue: (city.queue?.items || []).map(item => item.id),
+      progress: city.queue?.progress || 0,
+      prodCarry: city.prodCarry || 0,
       prodBonus: city.prodBonus || 0,
       lastPlunderedTurn: city.lastPlunderedTurn ?? null,
       // A siege nobody kept up is over: it is the same as no siege.
@@ -139,7 +161,16 @@ export function hashInput(state) {
     victories: state.victories ? { conquest: !!state.victories.conquest, dominion: !!state.victories.dominion, science: !!state.victories.science } : null,
     dominion: { human: state.dominion?.human || 0, bot: state.dominion?.bot || 0 },
   };
-  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals };
+  // What is in nobody's sight and still decides how the match goes on.
+  const hidden = {
+    mode: state.mode || 'match',
+    nextId: state.nextId ?? null,
+    dice: state.dice ?? null,
+    planted: !!state.barbarianInfo?.planted,
+    scienceCarry: { human: state.scienceCarry?.human || 0, bot: state.scienceCarry?.bot || 0 },
+    fog: { human: memoryOf(state.fog?.human, cells), bot: memoryOf(state.fog?.bot, cells) },
+  };
+  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals, hidden };
 }
 
 export function stateHash(state) {
@@ -161,7 +192,8 @@ function encodeBase64(text) {
 
 // One proof snapshot. Keeps every legacy field (proofInputHash included)
 // and adds the seed, map size, rules version and stateHash.
-export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, timestamp = null } = {}) {
+// hash: the stateHash, when the caller has it already.
+export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, timestamp = null, hash = stateHash(state) } = {}) {
   const humanTerritory = territory(state, 'human');
   const botTerritory = territory(state, 'bot');
   const humanCities = citiesOf(state, 'human');
@@ -185,6 +217,7 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
     botPop: botCities.reduce((sum, city) => sum + city.pop, 0),
     seed: state.seed ?? null,
     mapSize: state.mapSize ?? null,
+    mode: state.mode || 'match',
     techs: { human: researchOf(state, 'human').techs, bot: researchOf(state, 'bot').techs },
     era: { human: researchOf(state, 'human').era, bot: researchOf(state, 'bot').era },
     beacons: { human: beaconOf(state, 'human'), bot: beaconOf(state, 'bot') },
@@ -205,7 +238,7 @@ export function buildProofSnapshot(state, { tag = 'turn', antiFarm = null, times
       ...(state.victory.reason === 'ended' ? { ahead: state.victory.ahead ?? null } : {}),
     } : null,
     rulesVersion: RULES_VERSION,
-    stateHash: stateHash(state),
+    stateHash: hash,
     timestamp,
     proofInputHash: encodeBase64(`${state.turn}|${humanTerritory}|${botTerritory}|${state.selectedAI}`),
   };

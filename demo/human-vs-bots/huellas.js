@@ -120,11 +120,13 @@ export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null,
     marks.push(...ring(`city:${city.id}`, at, 0.84, 18, WIDE.ring, PIGMENT.ochre, 0.7));
   }
   const target = (id, list, tone, radius, n) => {
-    for (const t of list || []) marks.push(...ring(`${id}:${key(t.q, t.r)}`, cellPosition3d(t.q, t.r), radius, n, WIDE.target, tone, 0.62));
+    for (const hex of list || []) marks.push(...ring(`${id}:${key(hex.q, hex.r)}`, cellPosition3d(hex.q, hex.r), radius, n, WIDE.target, tone, 0.62));
   };
   target('hit', h.attack, PIGMENT.minio, 0.66, 9);
   target('siege', (h.move || []).filter(m => m.capture), PIGMENT.minio, 0.84, 12);
   target('claim', h.conquer, PIGMENT.ochre, 0.7, 6);
+  // Where the keyboard points: a cut for every corner of the hex.
+  if (h.cursor) marks.push(...ring(`cursor:${key(h.cursor.q, h.cursor.r)}`, cellPosition3d(h.cursor.q, h.cursor.r), 0.92, 6, WIDE.today, PIGMENT.paper, 0.46, Math.PI / 6 - 0.24));
   // The edge of the reach waits until the unit stands still, and gives way when
   // there is no room for all of it.
   const reach = chosen && !walk ? (h.move || []).filter(m => !m.capture) : [];
