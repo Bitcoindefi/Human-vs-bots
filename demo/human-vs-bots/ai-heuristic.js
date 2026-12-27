@@ -4,9 +4,9 @@
 // the same seed plays the same game.
 
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { beaconTaken, chooseAutoBuild, foundCityBlocker, isCivilian } from './empire.js';
+import { beaconTaken, bestMilitaryUnit, chooseAutoBuild, foundCityBlocker, isCivilian } from './empire.js';
 import { improvementBlocker, stepCost } from './terrain-work.js';
-import { combatPreview } from './rules.js';
+import { besiegedNow, combatPreview, mpMaxOf, SIEGE, siegeLeft, THIRDS } from './rules.js';
 
 function enemyOf(side) {
   return side === 'human' ? 'bot' : 'human';
@@ -75,16 +75,36 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   const resourcesNear = (q, r) => [{ q, r }, ...HEX_DIRS.map(([dq, dr]) => ({ q: q + dq, r: r + dr }))]
     .filter(h => view.mapByKey?.[key(h.q, h.r)]?.resource).length;
 
+  const isSite = (q, r) => !foundCityBlocker(view.mapByKey || {}, knownCities, q, r, side);
   const score = (q, r) => {
     const nearestCity = knownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
     const nearestOwn = ownCities.reduce((best, city) => Math.min(best, hexDistance(city.q, city.r, q, r)), Infinity);
     const threat = enemies.filter(other => hexDistance(other.q, other.r, q, r) <= 1).length;
-    const legalSite = !foundCityBlocker(view.mapByKey || {}, knownCities, q, r, side);
     let value = Math.min(nearestCity, 3) * 10 - threat * 25;
-    if (legalSite) value += 40 + resourcesNear(q, r) * 6;
+    if (isSite(q, r)) value += 40 + resourcesNear(q, r) * 6;
     if (Number.isFinite(nearestOwn)) value += nearestOwn <= 5 ? nearestOwn : 5 - (nearestOwn - 5) * 2;
     return value;
   };
+
+  // Nowhere to found within this turn's walk: head for the best site it
+  // knows, its worth against the way there. (Judged by the hexes at hand
+  // alone, some settlers stood between two cities for the rest of the match.)
+  if (!moves.some(move => isSite(move.q, move.r))) {
+    const costs = travelCosts(view, unit);
+    let goal = null;
+    let goalValue = -Infinity;
+    for (const cell of view.mapCells || []) {
+      const travel = costs.get(key(cell.q, cell.r));
+      if (!Number.isFinite(travel) || !isSite(cell.q, cell.r)) continue;
+      const value = score(cell.q, cell.r) - travel;
+      if (value > goalValue) {
+        goal = cell;
+        goalValue = value;
+      }
+    }
+    const step = goal && stepToward(view, unit, goal, moves);
+    if (step) return step;
+  }
 
   let best = moves[0];
   let bestValue = score(best.q, best.r);
@@ -99,8 +119,8 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
 }
 
 // Travel cost (thirds) from `from` to every known land hex of the view, with
-// road costs; other units block (except on `from` itself).
-export function travelCosts(view, from, { ignoreUnits = false } = {}) {
+// road costs; other units block (except on `from` itself and `mover`).
+export function travelCosts(view, from, { ignoreUnits = false, mover = null } = {}) {
   const blocked = new Set();
   if (!ignoreUnits) {
     for (const list of [view.humans || [], view.bots || []]) {
@@ -109,6 +129,7 @@ export function travelCosts(view, from, { ignoreUnits = false } = {}) {
   }
   const start = key(from.q, from.r);
   blocked.delete(start);
+  if (mover) blocked.delete(key(mover.q, mover.r));
   const best = new Map([[start, 0]]);
   const frontier = [{ q: from.q, r: from.r, cost: 0 }];
   while (frontier.length) {
@@ -133,9 +154,18 @@ export function travelCosts(view, from, { ignoreUnits = false } = {}) {
   return best;
 }
 
+// The move that leaves the shortest way to `goal`, or null when none gets
+// closer than where the unit stands.
+function stepToward(view, unit, goal, moves) {
+  const costs = travelCosts(view, goal, { mover: unit });
+  const remaining = hex => costs.get(key(hex.q, hex.r)) ?? Infinity;
+  const step = [...moves].sort((a, b) => remaining(a) - remaining(b) || a.r - b.r || a.q - b.q)[0];
+  return step && remaining(step) < remaining(unit) ? step : null;
+}
+
 // The cheapest known path between two hexes (inclusive), ignoring units, or
 // null. Used to plan roads between cities.
-function cheapestPath(view, from, to) {
+function roadPath(view, from, to) {
   const goal = key(to.q, to.r);
   const best = new Map([[key(from.q, from.r), 0]]);
   const parent = new Map();
@@ -203,7 +233,7 @@ export function workerJobs(view, side) {
   if (capital) {
     for (const city of own) {
       if (city === capital || hexDistance(city.q, city.r, capital.q, capital.r) > ROAD_REACH) continue;
-      const path = cheapestPath(view, capital, city) || [];
+      const path = roadPath(view, capital, city) || [];
       path.forEach(k => {
         const [q, r] = k.split(',').map(Number);
         add(q, r, 'road', 40 - hexDistance(q, r, capital.q, capital.r));
@@ -250,10 +280,57 @@ export function chooseWorkerAction(unit, side, legalActions, view) {
     return legalActions.find(action => action.type === 'improve' && action.improvement === best.improvement) || wait;
   }
   if (!moves.length) return wait;
-  const toJob = travelCosts(view, best);
-  const remaining = action => toJob.get(key(action.q, action.r)) ?? Infinity;
-  const step = [...moves].sort((a, b) => remaining(a) - remaining(b) || a.r - b.r || a.q - b.q)[0];
-  return remaining(step) < (toJob.get(key(unit.q, unit.r)) ?? Infinity) ? step : wait;
+  return stepToward(view, unit, best, moves) || wait;
+}
+
+// ---- Sieges ------------------------------------------------------------------
+
+// Siege attempts a soldier can make and still stand.
+export function blowsLeft(unit) {
+  return Math.max(0, Math.ceil(unit.hp / SIEGE.blow) - 1);
+}
+
+// The move that lays siege to an empty rival city, or null when none is worth
+// it. The soldiers a turn away have to be able to make every attempt the city
+// has left, and, with rival soldiers as near, to make them all this turn:
+// otherwise one of them walks in and the HP was spent for nothing. Never the
+// attempt that kills the soldier. An aggressive one (bold) does not count.
+export function siegeMove(unit, side, moves, view, { bold = false } = {}) {
+  if (!blowsLeft(unit)) return null;
+  let pick = null;
+  let pickLeft = Infinity;
+  for (const action of moves) {
+    const city = (view.cities || []).find(c => c.owner !== side && c.q === action.q && c.r === action.r);
+    if (!city) continue;
+    const left = siegeLeft(city, view.turn);
+    const mine = soldiersNear(city, side, view);
+    const turnsAtIt = u => (soldiersNear(city, enemyOf(side), view).length ? Math.min(1, blowsLeft(u)) : blowsLeft(u));
+    const pays = left <= mine.reduce((sum, u) => sum + turnsAtIt(u), 0);
+    if (left < pickLeft && (bold || pays)) {
+      pick = action;
+      pickLeft = left;
+    }
+  }
+  return pick;
+}
+
+// The soldiers of `side` who can be next to the city within a turn.
+function soldiersNear(city, side, view) {
+  return ((side === 'human' ? view.humans : view.bots) || [])
+    .filter(u => u.alive && !isCivilian(u.unitType) && hexDistance(u.q, u.r, city.q, city.r) <= mpMaxOf(u) / THIRDS + 1);
+}
+
+// How far from a besieged city soldiers still turn toward it: to relieve one
+// of their own, or to join in.
+export const RELIEF_REACH = 8;
+
+// The besieged city of `side` this soldier should see to: the one about to
+// fall first, then the nearest. null when there is none close enough.
+function cityToRelieve(unit, ownCities, view) {
+  return ownCities
+    .filter(city => besiegedNow(city, view.turn) && hexDistance(unit.q, unit.r, city.q, city.r) <= RELIEF_REACH)
+    .sort((a, b) => siegeLeft(a, view.turn) - siegeLeft(b, view.turn)
+      || hexDistance(unit.q, unit.r, a.q, a.r) - hexDistance(unit.q, unit.r, b.q, b.r) || a.id - b.id)[0] || null;
 }
 
 // Orders for one unit from its legal actions (rules.js legalActionsFor).
@@ -280,12 +357,19 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
     return closerOrWait(unit, [...moves].sort(byDistanceTo(explore))[0], explore, wait);
   }
 
+  // Nobody can besiege a city with a soldier inside: the first who gets there
+  // walks in, and stays while there is somebody to keep out.
+  const besieged = cityToRelieve(unit, ownCities, view);
+  const enter = besieged && moves.find(action => action.q === besieged.q && action.r === besieged.r);
+  if (enter) return enter;
+
+  // The attempt that takes the city comes before any fight; the others, after.
+  const siege = siegeMove(unit, side, moves, view, { bold: style === 'aggressive' });
+  if (siege && siegeLeft(enemyCities.find(city => city.q === siege.q && city.r === siege.r), view.turn) === 1) return siege;
   const attack = bestAttack(unit, legalActions, view);
   if (attack) return attack;
-
-  // Walking into an empty enemy city captures it.
-  const capture = moves.find(action => enemyCities.some(city => city.q === action.q && city.r === action.r));
-  if (capture) return capture;
+  if (guards(unit, ownCities, enemies)) return wait;
+  if (siege) return siege;
 
   const conquerChance = style === 'defensive' ? 0.7 : style === 'swarm' ? 0.55 : 0.4;
   const conquer = legalActions.find(action => action.type === 'conquer');
@@ -296,12 +380,39 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
   const { target: barbTarget, dist: barbDist } = nearestOf(unit, barbarians);
   let target = cityTarget && cityDist <= unitDist ? cityTarget : unitTarget || cityTarget;
   if (barbTarget && (!target || barbDist < hexDistance(unit.q, unit.r, target.q, target.r))) target = barbTarget;
-  if (!target || !moves.length) return wait;
+  if (style === 'aggressive' && cityTarget) target = cityTarget;
+  // A siege under way close by draws soldiers in, on either side of it.
+  const joined = nearestOf(unit, enemyCities.filter(city => besiegedNow(city, view.turn)));
+  if (joined.target && joined.dist <= RELIEF_REACH) target = joined.target;
+  // Next to a city it cannot take yet, a soldier goes for whoever defends it,
+  // or rests there until company comes.
+  if (target && target === cityTarget && cityDist === 1) target = unitTarget && unitDist <= RIVALS_AT_HAND ? unitTarget : null;
+  // The defensive side does not go looking for a fight: it fills its cities.
+  if (style === 'defensive') target = postFor(unit, side, ownCities, view);
+  if (besieged) target = besieged;
+  const steps = moves.filter(action => !enemyCities.some(city => city.q === action.q && city.r === action.r));
+  if (!target || !steps.length) return wait;
+  return closerOrWait(unit, [...steps].sort(byDistanceTo(target))[0], target, wait);
+}
 
-  const toward = byDistanceTo(target);
-  const sorted = [...moves].sort(style === 'defensive' ? (a, b) => toward(b, a) : toward);
-  if (style === 'defensive') return sorted[0];
-  return closerOrWait(unit, sorted[0], target, wait);
+// A soldier in a city of its own stays put with an enemy soldier this close,
+// and one next to a rival city it cannot take goes for units this close.
+const GUARD_REACH = 2;
+const RIVALS_AT_HAND = 4;
+
+function guards(unit, ownCities, enemies) {
+  return ownCities.some(city => city.q === unit.q && city.r === unit.r)
+    && enemies.some(enemy => !isCivilian(enemy.unitType) && hexDistance(unit.q, unit.r, enemy.q, enemy.r) <= GUARD_REACH);
+}
+
+// Where a soldier of a defensive side belongs: the nearest city of its own
+// with no other soldier in it, or beside the nearest one when all are full.
+// null when it is there already.
+function postFor(unit, side, ownCities, view) {
+  const others = ((side === 'human' ? view.humans : view.bots) || []).filter(u => u.alive && u.id !== unit.id);
+  const open = ownCities.filter(city => !others.some(u => u.q === city.q && u.r === city.r));
+  const { target, dist } = nearestOf(unit, open.length ? open : ownCities);
+  return dist <= (open.length ? 0 : GUARD_REACH) ? null : target;
 }
 
 // The attack worth making (M8): the most damage dealt minus damage taken,
@@ -383,8 +494,9 @@ export function researchActionFor(legalActions, techId) {
 
 // The build a side's AI queues in an idle city (the bot build order, also
 // used for the AI-run human side and for one-click suggestions). The
-// capital builds the Beacon as soon as Deep Signal opens it.
-export function chooseCityBuild({ city, side, cities, units, beacons }) {
+// capital builds the Beacon as soon as Deep Signal opens it. turn (optional):
+// with it, a city under siege arms itself before anything else.
+export function chooseCityBuild({ city, side, cities, units, beacons, turn = null }) {
   const own = (cities || []).filter(candidate => candidate.owner === side);
   const roster = (units || []).filter(unit => unit.kind === side && unit.alive);
   const queued = (test) => own.reduce((sum, c) => sum + c.queue.items.filter(test).length, 0);
@@ -395,5 +507,6 @@ export function chooseCityBuild({ city, side, cities, units, beacons }) {
   const beaconHome = own.find(c => c.capital) || own[0] || null;
   const beaconCity = !!beaconHome && beaconHome.id === city.id && !beaconTaken(beacons, cities, side);
   const available = city.queue.options.map(option => option.id);
+  if (turn != null && besiegedNow(city, turn)) return bestMilitaryUnit(side, available);
   return chooseAutoBuild({ side, city, cityCount: own.length, settlersPending, militaryCount, workerCount, available, beaconCity });
 }
