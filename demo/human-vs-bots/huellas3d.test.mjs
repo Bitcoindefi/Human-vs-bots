@@ -158,7 +158,8 @@ test('minio only where there is a blow: attack and siege', () => {
 test('on the board: one mesh for all of it, cut one after the other, at once with motion off', () => {
   const tracks = createTracks();
   const { marks } = tracksOf(frameOf({ highlights: { move: around(0, 0, 3) }, trail: { unitId: 1, path: row(6), today: 3, turns: 2 } }), { spotOf });
-  assert.ok(tracks.object.isMesh && !tracks.object.visible);
+  assert.ok(tracks.object.isMesh);
+  assert.equal(tracks.object.geometry.instanceCount, 0);
   assert.equal(Array.isArray(tracks.object.material), false); // one draw call
   const lay = (now, on, list = marks) => tracks.set(list, { heightAt: () => 0.25, now, on });
   lay(5000, true);
@@ -171,7 +172,7 @@ test('on the board: one mesh for all of it, cut one after the other, at once wit
   lay(9000, true, [...marks, { ...marks[0], key: 'another' }]);
   assert.equal(tracks.tick(9001, 0.001), true);
   lay(9500, true, []);
-  assert.equal(tracks.object.visible, false);
+  assert.equal(tracks.object.geometry.instanceCount, 0);
   lay(9600, false);
   assert.equal(tracks.tick(9600, 0.001), false);
   for (const tone of [PIGMENT.ochre, PIGMENT.paper]) assert.notEqual(tone, PIGMENT.ink);
