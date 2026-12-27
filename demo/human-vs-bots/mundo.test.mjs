@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { boardProblems, createMatch, playRound } from './turn.js';
-import { chooseCityBuild, produceActionFor, REST } from './ai-heuristic.js';
+import { chooseCityBuild, cityRests, produceActionFor, REST, roomToSettle } from './ai-heuristic.js';
 import { applyAction, getLegalCityActions, legalActionsFor, queueContext, refreshMoves } from './rules.js';
-import { atPeace, crowdOf, GRUDGE_TURNS, hasRival, isCalm, isHurt, isWorld, MODES, newWorld, normalizeMode, peopleCap, rivalKind } from './mundo.js';
+import { atPeace, crowdOf, GRUDGE_TURNS, hasRival, isCalm, isHurt, isWorld, landOf, MODES, newWorld, normalizeMode, peopleCap, rivalKind } from './mundo.js';
 import { evaluateVictory, victoryToggles } from './victory.js';
+import { productionOptionsFor } from './empire.js';
 import { fogView } from './fog.js';
 import { hexDistance, key, neighbors } from './hex.js';
 import { spawnUnit } from './ciclo.js';
@@ -159,6 +160,35 @@ test('a city of a world that has it all rests instead of training one more', () 
   capital.buildings = ['granary', 'walls', 'library', 'market', 'workshop', 'datahall'];
   assert.equal(build(), REST);
   assert.equal(produceActionFor(getLegalCityActions(state, capital), REST), null);
+});
+
+test('nobody nags about a city with nothing left to raise, and only then', () => {
+  const { state } = world(3);
+  const [capital] = state.cities;
+  assert.equal(cityRests(state, capital), false, 'the first morning there is room for one more');
+  state.humans.push({ id: 800, kind: 'human', unitType: 'warrior', alive: true, q: 90, r: 90 });
+  assert.equal(crowdOf(state).room, 0);
+  assert.equal(cityRests(state, capital), true, 'no room and nothing learned yet');
+  capital.queue.options = productionOptionsFor('human', ['seed_saving']);
+  assert.equal(cityRests(state, capital), false, 'there is a Grain Store to raise');
+  capital.buildings = ['granary'];
+  assert.equal(cityRests(state, capital), true);
+  assert.equal(cityRests({ ...state, mode: 'match' }, capital), false);
+});
+
+test('land across the water is no room for a city: no pioneer is trained to stare at it', () => {
+  const { state } = world(3);
+  const [capital] = state.cities;
+  const land = landOf(state);
+  assert.ok(land.length > 20 && land.every(({ q, r }) => state.mapByKey[key(q, r)].terrain !== 'water'));
+  assert.equal(new Set(land.map(({ q, r }) => key(q, r))).size, land.length);
+  state.fog.human = everywhere(state);
+  assert.equal(roomToSettle(state, 'human'), true);
+  // The sea closes round the capital: the rest of the island is another one.
+  for (const cell of state.mapCells) if (hexDistance(cell.q, cell.r, capital.q, capital.r) === 3) cell.terrain = 'water';
+  assert.ok(landOf(state).every(({ q, r }) => hexDistance(q, r, capital.q, capital.r) < 3));
+  assert.equal(roomToSettle(state, 'human'), false);
+  assert.deepEqual(landOf({ ...state, cities: [] }), []);
 });
 
 test('200 turns with nobody at the page: the board holds, the house is never overfull, and it plays the same twice', () => {

@@ -17,6 +17,8 @@
  * state.world is plain data: it can be saved and hashed as it is.
  */
 
+import { key, neighbors } from './hex.js';
+
 /**
  * What createMatch takes for each mode. turnLimit undefined: by map size;
  * victories null: all of them; []: none.
@@ -52,6 +54,28 @@ export function hasRival(state) {
  */
 export function newWorld({ rival = MODES.world.rival } = {}) {
   return { rival: rival === 'calm' ? 'calm' : 'none', hurt: null, cleared: 0, quiet: null, done: [], idea: null, rested: 0, shelved: [] };
+}
+
+/**
+ * The land a side can get to on foot from its first city, as [{ q, r }]. An
+ * islet nobody will ever stand on is no part of its world. known: a Set of hex
+ * keys to stay in, or null for all the land there is.
+ */
+export function landOf(state, side = 'human', known = null) {
+  const home = (state.cities || []).find(city => city.owner === side);
+  if (!home) return [];
+  const seen = new Set([key(home.q, home.r)]);
+  const out = [{ q: home.q, r: home.r }];
+  for (const at of out) {
+    for (const next of neighbors(at.q, at.r)) {
+      const k = key(next.q, next.r);
+      const cell = state.mapByKey[k];
+      if (seen.has(k) || !cell || cell.terrain === 'water' || (known && !known.has(k))) continue;
+      seen.add(k);
+      out.push({ q: next.q, r: next.r });
+    }
+  }
+  return out;
 }
 
 // ---- How many people a side can keep -------------------------------------------

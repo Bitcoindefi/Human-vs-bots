@@ -19,9 +19,9 @@
  * aim.<id>.done (the news); aimText and aimHow say them.
  */
 
-import { bordersShare, foundCityBlocker } from './empire.js';
+import { foundCityBlocker } from './empire.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { isWorld, rivalKind } from './mundo.js';
+import { isWorld, landOf, rivalKind } from './mundo.js';
 import { unlockedItemIds, TECHS } from './tech-tree.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { cityName, t } from './textos.js';
@@ -44,25 +44,6 @@ const knows = (state, tech) => state.research[SIDE].researched.includes(tech);
 const biggest = state => citiesOf(state).reduce((best, city) => (!best || city.pop > best.pop ? city : best), null);
 const isLand = cell => !!cell && cell.terrain !== 'water';
 const BUILDINGS = ['granary', 'walls', 'library', 'market', 'workshop', 'datahall'];
-
-// The land you can get to on foot from the first city. An islet nobody will ever
-// stand on does not count against having seen it all.
-function walkable(state) {
-  const [home] = citiesOf(state);
-  if (!home) return [];
-  const seen = new Set([key(home.q, home.r)]);
-  const queue = [{ q: home.q, r: home.r }];
-  for (const at of queue) {
-    for (const [dq, dr] of HEX_DIRS) {
-      const next = { q: at.q + dq, r: at.r + dr };
-      const k = key(next.q, next.r);
-      if (seen.has(k) || !isLand(state.mapByKey[k])) continue;
-      seen.add(k);
-      queue.push(next);
-    }
-  }
-  return queue;
-}
 
 // Groups of cities joined by road, the biggest first.
 export function roadGroups(state) {
@@ -112,8 +93,14 @@ function fieldsOf(state, city) {
 }
 
 function roomForACity(state) {
-  const { seen } = state.fog[SIDE];
-  return state.mapCells.some(cell => seen.has(key(cell.q, cell.r)) && !foundCityBlocker(state.mapByKey, state.cities, cell.q, cell.r, SIDE));
+  return landOf(state, SIDE, state.fog[SIDE].seen).some(({ q, r }) => !foundCityBlocker(state.mapByKey, state.cities, q, r, SIDE));
+}
+
+// Percent of the land one can walk to that is inside the borders of your cities.
+function shareOf(state) {
+  const land = landOf(state);
+  const ours = new Set(citiesOf(state).map(city => city.id));
+  return Math.floor((land.filter(({ q, r }) => ours.has(state.mapByKey[key(q, r)].cityId)).length / Math.max(1, land.length)) * 100);
 }
 
 // ---- The goals ---------------------------------------------------------------------
@@ -170,7 +157,7 @@ const GOALS = [
   {
     id: 'island', who: 'alba',
     look: s => {
-      const land = walkable(s);
+      const land = landOf(s);
       const seen = land.filter(hex => s.fog[SIDE].seen.has(key(hex.q, hex.r))).length;
       return { have: land.length && seen === land.length ? 100 : Math.min(99, Math.floor((seen / Math.max(1, land.length)) * 100)), need: 100 };
     },
@@ -229,8 +216,8 @@ const GOALS = [
   },
   {
     id: 'half', who: 'bruno',
-    look: s => ({ have: Math.min(50, Math.floor(bordersShare(s.mapCells, s.cities, SIDE) * 100)), need: 50 }),
-    ready: s => bordersShare(s.mapCells, s.cities, SIDE) >= 0.25,
+    look: s => ({ have: Math.min(50, shareOf(s)), need: 50 }),
+    ready: s => shareOf(s) >= 25,
   },
   {
     id: 'twenty', who: 'tomas',
