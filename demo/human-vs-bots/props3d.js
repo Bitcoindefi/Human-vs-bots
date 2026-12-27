@@ -182,22 +182,39 @@ export function createPropsLayer({ scene, dress = m => m }) {
     return mesh;
   }
 
+  // pieces: shape -> [{ at: Float32Array(16), color: [r, g, b] }].
   function place(pieces) {
     for (const [id, mesh] of meshes) if (!pieces.has(id)) mesh.visible = false;
     for (const [id, list] of pieces) {
       const mesh = meshFor(id, list.length);
-      list.forEach(({ x, y, z, piece }, i) => {
-        tmp.q.setFromAxisAngle(tmp.up, piece.yaw);
-        tmp.m.compose(tmp.p.set(x, y, z), tmp.q, tmp.s.set(piece.size * piece.wide, piece.size, piece.size * piece.wide));
-        mesh.setMatrixAt(i, tmp.m);
-        mesh.setColorAt(i, tmp.c.set(piece.color));
+      if (!mesh.instanceColor) mesh.setColorAt(0, tmp.c);
+      const { instanceMatrix, instanceColor } = mesh;
+      list.forEach(({ at, color }, i) => {
+        instanceMatrix.array.set(at, i * 16);
+        instanceColor.array.set(color, i * 3);
       });
       mesh.count = list.length;
       mesh.visible = true;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
+      instanceMatrix.needsUpdate = true;
+      instanceColor.needsUpdate = true;
     }
   }
+
+  // What stands on a hex, ready to be copied.
+  function dressed(cell, around, terrain) {
+    return dressHex(cell, around).map(piece => {
+      const x = cell.x + piece.dx;
+      const z = cell.z + piece.dz;
+      tmp.q.setFromAxisAngle(tmp.up, piece.yaw);
+      tmp.m.compose(tmp.p.set(x, terrain.heightAt(x, z), z), tmp.q, tmp.s.set(piece.size * piece.wide, piece.size, piece.size * piece.wide));
+      return { shape: piece.shape, at: new Float32Array(tmp.m.elements), color: tmp.c.set(piece.color).toArray() };
+    });
+  }
+
+  // Hex -> { taken, list }, while the land and its marks are the same: somebody who
+  // walks only moves the trees of the hex it leaves and of the one it gets to.
+  const hexes = new Map();
+  let land = null;
 
   return {
     // known: what groundOf (ground.js) read from the frame. terrain: the land
@@ -208,27 +225,35 @@ export function createPropsLayer({ scene, dress = m => m }) {
       const next = `${frame.mapVersion}|${known.signature}|${[...units].sort().join(';')}|${frame.resourcesSignature || ''}`;
       if (next === signature) return false;
       signature = next;
+      const now = `${frame.mapVersion}|${known.signature}|${frame.resourcesSignature || ''}`;
+      if (now !== land) {
+        land = now;
+        hexes.clear();
+      }
       const resources = new Set((frame.resources || []).map(item => key(item.q, item.r)));
       const pieces = new Map();
       for (const cell of layout.cells) {
+        if (cell.terrain === 'water') continue;
         const { q, r } = cell;
-        const facts = cell.terrain === 'water' ? null : known.factsOf(q, r);
-        if (!facts || facts.site) continue;
         const k = key(q, r);
-        const spot = resources.has(k) ? markerSpot(cell, terrain.heightAt, VIEW_SLOPE) : null;
-        const list = dressHex(cell, {
-          unit: units.has(k),
-          marker: spot && { dx: spot.x - cell.x, dz: spot.z - cell.z },
-          shore: EDGE_DIRS.map(([dq, dr]) => layout.byKey[key(q + dq, r + dr)]?.terrain === 'water' && !!known.factsOf(q + dq, r + dr)),
-          road: facts.road,
-          roads: facts.roads,
-          riverAt: (dx, dz) => terrain.riverAt(cell.x + dx, cell.z + dz),
-        });
-        for (const piece of list) {
-          const x = cell.x + piece.dx;
-          const z = cell.z + piece.dz;
+        const taken = units.has(k);
+        let hex = hexes.get(k);
+        if (!hex || hex.taken !== taken) {
+          const facts = known.factsOf(q, r);
+          const spot = facts && !facts.site && resources.has(k) ? markerSpot(cell, terrain.heightAt, VIEW_SLOPE) : null;
+          hex = { taken, list: !facts || facts.site ? [] : dressed(cell, {
+            unit: taken,
+            marker: spot && { dx: spot.x - cell.x, dz: spot.z - cell.z },
+            shore: EDGE_DIRS.map(([dq, dr]) => layout.byKey[key(q + dq, r + dr)]?.terrain === 'water' && !!known.factsOf(q + dq, r + dr)),
+            road: facts.road,
+            roads: facts.roads,
+            riverAt: (dx, dz) => terrain.riverAt(cell.x + dx, cell.z + dz),
+          }, terrain) };
+          hexes.set(k, hex);
+        }
+        for (const piece of hex.list) {
           if (!pieces.has(piece.shape)) pieces.set(piece.shape, []);
-          pieces.get(piece.shape).push({ x, y: terrain.heightAt(x, z), z, piece });
+          pieces.get(piece.shape).push(piece);
         }
       }
       place(pieces);
@@ -243,6 +268,8 @@ export function createPropsLayer({ scene, dress = m => m }) {
       for (const g of geometries.values()) g.dispose();
       geometries.clear();
       material.dispose();
+      hexes.clear();
+      land = null;
       signature = null;
     },
   };

@@ -231,7 +231,8 @@ function groundOf(plan) {
   ];
   if (size === 0) return [flat(0.5, 16, HUMAN.earth, 0.0, 0.09)];
   if (size === 1) return [flat(0.7, 18, HUMAN.earth, 0.0, 0.055), warm(flat(0.33, 12, HUMAN.paving, 0.004, 0.03), '#5a3a14')];
-  return [flat(0.88, 6, HUMAN.paving, 0.0), flat(0.47, 18, HUMAN.lane, 0.003), warm(flat(0.4, 18, HUMAN.paving, 0.006), '#6b4518')];
+  // Up to the wall when there is one; without it the streets run out unevenly.
+  return [plan.wall ? flat(0.88, 6, HUMAN.paving, 0.0) : flat(0.79, 22, HUMAN.paving, 0.0, 0.035), flat(0.47, 18, HUMAN.lane, 0.003), warm(flat(0.4, 18, HUMAN.paving, 0.006), '#6b4518')];
 }
 
 function wallOf(plan) {
