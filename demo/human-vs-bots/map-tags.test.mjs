@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pickTagSpot } from './map-tags.js';
+import { createMarks, pickTagSpot } from './map-tags.js';
 
 const tag = { w: 100, h: 20, spots: { above: { x: 0, y: 0 }, below: { x: 0, y: 100 }, roof: { x: 0, y: 30 } } };
 
@@ -18,4 +18,42 @@ test('a tag does not jump for a small gain', () => {
   assert.equal(pickTagSpot({ ...tag, units: [sliver], current: 'above' }), 'above');
   assert.equal(pickTagSpot({ ...tag, current: 'below' }), 'below');
   assert.equal(pickTagSpot({ ...tag, spots: {} }), null);
+});
+
+// A host that only remembers what was put in it.
+function paper() {
+  const made = tag => {
+    const node = { tag, className: '', textContent: '', style: {}, children: [], append(...kids) { for (const kid of kids) { kid.parent = node; node.children.push(kid); } }, remove() { node.parent.children = node.parent.children.filter(kid => kid !== node); } };
+    // Anything written as markup is a mistake.
+    Object.defineProperty(node, 'innerHTML', { set() { throw new Error('the words of the player are text'); } });
+    return node;
+  };
+  return { host: made('host'), document: { createElement: made } };
+}
+
+test('signs and flags of the player: words only as text, and off the board when they are gone', () => {
+  const { host, document } = paper();
+  const before = globalThis.document;
+  globalThis.document = document;
+  try {
+    const marks = createMarks(host);
+    const anchor = (scale, visible = true) => (q, r) => ({ x: q * 100, y: r * 100, scale, visible });
+    const list = [{ q: 1, r: 2, text: '<img src=x onerror=alert(1)>' }, { q: 3, r: 1, text: '', flag: true }];
+    marks.update(list, anchor(60));
+    assert.deepEqual(host.children.map(node => node.className), ['cartel', 'banderin mudo']);
+    assert.equal(host.children[0].children[0].textContent, '<img src=x onerror=alert(1)>');
+    const { transform } = host.children[0].style;
+    marks.update(list, anchor(60));
+    assert.equal(host.children.length, 2);
+    assert.equal(host.children[0].style.transform, transform);
+    marks.update(list, anchor(20));
+    assert.ok(host.children.every(node => node.className.includes('lejos')));
+    // The words change; the other one was taken down.
+    marks.update([{ q: 1, r: 2, text: 'Paso' }], anchor(60));
+    assert.deepEqual(host.children.map(node => node.children[0].textContent), ['Paso']);
+    marks.update([{ q: 1, r: 2, text: 'Paso' }], anchor(60, false));
+    assert.equal(host.children.length, 0);
+  } finally {
+    globalThis.document = before;
+  }
 });
