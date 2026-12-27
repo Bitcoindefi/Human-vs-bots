@@ -105,8 +105,9 @@ export function createTracks() {
   const object = new THREE.Mesh(geometry, material);
   object.userData.layer = 'highlights';
   object.frustumCulled = false;
+  // Always in the scene: its program is made with the first picture, and not when
+  // the first unit is chosen.
   object.renderOrder = 3;
-  object.visible = false;
 
   const colors = new Map();
   const colorOf = name => {
@@ -136,7 +137,6 @@ export function createTracks() {
       });
       cutAt = next;
       geometry.instanceCount = marks.length;
-      object.visible = marks.length > 0;
       for (const a of [tipA, tipB, look, tone]) {
         a.clearUpdateRanges();
         a.addUpdateRange(0, marks.length * a.itemSize);
@@ -148,7 +148,7 @@ export function createTracks() {
     tick(now, pixel) {
       uniforms.uNow.value = start === null ? 0 : now - start;
       uniforms.uPixel.value = pixel;
-      return object.visible && uniforms.uNow.value < ends;
+      return geometry.instanceCount > 0 && uniforms.uNow.value < ends;
     },
     dispose() {
       geometry.dispose();
@@ -169,9 +169,10 @@ export function createDust() {
   const object = new THREE.InstancedMesh(geometry, material, PUFFS);
   object.userData.layer = 'fx';
   object.frustumCulled = false;
-  object.count = 0;
   const at = new THREE.Matrix4();
   const tint = new THREE.Color();
+  object.setColorAt(0, tint); // the same program from the start
+  object.count = 0;
   let live = [];
   return {
     object,
@@ -193,7 +194,7 @@ export function createDust() {
       });
       object.count = live.length;
       object.instanceMatrix.needsUpdate = true;
-      if (object.instanceColor) object.instanceColor.needsUpdate = true;
+      object.instanceColor.needsUpdate = true;
       return live.length > 0;
     },
     clear() {

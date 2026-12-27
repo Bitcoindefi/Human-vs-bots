@@ -44,15 +44,25 @@ function partOf(frame, known, shown, keep = null) {
 }
 
 // While somebody walks: the rules see all of the way at once, but the land comes
-// out of the fog as the walkers get to it, a few hexes per frame.
-export const PER_STEP = 8;
+// out of the fog as the walkers get to it. The ground of every new hex, and of those
+// around it, is shaped again, so they come a few at a time, side by side, and not in
+// every frame.
+export const PER_STEP = 3;
+const EVERY = 2;
 const EYES = 3; // how far around a walker, in hexes
+// More than this at once is not the doing of a walk (createUncover takes care).
+const TOO_MANY = 90;
 
 export function createEscort() {
   let shown = new Set();
   let mapVersion = null;
   let signature = null;
+  let been = new Map(); // the hexes the walkers were seen in, while land is waiting
+  let wait = 0;
+  let going = false;
   return {
+    // True while there is land left to show, also after the walk.
+    get going() { return going; },
     // walkers: [{ id, q, r }], where each one is drawn right now. Returns the frame
     // to draw: as it is when nobody walks.
     follow(frame, walkers) {
@@ -62,16 +72,28 @@ export function createEscort() {
           signature = frame.fogSignature;
           shown = new Set(frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown').map(c => key(c.q, c.r)));
         }
+        been.clear();
+        going = false;
         return frame;
       };
-      if (!walkers.length || frame.mapVersion !== mapVersion || frame.fogSignature === signature) return all();
+      if ((!walkers.length && !going) || frame.mapVersion !== mapVersion || frame.fogSignature === signature) return all();
       const known = frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown');
       const fresh = known.filter(c => !shown.has(key(c.q, c.r)));
-      if (!fresh.length) return all();
-      const far = c => Math.min(...walkers.map(w => hexDistance(c.q, c.r, w.q, w.r)));
-      const now = fresh.map(c => ({ c, d: far(c) })).filter(({ d }) => d <= EYES).sort((a, b) => a.d - b.d).slice(0, PER_STEP);
-      if (now.length === fresh.length) return all();
-      for (const { c } of now) shown.add(key(c.q, c.r));
+      if (!fresh.length || fresh.length > TOO_MANY) return all();
+      going = true;
+      for (const w of walkers) been.set(key(w.q, w.r), w);
+      wait -= 1;
+      if (wait <= 0) {
+        // The nearest to the way so far, and those beside it: neighbours share work.
+        const eyes = [...been.values()];
+        const far = c => Math.min(...eyes.map(w => hexDistance(c.q, c.r, w.q, w.r)));
+        const near = fresh.map(c => ({ c, d: far(c) })).filter(({ d }) => !walkers.length || d <= EYES).sort((a, b) => a.d - b.d).map(({ c }) => c);
+        const [first] = near;
+        const now = near.sort((a, b) => hexDistance(a.q, a.r, first.q, first.r) - hexDistance(b.q, b.r, first.q, first.r)).slice(0, PER_STEP);
+        if (now.length === fresh.length) return all();
+        for (const c of now) shown.add(key(c.q, c.r));
+        if (now.length) wait = EVERY;
+      }
       return partOf(frame, known, shown, new Set(walkers.map(w => w.id)));
     },
   };

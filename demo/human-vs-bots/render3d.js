@@ -439,6 +439,7 @@ export function createRenderer3D(deps) {
         foot.renderOrder = 2;
         group.add(foot);
         const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person });
+        measured(model.object);
         const plinth = u.modelId === 'unit-warrior' && model.source === 'glb' ? offPlinth(model) : 0;
         // Units read a bit larger than life so sides and types stay clear
         // at the fitted zoom.
@@ -457,7 +458,7 @@ export function createRenderer3D(deps) {
         const a = anchorAt(u);
         group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, plinth: plinth * UNIT_SCALE, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, way: 0, rolled: 0, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
       const path = on ? fx.steps.get(u.id) : null;
@@ -617,6 +618,7 @@ export function createRenderer3D(deps) {
         if (entry.model.rig) animateRig(entry, u, on, moving, moving ? strideSwing(entry.rolled, ratio) : 0);
       }
     }
+    fx.steps.clear(); // of whoever walked out of sight
     for (const id of [...unitObjects.keys()]) {
       if (seen.has(id)) continue;
       const entry = unitObjects.get(id);
@@ -981,6 +983,7 @@ export function createRenderer3D(deps) {
   // The marks on the ground (huellas.js), worked out again when something about
   // them changed and in every frame while the chosen unit walks.
   let flagAt = null;
+  let routeAt = []; // the middle of every cut of the route
   function updateTracks(frame, on) {
     const h = frame.highlights;
     const chosen = frame.units.find(u => u.selected);
@@ -996,12 +999,26 @@ export function createRenderer3D(deps) {
     const s = going?.walk.at(now - going.start);
     const made = tracksOf(frame, { spotOf: anchorAt, foot: at, pull: pastCity, walk: going && { path: going.walk.path, line: going.walk.line, d: s.d } });
     flagAt = made.flag;
+    routeAt = made.marks.filter(m => m.key.startsWith('way:')).map(m => ({ x: (m.x0 + m.x1) / 2, z: (m.z0 + m.z1) / 2 }));
     tracks.set(made.marks, { heightAt: (x, z) => groundUnder(x, z, GROUND_Y), now, on });
   }
 
   // How much of the board a CSS pixel covers, one unit away from the eye.
   function pixelAtOne() {
     return (2 * Math.tan((FOV_DEG * Math.PI) / 360)) / Math.max(1, viewport.height);
+  }
+
+  // Three.js measures every copy of a rigged model on its first frame, point by
+  // point. They are all the same: one measure does for all of them.
+  const spheres = new WeakMap();
+  function measured(object) {
+    object.traverse(node => {
+      if (!node.isSkinnedMesh || node.boundingSphere) return;
+      if (!spheres.has(node.geometry)) {
+        node.computeBoundingSphere();
+        spheres.set(node.geometry, node.boundingSphere);
+      } else node.boundingSphere = spheres.get(node.geometry).clone();
+    });
   }
 
   // The warrior's file has it on a round plinth that bends with its feet. Its
@@ -1573,7 +1590,7 @@ export function createRenderer3D(deps) {
     const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0);
     const cutting = tracks.tick(now, pixelAtOne());
     const dusty = dust.tick(now);
-    const active = on && (moving || cutting || settling || dusty || fx.shakes.size > 0
+    const active = on && (moving || escort.going || cutting || settling || dusty || fx.shakes.size > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
     // While things move the shadows follow in every third frame, and only where
     // there is power to spare. Every tier draws them once more when the last one
@@ -1667,8 +1684,8 @@ export function createRenderer3D(deps) {
       const side = projectPoint(pose, viewport, { x: p.x + Math.cos(rig.yaw), y: top + lift, z: p.z - Math.sin(rig.yaw) });
       return { x: at.x, y: at.y, scale: Math.hypot(side.x - at.x, side.y - at.y), visible: !!at.visible };
     },
-    // What a mark on the map must not cover: units, cities and their tags,
-    // health bars, resources and camps, as boxes on screen in CSS px relative to
+    // What a mark on the map must not cover: units, cities and their tags, health
+    // bars, the route, resources and camps, as boxes on screen in CSS px relative to
     // the canvas.
     takenBoxes(frame) {
       const pose = poseOf(currentRig());
@@ -1681,6 +1698,7 @@ export function createRenderer3D(deps) {
       return [
         ...tags,
         ...frame.units.map(u => unitBox(u, pose, bar)),
+        ...routeAt.map(({ x, z }) => standingBox(pose, { x, y: groundUnder(x, z, GROUND_Y), z }, 0.05, 0.3)),
         ...on(frame.cities, 0.7, 1.1),
         ...on(frame.camps, 0.6, 1),
         ...(barbs ? barbs.markers() : []).map(spot => standingBox(pose, spot, MARKER_BOX.tall, MARKER_BOX.wide)),

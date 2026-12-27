@@ -27,7 +27,7 @@ export const CHIP = Object.freeze([[0, 0], [0.28, 1], [0.62, 0.9], [1, 0], [0.62
 // In hex radii: how wide the marks are, and how far from the unit the route begins.
 const WIDE = Object.freeze({ today: 0.165, later: 0.125, reach: 0.085, ring: 0.105, target: 0.12 });
 export const RING = 0.52;
-const CLEAR = 0.66;
+const CLEAR = 0.6;
 
 // The point a crossing bends toward: past a city a unit keeps to the side it
 // stands on when it is in there.

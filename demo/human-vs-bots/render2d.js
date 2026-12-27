@@ -626,6 +626,7 @@ export function createRenderer2D(deps) {
       ctx.fill(cut);
     }
     ctx.lineWidth = 1;
+    routeAt = marks.filter(m => m.key.startsWith('way:')).map(m => ({ x: ((m.x0 + m.x1) / 2) * hexSize, y: ((m.z0 + m.z1) / 2) * hexSize }));
     return flag;
   }
 
@@ -792,6 +793,7 @@ export function createRenderer2D(deps) {
   // or next to the city never covers them.
   const tags = []; // their boxes, in the world
   let onMap = null; // the cells of the last frame
+  let routeAt = []; // the middle of every cut of the route, in the world
   function drawCityOverlay(city) {
     const pos = hexToPixel(city.q, city.r);
     const sideColor = sideColorOf(city.owner);
@@ -1127,8 +1129,8 @@ export function createRenderer2D(deps) {
       const inView = (v, size) => v >= -0.1 * size && v <= 1.1 * size;
       return { x, y, scale: hexSize * cam.zoom, visible: inView(x, viewport.width) && inView(y, viewport.height) };
     },
-    // What a mark on the map must not cover: units with their health bars,
-    // cities and their tags, resources and camps, as boxes on screen in CSS px
+    // What a mark on the map must not cover: units with their health bars, the
+    // route, cities and their tags, resources and camps, as boxes on screen in CSS px
     // relative to the canvas.
     takenBoxes(frame) {
       const cam = deps.getCamera();
@@ -1141,6 +1143,7 @@ export function createRenderer2D(deps) {
         ...tags,
         ...around(frame.units, -17, -22, 34, 39),
         ...around(frame.units.filter(u => u.working), -19, 19, 38, 13),
+        ...routeAt.map(({ x, y }) => ({ x: x - 5, y: y - 5, w: 10, h: 10 })),
         ...around(frame.cities, -25, -25, 50, 50),
         ...around(frame.camps, -hexSize * 0.7, -hexSize * 0.7, hexSize * 1.4, hexSize * 1.4),
         ...around(frame.resources, hexSize * BADGE.dx - badge, hexSize * BADGE.dz - badge, badge * 2, badge * 2),
