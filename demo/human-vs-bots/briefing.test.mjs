@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { BRIEFING_MAX, buildBriefing, newlySighted } from './briefing.js';
+import { setLanguage } from './textos.js';
 
 test('at most three items, most urgent first, one per kind', () => {
   const items = buildBriefing([
@@ -89,6 +90,34 @@ test('intro items keep their own text and focus; unknown kinds are dropped; max 
   assert.deepEqual(items.map(i => [i.kind, i.focus, i.id]), [['intro', 'unit', 7], ['intro', 'city', 1]]);
   assert.deepEqual(buildBriefing([]), []);
   assert.deepEqual(buildBriefing([{ kind: 'grew', city: 'A', pop: 2, q: 0, r: 0 }], { max: 0 }), []);
+});
+
+test('something you got done is told by one of your people, after what hurts and before the rest', () => {
+  const items = buildBriefing([
+    { kind: 'built', city: 'Haven', item: 'Archive', q: 1, r: 1 },
+    { kind: 'goal', text: 'We have neighbours.', who: 'tomas', q: 4, r: 2 },
+    { kind: 'idea', text: 'We could be four cities.', who: 'alba', q: null, r: null },
+    { kind: 'lost', what: 'Warrior', near: '', q: 2, r: 1 },
+  ]);
+  assert.deepEqual(items.map(i => [i.kind, i.who ?? null, i.focus]), [['lost', null, 'hex'], ['goal', 'tomas', 'hex'], ['idea', 'alba', null]]);
+  const [two] = buildBriefing([{ kind: 'goal', text: 'One.', who: 'ines' }, { kind: 'goal', text: 'Two.', who: 'bruno' }]);
+  assert.deepEqual([two.text, two.who, two.count], ['One. Two.', 'ines', 2]);
+});
+
+test('the briefing speaks both languages', () => {
+  setLanguage('es');
+  try {
+    const items = buildBriefing([
+      { kind: 'captured', city: 'Puerto Alba', by: 'Los bots', q: 1, r: 1 },
+      { kind: 'grew', city: 'Aguaclara', pop: 3, q: 1, r: 1 },
+      { kind: 'grew', city: 'Bajo Hondo', pop: 2, q: 1, r: 1 },
+      { kind: 'plundered', city: 'Aguaclara', loss: '' },
+    ]);
+    assert.deepEqual(items.map(i => i.text), ['Puerto Alba cayó en manos de Los bots', 'Saquearon Aguaclara', 'Crecieron Aguaclara y Bajo Hondo']);
+    assert.equal(buildBriefing([{ kind: 'captured', city: 'Puerto Alba', by: 'Ariete', razed: true }])[0].text, 'Ariete: Puerto Alba quedó arrasada');
+  } finally {
+    setLanguage('en');
+  }
 });
 
 test('newlySighted keeps the foes not in view before, in the order given', () => {

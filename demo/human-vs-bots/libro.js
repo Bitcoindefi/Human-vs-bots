@@ -178,7 +178,7 @@ const STARTS = {
   size: value => Object.hasOwn(MAP_SIZES, value),
   mode: oneOf('match', 'world'),
   human: oneOf('person', 'ai'),
-  rival: oneOf('balanced', 'aggressive', 'defensive', 'swarm', 'none'),
+  rival: oneOf('balanced', 'aggressive', 'defensive', 'swarm', 'calm', 'none'),
   self: oneOf('balanced', 'aggressive', 'defensive', 'swarm'),
   difficulty: oneOf('easy', 'normal', 'hard'),
   handicap: value => Number.isFinite(value) && value > 0 && value <= 4,

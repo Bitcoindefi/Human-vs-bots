@@ -11,11 +11,16 @@
 //   { kind: 'sighted', what, near, q, r }         a rival or raider came into view
 //   { kind: 'tech', name, opens: [], era }        research completed
 //   { kind: 'arrived', text, id, q, r }           a trip that got there
+//   { kind: 'goal', text, who, q, r }             something you got done (a world)
+//   { kind: 'idea', text, who, q, r }             somebody proposes the next one
 //   { kind: 'grew', city, pop, q, r }             a city grew
 //   { kind: 'built', city, item, q, r }           a city finished a build
 //   { kind: 'intro', text, focus, q, r, id }      turn 1 pointers
 // Items: { kind, text, focus: 'hex'|'research'|'city'|'unit'|'goals'|null,
-//          q, r, id, count }.
+//          q, r, id, count, who? }. who: the one of your people who says it.
+// Names come in the words of the player (textos.js), and so do the lines.
+
+import { listText, t } from './textos.js';
 
 export const BRIEFING_MAX = 3;
 
@@ -24,24 +29,19 @@ export const BRIEFING_PRIORITY = Object.freeze({
   captured: 1,
   besieged: 2,
   lost: 3,
-  plundered: 4,
-  halted: 5,
-  sighted: 6,
-  tech: 7,
-  arrived: 8,
-  grew: 9,
-  built: 10,
+  goal: 4,
+  plundered: 5,
+  halted: 6,
+  sighted: 7,
+  idea: 8,
+  tech: 9,
+  arrived: 10,
+  grew: 11,
+  built: 12,
 });
 
-function joinNames(names) {
-  const unique = [...new Set(names)];
-  if (unique.length <= 1) return unique[0] || '';
-  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`;
-  return `${unique.slice(0, -1).join(', ')} and ${unique.at(-1)}`;
-}
-
-function near(text) {
-  return text ? ` near ${text}` : '';
+function near(city) {
+  return city ? t('near', { city }) : '';
 }
 
 function itemFor(kind, list) {
@@ -51,14 +51,14 @@ function itemFor(kind, list) {
   const count = list.length;
   switch (kind) {
     case 'captured':
-      return { kind, text: count === 1 ? `${first.city} fell to ${first.by}` : `${joinNames(list.map(e => e.city))} fell`, focus, ...hex, count };
+      return { kind, text: count === 1 ? t(first.razed ? 'brief.razed' : 'brief.captured', { city: first.city, who: first.by }) : t('brief.captured.many', { cities: listText(list.map(e => e.city)) }), focus, ...hex, count };
     case 'besieged': {
       // One line per city: the last blow says how long it still holds.
       const byCity = [...new Map(list.map(e => [e.city, e])).values()];
       const last = byCity.at(-1);
       return {
         kind,
-        text: byCity.length === 1 ? `${last.city} is under siege: ${last.left} of ${last.max} left` : `${joinNames(byCity.map(e => e.city))} are under siege`,
+        text: byCity.length === 1 ? t('brief.besieged', last) : t('brief.besieged.many', { cities: listText(byCity.map(e => e.city)) }),
         focus,
         ...hex,
         count: byCity.length,
@@ -67,25 +67,34 @@ function itemFor(kind, list) {
     case 'halted':
     case 'arrived':
       // Straight to the unit: it waits for an order.
-      return { kind, text: count === 1 ? first.text : `${count} trips ${kind === 'halted' ? 'cut short' : 'done'}. ${first.text}`, focus: first.id != null ? 'unit' : focus, id: first.id ?? null, ...hex, count };
+      return { kind, text: count === 1 ? first.text : t(`brief.trips.${kind}`, { n: count, text: first.text }), focus: first.id != null ? 'unit' : focus, id: first.id ?? null, ...hex, count };
+    case 'goal':
+    case 'idea':
+      return { kind, text: list.map(e => e.text).join(' '), focus, ...hex, count, who: first.who ?? null };
     case 'lost':
-      return { kind, text: count === 1 ? `${first.what} lost${near(first.near)}` : `${count} units lost, the last${near(first.near)}`, focus, ...hex, count };
+      return { kind, text: count === 1 ? t('brief.lost', { who: first.what, near: near(first.near) }) : t('brief.lost.many', { n: count, near: near(first.near) }), focus, ...hex, count };
     case 'plundered':
-      return { kind, text: count === 1 ? `Raiders raided ${first.city}${first.loss ? `: ${first.loss}` : ''}` : `Raiders raided ${joinNames(list.map(e => e.city))}`, focus, ...hex, count };
+      return {
+        kind,
+        text: count === 1 && first.loss ? t('brief.plundered', first) : t('brief.plundered.none', { city: listText(list.map(e => e.city)) }),
+        focus,
+        ...hex,
+        count,
+      };
     case 'sighted':
-      return { kind, text: count === 1 ? `${first.what} sighted${near(first.near)}` : `${count} foes sighted, nearest: ${first.what}${near(first.near)}`, focus, ...hex, count };
+      return { kind, text: t(count === 1 ? 'brief.sighted' : 'brief.sighted.many', { n: count, who: first.what, near: near(first.near) }), focus, ...hex, count };
     case 'tech': {
       const last = list.at(-1);
       const era = list.find(e => e.era)?.era;
       const opens = (last.opens || []).slice(0, 2);
-      const names = joinNames(list.map(e => e.name));
-      const head = era ? `${era} era: ${names} researched` : `${names} researched`;
-      return { kind, text: opens.length ? `${head}, opens ${joinNames(opens)}` : head, focus: 'research', q: null, r: null, count };
+      const what = listText(list.map(e => e.name));
+      const head = era ? t('brief.tech.era', { era, what }) : t('brief.tech', { what });
+      return { kind, text: opens.length ? `${head}${t('brief.tech.opens', { what: listText(opens) })}` : head, focus: 'research', q: null, r: null, count };
     }
     case 'grew':
       return {
         kind,
-        text: count === 1 ? `${first.city} grew to pop ${first.pop}` : `${joinNames(list.map(e => e.city))} grew`,
+        text: count === 1 ? t('brief.grew', { city: first.city, n: first.pop }) : t('brief.grew.many', { cities: listText(list.map(e => e.city)) }),
         focus,
         ...hex,
         count,
@@ -93,7 +102,7 @@ function itemFor(kind, list) {
     case 'built':
       return {
         kind,
-        text: count === 1 ? `${first.city} built ${first.item}` : `${joinNames(list.map(e => `${e.city} built ${e.item}`))}`,
+        text: listText(list.map(e => t('brief.built', { city: e.city, what: e.item }))),
         focus,
         ...hex,
         count,

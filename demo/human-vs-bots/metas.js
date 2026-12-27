@@ -6,9 +6,9 @@
  *
  *   closeWorldTurn(state)  once per turn, as the round closes. Writes
  *                          state.world and returns the news of the turn:
- *     { type: 'goal', id, who, turn, q, r, place, other }  something got done
- *     { type: 'idea', id, who, turn, q, r, place, other }  somebody proposes it
- *     { type: 'camps_back', turn }                         the raiders are back
+ *     { type: 'goal', id, who, turn, have, need, q, r, place, other }  done
+ *     { type: 'idea', ... the same }   somebody proposes it
+ *     { type: 'camps_back', who, turn }                    the raiders are back
  *   worldGoal(state)       what is proposed now, or null:
  *                          { id, who, since, have, need, q, r, place, other }
  *   worldRecord(state)     what got done, oldest first: [{ id, turn, place, other }]
@@ -16,7 +16,7 @@
  * place, other: the cities it is about, by name, or null.
  *
  * The words are in textos.js: aim.<id> (its name), aim.<id>.ask (the idea) and
- * aim.<id>.done (the news), with {place}, {other}, {have} and {need}.
+ * aim.<id>.done (the news); aimText and aimHow say them.
  */
 
 import { bordersShare, foundCityBlocker } from './empire.js';
@@ -24,6 +24,7 @@ import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { isWorld, rivalKind } from './mundo.js';
 import { unlockedItemIds, TECHS } from './tech-tree.js';
 import { IMPROVEMENTS } from './terrain-work.js';
+import { cityName, t } from './textos.js';
 
 /** Turns an idea is on the table before somebody comes up with another one. */
 export const IDEA_TURNS = 40;
@@ -231,6 +232,16 @@ const GOALS = [
     look: s => ({ have: Math.min(50, Math.floor(bordersShare(s.mapCells, s.cities, SIDE) * 100)), need: 50 }),
     ready: s => bordersShare(s.mapCells, s.cities, SIDE) >= 0.25,
   },
+  {
+    id: 'twenty', who: 'tomas',
+    look: s => ({ have: Math.min(20, biggest(s)?.pop ?? 0), need: 20, ...about(biggest(s)) }),
+    ready: s => (biggest(s)?.pop ?? 0) >= 12,
+  },
+  {
+    id: 'tencamps', who: 'bruno',
+    look: s => ({ have: Math.min(10, s.world.cleared), need: 10, ...at(Object.values(s.fog[SIDE].camps || {})[0]) }),
+    ready: s => s.world.cleared >= 4,
+  },
   { id: 'hundred', who: 'tomas', look: s => ({ have: Math.min(100, s.turn - 1), need: 100 }), ready: () => false },
   { id: 'year', who: 'alba', look: s => ({ have: Math.min(365, s.turn - 1), need: 365 }), ready: () => false },
 ];
@@ -241,7 +252,22 @@ export const GOAL_IDS = Object.freeze(GOALS.map(goal => goal.id));
 const isDone = ({ have, need }) => have >= need;
 
 function news(type, goal, seen, turn) {
-  return { type, id: goal.id, who: goal.who, turn, q: seen.q ?? null, r: seen.r ?? null, place: seen.place ?? null, other: seen.other ?? null };
+  return { type, id: goal.id, who: goal.who, turn, have: seen.have, need: seen.need, q: seen.q ?? null, r: seen.r ?? null, place: seen.place ?? null, other: seen.other ?? null };
+}
+
+/**
+ * What somebody says about a goal, from a piece of news, worldGoal or a line of
+ * the record. part: 'ask', 'done', or '' for its name.
+ */
+export function aimText(entry, part = '') {
+  if (entry.type === 'camps_back') return t('aim.camps.back');
+  return t(`aim.${entry.id}${part ? `.${part}` : ''}`, { have: entry.have, need: entry.need, place: cityName(entry.place), other: cityName(entry.other) });
+}
+
+/** How far it is, in a few words: '3 of 4', or '' when it is done in one go. */
+export function aimHow({ id, have, need }) {
+  if (need < 2) return '';
+  return t(id === 'island' || id === 'half' ? 'aim.how.share' : 'aim.how', { have, need });
 }
 
 /** What is proposed now, with how far it is, or null. */
@@ -312,7 +338,7 @@ export function closeWorldTurn(state) {
       }
     } else if (world.quiet != null) {
       world.quiet = null;
-      out.push({ type: 'camps_back', turn });
+      out.push({ type: 'camps_back', who: 'bruno', turn });
     }
   }
   state.world = world;

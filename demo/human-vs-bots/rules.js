@@ -246,6 +246,8 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
   out.through = through;
   const side = unit.kind;
   const civilian = isCivilian(unit.unitType);
+  // Asked for thousands of times a turn: who has a city where, once.
+  const cityOn = new Map((state.cities || []).map(city => [key(city.q, city.r), city]));
   const best = new Map([[key(unit.q, unit.r), 0]]);
   const frontier = [{ q: unit.q, r: unit.r, cost: 0 }];
   while (frontier.length) {
@@ -264,9 +266,10 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
       const cell = cellAt(state, q, r);
       if (!cell) continue;
       const step = stepCost(here, cell);
+      if (!Number.isFinite(step)) continue;
       const mate = k !== goal && matesAt(state, side, q, r);
-      if (!Number.isFinite(step) || (k !== goal && !mate && occupied(state, q, r))) continue;
-      const city = cityAt(state, q, r);
+      if (k !== goal && !mate && occupied(state, q, r)) continue;
+      const city = cityOn.get(k);
       // Raiders never enter a city (they plunder from next to it).
       if (city && side === BARBARIAN) continue;
       const capture = !!city && city.owner !== side;
@@ -616,13 +619,14 @@ function clearCamp(state, camp, side, events) {
   events.push({ type: 'camp_cleared', side, campId: camp.id, q: camp.q, r: camp.r, cityId: city?.id ?? null, cityName: city?.name ?? null, reward: city ? CAMP_REWARD : 0 });
 }
 
-// The calm rival of a world remembers when it was last hit.
-function noteBlow(state, victim) {
-  if (isCalm(state, victim)) state.world = { ...state.world, hurt: state.turn ?? 0 };
+// The calm rival of a world remembers when the other side last hit it. What
+// raiders do to it is no quarrel with its neighbour.
+function noteBlow(state, victim, by) {
+  if (by !== BARBARIAN && isCalm(state, victim)) state.world = { ...state.world, hurt: state.turn ?? 0 };
 }
 
 function resolveAttack(state, unit, target, side, events) {
-  noteBlow(state, target.kind);
+  noteBlow(state, target.kind, side);
   const { preview, a, d, text } = combatPreview(state, unit, target);
   const result = applyCombatResult(a, d, preview);
   const camp = target.unitType === 'camp' ? campById(state, target.id) : null;
@@ -686,13 +690,13 @@ export function healUnits(state, side) {
 // At 0 the soldier walks in. A whole turn without an attempt and the city is
 // as strong as ever.
 
-export const SIEGE = Object.freeze({ base: 6, walls: 4, popShare: 2, blow: 12, most: 12 });
+export const SIEGE = Object.freeze({ base: 6, walls: 4, popShare: 2, blow: 12 });
 
 // How many attempts a city holds out for: 6, plus 4 with Ramparts, plus 1
-// for every 2 people, and never more than 12.
+// for every 2 people.
 export function siegeMax(city) {
   const walls = (city.buildings || []).includes('walls') ? SIEGE.walls : 0;
-  return Math.min(SIEGE.most, SIEGE.base + walls + Math.floor((city.pop || 0) / SIEGE.popShare));
+  return SIEGE.base + walls + Math.floor((city.pop || 0) / SIEGE.popShare);
 }
 
 // True while somebody lays siege to the city: an attempt this turn or the
@@ -792,7 +796,7 @@ function besiege(state, unit, reach, dest, side, events) {
   const stand = path.slice(0, -1);
   if (stand.length > 1) walkTo(state, unit, stand, reach.get(dest.prev).cost, side, events);
   const turn = state.turn ?? 0;
-  noteBlow(state, city.owner);
+  noteBlow(state, city.owner, side);
   const max = siegeMax(city);
   const left = Math.max(0, siegeLeft(city, turn) - 1);
   city.siege = { turn, left };
