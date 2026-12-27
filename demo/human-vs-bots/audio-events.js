@@ -1,7 +1,7 @@
 // Game event -> sound mapping, throttling and audio settings. Pure: no DOM,
 // no Web Audio, no clock (callers pass `now` in ms).
 
-export const DEFAULT_AUDIO_SETTINGS = Object.freeze({ muted: false, music: 0.5, sfx: 0.8 });
+export const DEFAULT_AUDIO_SETTINGS = Object.freeze({ muted: false, music: 0.5, sfx: 0.8, touch: 0.6 });
 
 export const MUSIC_ID = 'theme_main';
 export const AMBIENT_ID = 'ambient_grassland';
@@ -128,6 +128,7 @@ export function normalizeAudioSettings(input) {
     muted: s.muted === true,
     music: clamp01(s.music, DEFAULT_AUDIO_SETTINGS.music),
     sfx: clamp01(s.sfx, DEFAULT_AUDIO_SETTINGS.sfx),
+    touch: clamp01(s.touch, DEFAULT_AUDIO_SETTINGS.touch),
   };
 }
 

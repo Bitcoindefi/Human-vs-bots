@@ -2,9 +2,10 @@
 // the event log and the notices with a face, the turn bar, the rival's plate,
 // the notebook (goals, briefing, research, the rival's decisions), the sun
 // that ends the turn, the unit and city cards and where they sit over the
-// map, the cover and the end screen. How a piece looks is piel.js, what it
-// says is voces.js, whose face it shows is retratos.js; this file puts them
-// together.
+// map, and the end screen. The cover is portada.js, the pause, the settings and
+// the machine room are pausa.js. How a piece looks is piel.js, what it says is
+// voces.js and textos.js, whose face it shows is retratos.js; this file puts
+// them together.
 
 import {
   BEACON_TURNS,
@@ -14,31 +15,25 @@ import {
   DOMINION_SHARE,
   foundCityBlocker,
   productionOptionsFor,
-  unitDisplayName,
 } from './empire.js';
 import {
   ERAS,
   eraIndex,
-  eraName,
   findTech,
   getAvailableTechs,
   turnsToResearch,
 } from './tech-tree.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { combatPreview, improveBlocker, movesLeftOf, SIEGE, siegeLeft, siegeMax, THIRDS } from './rules.js';
-import { MAP_SIZES, normalizeMapSize } from './mapgen.js';
 import {
   IMPROVEMENT_IDS,
   IMPROVEMENTS,
   isWorking,
-  resourceYieldText,
-  yieldText,
 } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import { RULES_VERSION } from './proof.js';
 import {
   goalsModel,
-  REASON_LABELS,
   scoreBoard,
   timelineFrom,
   turnLimitFor,
@@ -47,15 +42,10 @@ import {
   victoryToggles,
 } from './victory.js';
 import { buildBriefing, newlySighted } from './briefing.js';
-import {
-  createUxState,
-  describeOutcome,
-  startGame as uxStartGame,
-  updateOutcome,
-} from '../engine/ux-model.js';
+import { createUxState, startGame as uxStartGame, updateOutcome } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
 import { barResources, nextMessage, ordersShown, PHONE_QUERY, placeSheet, placeToast, pushMessage, roomFor, shortToast, standing, winAlert } from './phone-hud.js';
-import { inSentence, modeName, rivalId, rivalOptions, RIVALS } from './rival-labels.js';
+import { rivalId, RIVALS } from './rival-labels.js';
 import {
   payoffText,
   nextIdleUnit,
@@ -71,22 +61,25 @@ import {
   normalizeFilter,
   toastWorthy,
 } from './chronicle.js';
-import { cells, dress, dressAll, INKS, marks, point, poster, sizeOf, watchSkin } from './piel.js';
+import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
+import { capital, cityName, eraWord, givesText, has, inLine, listText, onLanguage, sayPage, t, techName, thing } from './textos.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
+import { hasRival, isWorld } from './mundo.js';
+import { worldGoal } from './metas.js';
+import { drawCover, initCover, renderCover } from './portada.js';
+import { initPause, renderPause } from './pausa.js';
 import {
   aiName,
   aiPacing,
   aiProviderLabel,
-  askedModel,
   autoPlay,
   borderShares,
   canManageCity,
   canUnitAttack,
   citiesOf,
   clampBudget,
-  countTerritory,
   createConfiguredAiProvider,
   decisionTag,
   describeAction,
@@ -94,7 +87,6 @@ import {
   FAST_SCIENCE,
   feedHidesUnit,
   fogViewer,
-  FOUND_REASON_TEXT,
   getCityById,
   getNeighbors,
   getSelectedHuman,
@@ -108,7 +100,6 @@ import {
   orderOf,
   playerPicksResearch,
   pushFx,
-  QUEUE_REASON_TEXT,
   queueCtx,
   roundInFlight,
   scienceIncome,
@@ -117,7 +108,6 @@ import {
   siegeBlocker,
   startInFlight,
   state,
-  unitName,
   unlockText,
   usesLlmProvider,
 } from './game.js';
@@ -160,7 +150,6 @@ export const ui = {
   hudHuman: document.getElementById('hudHuman'),
   hudBot: document.getElementById('hudBot'),
   hudHandicap: document.getElementById('hudHandicap'),
-  walletState: document.getElementById('walletState'),
   // The rival: its plate over the board and its decisions in the notebook.
   rivalPlate: document.getElementById('rivalPlate'),
   rivalFace: document.getElementById('rivalFace'),
@@ -193,7 +182,6 @@ export const ui = {
   btnRotateLeft: document.getElementById('btnRotateLeft'),
   btnRotateRight: document.getElementById('btnRotateRight'),
   btnNorth: document.getElementById('btnNorth'),
-  btnMotion: document.getElementById('btnMotion'),
   viewNote: document.getElementById('viewNote'),
   // Cards.
   unitCard: document.getElementById('unitCard'),
@@ -229,25 +217,11 @@ export const ui = {
   boardAlert: document.getElementById('boardAlert'),
   focusPing: document.getElementById('focusPing'),
   siteFlag: document.getElementById('siteFlag'),
-  // The cover and its options.
+  // The cover, its options and the machine room: what other files read of them.
   setupCard: document.getElementById('setupCard'),
-  posterArt: document.getElementById('posterArt'),
-  posterHuman: document.getElementById('posterHuman'),
-  posterBot: document.getElementById('posterBot'),
-  posterFoot: document.getElementById('posterFoot'),
-  setupOutcome: document.getElementById('setupOutcome'),
-  setupMore: document.getElementById('setupMore'),
-  setupLimit: document.getElementById('setupLimit'),
-  setupWays: document.getElementById('setupWays'),
-  btnMoreOptions: document.getElementById('btnMoreOptions'),
-  btnMoreClose: document.getElementById('btnMoreClose'),
   btnSetupClose: document.getElementById('btnSetupClose'),
-  btnOpenSetup: document.getElementById('btnOpenSetup'),
-  openSetupWhy: document.getElementById('openSetupWhy'),
   rivalPick: document.getElementById('rivalPick'),
-  rivalPickName: document.getElementById('rivalPickName'),
-  rivalPickLine: document.getElementById('rivalPickLine'),
-  rivalPickFaces: document.getElementById('rivalPickFaces'),
+  btnOpenSetup: document.getElementById('btnOpenSetup'),
   modeSelect: document.getElementById('modeSelect'),
   llmHumanSelect: document.getElementById('llmHumanSelect'),
   aiSelect: document.getElementById('aiSelect'),
@@ -255,7 +229,6 @@ export const ui = {
   mapSizeSelect: document.getElementById('mapSizeSelect'),
   seedInput: document.getElementById('seedInput'),
   victoryToggles: document.getElementById('victoryToggles'),
-  walletHint: document.getElementById('walletHint'),
   btnConnect: document.getElementById('btnConnect'),
   btnStart: document.getElementById('btnStart'),
   // The notebook.
@@ -292,25 +265,6 @@ export const ui = {
   aiModelInput: document.getElementById('aiModelInput'),
   aiConnectionState: document.getElementById('aiConnectionState'),
   btnTestAiProvider: document.getElementById('btnTestAiProvider'),
-  humansCount: document.getElementById('humansCount'),
-  botsCount: document.getElementById('botsCount'),
-  turnCount: document.getElementById('turnCount'),
-  phaseState: document.getElementById('phaseState'),
-  proofCount: document.getElementById('proofCount'),
-  matchState: document.getElementById('matchState'),
-  selectedAI: document.getElementById('selectedAI'),
-  selectedAIProvider: document.getElementById('selectedAIProvider'),
-  selectedMode: document.getElementById('selectedMode'),
-  selectedHumanModel: document.getElementById('selectedHumanModel'),
-  selectedDifficulty: document.getElementById('selectedDifficulty'),
-  humanTerritory: document.getElementById('humanTerritory'),
-  botTerritory: document.getElementById('botTerritory'),
-  humanCities: document.getElementById('humanCities'),
-  botCities: document.getElementById('botCities'),
-  humanDominion: document.getElementById('humanDominion'),
-  botDominion: document.getElementById('botDominion'),
-  humanEra: document.getElementById('humanEra'),
-  beaconState: document.getElementById('beaconState'),
   // The end screen.
   resultBanner: document.getElementById('resultBanner'),
   resultPlate: document.getElementById('resultPlate'),
@@ -333,7 +287,7 @@ export const ui = {
 
 const faces = new WeakMap(); // slot -> { subject, px, live, handle }
 
-function face(slot, { subject, mood = 'calm', px, live = false, progress } = {}) {
+export function face(slot, { subject, mood = 'calm', px, live = false, progress } = {}) {
   if (!slot) return;
   const now = faces.get(slot);
   if (now && now.subject === subject && now.px === px && now.live === live) {
@@ -354,6 +308,24 @@ function face(slot, { subject, mood = 'calm', px, live = false, progress } = {})
 const FACE_PX = { unit: [192, 164], city: [220, 146], rivalCity: [172, 96], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };
 const STRIP_FACE_PX = 92;
 const facePx = where => FACE_PX[where][compactHud() ? 1 : 0];
+
+/** Takes the portrait of a slot away. */
+export function dropFace(slot) {
+  faces.get(slot)?.handle.remove();
+  faces.delete(slot);
+}
+
+// ---- Names -------------------------------------------------------------------
+// The match keeps English labels, which are data; the page says them in its own
+// language.
+
+/** What a unit is: 'Warrior', or 'Pioneer' in the form that fits its face. */
+export function kindOf(unit) {
+  const person = unit.kind === 'human' ? subjectOf(unit) : '';
+  return thing(unit.unitType, { side: unit.kind, person: PEOPLE[person] ? person : '' });
+}
+
+const nameOfCity = city => cityName(city?.name);
 
 // The event log is a chronicle (chronicle.js): entries grouped by turn,
 // newest first, each with a kind (move, combat, city, research, beacon,
@@ -381,7 +353,7 @@ function logGroup(turn) {
   group.className = 'log-turn';
   group.dataset.turn = String(turn);
   const head = document.createElement('h4');
-  head.textContent = turn > 0 ? `Turn ${turn}` : 'Before the match';
+  head.textContent = turn > 0 ? t('log.turn', { n: turn }) : t('log.before');
   const rows = document.createElement('div');
   rows.className = 'log-rows';
   group.append(head, rows);
@@ -538,7 +510,7 @@ function notice(text, cls = '', { kind = '', side = null, title = text, rank = 1
   const now = performance.now();
   // One at a time: the small print of the page does not wait its turn.
   if (kind === 'system' && rank <= 1 && liveNotice()) return;
-  const teller = speaker({ kind, side, cls });
+  const teller = speaker({ kind, side, cls, me: state.person });
   const person = who || teller.who;
   const item = {
     text: text.split(' | ')[0],
@@ -547,7 +519,7 @@ function notice(text, cls = '', { kind = '', side = null, title = text, rank = 1
     name: PEOPLE[person] || person,
     ground: ground || teller.ground,
     go: go || (at ? () => focusHex(at.q, at.r) : null),
-    look: look || (at ? 'Look' : ''),
+    look: look || (at ? t('look') : ''),
   };
   const old = liveNotice();
   const shown = old?._item || null;
@@ -580,7 +552,12 @@ export function showBanner(text, winner = null) {
   ui.endCard.dataset.reason = full ? state.victory.reason : '';
   if (full) renderEndCard();
   // Ended by hand: the turn, the score and the why are on the card already.
-  if (full && state.victory.reason === 'ended') ui.resultPlate.textContent = state.victory.ahead ? `${sideLabel(state.victory.ahead)} ahead` : 'Nobody ahead';
+  if (full && state.victory.reason !== 'ended') ui.resultPlate.textContent = headline(state.victory);
+  else if (full) {
+    const { ahead } = state.victory;
+    const yours = state.matchMode === 'human-vs-llm';
+    ui.resultPlate.textContent = !ahead ? t('end.level') : yours ? t(`end.ahead.${ahead}`) : t('end.ahead', { who: sideLabel(ahead) });
+  }
   // The machine's win comes on its own metal; anything else, on paper.
   dress(ui.endSheet, won === 'bot' ? { kind: 'plate', notch: 0.12 } : { kind: 'card', tone: won === 'human' ? 'chosen' : 'calm', seed: 'end', hatch: [14, 60] });
   // The notebook would lie over it.
@@ -590,7 +567,7 @@ export function showBanner(text, winner = null) {
   endCardOpen = true;
   // The face waits for the board to be free: it is decoration.
   face(ui.endFace, full
-    ? { subject: won === 'bot' ? rivalId(state.selectedAI) : 'alba', mood: won === 'human' ? 'cheer' : won === 'bot' ? 'chosen' : 'calm', px: won === 'bot' ? (compactHud() ? 92 : 150) : compactHud() ? 120 : 190 }
+    ? { subject: won === 'bot' ? rivalId(state.selectedAI) : me(), mood: won === 'human' ? 'cheer' : won === 'bot' ? 'chosen' : 'calm', px: won === 'bot' ? (compactHud() ? 92 : 150) : compactHud() ? 120 : 190 }
     : { subject: null, px: 0 });
 }
 
@@ -625,14 +602,27 @@ let briefingSignature = '';
 let pingTimer = null;
 let pingHideTimer = null;
 
+// Who won, for the headline of a result (victory.js outcomeHeadline).
 export function winLabels() {
   return state.matchMode === 'llm-vs-llm'
-    ? { human: `${sideLabel('human')} Wins`, bot: `${sideLabel('bot')} Wins` }
-    : { human: 'Humans Win', bot: 'Bots Win' };
+    ? { human: t('end.head.side', { who: sideLabel('human') }), bot: t('end.head.side', { who: sideLabel('bot') }) }
+    : { human: t('end.head.human'), bot: t('end.head.bot') };
+}
+
+// 'Humans win by Science', in the language of now, from the result itself.
+function headline({ winner, reason }) {
+  const how = t(`goal.${reason}`);
+  if (winner) return t('end.head.by', { win: winLabels()[winner], how });
+  return reason === 'conquest' ? t('end.head.draw') : t('end.head.draw.by', { how });
 }
 
 export function matchTurnLimit() {
-  return state.turnLimit || turnLimitFor(state.mapSize);
+  return isWorld(state) ? null : state.turnLimit || turnLimitFor(state.mapSize);
+}
+
+/** Who the player is: the face of the cover, of the news and of the end. */
+export function me() {
+  return PEOPLE[state.person] ? state.person : 'alba';
 }
 
 // The turn the HUD shows: the last one played once the limit has passed.
@@ -672,7 +662,8 @@ function renderTurnBlock() {
   const mark = !open && state.inMatch ? briefingNew : 0;
   if (mark) ui.btnTogglePanel.dataset.new = String(mark);
   else delete ui.btnTogglePanel.dataset.new;
-  const says = `Turn ${turn}${limit ? ` of ${limit}` : ''}. ${open ? 'Close' : 'Open'} the notebook${mark ? `, ${mark} new` : ''}`;
+  const book = open ? t('bar.close') : mark ? t('bar.open.new', { n: mark }) : t('bar.open');
+  const says = t(limit ? 'bar.says.of' : 'bar.says', { turn, limit, book });
   if (ui.btnTogglePanel.getAttribute('aria-label') !== says) {
     ui.btnTogglePanel.setAttribute('aria-label', says);
     ui.btnTogglePanel.title = says;
@@ -717,6 +708,7 @@ function renderBar() {
 }
 
 export function initPhoneLayout() {
+  sayPage();
   dressAll();
   watchSkin();
   for (const node of document.querySelectorAll('[data-ico]')) node.replaceChildren(icon(node.dataset.ico, Number(node.dataset.size || 24)));
@@ -727,6 +719,7 @@ export function initPhoneLayout() {
   dress(ui.panelDrawer, { kind: 'card', tone: 'calm', seed: 'notebook', bleed: 'left bottom', hatch: [14, 60] });
   dress(ui.btnTurn, { kind: 'sun', left: 0, total: 7, radius: 92 });
   initCover();
+  initPause();
   // Holding the button does in one go what two taps do (input.js confirmTap).
   ui.btnEnd.addEventListener('held', () => {
     ui.btnEnd.click();
@@ -744,9 +737,23 @@ export function initPhoneLayout() {
     dockSignature = '';
     unitCardSignature = '';
     cityCardSignature = '';
-    coverSignature = '';
+    feedSignature = '';
+    researchSignature = '';
+    briefingSignature = '';
+    goalsSignature = '';
+    goalsDetailSignature = '';
+    planSignature = '';
+    hudBoxes = null;
+    drawCover({ again: true });
     syncUi();
   };
+  onLanguage(() => {
+    // The lines of a first turn have nothing old in them: they are said again.
+    if (state.inMatch && state.turn <= 1 && state.briefing?.length) state.briefing = introBriefing();
+    ui.barRes.dataset.sig = '';
+    renderLog();
+    again();
+  });
   // The names are set to fit with the letters of the page, not with the ones
   // that stand in for them.
   document.fonts?.ready.then(again);
@@ -786,7 +793,7 @@ function renderBoardAlert() {
   if (ui.boardAlert.title === alert.full && ui.boardAlert.textContent === text) return;
   ui.boardAlert.dataset.side = alert.side;
   ui.boardAlert.title = alert.full;
-  ui.boardAlert.setAttribute('aria-label', `${alert.full}. Open the ways to win`);
+  ui.boardAlert.setAttribute('aria-label', t('alert.open', { what: alert.full }));
   ui.boardAlert.replaceChildren(el('span', '', text));
 }
 
@@ -801,10 +808,7 @@ export function readVictoryToggles() {
 }
 
 export function victoryListText(victories = state.victories || victoryToggles()) {
-  const names = VICTORY_IDS.filter(id => victories[id]).map(id => REASON_LABELS[id]);
-  if (!names.length) return '';
-  if (names.length === 1) return names[0];
-  return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+  return listText(VICTORY_IDS.filter(id => victories[id]).map(id => t(`goal.${id}`)), { or: true });
 }
 
 export function currentGoals() {
@@ -827,33 +831,31 @@ function goalLongText(cell, side) {
   if (cell.values[side] == null) return '?';
   if (cell.id === 'science') {
     const left = cell.beacon[side];
-    if (left != null) return left > 0 ? `Beacon ${left}` : 'Beacon done';
-    return cell.era[side];
+    if (left != null) return left > 0 ? t('goal.beacon', { n: left }) : t('goal.beacon.done');
+    return eraWord(cell.era[side]);
   }
   return cell.text[side];
 }
 
 function goalSentence(cell) {
-  const name = side => sideLabel(side);
-  const val = side => (cell.values[side] == null ? 'hidden by the fog' : goalLongText(cell, side));
-  const off = cell.on ? '' : ' (off in this match)';
+  const val = side => (cell.values[side] == null ? t('goal.hidden') : goalLongText(cell, side));
+  const vars = { off: cell.on ? '' : t('goal.off'), a: sideLabel('human'), b: sideLabel('bot'), va: val('human'), vb: val('bot') };
   switch (cell.id) {
     case 'conquest':
-      return `Take every rival city${off}. Cities: ${name('human')} ${val('human')}, ${name('bot')} ${val('bot')}.`;
+      return t('goal.conquest.says', vars);
     case 'dominion':
-      return `Hold ${cell.target}% of the land inside your borders for ${cell.hold} turns${off}. ${name('human')} ${val('human')} (${cell.streak.human}/${cell.hold}), ${name('bot')} ${val('bot')} (${cell.streak.bot}/${cell.hold}).`;
+      return t('goal.dominion.says', { ...vars, target: cell.target, hold: cell.hold, sa: cell.streak.human, sb: cell.streak.bot });
     case 'science':
-      return `Research Deep Signal and keep a Beacon transmitting for ${BEACON_TURNS} turns${off}. ${name('human')}: ${val('human')}, ${name('bot')}: ${val('bot')}.`;
+      return t('goal.science.says', { ...vars, n: BEACON_TURNS });
     default: {
-      const left = cell.left;
-      const when = left == null ? '' : left <= 1 ? ' This is the last turn.' : ` ${left} turns left.`;
-      return `When turn ${cell.turnLimit} ends, the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. ${name('human')} ${val('human')}, ${name('bot')} ${val('bot')}.${when}`;
+      const when = cell.left == null ? '' : cell.left <= 1 ? t('goal.last') : t('goal.left', { n: cell.left });
+      return t('goal.score.says', { ...vars, limit: cell.turnLimit, when });
     }
   }
 }
 
 function renderGoals() {
-  const show = (state.inMatch || state.matchOver) && state.mapCells.length > 0 && menuOpen();
+  const show = (state.inMatch || state.matchOver) && !isWorld(state) && state.mapCells.length > 0 && menuOpen();
   ui.goalsStack.hidden = !show;
   if (!show) {
     goalsSignature = '';
@@ -889,10 +891,10 @@ function renderGoals() {
       }
       if (cell.id === 'science') node.toggleAttribute('data-beacon', cell.beacon.human != null || cell.beacon.bot != null);
       if (cell.id === 'score') {
-        node.querySelector('.goal-sub').textContent = cell.turnLimit ? `to turn ${cell.turnLimit}` : '';
+        node.querySelector('.goal-sub').textContent = cell.turnLimit ? t('goal.to', { n: cell.turnLimit }) : '';
         node.toggleAttribute('data-final', cell.left != null && cell.left <= 5 && state.inMatch);
       }
-      node.title = `${cell.label}: ${goalSentence(cell)}`;
+      node.title = `${t(`goal.${cell.id}`)}: ${goalSentence(cell)}`;
     }
   }
   ui.goalsStrip.setAttribute('aria-expanded', String(goalsExpanded));
@@ -905,7 +907,7 @@ function renderGoals() {
         const row = el('p', 'goal-line');
         row.dataset.goal = cell.id;
         row.toggleAttribute('data-off', !cell.on);
-        row.append(el('strong', '', cell.label), document.createTextNode(` ${goalSentence(cell)}`));
+        row.append(el('strong', '', t(`goal.${cell.id}`)), document.createTextNode(` ${goalSentence(cell)}`));
         return row;
       }));
     }
@@ -939,12 +941,12 @@ function foesInView() {
         near = city;
       }
     }
-    out.push({ key: id, what, q, r, near: near && dist <= 6 ? near.name : '', dist });
+    out.push({ key: id, what, q, r, near: near && dist <= 6 ? nameOfCity(near) : '', dist });
   };
-  for (const unit of state.bots) if (unit.alive) add(`unit:${unit.id}`, `Rival ${unitName(unit)}`, unit.q, unit.r);
-  for (const unit of state.barbarians || []) if (unit.alive) add(`raider:${unit.id}`, 'Raider', unit.q, unit.r);
-  for (const camp of state.camps || []) add(`camp:${camp.id}`, 'Raider camp', camp.q, camp.r);
-  for (const city of citiesOf('bot')) add(`city:${city.id}`, `Rival city ${city.name}`, city.q, city.r);
+  for (const unit of state.bots) if (unit.alive) add(`unit:${unit.id}`, t('brief.sighted.rival', { what: kindOf(unit) }), unit.q, unit.r);
+  for (const unit of state.barbarians || []) if (unit.alive) add(`raider:${unit.id}`, thing('raider'), unit.q, unit.r);
+  for (const camp of state.camps || []) add(`camp:${camp.id}`, thing('camp'), camp.q, camp.r);
+  for (const city of citiesOf('bot')) add(`city:${city.id}`, t('brief.sighted.city', { city: nameOfCity(city) }), city.q, city.r);
   return out.sort((a, b) => a.dist - b.dist);
 }
 
@@ -958,7 +960,7 @@ export function nearestOwnCityName(q, r) {
       best = city;
     }
   }
-  return best && dist <= 6 ? best.name : '';
+  return best && dist <= 6 ? nameOfCity(best) : '';
 }
 
 export function beginBriefingRound() {
@@ -1011,9 +1013,9 @@ export function finishBriefingRound() {
   const danger = newsGround(first.kind) === 'danger' || first.kind === 'besieged';
   notice(first.text, '', {
     kind: first.kind,
-    who: danger || first.kind === 'sighted' ? 'bruno' : ['grew', 'built'].includes(first.kind) ? 'ines' : 'tomas',
+    who: danger || first.kind === 'sighted' ? 'bruno' : ['grew', 'built'].includes(first.kind) ? 'ines' : me(),
     ground: danger ? 'danger' : 'calm',
-    look: first.focus ? 'Look' : '',
+    look: first.focus ? t('look') : '',
     go: first.focus ? () => focusBriefingItem(0) : null,
   });
 }
@@ -1024,11 +1026,12 @@ export function introBriefing() {
   const settler = pioneerWaiting();
   const capital = citiesOf('human')[0];
   if (settler) events.push({ kind: 'intro', text: firstTaskFor(settler).text, focus: 'unit', id: settler.id, q: settler.q, r: settler.r });
-  if (capital) events.push({ kind: 'intro', text: `Pick what ${capital.name} builds`, focus: 'city', id: capital.id, q: capital.q, r: capital.r });
+  if (capital) events.push({ kind: 'intro', text: t('brief.intro.city', { city: nameOfCity(capital) }), focus: 'city', id: capital.id, q: capital.q, r: capital.r });
+  if (isWorld(state)) return buildBriefing(events);
   const ways = victoryListText();
   events.push({
     kind: 'intro',
-    text: ways ? `Win by ${ways}, or lead the score at turn ${matchTurnLimit()}` : `Lead the score when turn ${matchTurnLimit()} ends`,
+    text: t(ways ? 'brief.intro.win' : 'brief.intro.score', { ways, limit: matchTurnLimit() }),
     focus: 'goals',
   });
   return buildBriefing(events);
@@ -1040,7 +1043,7 @@ export function tellFirstTask() {
   const [first] = state.briefing || [];
   const unit = first?.focus === 'unit' ? getUnitById(first.id) : null;
   if (!unit || !compactHud()) return;
-  notice(first.text, '', { kind: 'city', who: subjectOf(unit), ground: 'calm', rank: 2, look: 'Look', go: () => focusBriefingItem(0) });
+  notice(first.text, '', { kind: 'city', who: subjectOf(unit), ground: 'calm', rank: 2, look: t('look'), go: () => focusBriefingItem(0) });
 }
 
 // ---- The first thing to do ----
@@ -1066,13 +1069,7 @@ function firstTaskFor(unit) {
   return { here, site, ...firstTask({ here, steps: site ? hexDistance(unit.q, unit.r, site.q, site.r) : null }) };
 }
 
-const BRIEF_GO_TITLE = {
-  hex: 'Show it on the map',
-  research: 'Open the research',
-  city: 'Open the city',
-  unit: 'Select the unit',
-  goals: 'Show the victory tracks',
-};
+const BRIEF_GO = new Set(['hex', 'research', 'city', 'unit', 'goals']);
 
 function renderBriefing() {
   const items = state.briefing || [];
@@ -1086,14 +1083,14 @@ function renderBriefing() {
   const signature = JSON.stringify([state.turn, items]);
   if (signature === briefingSignature) return;
   briefingSignature = signature;
-  ui.briefingTitle.textContent = state.turn <= 1 ? 'Your first turn' : `Turn ${state.turn}: since your last turn`;
+  ui.briefingTitle.textContent = state.turn <= 1 ? t('brief.first') : t('brief.since', { n: state.turn });
   ui.briefingList.replaceChildren(...items.map((item, index) => {
     const li = el('li');
     const button = el('button', 'brief-item');
     button.type = 'button';
     button.dataset.brief = String(index);
     button.dataset.kind = item.kind === 'intro' ? `intro-${item.focus || 'info'}` : item.kind;
-    button.title = BRIEF_GO_TITLE[item.focus] || item.text;
+    button.title = BRIEF_GO.has(item.focus) ? t(`brief.go.${item.focus}`) : item.text;
     button.append(el('span', 'brief-text', item.text));
     dress(button, { kind: 'button', smooth: true, seed: `brief ${index}` });
     li.appendChild(button);
@@ -1159,42 +1156,37 @@ export function focusBriefingItem(index) {
 // ---- End screen ----
 
 function endReasonText(victory) {
-  const winner = victory.winner;
+  const { winner } = victory;
   const loser = winner === 'human' ? 'bot' : 'human';
-  const scores = state.score || scoreBoard(state);
+  const who = winner ? sideLabel(winner) : '';
   switch (victory.reason) {
     case 'conquest':
-      return winner
-        ? `${sideLabel(loser)} had no city and no ${unitDisplayName(loser, 'settler')} left.`
-        : 'Both sides lost every city and settler.';
+      if (!winner) return t('end.why.conquest.draw');
+      return state.matchMode === 'human-vs-llm' ? t(`end.why.conquest.${winner}`) : t('end.why.conquest.side', { who: sideLabel(loser) });
     case 'science':
-      return winner
-        ? `${sideLabel(winner)} kept a Beacon transmitting for ${BEACON_TURNS} turns.`
-        : `Both Beacons finished transmitting on the same turn.`;
+      return winner ? t('end.why.science', { who, n: BEACON_TURNS }) : t('end.why.science.draw');
     case 'dominion':
-      return `${sideLabel(winner)} held ${Math.round(DOMINION_SHARE * 100)}% of the land inside their borders for ${DOMINION_HOLD_TURNS} turns.`;
+      return t('end.why.dominion', { who, pct: Math.round(DOMINION_SHARE * 100), n: DOMINION_HOLD_TURNS });
     case 'score': {
-      const a = scores.human.total;
-      const b = scores.bot.total;
-      if (!winner) return `Turn ${victory.turn} was the last, and the score was level on every tie-break (${a} to ${b}).`;
-      const w = scores[winner].total;
-      const l = scores[loser].total;
-      if (w !== l) return `Turn ${victory.turn} was the last: ${sideLabel(winner)} led the score ${w} to ${l}.`;
-      return `Turn ${victory.turn} was the last: level at ${w}, decided by the tie-break (cities, then techs, then pop).`;
+      const scores = state.score || scoreBoard(state);
+      const n = victory.turn;
+      if (!winner) return t('end.why.score.draw', { n, a: scores.human.total, b: scores.bot.total });
+      const a = scores[winner].total;
+      const b = scores[loser].total;
+      return a !== b ? t('end.why.score', { n, who: inLine(who), a, b }) : t('end.why.score.tie', { n, a });
     }
     case 'ended':
-      return 'Ended from the menu before either side won; the side ahead is named, but it does not count as a win.';
+      return t('end.why.ended');
     default:
       return '';
   }
 }
 
 function endKickerText(victory) {
-  if (victory.reason === 'ended') return `Ended on turn ${victory.turn}`;
-  if (state.matchMode !== 'human-vs-llm') {
-    return victory.winner ? `${sideLabel(victory.winner)} won on turn ${victory.turn}` : `Draw on turn ${victory.turn}`;
-  }
-  return describeOutcome(uxState);
+  const n = victory.turn;
+  if (victory.reason === 'ended') return t('end.ended', { n });
+  if (state.matchMode !== 'human-vs-llm') return victory.winner ? t('end.won', { who: sideLabel(victory.winner), n }) : t('end.draw', { n });
+  return uxState.outcome ? t(`end.${uxState.outcome.result}`, { n: uxState.outcome.turn }) : '';
 }
 
 function svg(tag, attrs = {}) {
@@ -1203,11 +1195,7 @@ function svg(tag, attrs = {}) {
   return node;
 }
 
-const TIMELINE_MARK_TEXT = {
-  era: mark => `${sideLabel(mark.side)} reached the ${mark.era} era`,
-  beacon: mark => `${sideLabel(mark.side)} lit the Beacon`,
-  lost: mark => `${sideLabel(mark.side)} lost a city`,
-};
+const markText = mark => t(`end.mark.${mark.kind}`, { who: sideLabel(mark.side), era: eraWord(mark.era) });
 
 function renderTimeline() {
   const t = timelineFrom(state.proofs);
@@ -1232,10 +1220,10 @@ function renderTimeline() {
   };
   children.push(label(String(t.top), { x: pad.l - 5, y: pad.t + 4, class: 'tl-axis', 'text-anchor': 'end' }));
   children.push(label('0', { x: pad.l - 5, y: pad.t + plotH + 3, class: 'tl-axis', 'text-anchor': 'end' }));
-  children.push(label(`Turn ${first}`, { x: pad.l, y: H - 5, class: 'tl-axis', 'text-anchor': 'start' }));
+  children.push(label(t('log.turn', { n: first }), { x: pad.l, y: H - 5, class: 'tl-axis', 'text-anchor': 'start' }));
   // The last snapshot is taken as the final turn closes: name that turn.
   const lastTurn = state.victory ? Math.min(last, state.victory.turn) : last;
-  children.push(label(`Turn ${lastTurn}`, { x: W - pad.r, y: H - 5, class: 'tl-axis', 'text-anchor': 'end' }));
+  children.push(label(t('log.turn', { n: lastTurn }), { x: W - pad.r, y: H - 5, class: 'tl-axis', 'text-anchor': 'end' }));
   if (t.points.length >= 2) {
     for (const side of ['bot', 'human']) {
       const pts = t.points.map(p => `${x(p.turn).toFixed(1)},${y(p[side]).toFixed(1)}`);
@@ -1247,7 +1235,7 @@ function renderTimeline() {
     if (!point) continue;
     const dot = svg('circle', { cx: x(mark.turn).toFixed(1), cy: y(point[mark.side]).toFixed(1), r: mark.kind === 'beacon' ? 4.5 : 3.5, class: `tl-mark ${mark.side} ${mark.kind}` });
     const title = svg('title');
-    title.textContent = `Turn ${mark.turn}: ${TIMELINE_MARK_TEXT[mark.kind](mark)}`;
+    title.textContent = t('end.mark', { n: mark.turn, what: markText(mark) });
     dot.appendChild(title);
     children.push(dot);
   }
@@ -1262,7 +1250,7 @@ function renderTimeline() {
   const weight = { beacon: 0, lost: 1, era: 2 };
   const told = [...t.marks].sort((a, b) => weight[a.kind] - weight[b.kind] || a.turn - b.turn).slice(0, 4).sort((a, b) => a.turn - b.turn);
   ui.endMarks.replaceChildren(...told.map(mark => {
-    const chip = el('span', `tl-chip ${mark.side} ${mark.kind}`, `Turn ${mark.turn}: ${TIMELINE_MARK_TEXT[mark.kind](mark)}`);
+    const chip = el('span', `tl-chip ${mark.side} ${mark.kind}`, t('end.mark', { n: mark.turn, what: markText(mark) }));
     return chip;
   }));
   ui.endMarks.hidden = t.marks.length === 0;
@@ -1275,7 +1263,8 @@ function renderEndCard() {
   ui.endReason.textContent = endReasonText(victory);
   const scores = state.score || scoreBoard(state);
   const head = el('tr');
-  for (const text of ['', 'Cities', 'Pop', 'Techs', 'Beacon', 'Score']) head.appendChild(el('th', text === 'Pop' || text === 'Techs' || text === 'Beacon' ? 'opt' : '', text));
+  head.appendChild(el('th'));
+  for (const id of ['cities', 'pop', 'techs', 'beacon', 'score']) head.appendChild(el('th', ['pop', 'techs', 'beacon'].includes(id) ? 'opt' : '', t(`end.col.${id}`)));
   const thead = el('thead');
   thead.appendChild(head);
   const tbody = el('tbody');
@@ -1297,7 +1286,7 @@ function renderEndCard() {
 // The proof snapshots as a JSON download (menu and end screen).
 export function exportProofs() {
   if (!state.proofs.length) {
-    log('No proofs yet. Start match or click Generate Proof.', 'warn');
+    log(t('news.proofs.none'), 'warn');
     return false;
   }
   const blob = new Blob([JSON.stringify({
@@ -1321,7 +1310,7 @@ export function exportProofs() {
   a.download = `human-vs-bots-proofs-${Date.now()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  log(`Exported ${state.proofs.length} proof snapshots`, 'ok');
+  log(t('news.proofs.out', { n: state.proofs.length }), 'ok');
   return true;
 }
 
@@ -1336,64 +1325,22 @@ export function payoffItems() {
     const prod = cityEconomy(city, state.mapByKey, own.length).totalYields.prod;
     const progress = Math.min(head.cost, (city.queue.progress || 0) + (city.prodBonus || 0));
     const turns = turnsToBuild(head.cost, progress, prod);
-    if (turns != null) items.push({ label: head.label, turns: Math.max(1, turns) });
+    if (turns != null) items.push({ label: thing(head.id), turns: Math.max(1, turns) });
   }
   const research = state.research.human;
   if (research.current) {
     const tech = findTech(research.current);
     const turns = turnsToResearch(research.current, research.progress, scienceIncome('human') * FAST_SCIENCE);
-    if (tech && turns != null) items.push({ label: tech.name, turns: Math.max(1, turns) });
+    if (tech && turns != null) items.push({ label: techName(tech.id), turns: Math.max(1, turns) });
   }
   return items;
 }
 
 export function syncUi() {
-  const viewer = fogViewer();
-  const shares = borderShares();
-  const intel = { human: sideIntel('human', viewer), bot: sideIntel('bot', viewer) };
-  const count = (side, n) => (intel[side].full ? String(n) : `${n} in sight`);
-
-  ui.humansCount.textContent = count('human', intel.human.units);
-  ui.botsCount.textContent = count('bot', intel.bot.units);
-  ui.turnCount.textContent = String(state.turn);
-  ui.phaseState.textContent = state.phase;
-  ui.proofCount.textContent = String(state.proofs.length);
-  ui.selectedMode.textContent = modeName(state.matchMode, usesLlmProvider());
-  ui.selectedHumanModel.textContent = state.matchMode === 'llm-vs-llm' ? aiName({ side: 'human', style: true }) : 'You';
-  ui.selectedAI.textContent = aiName({ style: true });
-  ui.selectedAIProvider.textContent = aiProviderLabel();
-  ui.selectedDifficulty.textContent = state.selectedDifficulty;
-  ui.aiConnectionState.textContent = state.aiOpponent.connectionState;
-  ui.matchState.textContent = state.inMatch ? 'Running' : state.matchOver ? 'Finished' : 'Idle';
-  ui.matchState.title = state.matchOver ? state.outcome : '';
-  ui.walletState.textContent = state.connected ? 'Wallet: Connected' : 'Wallet: Disconnected';
-  // Rival land and city counts stay behind the fog; dominion streaks are
-  // public (they are a victory warning).
-  ui.humanTerritory.textContent = intel.human.full ? String(countTerritory('human')) : 'Hidden';
-  ui.botTerritory.textContent = intel.bot.full ? String(countTerritory('bot')) : 'Hidden';
-  ui.humanCities.textContent = count('human', intel.human.cities);
-  ui.botCities.textContent = count('bot', intel.bot.cities);
-  const dominionText = side => (intel[side].full ? `${Math.round(shares[side] * 100)}% ` : 'Hidden ')
-    + `(${state.dominion[side]}/${DOMINION_HOLD_TURNS})`;
-  ui.humanDominion.textContent = dominionText('human');
-  ui.botDominion.textContent = dominionText('bot');
-  ui.humanEra.textContent = eraName(state.research.human.researched);
-  ui.beaconState.textContent = beaconSummary() || 'None';
-  ui.walletHint.textContent = state.connected
-    ? 'Wallet connected: matches are recorded on the hub contract.'
-    : 'No wallet: you play a practice match (not reward-eligible).';
-
   ui.btnProof.disabled = !state.inMatch;
   ui.btnEnd.disabled = !state.inMatch || roundInFlight;
   ui.btnStart.disabled = state.inMatch || roundInFlight || startInFlight;
-  const start = startInFlight ? 'Making land' : state.matchOver ? 'Play again' : 'Play';
-  if (ui.btnStart.dataset.says !== start) {
-    ui.btnStart.dataset.says = start;
-    ui.btnStart.textContent = start;
-    ui.btnStart.classList.toggle('largo', start.length > 5);
-  }
   ui.btnOpenSetup.disabled = state.inMatch;
-  ui.openSetupWhy.hidden = !state.inMatch;
 
   renderHud();
   renderFeed();
@@ -1401,6 +1348,7 @@ export function syncUi() {
   renderGoals();
   renderBriefing();
   renderResearchPanel();
+  renderPause();
   hudBoxes = null;
   // Place a card that just opened now, not on the next frame: a slow GPU
   // frame would otherwise leave it invisible for a moment.
@@ -1409,9 +1357,8 @@ export function syncUi() {
   ui.modeSelect.disabled = state.inMatch;
   ui.mapSizeSelect.disabled = state.inMatch;
   ui.seedInput.disabled = state.inMatch;
-  ui.seedInput.placeholder = state.seed == null ? 'Random' : `Random (this map: ${state.seed})`;
+  ui.seedInput.placeholder = state.seed == null ? t('room.seed.any') : t('room.seed.now', { n: state.seed });
   ui.fogViewSelect.disabled = state.matchMode !== 'llm-vs-llm';
-  ui.panelDrawer.classList.toggle('two-ais', state.matchMode === 'llm-vs-llm');
   ui.aiSelect.disabled = state.inMatch;
   ui.difficultySelect.disabled = state.inMatch;
   ui.aiProviderSelect.disabled = state.inMatch;
@@ -1420,7 +1367,7 @@ export function syncUi() {
   ui.btnTestAiProvider.disabled = state.inMatch;
 
   // No reset while a round or a start is running (the click guard stays).
-  ui.btnReset.disabled = roundInFlight || startInFlight;
+  ui.btnReset.disabled = roundInFlight || startInFlight || state.inMatch;
   updateViewControls();
   invalidate();
 }
@@ -1433,7 +1380,7 @@ export function syncUi() {
 // Cards rebuild their buttons only when what they show changes, so hover
 // and focus survive the frequent syncUi calls.
 
-function el(tag, className = '', text = null) {
+export function el(tag, className = '', text = null) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text != null) node.textContent = text;
@@ -1442,7 +1389,7 @@ function el(tag, className = '', text = null) {
 
 // A name that does not fit its place is set narrower, like a poster would.
 const NARROWEST = 0.72;
-function fitWords(node, air = 0) {
+export function fitWords(node, air = 0) {
   node.style.setProperty('--narrow', '1');
   const room = node.parentElement.clientWidth - (parseFloat(getComputedStyle(node.parentElement).paddingRight) || 0) * 2 - air;
   const wide = node.scrollWidth;
@@ -1450,7 +1397,7 @@ function fitWords(node, air = 0) {
 }
 
 // The entrance of a piece: 180 ms, and it straightens as it lands.
-function enter(node) {
+export function enter(node) {
   node.classList.remove('entra');
   void node.offsetWidth;
   node.classList.add('entra');
@@ -1467,16 +1414,8 @@ function renderHud() {
   renderRival();
   // After the cards: whoever speaks at the bottom gives way to them.
   renderTurnDock();
-  renderSetupCard();
+  renderCover();
 }
-
-const PHASE_TEXT = {
-  player: 'Your turn',
-  bot: 'Bots are playing',
-  simulation: 'AIs are playing',
-  finished: 'Match over',
-  setup: 'Pick a rival',
-};
 
 function hudPhase() {
   if (state.inMatch) {
@@ -1486,27 +1425,18 @@ function hudPhase() {
   return state.matchOver ? 'finished' : 'setup';
 }
 
-// Every transmitting Beacon, for the stats and the status line.
-function beaconSummary() {
-  return ['human', 'bot']
-    .filter(side => state.beacons?.[side])
-    .map(side => {
-      const n = state.beacons[side].turnsLeft;
-      return `${sideLabel(side)}: ${n > 0 ? `${n} ${n === 1 ? 'turn' : 'turns'} left` : 'transmission complete'}`;
-    })
-    .join(', ');
-}
-
 // How things stand, in the notebook. A side the viewer plays (or every side
 // with the fog off) shows cities, units, land and era; the other side shows
 // only what is in sight. Dominion streaks and Beacon countdowns are public.
 function renderStatus() {
   const phase = hudPhase();
-  if (ui.hudPhase.textContent !== PHASE_TEXT[phase]) ui.hudPhase.textContent = PHASE_TEXT[phase];
+  const said = t(`phase.${phase}`);
+  if (ui.hudPhase.textContent !== said) ui.hudPhase.textContent = said;
   ui.hudPhase.dataset.phase = phase;
   ui.hud.dataset.phase = phase;
   const shares = borderShares();
   const viewer = fogViewer();
+  ui.hudBot.hidden = !hasRival(state);
   for (const side of ['human', 'bot']) {
     const node = side === 'human' ? ui.hudHuman : ui.hudBot;
     // One name per side everywhere (AI A / Opponent AI when spectating).
@@ -1515,28 +1445,28 @@ function renderStatus() {
     const streak = state.dominion[side];
     const beacon = state.beacons?.[side];
     const warnings = [];
-    if (streak) warnings.push(`dominion ${streak}/${DOMINION_HOLD_TURNS}`);
+    if (streak) warnings.push(t('status.dominion', { n: streak, hold: DOMINION_HOLD_TURNS }));
     if (beacon) {
       // turnsLeft counts down to a Science win; 0 means it already won.
       const n = beacon.turnsLeft;
-      warnings.push(n > 0 ? `Beacon: ${n} ${plural(n, 'turn')} left` : 'Beacon: transmission complete');
+      warnings.push(n > 0 ? t('status.beacon', { n }) : t('status.beacon.done'));
     }
     const tail = warnings.length ? ` (${warnings.join(', ')})` : '';
-    const cities = `${intel.cities} ${plural(intel.cities, 'city', 'cities')}`;
-    const units = `${intel.units} ${plural(intel.units, 'unit')}`;
-    const text = intel.full
-      ? `${name}: ${cities}, ${units}, ${Math.round(shares[side] * 100)}% land, ${eraName(state.research[side].researched)} era${tail}`
-      : intel.cities || intel.units ? `${name} in sight: ${cities}, ${units}${tail}` : `${name}: none in sight${tail}`;
+    const cities = t('status.cities', { n: intel.cities });
+    const units = t('status.units', { n: intel.units });
+    const text = t(intel.full ? 'status.full' : intel.cities || intel.units ? 'status.sight' : 'status.none', {
+      who: name, cities, units, land: Math.round(shares[side] * 100), era: eraWord(ERAS[eraIndex(state.research[side].researched)].id), tail,
+    });
     if (node.textContent !== text) node.textContent = text;
   }
   // The disclosed difficulty handicap (M7); nothing on normal.
   const text = handicapText();
-  const show = !!text && (state.inMatch || state.matchOver || state.setupOpen);
+  const show = !!text && hasRival(state) && (state.inMatch || state.matchOver || state.setupOpen);
   ui.hudHandicap.hidden = !show;
   if (show && ui.hudHandicap.textContent !== text) {
     ui.hudHandicap.textContent = text;
     ui.hudHandicap.dataset.dir = (DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1) > 1 ? 'up' : 'down';
-    ui.hudHandicap.title = `Difficulty ${state.selectedDifficulty}: ${text}. Units have the same stats on both sides; the handicap is in every proof.`;
+    ui.hudHandicap.title = t('handicap.why', { level: t(`level.${state.selectedDifficulty}`), what: text });
   }
 }
 
@@ -1591,6 +1521,41 @@ function feedKind(action) {
   return 'unit';
 }
 
+// The city the player knows nearest to a hex, and whether the hex is that city.
+function placeNear(q, r) {
+  const seen = state.fog?.human?.seen;
+  let best = null;
+  let dist = 4;
+  for (const city of state.cities) {
+    const far = hexDistance(city.q, city.r, q, r);
+    if (far < dist && (!seen || seen.has(key(city.q, city.r)))) {
+      best = city;
+      dist = far;
+    }
+  }
+  return { city: best ? nameOfCity(best) : '', into: !!best && dist === 0 };
+}
+
+// A decision as the small lines of the plate tell it (voces.js seenDoing).
+function deedOf(action, subject) {
+  if (!action) return {};
+  if (action.type === 'research') return { deed: 'research', what: techName(action.techId) };
+  if (action.type === 'produce') return { deed: 'produce', who: cityName(subject), what: thing(action.itemId, { side: 'bot' }) };
+  const unit = getUnitById(action.unitId);
+  const who = unit ? kindOf(unit) : subject;
+  switch (action.type) {
+    case 'attack': {
+      const foe = getUnitById(action.targetId);
+      return { deed: 'attack', who, what: !foe ? t('who.camp.hit') : foe.kind === 'human' || foe.kind === 'bot' ? inLine(kindOf(foe)) : t('who.raiders') };
+    }
+    case 'conquer': return { deed: 'claim', who, ...placeNear(action.q, action.r) };
+    case 'move': return { deed: 'move', who, ...placeNear(action.q, action.r) };
+    case 'found_city': return { deed: 'found', who };
+    case 'improve': return { deed: 'improve', who, what: thing(action.improvement, { a: true }) };
+    default: return { deed: 'wait', who };
+  }
+}
+
 export function feedDecision(ctx, decision, { subject, description = null, applied = true, hidden = false, local = false }) {
   if (decision.source === 'none') return;
   const tagged = decisionTag(ctx, decision, local);
@@ -1606,6 +1571,7 @@ export function feedDecision(ctx, decision, { subject, description = null, appli
       text: description || describeAction(decision.action, ctx.side),
       reason: decision.rationale || '',
       kind: feedKind(decision.action),
+      seen: seenDoing(deedOf(decision.action, subject)),
       failed: !!decision.action && !applied,
     });
   }
@@ -1635,13 +1601,13 @@ export function setThinking(side, subject = null) {
   if (!side) {
     aiThinking = null;
   } else {
-    let what = 'its units';
-    if (subject?.kind === 'city') what = `${getCityById(subject.id)?.name || 'a city'}: production`;
-    else if (subject?.kind === 'research') what = 'research';
+    let what = t('feed.on.units');
+    if (subject?.kind === 'city') what = getCityById(subject.id) ? t('feed.on.city', { city: nameOfCity(getCityById(subject.id)) }) : t('feed.on.acity');
+    else if (subject?.kind === 'research') what = t('feed.on.research');
     else if (subject?.kind === 'unit') {
       // Never name a unit the player cannot see (Human vs LLM).
       const unit = getUnitById(subject.id);
-      what = unit && !feedHidesUnit(side, [unit]) ? `${unitName(unit)} #${unit.id}` : 'a unit';
+      what = unit && !feedHidesUnit(side, [unit]) ? t('do.unit', { who: kindOf(unit), id: unit.id }) : t('feed.on.unit');
     }
     aiThinking = { side, what };
   }
@@ -1683,10 +1649,9 @@ function feedNowText(on) {
   const spectating = state.matchMode === 'llm-vs-llm';
   if (on) {
     const side = aiThinking?.side || (spectating ? 'human' : 'bot');
-    const verb = side === 'bot' && !spectating ? 'are' : 'is';
-    return aiThinking ? `${sideLabel(side)} ${verb} deciding: ${aiThinking.what}` : `${sideLabel(side)} ${verb} playing`;
+    return aiThinking ? t('feed.deciding', { who: sideLabel(side), what: aiThinking.what }) : t('feed.playing', { who: sideLabel(side) });
   }
-  return spectating ? 'Both sides\' decisions, newest first' : 'Its decisions, newest first';
+  return t(spectating ? 'feed.now.two' : 'feed.now');
 }
 
 function scheduleFeedRender() {
@@ -1722,11 +1687,11 @@ const rivalOf = side => RIVALS[rivalId(side === 'human' ? state.selectedHumanMod
 
 // The city of the player that a rival is wearing down, if any.
 function gatesOf() {
-  return citiesOf('human').find(city => siegeLeft(city, state.turn) < siegeMax(city))?.name || '';
+  return nameOfCity(citiesOf('human').find(city => siegeLeft(city, state.turn) < siegeMax(city)));
 }
 
 function renderRival() {
-  const show = state.inMatch;
+  const show = state.inMatch && hasRival(state);
   ui.rivalPlate.hidden = !show;
   if (!show) {
     plateOpen = false;
@@ -1782,7 +1747,7 @@ function renderRival() {
   });
   if (ui.rivalLine.textContent !== line) ui.rivalLine.textContent = line;
   ui.rivalPlate.setAttribute('aria-expanded', String(phone ? plateOpen : busy));
-  const says = `${name}. ${busy ? 'Thinking. ' : ''}${line}${busy ? '' : phone ? '' : ' See what it decided.'}`;
+  const says = busy ? t('plate.says.now', { name, line }) : phone ? `${name}. ${line}` : t('plate.says', { name, line });
   if (ui.rivalPlate.getAttribute('aria-label') !== says) ui.rivalPlate.setAttribute('aria-label', says);
 }
 
@@ -1797,7 +1762,7 @@ function renderPlan(said) {
   hudBoxes = null;
   ui.rivalPlan.replaceChildren(...rows.map((row, i) => {
     const line = el('span', i === rows.length - 1 ? 'va' : 'hecho');
-    line.append(icon(PLAN_ICON[row.kind] || 'advance', 22), el('span', '', seenDoing(row)));
+    line.append(icon(PLAN_ICON[row.kind] || 'advance', 22), el('span', '', row.seen));
     return line;
   }));
 }
@@ -1818,15 +1783,15 @@ function feedRowNode(row) {
 
 function feedTurnSummary(summary) {
   if (!summary) return '';
-  if (!summary.llm) return 'heuristic, no API calls';
+  if (!summary.llm) return t('feed.free');
   const secs = (summary.ms / 1000).toFixed(1);
-  const parts = [`${summary.calls}/${summary.maxCalls} calls`, `${secs}/${Math.round(summary.maxMs / 1000)} s`];
+  const parts = [t('feed.calls', { n: summary.calls, max: summary.maxCalls }), `${secs}/${Math.round(summary.maxMs / 1000)} s`];
   if (summary.auto) parts.push(`${summary.auto} auto`);
   return parts.join(', ');
 }
 
 function renderFeed() {
-  const show = state.inMatch || (state.matchOver && (aiFeed.bot.length || aiFeed.human.length));
+  const show = hasRival(state) && (state.inMatch || (state.matchOver && (aiFeed.bot.length || aiFeed.human.length)));
   ui.feedGroup.hidden = !show;
   renderThinking();
   if (!show) {
@@ -1835,7 +1800,7 @@ function renderFeed() {
   }
   const side = shownFeedSide();
   const spectating = state.matchMode === 'llm-vs-llm';
-  ui.aiFeedTitle.textContent = spectating ? 'The two AIs' : rivalOf('bot').name;
+  ui.aiFeedTitle.textContent = spectating ? t('feed.name.two') : rivalOf('bot').name;
   ui.aiFeedTabs.hidden = !spectating;
   for (const tab of ui.aiFeedTabs.querySelectorAll('[data-feed-side]')) {
     tab.setAttribute('aria-pressed', String(tab.dataset.feedSide === side));
@@ -1848,7 +1813,7 @@ function renderFeed() {
   const open = ui.feedGroup.open && menuOpen();
   const groups = aiFeed[side];
   const latest = groups.find(g => g.rows.length)?.rows.at(-1) || null;
-  ui.aiFeedLatest.textContent = latest ? `${latest.subject}: ${latest.text}` : 'no decisions yet';
+  ui.aiFeedLatest.textContent = latest ? `${latest.subject}: ${latest.text}` : t('feed.none');
   // Reading the feed clears its count: both sides when spectating.
   if (open) {
     if (spectating) { feedUnread.human = 0; feedUnread.bot = 0; } else feedUnread[side] = 0;
@@ -1870,20 +1835,20 @@ function renderFeed() {
   const nodes = groups.map(group => {
     const li = el('li', 'feed-turn');
     const head = el('div', 'feed-turn-head');
-    head.append(el('span', 'feed-turn-label', `Turn ${group.turn}`));
+    head.append(el('span', 'feed-turn-label', t('log.turn', { n: group.turn })));
     const summary = feedTurnSummary(group.summary);
     if (summary) head.append(el('span', 'feed-budget', summary));
     const rows = el('ol', 'feed-rows');
     rows.append(...group.rows.map(feedRowNode));
     if (group.hidden.count) {
       // No number: a count of hidden orders would give away the army size.
-      rows.append(el('li', 'feed-row feed-hidden', group.rows.length ? 'Other orders out of sight' : 'Orders out of sight'));
+      rows.append(el('li', 'feed-row feed-hidden', t(group.rows.length ? 'feed.hidden.more' : 'feed.hidden')));
     }
-    if (!group.rows.length && !group.hidden.count) rows.append(el('li', 'feed-row feed-empty', group.summary ? 'Nothing to decide.' : 'Deciding...'));
+    if (!group.rows.length && !group.hidden.count) rows.append(el('li', 'feed-row feed-empty', t(group.summary ? 'feed.nothing' : 'feed.wait')));
     li.append(head, rows);
     return li;
   });
-  if (!nodes.length) nodes.push(el('li', 'feed-turn feed-empty', 'No decisions yet: they appear here as the AI plays.'));
+  if (!nodes.length) nodes.push(el('li', 'feed-turn feed-empty', t('feed.none.long')));
   ui.aiFeedList.replaceChildren(...nodes);
 }
 
@@ -1900,19 +1865,19 @@ export function renderBudgetPanel() {
     const last = aiLastTurn[side];
     if (!last) continue;
     if (!last.llm) {
-      parts.push(`${sideLabel(side)}, turn ${last.turn}: heuristic, no calls`);
+      parts.push(t('room.budget.last.free', { who: sideLabel(side), turn: last.turn }));
       continue;
     }
     const failed = last.fallbacks - last.timeouts;
-    const bits = [`${last.calls} of ${last.maxCalls} calls`, `${(last.ms / 1000).toFixed(1)} of ${Math.round(last.maxMs / 1000)} s`];
-    if (last.timeouts) bits.push(`${last.timeouts} timed out`);
-    if (failed) bits.push(`${failed} failed`);
-    if (last.auto) bits.push(`${last.auto} on auto`);
-    parts.push(`${sideLabel(side)}, turn ${last.turn}: ${bits.join(', ')}`);
+    const bits = [t('room.budget.calls', { n: last.calls, max: last.maxCalls }), t('room.budget.secs', { n: (last.ms / 1000).toFixed(1), max: Math.round(last.maxMs / 1000) })];
+    if (last.timeouts) bits.push(t('room.budget.late', { n: last.timeouts }));
+    if (failed) bits.push(t('room.budget.failed', { n: failed }));
+    if (last.auto) bits.push(t('room.budget.auto', { n: last.auto }));
+    parts.push(t('room.budget.last', { who: sideLabel(side), turn: last.turn, what: bits.join(', ') }));
   }
   ui.aiBudgetLast.textContent = parts.length
     ? parts.join('. ')
-    : llm ? 'No AI turn yet.' : 'The heuristic makes no provider calls, so it needs no budget.';
+    : t(llm ? 'room.budget.none' : 'room.budget.free');
 }
 
 export function applyBudgetFromUi() {
@@ -1946,20 +1911,20 @@ function renderResearchPanel() {
   const options = current && !available.some(t => t.id === current.id) ? [current, ...available] : available;
   const pickable = canPickResearch();
 
-  ui.eraState.textContent = `${sideLabel(side)}: ${ERAS[era].name} era (${era + 1} of ${ERAS.length})`;
+  ui.eraState.textContent = t('study.era', { who: sideLabel(side), era: eraWord(ERAS[era].id), n: era + 1, all: ERAS.length });
   const signature = JSON.stringify([side, options.map(t => t.id), research.current, pickable]);
   if (signature !== researchSignature) {
     researchSignature = signature;
     const nodes = options.map(tech => {
       const option = document.createElement('option');
       option.value = tech.id;
-      option.textContent = `${tech.name} (${ERAS[tech.era].name}, ${tech.cost})`;
+      option.textContent = t('study.option', { what: techName(tech.id), era: eraWord(ERAS[tech.era].id), cost: tech.cost });
       return option;
     });
     if (!current) {
       const none = document.createElement('option');
       none.value = '';
-      none.textContent = options.length ? 'Pick a technology' : 'Everything is researched';
+      none.textContent = t(options.length ? 'study.pick' : 'study.all');
       nodes.unshift(none);
     }
     ui.researchSelect.replaceChildren(...nodes);
@@ -1972,18 +1937,18 @@ function renderResearchPanel() {
   ui.researchBarWrap.setAttribute('aria-valuenow', String(pct));
   if (current) {
     const turns = turnsToResearch(current.id, research.progress, science);
-    const eta = turns == null ? 'no science yet' : turns <= 1 ? 'next turn' : `about ${turns} turns`;
+    const when = turns == null ? t('study.eta.none') : turns <= 1 ? t('turn.next') : t('study.eta.about', { n: turns });
     const opens = unlockText(side, current.id);
-    ui.researchNote.textContent = `${current.name}: ${Math.min(research.progress, current.cost)}/${current.cost} at +${science} a turn, ${eta}. `
-      + `${current.flavor}${opens.length ? ` Opens: ${opens.join(', ')}.` : ''}`;
+    ui.researchNote.textContent = t('study.note', { what: techName(current.id), done: Math.min(research.progress, current.cost), cost: current.cost, n: science, eta: when, why: t(`tech.${current.id}.why`) })
+      + (opens.length ? t('study.opens', { what: opens.join(', ') }) : '');
   } else {
     ui.researchNote.textContent = research.researched.length >= 12
-      ? 'Every technology is known. Build the Beacon to win by Science.'
-      : `Science: +${science} a turn.`;
+      ? t('study.done')
+      : t('study.income', { n: science });
   }
   ui.researchDone.textContent = research.researched.length
-    ? `Known: ${research.researched.map(id => findTech(id)?.name || id).join(', ')}`
-    : 'Known: none yet.';
+    ? t('study.known', { what: research.researched.map(techName).join(', ') })
+    : t('study.known.none');
 }
 
 export function openResearchMenu() {
@@ -2025,8 +1990,8 @@ function renderTurnDock() {
   ui.btnTurn.dataset.tone = model.tone;
   ui.btnTurn.dataset.action = model.action || '';
   ui.btnTurn.classList.toggle('busy', !!model.busy);
-  const note = autoPlay && state.inMatch ? 'Auto-play: rounds run on their own.' : model.note;
-  const title = model.action === 'end' ? `${model.label} (Enter or E)${model.payoff ? `. Next: ${model.payoff}` : ''}${note ? `. ${note}` : ''}` : note;
+  const note = autoPlay && state.inMatch ? t('sun.auto') : model.note;
+  const title = model.action === 'end' ? t(model.payoff ? 'sun.says.next' : 'sun.says', { label: model.label, next: model.payoff, note }) : note;
   if (ui.btnTurn.title !== title) ui.btnTurn.title = title;
   if (ui.turnNote.textContent !== note) ui.turnNote.textContent = note;
   // The rays: one long one for each that can still do something.
@@ -2040,17 +2005,17 @@ function renderTurnDock() {
   const chips = [];
   if (!state.inMatch && !state.setupOpen) {
     // M9: the end screen comes back after a look at the map.
-    if (state.matchOver && state.victory && !endCardOpen) chips.push({ id: 'results', label: 'Results', title: 'Show the end screen again' });
-    chips.push({ id: 'setup', label: 'Back to the cover', title: 'Change the rival and the options' });
+    if (state.matchOver && state.victory && !endCardOpen) chips.push({ id: 'results', label: t('chip.results'), title: t('chip.results.why') });
+    chips.push({ id: 'setup', label: t('chip.cover'), title: t('chip.cover.why') });
   }
   if (state.inMatch && (state.phase === 'bot' || state.phase === 'simulation') && aiPacing()) {
-    chips.push({ id: 'skip', label: 'Skip', title: 'Play the rest of this turn at once (tap the map or Esc)', machine: 'advance' });
+    chips.push({ id: 'skip', label: t('chip.skip'), title: t('chip.skip.why'), machine: 'advance' });
   }
   // Two AIs: rounds can run on their own (M7).
   if (state.inMatch && state.matchMode === 'llm-vs-llm') {
     chips.push(autoPlay
-      ? { id: 'autoplay', label: 'Pause', title: 'Stop after the round that is running', pressed: true, machine: 'plug' }
-      : { id: 'autoplay', label: 'Auto-play', title: 'Run rounds one after another until you pause', pressed: false, machine: 'plug' });
+      ? { id: 'autoplay', label: t('chip.pause'), title: t('chip.pause.why'), pressed: true, machine: 'plug' }
+      : { id: 'autoplay', label: t('chip.auto'), title: t('chip.auto.why'), pressed: false, machine: 'plug' });
   }
   const selected = getSelectedHuman();
   const waiting = canPlay ? nextIdleUnit(idle, state.selectedUnitId) : null;
@@ -2064,8 +2029,8 @@ function renderTurnDock() {
     task: task ? { unit: pioneer, ...task } : null,
     unit: waiting,
     idle: idle.length,
-    cities: idleCities,
-    nameOf: unit => PEOPLE[subjectOf(unit)] || unitName(unit),
+    cities: idleCities.map(city => ({ id: city.id, name: nameOfCity(city) })),
+    nameOf: unit => PEOPLE[subjectOf(unit)] || kindOf(unit),
     faceOf: unit => subjectOf(unit),
   });
   const signature = JSON.stringify([who, chips, phone]);
@@ -2123,7 +2088,7 @@ function turnOrdersPage() {
 function siegeNextTo(unit) {
   if (!canUnitAttack(unit) || unit.acted) return null;
   const city = getNeighbors(unit.q, unit.r).map(n => knownCityAt(n.q, n.r)).find(c => c && c.owner !== 'human' && !foeSeenAt(c.q, c.r));
-  return city ? { name: city.name, left: siegeLeft(city, state.turn), max: siegeMax(city), blow: SIEGE.blow, reason: siegeBlocker(unit, city) } : null;
+  return city ? { name: nameOfCity(city), left: siegeLeft(city, state.turn), max: siegeMax(city), blow: SIEGE.blow, reason: siegeBlocker(unit, city) } : null;
 }
 
 function renderUnitCard() {
@@ -2147,20 +2112,20 @@ function renderUnitCard() {
       if (reason) blockers[`improve:${id}`] = reason;
       return {
         id,
-        label: IMPROVEMENTS[id].label,
+        label: thing(id),
         turns: IMPROVEMENTS[id].turns,
         reason: reason ? improveReasonText(id, reason) : null,
-        effect: yieldText(id) || 'roads join for fast moves',
+        effect: givesText(IMPROVEMENTS[id].yields) || t('gives.road'),
       };
     })
     : [];
-  const task = isWorking(unit) ? { label: IMPROVEMENTS[unit.task.improvement].label, turnsLeft: unit.task.turnsLeft } : null;
+  const task = isWorking(unit) ? { label: thing(unit.task.improvement), a: thing(unit.task.improvement, { a: true }), turnsLeft: unit.task.turnsLeft } : null;
   const order = orderOf(unit);
   const siege = siegeNextTo(unit);
   const model = unitCardModel({
-    unit: { name: unitName(unit), kind: unit.kind, unitType: unit.unitType, acted: !!unit.acted, hpPct: unit.hp / unit.hpMax },
+    unit: { name: kindOf(unit), kind: unit.kind, unitType: unit.unitType, acted: !!unit.acted, hpPct: unit.hp / unit.hpMax },
     canPlay: canGiveOrders(),
-    foundReason: blocker ? (FOUND_REASON_TEXT[blocker] || 'Cannot found a city here.') : null,
+    foundReason: blocker ? t(has(`why.found.${blocker}`) ? `why.found.${blocker}` : 'why.found.no') : null,
     conquerTargets: conquerTargetsFor(unit),
     captureMode: state.captureMode,
     goTo: !!state.goTo,
@@ -2194,11 +2159,11 @@ function renderUnitCard() {
   const name = PEOPLE[subject] || model.title;
   if (ui.unitCardTitle.textContent !== name) ui.unitCardTitle.textContent = name;
   fitWords(ui.unitCardTitle);
-  ui.unitCardState.textContent = unitLine({ trade: name === model.title ? '' : model.title, hp: unit.hp, hpMax: unit.hpMax, level: unit.level, dug: unit.fortified });
+  ui.unitCardState.textContent = unitLine({ trade: name === model.title ? '' : model.title, hp: unit.hp, hpMax: unit.hpMax, level: unit.level, dug: unit.fortified, person: PEOPLE[subject] ? subject : '', unitType: unit.unitType });
   // The steps left today, as counted cuts.
   const total = Math.max(1, Math.round(unit.mpMax / THIRDS));
   const left = Math.max(0, Math.round((movesLeftOf(unit) / THIRDS) * 10) / 10);
-  const says = task ? `${task.label}: ${turnsLabel(task.turnsLeft)}` : left ? `${left} ${plural(left, 'step')}` : 'no steps left';
+  const says = task ? `${task.label}: ${turnsLabel(task.turnsLeft)}` : left ? t('steps', { n: left }) : t('steps.none');
   const stepSig = `${says}/${total}`;
   if (ui.unitCardSteps.dataset.sig !== stepSig) {
     ui.unitCardSteps.dataset.sig = stepSig;
@@ -2208,11 +2173,11 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = { text: strip ? 'Tap the place to go.' : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
+  unitHint = { text: strip ? t('hint.goto.short') : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? t('hint.first') : '', short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
   renderUnitHint(unit);
 
   const orders = strip
-    ? model.actions.filter(action => action.id === 'goto').map(action => ({ ...action, label: 'Cancel', reason: 'Leave it for later' }))
+    ? model.actions.filter(action => action.id === 'goto').map(action => ({ ...action, label: t('order.cancel'), reason: t('hint.later') }))
     : ordersShown(model.actions, ordersPage);
   const signature = JSON.stringify([orders, blockers]);
   if (signature === unitCardSignature) return;
@@ -2232,7 +2197,7 @@ function renderUnitCard() {
     const why = action.enabled ? '' : shortWhy(action.id.replace('improve:', ''), blockers[action.id] || 'none');
     if (why) words.append(el('small', '', why));
     button.append(words);
-    button.title = [action.reason, action.key ? `Key: ${action.key}` : ''].filter(Boolean).join(' ');
+    button.title = [action.reason, action.key ? t('order.key', { key: action.key }) : ''].filter(Boolean).join(' ');
     if (!action.enabled && action.reason) button.setAttribute('aria-label', `${action.label}: ${action.reason}`);
     dress(button, { kind: 'button', tone: ORDER_TONE[action.id] || (action.primary ? 'main' : 'plain'), seed: action.id });
     return button;
@@ -2257,7 +2222,7 @@ function renderUnitHint(unit) {
   // Two alike on the same side: the upper and the lower one.
   const wayTo = me => {
     const twin = near.find(o => o !== me && o.way === me.way && o.foe.kind === me.foe.kind && o.foe.unitType === me.foe.unitType);
-    return twin ? `${me.way}, ${me.y < twin.y ? 'upper' : 'lower'} one` : me.way;
+    return twin ? t(me.y < twin.y ? 'way.upper' : 'way.lower', { way: me.way }) : me.way;
   };
   const text = foes.length
     ? near.map(me => (near.length === 1 ? attackPreviewShort(unit, me.foe) : fightLine(wayTo(me), combatPreview(state, unit, me.foe).preview))).join('\n')
@@ -2294,7 +2259,7 @@ function cityResources(city) {
   for (const n of [{ q: city.q, r: city.r }, ...getNeighbors(city.q, city.r)]) {
     const id = state.mapByKey[key(n.q, n.r)]?.resource;
     if (!RESOURCE_DEFS[id]) continue;
-    const row = out.get(id) || { name: RESOURCE_DEFS[id].name, yield: resourceYieldText(id), count: 0 };
+    const row = out.get(id) || { name: t(`good.${id}`), yield: givesText(RESOURCE_DEFS[id].yield), count: 0 };
     row.count += 1;
     out.set(id, row);
   }
@@ -2358,19 +2323,19 @@ function renderCityCard() {
   ui.citySheet.classList.toggle('todo', cityAll);
   ui.citySheet.classList.toggle('ajena', !mine);
   face(ui.cityFace, { subject: subjectOf({ type: 'city', owner: city.owner }), mood: sieged ? 'hit' : 'calm', px: facePx(mine ? 'city' : 'rivalCity'), live: true });
-  ui.cityCardTitle.textContent = city.name;
+  ui.cityCardTitle.textContent = nameOfCity(city);
   fitWords(ui.cityCardTitle);
   ui.cityCardState.textContent = mine && sieged
-    ? `Besieged. It falls in ${left} ${plural(left, 'blow')}.`
+    ? t('city.siege', { n: left })
     : mine ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
-    : `${cityLine({ pop: city.pop })} ${city.capital ? 'Their first city.' : 'Theirs.'}`;
+    : `${cityLine({ pop: city.pop })} ${t(city.capital ? 'city.theirs.first' : 'city.theirs')}`;
 
   renderBench({ city, head, prod, manageable, idle, mine });
 
   // What it holds out against a siege.
   ui.cityCardNext.hidden = !mine && !sieged && left === max && !canPlay;
-  ui.cityCardNextTitle.textContent = !mine ? 'It holds out for' : !manageable ? '' : head ? 'And next' : 'What will it build?';
-  ui.cityCardHold.title = `Holds out against ${left} of ${max} blows`;
+  ui.cityCardNextTitle.textContent = !mine ? t('city.holds') : !manageable ? '' : t(head ? 'city.next' : 'city.pick');
+  ui.cityCardHold.title = t('city.holds.says', { left, max });
   ui.cityCardHold.replaceChildren(icon('wall', 21), el('span', 'sr', ui.cityCardHold.title));
   ui.cityCardHold.insertAdjacentHTML('beforeend', marks(left, max, { tone: mine ? 'bottle' : 'watching', outline: mine ? 'ink' : 'glow', step: max > 10 ? 9 : 10, height: 19 }));
 
@@ -2380,10 +2345,10 @@ function renderCityCard() {
 
   let hint = '';
   if (!mine) {
-    hint = `Beat whoever defends it, then besiege it: ${left} ${plural(left, 'blow')}, and each one costs ${SIEGE.blow} life.`;
-  } else if (state.matchMode !== 'human-vs-llm') hint = 'The AI runs production when two AIs play.';
-  else if (!state.inMatch) hint = 'Start the match to choose what this city builds.';
-  else if (!canPlay) hint = 'You can change production on your turn.';
+    hint = t('city.hint.theirs', { n: left, blow: SIEGE.blow });
+  } else if (state.matchMode !== 'human-vs-llm') hint = t('city.hint.watching');
+  else if (!state.inMatch) hint = t('city.hint.before');
+  else if (!canPlay) hint = t('city.hint.wait');
   ui.cityCardHint.textContent = hint;
   ui.cityCardHint.hidden = !hint;
 }
@@ -2415,17 +2380,17 @@ function renderBench({ city, head, prod, manageable, idle, mine }) {
     const line = el('span', 'now-line');
     line.innerHTML = marks(Math.min(WORK_MARKS, Math.floor((progress / head.cost) * WORK_MARKS)), WORK_MARKS, { tone: 'ochre', outline: 'paper', step: 14, height: 17 });
     line.append(el('span', 'now-eta', cityAll ? etaShort(turns) : eta(turns)));
-    words.append(el('strong', 'now-label', head.label), line);
+    words.append(el('strong', 'now-label', thing(head.id, { side: city.owner })), line);
   } else {
     slot.hidden = true;
-    words.append(el('strong', 'now-label', idle ? 'Idle hands' : 'Nothing on the bench'), el('span', 'now-line', idle ? 'Pick something to build.' : ''));
+    words.append(el('strong', 'now-label', t(idle ? 'city.idle' : 'city.empty')), el('span', 'now-line', idle ? t('city.idle.do') : ''));
   }
   const nodes = [slot, words];
   if (head && manageable && cityAll) {
-    const cancel = el('button', 'now-x', 'Drop it');
+    const cancel = el('button', 'now-x', t('city.drop'));
     cancel.type = 'button';
     cancel.dataset.remove = '0';
-    cancel.title = `Stop building ${head.label} (its progress is lost)`;
+    cancel.title = t('city.drop.why', { what: thing(head.id, { side: city.owner, a: true }) });
     dress(cancel, { kind: 'button', smooth: true, seed: 'drop' });
     nodes.push(cancel);
   }
@@ -2454,21 +2419,22 @@ function renderBuildFaces({ city, prod, manageable, suggestion }) {
   const shown = cityAll || fits ? sorted : sorted.slice(0, FACES_IN_ROW - 1);
   const nodes = shown.map(option => {
     const at = queued.indexOf(option.id);
+    const what = thing(option.id, { side: city.owner });
     const button = el('button', `obra-btn ${option.kind === 'building' ? 'is-building' : 'is-unit'}`);
     button.type = 'button';
     // A second tap on what waits its turn takes it off the list.
     if (at >= 0) {
       button.dataset.remove = String(at + 1);
       button.setAttribute('aria-pressed', 'true');
-      button.title = `${option.label} is next in line: tap to take it off`;
+      button.title = t('city.next.off', { what });
     } else {
       button.dataset.build = option.id;
       if (!option.check.ok) button.setAttribute('aria-disabled', 'true');
-      button.title = option.check.ok ? `${option.label}: ${option.cost} production` : QUEUE_REASON_TEXT[option.check.reason] || '';
+      button.title = option.check.ok ? t('city.cost', { what, cost: option.cost }) : has(`why.queue.${option.check.reason}`) ? t(`why.queue.${option.check.reason}`) : '';
     }
     const slot = el('span', 'cara');
     slot.setAttribute('aria-hidden', 'true');
-    const name = el('span', 'obra-name', option.label);
+    const name = el('span', 'obra-name', what);
     const small = el('small', '', at < 0 && !option.check.ok ? shortWhy(option.id, option.check.reason) : etaShort(turnsToBuild(option.cost, 0, prod)));
     button.append(slot, name, small);
     dress(button, { kind: 'button', smooth: true, tone: option.id === suggestion?.itemId ? 'main' : 'plain', seed: `build ${option.id}` });
@@ -2480,7 +2446,7 @@ function renderBuildFaces({ city, prod, manageable, suggestion }) {
     more.type = 'button';
     more.dataset.more = '1';
     more.setAttribute('aria-expanded', String(cityAll));
-    more.append(icon(cityAll ? 'cross' : 'more', compactHud() ? 34 : 44), el('span', 'obra-name', cityAll ? 'Less' : 'More'), el('small', '', cityAll ? 'fold it' : `${sorted.length - shown.length} others`));
+    more.append(icon(cityAll ? 'cross' : 'more', compactHud() ? 34 : 44), el('span', 'obra-name', t(cityAll ? 'city.less' : 'city.more')), el('small', '', cityAll ? t('city.fold') : t('city.others', { n: sorted.length - shown.length })));
     dress(more, { kind: 'button', smooth: true, seed: 'build more' });
     // It stays where it was, so a second tap folds what the first one opened.
     nodes.splice(FACES_IN_ROW - 1, 0, more);
@@ -2493,16 +2459,16 @@ function renderBuildFaces({ city, prod, manageable, suggestion }) {
 function renderCityFigures({ city, economy, prod, resources }) {
   const works = cityWorks(city);
   const bits = [
-    works.farms && `${works.farms} ${plural(works.farms, 'farm')}`,
-    works.mines && `${works.mines} ${plural(works.mines, 'mine')}`,
-    works.roads && `${works.roads} ${plural(works.roads, 'road')}`,
+    works.farms && t('city.farms', { n: works.farms }),
+    works.mines && t('city.mines', { n: works.mines }),
+    works.roads && t('city.roads', { n: works.roads }),
   ].filter(Boolean);
   const lines = [
-    `Food ${city.food} of ${economy.foodRequired}, +${economy.totalYields.food} a turn. Production +${prod}. Science +${economy.totalYields.sci}.`,
-    bits.length ? `Its land: ${bits.join(', ')}.` : '',
-    resources.length ? `Treasures: ${resources.map(r => (r.count > 1 ? `${r.name} x${r.count} (${r.yield} each)` : `${r.name} (${r.yield})`)).join(', ')}.` : '',
-    city.prodBonus > 0 ? `From the camp: +${city.prodBonus} production for the next build.` : '',
-    city.buildings.length ? `Built: ${city.buildings.map(id => productionOptionsFor(city.owner).find(option => option.id === id)?.label || id).join(', ')}.` : '',
+    t('city.figures', { food: city.food, need: economy.foodRequired, gain: economy.totalYields.food, prod, sci: economy.totalYields.sci }),
+    bits.length ? t('city.land', { what: bits.join(', ') }) : '',
+    resources.length ? t('city.goods', { what: resources.map(r => t(r.count > 1 ? 'city.good.many' : 'city.good', { what: r.name, n: r.count, gives: r.yield })).join(', ') }) : '',
+    city.prodBonus > 0 ? t('city.loot', { n: city.prodBonus }) : '',
+    city.buildings.length ? t('city.built', { what: city.buildings.map(id => thing(id)).join(', ') }) : '',
   ];
   ui.cityCardStats.replaceChildren(...lines.filter(Boolean).map(line => el('p', '', line)));
   renderCityResearch(city);
@@ -2515,7 +2481,7 @@ function renderCityResearch(city) {
   const beacon = ['human', 'bot'].find(side => state.beacons?.[side]?.cityId === city.id);
   if (beacon) {
     const left = state.beacons[beacon].turnsLeft;
-    node.replaceChildren(el('span', 'research-label', `Its Beacon is sending: ${left} ${plural(left, 'turn')} to a Science win.`));
+    node.replaceChildren(el('span', 'research-label', t('city.beacon', { n: left })));
     node.hidden = false;
     return;
   }
@@ -2528,173 +2494,20 @@ function renderCityResearch(city) {
   const current = research.current ? findTech(research.current) : null;
   const science = scienceIncome('human') * FAST_SCIENCE;
   const turns = current ? turnsToResearch(current.id, research.progress, science) : null;
-  const label = current ? `Studying ${current.name}, ${turns == null ? 'no science' : turnsLabel(turns)}.` : 'Nobody is studying anything.';
+  const label = current ? t('city.studying', { what: techName(current.id), when: turns == null ? t('city.studying.none') : turnsLabel(turns) }) : t('city.studying.no');
   node.replaceChildren(el('span', 'research-label', label));
   if (canPickResearch()) {
-    const button = el('button', 'research-change', 'Change');
+    const button = el('button', 'research-change', t('city.change'));
     button.type = 'button';
     button.dataset.research = 'open';
-    button.title = 'Pick what your empire studies';
+    button.title = t('city.change.why');
     dress(button, { kind: 'button', smooth: true, seed: 'change research' });
     node.appendChild(button);
   }
   node.hidden = false;
 }
 
-// ---- The cover -----------------------------------------------------------
-// A poster split by a seam: wood and a pioneer on the left, metal and the
-// rival on the right. One big button plays with what is already picked; the
-// four rivals change the big face, and everything else is in More options.
-
-let namesSignature = '';
-
-function renderPlayerNames() {
-  const llm = usesLlmProvider();
-  const spectating = state.matchMode === 'llm-vs-llm';
-  const line = spectating
-    ? `${aiName({ side: 'human', style: true })} against ${inSentence(aiName({ style: true }))}, and you watch`
-    : `You against ${inSentence(aiName({ style: true }))}`;
-  if (ui.matchupLine.textContent !== line) ui.matchupLine.textContent = line;
-  const signature = JSON.stringify([llm, state.aiOpponent.provider, askedModel(), state.selectedAI, state.selectedHumanModel]);
-  if (signature === namesSignature) return;
-  namesSignature = signature;
-  ui.aiModelFields.hidden = !llm;
-  const fill = (select, selected) => {
-    select.replaceChildren(...rivalOptions().map(({ value, label }) => new Option(label, value, false, value === selected)));
-  };
-  fill(ui.aiSelect, rivalId(state.selectedAI));
-  fill(ui.llmHumanSelect, rivalId(state.selectedHumanModel));
-  for (const node of document.querySelectorAll('[data-llm]')) {
-    node.dataset.own ??= node.textContent;
-    node.textContent = llm ? node.dataset.llm : node.dataset.own;
-  }
-}
-
-let moreOpen = false;
-
-function openMore(open) {
-  moreOpen = open;
-  ui.setupMore.hidden = !open;
-  ui.btnMoreOptions.setAttribute('aria-expanded', String(open));
-  if (open) {
-    enter(ui.setupMore.firstElementChild);
-    ui.btnMoreClose.focus({ preventScroll: true });
-  } else ui.btnMoreOptions.focus({ preventScroll: true });
-}
-
-function initCover() {
-  ui.btnMoreOptions.addEventListener('click', () => openMore(!moreOpen));
-  ui.btnMoreClose.addEventListener('click', () => openMore(false));
-  ui.setupCard.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !moreOpen) return;
-    event.stopPropagation();
-    openMore(false);
-  });
-  ui.rivalPickFaces.replaceChildren(...Object.values(RIVALS).map(rival => {
-    const button = el('button', 'placa rival-btn');
-    button.type = 'button';
-    button.dataset.rival = rival.id;
-    button.setAttribute('aria-label', `${rival.name}. ${rival.line}`);
-    button.title = rival.name;
-    const slot = el('span', 'cara');
-    slot.setAttribute('aria-hidden', 'true');
-    button.append(slot);
-    return button;
-  }));
-  ui.rivalPickFaces.addEventListener('click', event => {
-    const button = event.target instanceof Element ? event.target.closest('[data-rival]') : null;
-    if (!button || state.inMatch) return;
-    ui.aiSelect.value = button.dataset.rival;
-    ui.aiSelect.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-}
-
-const POSTER = { w: 1366, h: 820, tallW: 390, tallH: 576 };
-let coverSignature = '';
-
-// The poster is drawn again only when the room or the rival changes.
-function drawCover() {
-  if (ui.setupCard.hidden) return;
-  const w = ui.setupCard.clientWidth;
-  const h = ui.setupCard.clientHeight;
-  if (!w || !h) return;
-  const tall = w <= 760 && h > w;
-  ui.setupCard.classList.toggle('alto', tall);
-  dress(ui.rivalPick, { kind: 'plate', bleed: tall ? '' : 'right bottom' });
-  const foot = tall ? ui.posterFoot.offsetHeight : 0;
-  const u = tall ? Math.min(w / POSTER.tallW, (h - foot) / POSTER.tallH) : Math.min(w / POSTER.w, h / POSTER.h);
-  const rival = rivalId(state.selectedAI);
-  const signature = `${w}x${h}/${foot}/${rival}`;
-  if (signature === coverSignature) return;
-  const same = coverSignature.startsWith(`${w}x${h}/${foot}/`);
-  coverSignature = signature;
-  let seam = [];
-  if (!same) {
-    const style = ui.setupCard.style;
-    style.setProperty('--u', `${u}px`);
-    style.setProperty('--ox', `${tall ? (w - POSTER.tallW * u) / 2 : 0}px`);
-    style.setProperty('--foot', `${foot}px`);
-    const { svg: art, metal } = poster(w, h, { u, tall, floor: foot });
-    ui.posterArt.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    ui.posterArt.innerHTML = art.replaceAll('@', 'afiche-');
-    seam = metal;
-    if (tall) dress(ui.posterFoot, { kind: 'card', tone: 'calm', seed: 'foot', bleed: 'left right bottom', hatch: null, line: 6 });
-  }
-  // Her hat may brush the title, never cover it. The title ends at 207 of the
-  // sheet, 212 with BOTS on an upright phone, and the picture has some air
-  // over the hat.
-  const room = tall ? h - foot + 16 - 212 * u : h - 178 * u;
-  face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
-  face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round(tall ? 330 * u : Math.min(Math.max(618 * u, w / 2 - 65 * u), 720 * u)), live: true });
-  if (same) return;
-  // The machine never crosses the seam.
-  const at = ui.posterBot.getBoundingClientRect();
-  const own = ui.setupCard.getBoundingClientRect();
-  ui.posterBot.style.clipPath = `polygon(${seam.map(([x, y]) => `${Math.round(x - at.left + own.left)}px ${Math.round(y - at.top + own.top)}px`).join(',')})`;
-}
-
-function renderSetupCard() {
-  const open = !state.inMatch && state.setupOpen;
-  if (ui.setupCard.hidden === open) {
-    ui.setupCard.hidden = !open;
-    if (!open && moreOpen) {
-      moreOpen = false;
-      ui.setupMore.hidden = true;
-      ui.btnMoreOptions.setAttribute('aria-expanded', 'false');
-    }
-    // The provider is an option of the match, and a page of the notebook once
-    // it runs: the same controls, in one place at a time.
-    document.querySelector(`[data-slot="provider-${open ? 'setup' : 'match'}"]`).append(ui.providerGroup);
-  }
-  const outcome = state.matchOver ? state.outcome : '';
-  ui.setupOutcome.textContent = outcome;
-  ui.setupOutcome.hidden = !outcome;
-  ui.setupCard.classList.toggle('two-ais', ui.modeSelect.value === 'llm-vs-llm');
-  renderPlayerNames();
-  // M9: the turn limit of the size picked, and the victory toggles.
-  const size = normalizeMapSize(ui.mapSizeSelect.value);
-  const limit = turnLimitFor(size);
-  const short = [`${size.charAt(0).toUpperCase()}${size.slice(1)} island`, `${limit} turns`, state.selectedDifficulty === 'normal' ? '' : state.selectedDifficulty].filter(Boolean).join(', ');
-  if (ui.setupLimit.textContent !== short) ui.setupLimit.textContent = short;
-  const ways = victoryListText(readVictoryToggles());
-  const text = ways
-    ? `${MAP_SIZES[size].label} map: ${limit} turns. Win by ${ways}, or lead the score when turn ${limit} ends.`
-    : `${MAP_SIZES[size].label} map: ${limit} turns. With every victory off, the score at turn ${limit} decides.`;
-  if (ui.setupWays.textContent !== text) ui.setupWays.textContent = text;
-  if (!open) return;
-  const rival = RIVALS[rivalId(state.selectedAI)];
-  if (ui.rivalPickName.textContent !== rival.name) {
-    ui.rivalPickName.textContent = rival.name;
-    ui.rivalPickLine.textContent = rival.line;
-  }
-  for (const button of ui.rivalPickFaces.children) {
-    const on = button.dataset.rival === rival.id;
-    button.setAttribute('aria-pressed', String(on));
-  }
-  drawCover();
-  // After the cover, which says how much room each one has.
-  for (const button of ui.rivalPickFaces.children) face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: button.clientWidth || 70 });
-}
+// ---- The cover opens and closes ----
 
 export function openSetup() {
   if (state.inMatch) return;
@@ -2965,9 +2778,9 @@ export function syncAiProviderConfigFromUi() {
   state.aiOpponent.endpoint = ui.aiEndpointInput.value.trim();
   state.aiOpponent.model = ui.aiModelInput.value.trim();
   if (state.aiOpponent.provider === 'heuristic') {
-    state.aiOpponent.connectionState = 'Heuristic fallback ready';
+    state.aiOpponent.connectionState = t('room.ai.ready');
   } else {
-    state.aiOpponent.connectionState = `${aiProviderLabel()} configured`;
+    state.aiOpponent.connectionState = t('room.ai.set', { ai: aiProviderLabel() });
   }
   syncUi();
 }
@@ -2976,7 +2789,7 @@ export async function testAiProviderConnection() {
   syncAiProviderConfigFromUi();
   const sampleUnit = state.bots.find(unit => unit.alive) || state.humans.find(unit => unit.alive);
   if (!sampleUnit) {
-    state.aiOpponent.connectionState = 'No unit available for test';
+    state.aiOpponent.connectionState = t('room.ai.nobody');
     syncUi();
     return;
   }
@@ -2991,9 +2804,9 @@ export async function testAiProviderConnection() {
       },
       legalActions: [{ type: 'wait', unitId: sampleUnit.id }],
     });
-    state.aiOpponent.connectionState = action ? `${aiProviderLabel(provider.id)} returned a test action` : `${aiProviderLabel(provider.id)} reachable`;
+    state.aiOpponent.connectionState = t(action ? 'room.ai.answered' : 'room.ai.reached', { ai: aiProviderLabel(provider.id) });
   } catch (error) {
-    state.aiOpponent.connectionState = `Connection failed: ${error instanceof Error ? error.message : String(error)}`;
+    state.aiOpponent.connectionState = t('room.ai.failed', { why: error instanceof Error ? error.message : String(error) });
   }
   syncUi();
 }

@@ -112,13 +112,13 @@ export function fighter(unit, { name = '', a = '', hit = false, of = '' } = {}) 
   return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }
 
-/** Who brings a piece of news, and on what ground. */
-export function speaker({ kind = 'system', side = null, cls = '' } = {}) {
+/** Who brings a piece of news, and on what ground. me: who the player is, who tells whatever is nobody's trade. */
+export function speaker({ kind = 'system', side = null, cls = '', me = 'tomas' } = {}) {
   const bad = cls === 'warn';
   if (kind === 'combat') return { who: 'bruno', ground: bad ? 'danger' : 'calm' };
   if (kind === 'city' || kind === 'work') return { who: 'ines', ground: bad && side === 'bot' ? 'danger' : 'calm' };
   if (kind === 'beacon' && bad) return { who: 'bruno', ground: 'danger' };
-  return { who: 'tomas', ground: 'calm' };
+  return { who: PEOPLE[me] ? me : 'tomas', ground: 'calm' };
 }
 
 /** The first line of a briefing item, for the one who tells it. */

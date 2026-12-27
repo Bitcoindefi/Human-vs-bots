@@ -498,16 +498,17 @@ export function dress(node, options = {}) {
   paint(node, piece);
 }
 
-/** Dresses every node that names its skin in the page: data-skin, data-tone, data-seed, data-bleed, data-hatch. */
+/** Dresses every node that names its skin in the page: data-skin, data-tone, data-seed, data-bleed, data-hatch, data-smooth, data-notch. */
 export function dressAll(root = document) {
   for (const node of root.querySelectorAll('[data-skin]')) {
-    const { skin, seed, bleed, hatch, smooth } = node.dataset;
+    const { skin, seed, bleed, hatch, smooth, notch } = node.dataset;
     dress(node, {
       kind: skin,
       seed: seed || node.id || node.textContent.trim() || skin,
       ...(bleed ? { bleed } : {}),
       ...(hatch ? { hatch: hatch === 'none' ? null : hatch.split(',').map(Number) } : {}),
       ...(smooth != null ? { smooth: true } : {}),
+      ...(notch ? { notch: Number(notch) } : {}),
     });
   }
 }
