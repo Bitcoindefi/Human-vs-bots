@@ -2426,7 +2426,7 @@ function renderCityCard() {
 
   let hint = '';
   if (!mine) {
-    hint = t('city.hint.theirs', { n: left, blow: SIEGE.blow });
+    hint = t(atPeace(state, 'bot') ? 'city.hint.neighbour' : 'city.hint.theirs', { n: left, blow: SIEGE.blow });
   } else if (state.matchMode !== 'human-vs-llm') hint = t('city.hint.watching');
   else if (!state.inMatch) hint = t('city.hint.before');
   else if (!canPlay) hint = t('city.hint.wait');

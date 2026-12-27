@@ -382,6 +382,7 @@ const C = {
   'city.fold': ['fold it', 'plegar'],
   'city.others': ['{n} other|{n} others', '{n} cosa más|{n} cosas más'],
   'city.hint.theirs': ['Beat whoever defends it, then besiege it: {n} blow, and each one costs {blow} life.|Beat whoever defends it, then besiege it: {n} blows, and each one costs {blow} life.', 'Sacá a quien la defiende y sitiála: {n} golpe, y cada uno cuesta {blow} de vida.|Sacá a quien la defiende y sitiála: {n} golpes, y cada uno cuesta {blow} de vida.'],
+  'city.hint.neighbour': ['Nobody here did you any harm. It can be besieged all the same: {n} blow.|Nobody here did you any harm. It can be besieged all the same: {n} blows.', 'Acá nadie te hizo nada. Sitiar se puede igual: {n} golpe.|Acá nadie te hizo nada. Sitiar se puede igual: {n} golpes.'],
   'city.hint.watching': ['Two AIs play: this one decides for itself.', 'Juegan dos IA: esta decide sola.'],
   'city.hint.before': ['Start the match to choose what this city builds.', 'Primero arrancá la partida.'],
   'city.hint.wait': ['You can change it on your turn.', 'Lo cambiás cuando te toque.'],
@@ -717,6 +718,7 @@ const C = {
   'more.note.score': ['{limit} turns. With every victory off, the score at turn {limit} decides.', '{limit} días. Sin ninguna forma de ganar, decide el puntaje del día {limit}.'],
   'more.world': ['In World', 'En Mundo'],
   'more.world.none': ['Nobody else', 'Nadie más'],
+  'more.world.calm': ['A neighbour', 'Un vecino'],
   'cover.world.line.calm': ['a calm neighbour, and no end', 'un vecino tranquilo, y sin final'],
   'more.look': ['Look at the map', 'Mirar el mapa'],
 
@@ -1190,7 +1192,6 @@ const B = {
   'study.done.world': ['Everything there is to know is known.', 'Ya se sabe todo lo que hay para saber.'],
 
   // The calm neighbour, for the cover.
-  'cover.world.calm': ['A calm neighbour', 'Un vecino tranquilo'],
   'cover.world.calm.line': ['It lives on the other side and never starts a fight.', 'Vive del otro lado y no empieza ninguna pelea.'],
   'plate.calm': ['It keeps to its own land.', 'Está en lo suyo.'],
   'plate.angry': ['You hit it, and it hits back.', 'Le pegaste, y devuelve.'],
