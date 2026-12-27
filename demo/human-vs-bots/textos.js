@@ -675,7 +675,7 @@ const C = {
   'cover.machine': ['Machine room', 'Sala de máquinas'],
   'cover.who': ['Who goes?', '¿Quién va?'],
   'cover.rival': ['Your rival', 'Tu rival'],
-  'cover.replace': ['a new one, and the one you left is gone', 'una nueva, y chau la que dejaste'],
+  'cover.replace': ['a new one, the old one goes', 'una nueva, y chau la otra'],
   'ago.now': ['just now', 'recién'],
   'ago.minutes': ['{n} minute ago|{n} minutes ago', 'hace {n} minuto|hace {n} minutos'],
   'ago.hours': ['{n} hour ago|{n} hours ago', 'hace {n} hora|hace {n} horas'],

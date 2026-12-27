@@ -720,7 +720,7 @@ function hear(news, data) {
 
 function log(text, cls = '', options = {}) {
   if (!replaying) say(text, cls, options);
-  else if (!deaf) chronicle.add({ text, kind: options.kind, side: options.side, turn: state.turn, tone: cls });
+  else if (!deaf) chronicle.add({ text, kind: options.kind, side: options.side, turn: state.turn, tone: cls, who: options.who });
 }
 
 // ---- The news of a world (metas.js) ----

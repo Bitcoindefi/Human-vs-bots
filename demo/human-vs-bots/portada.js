@@ -224,7 +224,8 @@ function renderPlay(saved) {
   ui.btnStart.dataset.says = says;
   const words = el('span', 'dos');
   words.append(el('span', 'jugar-tx', label));
-  if (small) words.append(el('small', '', small));
+  // The space is for whoever hears it instead of seeing two lines.
+  if (small) words.append(' ', el('small', '', small));
   ui.btnStart.replaceChildren(words);
   ui.btnStart.classList.toggle('largo', label.length > 6);
 }
