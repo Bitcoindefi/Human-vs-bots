@@ -13,7 +13,7 @@ import { key } from './hex.js';
 
 // What is kept as it is. The rest of the board is the island, which comes from
 // the seed, or can be worked out from these.
-const KEPT = ['turn', 'research', 'sightBonus', 'beacons', 'barbarians', 'camps', 'barbarianInfo', 'signs', 'nextId', 'dominion', 'scienceCarry', 'scienceWinner', 'world', 'dice', 'humans', 'bots'];
+const KEPT = ['turn', 'research', 'sightBonus', 'beacons', 'barbarians', 'camps', 'barbarianInfo', 'signs', 'nextId', 'dominion', 'scienceCarry', 'scienceWinner', 'world', 'dice', 'humans', 'bots', 'places', 'herds'];
 const SIDES = ['human', 'bot'];
 
 /** The photo of a board. It is still the same objects: write it down before anybody moves. */
@@ -23,7 +23,7 @@ export function photoOf(state) {
     // What a city may build follows from what its side knows.
     cities: state.cities.map(({ queue, ...city }) => ({ ...city, queue: { items: queue.items, progress: queue.progress } })),
     cells: state.mapCells.map(cell => [cell.owner, cell.cityId ?? null, cell.road ? 1 : 0, cell.improvement ?? null, cell.resource ?? null]),
-    fog: Object.fromEntries(SIDES.map(side => [side, { seen: [...state.fog[side].seen], works: state.fog[side].works, camps: state.fog[side].camps }])),
+    fog: Object.fromEntries(SIDES.map(side => [side, { seen: [...state.fog[side].seen], works: state.fog[side].works, camps: state.fog[side].camps, places: state.fog[side].places }])),
   };
 }
 

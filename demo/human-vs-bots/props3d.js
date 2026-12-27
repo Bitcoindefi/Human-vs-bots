@@ -203,7 +203,8 @@ export function createPropsLayer({ scene, dress = m => m }) {
     // known: what groundOf (ground.js) read from the frame. terrain: the land
     // the pieces stand on (terrain3d.js). Returns true when something changed.
     update(frame, layout, known, terrain) {
-      const units = new Set(frame.units.map(u => key(u.q, u.r)));
+      // A herd is given room like anybody else.
+      const units = new Set([...frame.units, ...(frame.herds || [])].map(u => key(u.q, u.r)));
       const next = `${frame.mapVersion}|${known.signature}|${[...units].sort().join(';')}|${frame.resourcesSignature || ''}`;
       if (next === signature) return false;
       signature = next;

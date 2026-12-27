@@ -37,6 +37,7 @@
  * Orders, one word each:
  *   m12:3,4 move   a12:33 attack   c12:3,4 claim   f12 found a city
  *   i12:farm improve   w12 wait   p5:warrior build in city 5
+ *   v12:33,bell see to place 33 in that way (lugares.js)
  *   u5:0 take the first thing out of the queue of city 5   r:smeltery study
  *   s12:_50aso put a sign up   b:3,4,_50aso plant a flag   d:3,4 take it down
  *   n5:_50aso rename (obra.js spell: what the player writes, letter by letter)
@@ -74,6 +75,7 @@ const WORDS = {
   found_city: ['f', 'unitId', []],
   wait: ['w', 'unitId', []],
   improve: ['i', 'unitId', 'improvement'],
+  visit: ['v', 'unitId', ['placeId'], 'choice'],
   produce: ['p', 'cityId', 'itemId'],
   unqueue: ['u', 'cityId', ['index']],
   research: ['r', null, 'techId'],

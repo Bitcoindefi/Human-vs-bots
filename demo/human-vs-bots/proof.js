@@ -34,7 +34,11 @@ import { scoreBoard } from './victory.js';
 // shapes what comes next: what each city builds and has stored, the moves each
 // unit has left, what each side has seen, the dice, the next id and the mode
 // (a world has no rival and no end).
-export const RULES_VERSION = '0.11';
+// 0.12: the places of the island (lugares.js), an islet behind a fallen bridge
+// and whatever lives on the island by itself. The hash commits to every place
+// with its tale, what was chosen there and by whom, to what each side knows of
+// them, and to the turns a unit has to stay where it is.
+export const RULES_VERSION = '0.12';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -84,7 +88,8 @@ function memoryOf(fog, cells) {
     const k = `${cell.q},${cell.r}`;
     seen += fog.seen.has(k) ? (fog.works?.[k] || '1') + (fog.camps?.[k]?.id ?? '') : '0';
   }
-  return fnv1a(seen);
+  const places = Object.entries(fog.places || {}).sort(([a], [b]) => a - b);
+  return fnv1a(`${seen}|${places.map(([id, how]) => `${id}${how[0]}`).join(' ')}`);
 }
 
 // The part of the match a hash commits to: the turn, who owns each hex and
@@ -113,6 +118,7 @@ export function hashInput(state) {
       level: unit.level || 1,
       fortified: !!unit.fortified,
       movesLeft: unit.acted ? 0 : unit.movesLeft ?? null,
+      stays: unit.stays || 0,
       task: unit.task ? { improvement: unit.task.improvement, turnsLeft: unit.task.turnsLeft } : null,
       ...(unit.name ? { name: unit.name } : {}),
     }))
@@ -175,7 +181,9 @@ export function hashInput(state) {
     scienceCarry: { human: state.scienceCarry?.human || 0, bot: state.scienceCarry?.bot || 0 },
     fog: { human: memoryOf(state.fog?.human, land), bot: memoryOf(state.fog?.bot, land) },
   };
-  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals, hidden };
+  const places = [...(state.places || [])].sort((a, b) => a.id - b.id);
+  const herds = [...(state.herds || [])].sort((a, b) => a.id - b.id);
+  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, places, herds, goals, hidden };
 }
 
 export function stateHash(state) {

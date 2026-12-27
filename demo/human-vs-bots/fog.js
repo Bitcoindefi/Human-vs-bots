@@ -9,7 +9,9 @@
 // ai-opponent.js expects from the full game state.
 //
 // M8: raiders show only while in sight; raider camps are remembered where
-// the side last saw them (rememberCamps), like roads and farms.
+// the side last saw them (rememberCamps), like roads and farms. So are the places
+// of lugares.js, open or dealt with (rememberPlaces), and a tower a side lit
+// goes on seeing for it.
 
 import { hexesInRadius, key } from './hex.js';
 import { decodeWork, towersOf, workCode } from './terrain-work.js';
@@ -61,6 +63,7 @@ function eyesOf(state, side) {
   return [
     ...roster.filter(unit => unit.alive).map(unit => [unit.q, unit.r, sightRadius(unit, state.mapByKey) + bonus]),
     ...(state.cities || []).filter(city => city.owner === side).map(city => [city.q, city.r, CITY_SIGHT + bonus]),
+    ...(state.places || []).filter(place => place.watch && place.by === side).map(place => [place.q, place.r, place.watch]),
     ...towersOf(state.mapCells, side).map(({ q, r, sight }) => [q, r, sight + bonus]),
   ];
 }
@@ -79,7 +82,7 @@ export function seeAlong(state, side, unit, path) {
 }
 
 // What a side knows after something changed, from what it knew (`prev`, its
-// { visible, seen, works, camps }). along: the hexes it saw in passing
+// { visible, seen, works, camps, places }). along: the hexes it saw in passing
 // (seeAlong), remembered like the ones in sight.
 // walker: { unit, from } when all that happened is that one of its units walked.
 export function updateFog(state, side, prev = null, along = null, walker = null) {
@@ -91,6 +94,7 @@ export function updateFog(state, side, prev = null, along = null, walker = null)
     seen: mergeSeen(prev?.seen, looked),
     works: rememberWorks(prev?.works, looked, state.mapByKey),
     camps: rememberCamps(prev?.camps, looked, state.camps),
+    places: rememberPlaces(prev?.places, looked, state.places),
   };
 }
 
@@ -170,6 +174,30 @@ export function rememberCamps(prev, visible, camps) {
     if (!camp.cleared && looked.has(k)) out[k] = { id: camp.id, q: camp.q, r: camp.r };
   }
   return out;
+}
+
+// { placeId: 'known' | 'done' } of every place the side has seen, as it stood the
+// last time it looked at that hex. With nothing new it is the same object.
+export function rememberPlaces(prev, visible, places) {
+  let out = prev || {};
+  for (const place of places || []) {
+    if (!visible.has(key(place.q, place.r))) continue;
+    const now = place.state === 'done' ? 'done' : 'known';
+    if (out[place.id] === now) continue;
+    if (out === prev) out = { ...prev };
+    out[place.id] = now;
+  }
+  return out;
+}
+
+// The places a side knows, as it last saw them: one somebody else dealt with in
+// the fog looks as it did.
+export function placesSeen(state, side, known = state.fog?.[side]?.places) {
+  if (!known) return [];
+  return (state.places || []).filter(place => known[place.id]).map(place => {
+    if (known[place.id] === 'done' || place.state !== 'done') return place;
+    return { ...place, state: 'known', choice: null, by: null, turn: null, lit: false, watch: 0, left: 0, back: null, mood: null };
+  });
 }
 
 // The land a side knows, { mapCells, mapByKey }: each cell as it is while in
@@ -287,6 +315,7 @@ export function fogView(state, side, fog = null) {
     cities,
     cityByPos,
     ...barbarianPart,
+    ...(state.places ? { places: placesSeen(state, side, fog?.places || rememberPlaces(null, visible, state.places)) } : {}),
     ...(state.rules ? { rules: state.rules, research: { [side]: state.research?.[side] } } : {}),
   };
 }

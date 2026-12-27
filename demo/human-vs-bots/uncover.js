@@ -38,6 +38,7 @@ function partOf(frame, shown, fogs, keep = null) {
     ...fogs,
     cities: frame.cities.filter(has),
     units: frame.units.filter(u => has(u) || keep?.has(u.id)),
+    herds: (frame.herds || []).filter(has),
     camps: (frame.camps || []).filter(has),
     campsSignature: `${frame.campsSignature}${part}`,
     resources: (frame.resources || []).filter(has),

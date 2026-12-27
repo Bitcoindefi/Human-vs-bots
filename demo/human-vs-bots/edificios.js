@@ -221,6 +221,13 @@ function scaffold(site) {
   };
 }
 
+/** What a building is made of, whole and at rest, with nothing around it: for the board (caserio3d.js). */
+export function siteOf(id) {
+  const site = new THREE.Group();
+  BUILDERS[id](site)(0);
+  return site;
+}
+
 /** The portrait of a building: { group, frame, pose(mood, seconds, progress) }. */
 export function building(id) {
   const group = new THREE.Group();

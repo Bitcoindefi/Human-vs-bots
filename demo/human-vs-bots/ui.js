@@ -2502,7 +2502,7 @@ function renderCityCard() {
   ui.cityCard.dataset.side = city.owner;
   ui.citySheet.classList.toggle('todo', cityAll);
   ui.citySheet.classList.toggle('ajena', !mine);
-  face(ui.cityFace, { subject: subjectOf({ type: 'city', owner: city.owner }), mood: sieged ? 'hit' : 'calm', px: facePx(mine ? 'city' : 'rivalCity'), live: true });
+  face(ui.cityFace, { subject: subjectOf(city), mood: sieged ? 'hit' : 'calm', px: facePx(mine ? 'city' : 'rivalCity'), live: true });
   ui.cityCardTitle.textContent = nameOfCity(city);
   sayName(ui.btnCityName, nameOfCity(city), mine && canPlay && state.matchMode === 'human-vs-llm');
   ui.cityCardState.textContent = mine && sieged

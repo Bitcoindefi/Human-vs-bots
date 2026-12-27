@@ -61,15 +61,19 @@ export function isTilled(cell) {
 export const MOVE_COST = Object.freeze({ plains: 3, desert: 3, forest: 6, hill: 6 });
 export const ROAD_COST = 1;
 
+/** A hex of water one can walk over. */
+export const isBridge = cell => cell?.terrain === 'water' && !!cell.road;
+
 export function moveCost(terrain) {
   return MOVE_COST[terrain] ?? Infinity;
 }
 
 // Cost of the step from one cell to a neighbour: 1 when both carry a road,
-// else the terrain cost of the cell entered. Water stays closed, and so does a
-// fence for raiders (side: who walks).
+// else the terrain cost of the cell entered. Water stays closed, but where it
+// has a road: that is a bridge (lugares.js), and it is level ground. A fence is
+// closed for raiders (side: who walks).
 export function stepCost(from, to, side = null) {
-  const base = moveCost(to?.terrain);
+  const base = moveCost(isBridge(to) ? 'plains' : to?.terrain);
   if (!Number.isFinite(base)) return Infinity;
   if (side === 'barbarian' && to.improvement === 'fence') return Infinity;
   return from?.road && to?.road ? ROAD_COST : base;

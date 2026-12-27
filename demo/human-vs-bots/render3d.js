@@ -68,7 +68,10 @@ import { createTerrainLayer } from './terrain3d.js';
 import { createEscort } from './uncover.js';
 import { groundOf } from './ground.js';
 import { createPropsLayer } from './props3d.js';
+import { sky } from './vida3d.js';
 import { createWorksLayer } from './works3d.js';
+import { createFaunaLayer } from './fauna3d.js';
+import { createTownLayer } from './pueblos3d.js';
 import { createBarbarianLayer, MARKER_BOX } from './barbarians3d.js';
 import { FLAG_FONT, flagShape, PIGMENT, pullAt, siegeShape, tracksOf } from './huellas.js';
 import { createDust, createTracks } from './huellas3d.js';
@@ -90,7 +93,7 @@ import {
 
 const UNIT_RADIUS = 0.45;
 const UNIT_SCALE = 1.25;
-const CITY_RADIUS = 0.6;
+const CITY_RADIUS = 0.66;
 const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
@@ -156,7 +159,8 @@ export function createRenderer3D(deps) {
   const brakes = createBrakes();
   let worked = 0; // ms the last frame took to work out
   const unitObjects = new Map();
-  const cityObjects = new Map();
+  let towns = null; // the cities (pueblos3d.js)
+  let fauna = null; // herds and birds (fauna3d.js)
   const labelNodes = new Map();
   const hpNodes = new Map();
   let lastFrame = null;
@@ -187,8 +191,6 @@ export function createRenderer3D(deps) {
   const escort = createEscort();
   // Ambient life.
   let smokeGeometry = null;
-  let smokeMaterial = null;
-  let beaconMaterial = null;
   let pulseGeometry = null;
   // Roads, farms, mines and work sites (works3d.js).
   let works = null;
@@ -204,7 +206,6 @@ export function createRenderer3D(deps) {
   // Shared geometries and materials.
   let footGeometry;
   let footMaterials;
-  let sootMaterial = null;
   // The marks on the ground and the dust of the steps (huellas3d.js).
   let tracks = null;
   let tracksKey = '';
@@ -254,9 +255,8 @@ export function createRenderer3D(deps) {
     scene.add(dust.object);
     pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
-    smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
-    sootMaterial = track(new THREE.MeshLambertMaterial({ color: '#3b342e', flatShading: true }));
-    beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
+    towns = createTownLayer({ scene, dust: (x, y, z, size) => dust.kick(x, y, z, now, size, '#d9c7a0'), pulse: addPulse });
+    fauna = createFaunaLayer({ scene });
     works = createWorksLayer({ scene, dress: fogLayer.dress });
     props = createPropsLayer({ scene, dress: fogLayer.dress });
     barbs = createBarbarianLayer({ scene });
@@ -864,6 +864,14 @@ export function createRenderer3D(deps) {
     });
   }
 
+  // Whoever is walking, where it is drawn: { id, x, z, q, r }.
+  function walkingNow() {
+    return [...fx.walks.keys()].filter(id => unitObjects.has(id)).map(id => {
+      const { x, z } = unitObjects.get(id).group.position;
+      return { id, x, z, ...hexAtPoint(x, z) };
+    });
+  }
+
   // How long until a unit gets where it is going, in ms.
   function leftToWalk(id) {
     const queued = fx.steps.get(id);
@@ -920,89 +928,8 @@ export function createRenderer3D(deps) {
     }
   }
 
-  // City life: smoke from human cities, a blinking light on bot cities, and black
-  // smoke from any city under siege.
-  function addCityLife(entry, owner) {
-    const top = entry.model.height;
-    const puffs = (n, material) => Array.from({ length: n }, (_, k) => {
-      const puff = new THREE.Mesh(smokeGeometry, material);
-      puff.visible = false;
-      puff.userData.phase = k / n;
-      entry.group.add(puff);
-      return puff;
-    });
-    entry.soot = puffs(12, sootMaterial);
-    entry.smokeBase = { x: -0.12, y: top * 0.82, z: -0.08 };
-    if (owner === 'bot') {
-      const light = new THREE.Mesh(smokeGeometry, beaconMaterial);
-      light.scale.setScalar(0.035);
-      light.position.set(0, top + 0.04, 0);
-      entry.group.add(light);
-      entry.light = light;
-    } else entry.smoke = puffs(3, smokeMaterial);
-  }
-
-  // Two columns of soot, one behind each end of the wall.
-  function updateSoot(entry, cityId, siege) {
-    entry.soot.forEach((puff, i) => {
-      puff.visible = !!siege;
-      if (!siege) return;
-      const side = i % 2 ? 1 : -1;
-      const t = animOn() ? (now / 3400 + puff.userData.phase + cityId * 0.17) % 1 : puff.userData.phase * 0.9 + 0.05;
-      // The less the city holds, the more it burns.
-      const hurt = 0.7 + 0.5 * (1 - siege.left / Math.max(1, siege.max));
-      puff.position.set(side * 0.4 + t * t * 0.55 + Math.sin(t * 6 + i) * 0.04, 0.12 + t * 1.3, side * 0.3);
-      puff.scale.setScalar(hurt * (0.03 + 0.17 * Math.sin(Math.PI * Math.min(1, t * 0.93 + 0.04))));
-      puff.rotation.set(i, t * 2, 0);
-    });
-  }
-
-  function updateCityLife(entry, city) {
-    const on = animOn();
-    const siege = city.siege || null;
-    updateSoot(entry, city.id, siege);
-    if (entry.light) entry.light.scale.setScalar(on ? 0.03 + 0.012 * (0.5 + 0.5 * Math.sin(now / 260 + city.id)) : 0.035);
-    if (!entry.smoke) return;
-    for (const puff of entry.smoke) {
-      puff.visible = on && !siege;
-      if (!puff.visible) continue;
-      const t = ((now / 2600) + puff.userData.phase + city.id * 0.13) % 1;
-      const b = entry.smokeBase;
-      puff.position.set(b.x + Math.sin(t * 5 + city.id) * 0.04 + t * 0.08, b.y + t * 0.55, b.z);
-      puff.scale.setScalar(0.035 + 0.075 * Math.sin(Math.PI * t));
-    }
-  }
-
-  function reconcileCities(frame) {
-    const seen = new Set();
-    const on = animOn();
-    for (const c of frame.cities) {
-      seen.add(c.id);
-      const modelId = c.owner === 'bot' ? 'city-bot' : 'city-human';
-      let entry = cityObjects.get(c.id);
-      const wantGlb = lib.hasTemplate(modelId);
-      if (entry && (entry.modelId !== modelId || (wantGlb && entry.model.source !== 'glb'))) {
-        removeEntry(cityObjects, c.id);
-        entry = null;
-      }
-      if (!entry) {
-        const group = new THREE.Group();
-        group.userData.layer = 'cities';
-        const model = lib.createObject(modelId);
-        group.add(model.object);
-        scene.add(group);
-        entry = { group, model, modelId };
-        addCityLife(entry, c.owner);
-        cityObjects.set(c.id, entry);
-      }
-      const a = cityAnchor(c.q, c.r, cellAt(c.q, c.r)?.terrain || 'plains');
-      entry.group.position.set(a.x, a.y, a.z);
-      // Each era makes the city a little larger.
-      entry.group.scale.setScalar((1 + 0.08 * (c.era || 0)) * (on ? spawnScale(`c${c.id}`) : 1));
-      entry.anchor = a;
-      updateCityLife(entry, c);
-    }
-    for (const id of [...cityObjects.keys()]) if (!seen.has(id)) removeEntry(cityObjects, id);
+  function reconcileCities(frame, known, on) {
+    towns.update(frame, { cellAt, roadsAt: (q, r) => known.factsOf(q, r)?.roads || [], now, on, mode: motionMode, scaleOf: id => spawnScale(`c${id}`) });
   }
 
   // The marks on the ground (huellas.js), worked out again when something about
@@ -1122,7 +1049,7 @@ export function createRenderer3D(deps) {
       occupants.push({ q: u.q, r: u.r, x, z, radius: UNIT_RADIUS, y0: y, y1: y + e.model.height + 0.04 });
     }
     for (const c of frame.cities) {
-      const e = cityObjects.get(c.id);
+      const e = towns.entries.get(c.id);
       if (!e?.anchor) continue;
       occupants.push({ q: c.q, r: c.r, x: e.anchor.x, z: e.anchor.z, radius: CITY_RADIUS, y0: e.anchor.y, y1: e.anchor.y + e.model.height });
     }
@@ -1277,9 +1204,13 @@ export function createRenderer3D(deps) {
   }
 
   function placeTag(node, city, e, frame, pose, bar) {
-    const above = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.15, z: e.anchor.z });
     const roof = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height * 0.45, z: e.anchor.z });
     const { yaw } = currentRig();
+    // Over the roofs at the back of the town, or over its tower where that is higher.
+    const far = e.model.radius ?? 0.6;
+    const back = projectPoint(pose, viewport, { x: e.anchor.x - Math.sin(yaw) * far, y: e.anchor.y + 0.24, z: e.anchor.z - Math.cos(yaw) * far });
+    const tower = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.06, z: e.anchor.z });
+    const above = tower.y < back.y ? tower : back;
     const front = projectPoint(pose, viewport, { x: e.anchor.x + Math.sin(yaw) * 0.72, y: e.anchor.y, z: e.anchor.z + Math.cos(yaw) * 0.72 });
     if (!node.w && !node.el.hidden) {
       node.w = node.el.offsetWidth;
@@ -1323,7 +1254,7 @@ export function createRenderer3D(deps) {
       node.el.classList.toggle('human', c.owner !== 'bot');
       node.el.classList.toggle('idle', !!c.idle);
       node.idle.hidden = !c.idle;
-      const e = cityObjects.get(c.id);
+      const e = towns.entries.get(c.id);
       if (!e?.anchor) continue;
       placeTag(node, c, e, frame, pose, bar);
     }
@@ -1577,7 +1508,10 @@ export function createRenderer3D(deps) {
     props = null;
     if (canvas) canvas.removeEventListener('webglcontextlost', onContextLost);
     for (const id of [...unitObjects.keys()]) removeEntry(unitObjects, id);
-    for (const id of [...cityObjects.keys()]) removeEntry(cityObjects, id);
+    towns?.dispose();
+    towns = null;
+    fauna?.dispose();
+    fauna = null;
     terrain?.dispose();
     terrain = null;
     fogLayer = null;
@@ -1638,16 +1572,18 @@ export function createRenderer3D(deps) {
       ownerSignature = frame.ownerSignature;
       fogSig = nextFog;
     }
-    reconcileCities(frame);
+    const on = animOn();
+    reconcileCities(frame, known, on);
     reconcileUnits(frame);
+    fauna.update(frame, layout, { cellAt, heightAt: (x, z) => groundUnder(x, z, GROUND_Y), statusOf, isLand: (q, r) => !!cellAt(q, r) && cellAt(q, r).terrain !== 'water', now, ms: now - lastNow, on, walkers: walkingNow() });
     updateDying();
     updatePulses();
-    const on = animOn();
     works.update(frame, layout, { cellAt, heightAt: terrain.heightAt, riverAt: terrain.riverAt, statusOf, cityKeys, now, mode: motionMode, on });
     const worksGrowing = works.tick(now, on, motionMode);
     barbs.update(frame, layout, { cellAt, heightAt: terrain.heightAt, statusOf, now, on });
     barbs.tick(now, on);
     if (on) {
+      sky.uTime.value = (now / 1000) % 3600;
       fogLayer.drift(now);
       terrain.drift(now / 1000);
     }
@@ -1655,12 +1591,12 @@ export function createRenderer3D(deps) {
     if (props.update(frame, layout, known, terrain)) shadowSignature = '';
     updateTracks(frame, on);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
-    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0);
+    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${towns.version}|${(frame.herds || []).map(h => `${h.id}:${h.q},${h.r}:${h.size}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0 || towns.growing || fauna.moving);
     const cutting = tracks.tick(now, pixelAtOne());
     const dusty = dust.tick(now);
     const active = on && (moving || escort.going || cutting || settling || dusty || fx.shakes.size > 0
-      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
+      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing || towns.growing || fauna.moving);
     // While things move the shadows follow in every third frame, and only where
     // there is power to spare. Every tier draws them once more when the last one
     // stands still.
@@ -1810,10 +1746,11 @@ export function createRenderer3D(deps) {
         triangles: renderer.info.render.triangles,
         pixelRatio: renderer.getPixelRatio(),
         units: unitObjects.size,
-        cities: cityObjects.size,
+        cities: towns.entries.size,
         modelHeights: lib ? lib.templateHeights() : {},
         works: works ? works.info() : null,
         barbarians: barbs ? barbs.info() : null,
+        fauna: fauna ? fauna.info() : null,
       };
     },
     get lastFrame() { return lastFrame; },

@@ -102,7 +102,7 @@ test('a file that is no good is said, breaks nothing, and another match starts',
   const fix = file => { const { sum, ...rest } = file; return JSON.stringify({ ...rest, sum: fnv1a(canonicalJson(rest)) }); };
   const lie = JSON.parse(good);
   lie.turns[1] = lie.turns[1].replace(/;.{8};/, ';deadbeef;');
-  for (const [text, why] of [['{"a":', 'broken'], [good.slice(0, 500), 'broken'], [good.replace('"0.11"', '"0.10"'), 'rules'], [good.replace('"turn":', '"turn":1'), 'touched'], [fix(lie), 'touched']]) {
+  for (const [text, why] of [['{"a":', 'broken'], [good.slice(0, 500), 'broken'], [good.replace('"0.12"', '"0.11"'), 'rules'], [good.replace('"turn":', '"turn":1'), 'touched'], [fix(lie), 'touched']]) {
     reload();
     kept[BOOK_KEY] = text;
     assert.equal(resumeMatch(), false);
