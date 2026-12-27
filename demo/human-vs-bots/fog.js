@@ -14,7 +14,7 @@
 // goes on seeing for it.
 
 import { hexesInRadius, key } from './hex.js';
-import { decodeWork, workCode } from './terrain-work.js';
+import { decodeWork, towersOf, workCode } from './terrain-work.js';
 
 export const BASE_SIGHT = 3;
 export const CITY_SIGHT = 3;
@@ -56,7 +56,7 @@ export function computeVisible(state, side) {
   return out;
 }
 
-// Everybody of a side who looks: [q, r, how far].
+// Everybody of a side who looks, its watchtowers too: [q, r, how far].
 function eyesOf(state, side) {
   const bonus = state.sightBonus?.[side] || 0;
   const roster = (side === 'human' ? state.humans : state.bots) || [];
@@ -64,6 +64,7 @@ function eyesOf(state, side) {
     ...roster.filter(unit => unit.alive).map(unit => [unit.q, unit.r, sightRadius(unit, state.mapByKey) + bonus]),
     ...(state.cities || []).filter(city => city.owner === side).map(city => [city.q, city.r, CITY_SIGHT + bonus]),
     ...(state.places || []).filter(place => place.watch && place.by === side).map(place => [place.q, place.r, place.watch]),
+    ...towersOf(state.mapCells, side).map(({ q, r, sight }) => [q, r, sight + bonus]),
   ];
 }
 

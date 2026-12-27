@@ -70,6 +70,7 @@ import { createSeededRng } from './rng.js';
 import { addCity, applyAction, getLegalCityActions, getLegalResearchActions, healUnits, isOccupied, legalActionsFor, refreshMoves, spawnHex, spawnUnit } from './rules.js';
 import { advanceResearch, chooseBotResearch, createResearchState, eraIndex, getAvailableTechs, selectResearch, sightBonus, STYLE_PERSONALITY } from './tech-tree.js';
 import { IMPROVEMENTS, isWorking, tickWork } from './terrain-work.js';
+import { applyCraft, CRAFTS } from './obra.js';
 import { evaluateVictory, landShares, nextDominion, scoreBoard, scoreLeader, turnLimitFor, victoryToggles } from './victory.js';
 
 export { createUnit, spawnHex, spawnUnit, UNIT_STATS } from './rules.js';
@@ -190,6 +191,8 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
     barbariansByPos: {},
     camps: [],
     campsByPos: {},
+    // Signs and flags with the player's words (obra.js).
+    signs: [],
     barbarianInfo: { planted: false },
     places: [],
     nextId: 1,
@@ -255,7 +258,7 @@ export function beginMatch(match) {
 
 // What changes what both sides see or remember: cities, camps, works and places.
 // For the rest, only whoever walked or fell sees something else.
-const EVERYBODY_LOOKS = new Set(['founded', 'captured', 'razed', 'camp_founded', 'camp_cleared', 'improved', 'visited']);
+const EVERYBODY_LOOKS = new Set(['founded', 'captured', 'razed', 'camp_founded', 'camp_cleared', 'improved', 'conquered', 'visited']);
 
 /**
  * What each side sees now, added to what it has seen. events: the ones of the
@@ -313,8 +316,9 @@ function unqueue(state, action, side) {
   return { ok: true, events: [{ type: 'unqueued', side, cityId: city.id, cityName: city.name, itemId: item.id, label: item.label }] };
 }
 
-/** Applies one action of any side: rules.applyAction, and taking an item out of a queue. */
+/** Applies one action of any side: rules.applyAction, taking an item out of a queue, and the player's own signs and names. */
 export function applyOrder(state, action, side) {
+  if (CRAFTS.includes(action?.type)) return applyCraft(state, action, side);
   return action?.type === 'unqueue' ? unqueue(state, action, side) : applyAction(state, action, side);
 }
 

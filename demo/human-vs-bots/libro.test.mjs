@@ -113,15 +113,15 @@ test('what the built-in AI decided cannot be changed either', () => {
 });
 
 test('a match cut anywhere goes on to the same end', () => {
-  const whole = record(91, { turns: 14 });
+  const whole = record(92, { turns: 14 });
   // In the middle of the person's turn: half of its orders given.
-  const half = record(91, { turns: 9 });
+  const half = record(92, { turns: 9 });
   playPerson(half.match);
   const all = [...half.book.now];
   assert.ok(all.length > 3);
   const cut = copy(fileOf(half.book));
   cut.now = all.slice(0, 2).join(' ');
-  const match = createMatch(91, 'small', { handicap: null });
+  const match = createMatch(92, 'small', { handicap: null });
   let now = 1.8e9;
   const part = openBook(match, { clock: () => (now += 61) });
   for (let t = 0; t < 9; t++) playRound(match);
@@ -131,7 +131,7 @@ test('a match cut anywhere goes on to the same end', () => {
   assert.equal(stateHash(back.match.state), stateHash(match.state));
   assert.deepEqual(back.book.now, all.slice(0, 2));
   // The machine's turn had begun when the page was closed: it is played again.
-  const closing = record(91, { turns: 9 });
+  const closing = record(92, { turns: 9 });
   playPerson(closing.match);
   const moves = round(closing.match);
   let step = moves.next();

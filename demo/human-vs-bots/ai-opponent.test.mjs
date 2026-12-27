@@ -481,15 +481,18 @@ function workerFixture(terrain = 'plains', { rules = true, researched = [], owne
 
 const improves = actions => actions.filter(a => a.type === 'improve').map(a => a.improvement);
 
+// Watchtowers and fences go on any land.
+const GUARDS = ['tower', 'fence'];
+
 test('improve is legal only for a worker on an allowed tile', () => {
   let { state, worker } = workerFixture('plains');
-  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['farm', 'road']);
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['farm', 'road', ...GUARDS]);
   ({ state, worker } = workerFixture('hill'));
-  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['road']);
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['road', ...GUARDS]);
   ({ state, worker } = workerFixture('hill', { researched: ['smeltery'] }));
-  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['mine', 'road']);
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['mine', 'road', ...GUARDS]);
   ({ state, worker } = workerFixture('forest'));
-  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['road']);
+  assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), ['road', ...GUARDS]);
   ({ state, worker } = workerFixture('plains', { owner: 'human' }));
   assert.deepEqual(improves(getLegalUnitActions({ gameState: state, unit: worker, teamKind: 'bot' })), []);
   // A robot on the same tile never gets one; without rules nobody does.
