@@ -27,10 +27,11 @@ const say = id => t(`order.${id}`);
 // hex, reason null when it can be built here
 // task (workers): the job in progress { label, a, turnsLeft }; a is the label
 // with its article, for the middle of a sentence
+// explored: it went looking and there is nothing new left that it can get to
 //
 // The orders come in the order the card shows them: where to go first, then
 // what the unit is for, then rest.
-export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null }) {
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false }) {
   if (!unit) return null;
   const settler = unit.unitType === 'settler';
   const worker = unit.unitType === 'worker';
@@ -84,7 +85,7 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     if (order) {
       actions.push({ id: 'halt', label: say('halt'), enabled: true, reason: t(order.kind === 'explore' ? 'order.halt.explore' : 'order.halt.go'), key: 'X' });
     } else if (!unit.acted && !task) {
-      actions.push({ id: 'explore', label: say('explore'), enabled: true, reason: t('order.explore.why'), key: 'X' });
+      actions.push({ id: 'explore', label: say('explore'), enabled: !explored, reason: t(explored ? 'order.explore.done' : 'order.explore.why'), key: 'X' });
     }
   }
   if (canPlay && !unit.acted && !task) {

@@ -104,6 +104,7 @@ import {
   queueCtx,
   roundInFlight,
   scienceIncome,
+  seenItAll,
   settleSite,
   sideLabel,
   siegeBlocker,
@@ -2208,6 +2209,8 @@ function renderUnitCard() {
   const order = orderOf(unit);
   hearRoute(unit, order);
   const siege = siegeNextTo(unit);
+  const explored = seenItAll(unit);
+  if (explored) blockers.explore = 'explored';
   const model = unitCardModel({
     unit: { name: kindOf(unit), kind: unit.kind, unitType: unit.unitType, acted: !!unit.acted, hpPct: unit.hp / unit.hpMax },
     canPlay: canGiveOrders(),
@@ -2220,6 +2223,7 @@ function renderUnitCard() {
     otherIdle: idleHumanUnits().filter(u => u.id !== unit.id).length,
     improvements,
     task,
+    explored,
   });
   // A card that was hidden stays invisible until the next frame places it,
   // so it never flashes in the corner.

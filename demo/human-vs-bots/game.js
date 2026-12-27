@@ -1211,6 +1211,9 @@ export function playAction(action) {
 // goes today, and again each time the player ends a turn.
 
 const orders = new Map(); // unit id -> order (rumbo.newOrder)
+// Unit id -> how much was seen when it went exploring and found nothing new.
+const saturated = new Map();
+export const seenItAll = unit => saturated.get(unit?.id) === state.fog?.human?.seen.size;
 const rests = new Map(); // unit id -> where inside its hex it was sent
 const met = new Set(); // rival cities the human side came upon, for good
 let known = { fog: null, turn: 0, view: null };
@@ -1218,6 +1221,7 @@ const kept = new Map(); // unit id -> { reach, tree, way } while nothing moved
 
 function forgetOrders() {
   orders.clear();
+  saturated.clear();
   rests.clear();
   kept.clear();
   siegeTold.clear();
@@ -1444,6 +1448,7 @@ function foeWords(foe) {
 function tellStop(unit, order, stop, foe, source) {
   const name = whoIs(unit);
   if (stop === 'arrived') {
+    if (order.kind === 'explore') saturated.set(unit.id, state.fog.human.seen.size);
     const done = t(order.kind === 'explore' ? 'news.explored' : 'news.arrived', { who: name });
     if (source !== 'player' || order.kind === 'explore') {
       log(done, 'ok', { kind: 'move', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });

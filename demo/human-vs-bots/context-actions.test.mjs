@@ -79,6 +79,9 @@ test('unitCardModel: a unit under way says how long is left and offers Stop', ()
   const scout = unitCardModel({ unit: warrior, canPlay: true, order: { kind: 'explore', turns: 1 } });
   assert.deepEqual(ids(scout), ['goto', 'halt', 'conquer', 'wait', 'close']);
   assert.match(scout.hint, /Exploring/);
+  // Nothing new to walk to: the order stays there and says why.
+  const done = unitCardModel({ unit: warrior, canPlay: true, explored: true }).actions.find(action => action.id === 'explore');
+  assert.deepEqual([done.enabled, done.reason], [false, 'There is nothing new left to see.']);
 });
 
 test('unitCardModel: a soldier at the gates of an empty rival city offers Besiege, with its price', () => {

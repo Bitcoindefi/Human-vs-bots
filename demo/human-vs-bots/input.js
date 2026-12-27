@@ -63,6 +63,7 @@ import {
   resetArena,
   roundInFlight,
   routeTo,
+  seenItAll,
   sendUnit,
   setAudioSettings,
   setAutoPlay,
@@ -272,6 +273,10 @@ function goWithSelected(cell, spot = null) {
 function exploreWithSelected() {
   const unit = getSelectedHuman();
   if (!unit || unit.acted || !canGiveOrders()) return;
+  if (seenItAll(unit)) {
+    log(t('order.explore.done'), 'warn', { kind: 'move', side: 'human' });
+    return;
+  }
   state.goTo = false;
   state.captureMode = false;
   hovered = null;

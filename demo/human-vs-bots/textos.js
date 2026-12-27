@@ -228,6 +228,7 @@ const C = {
   'order.halt.explore': ['Stop exploring.', 'Dejar de explorar.'],
   'order.halt.go': ['Leave the trip here.', 'Cortar el viaje acá.'],
   'order.explore.why': ['Walk to what nobody has seen yet, turn after turn.', 'Va hacia lo que nadie vio todavía, día tras día.'],
+  'order.explore.done': ['There is nothing new left to see.', 'Ya no queda nada nuevo que ver.'],
   'order.besiege.why': ['Wear {city} down. It costs {blow} life and ends the turn of this unit.', 'Desgasta a {city}. Cuesta {blow} de vida y se le va el día.'],
   'order.besiege.detail': ['{left} of {max} left, -{blow} life', 'quedan {left} de {max}, -{blow} de vida'],
   'order.conquer.why': ['Make the land next to this unit yours.', 'La tierra de al lado pasa a ser tuya.'],
@@ -305,6 +306,7 @@ const C = {
   // Why not, in the few words that fit a button.
   'short.too-close-to-city': ['too near a city', 'muy cerca de otra'],
   'short.enemy-territory': ['this land is theirs', 'es tierra ajena'],
+  'short.explored': ['nothing new left', 'nada nuevo'],
   'short.water': ['nothing but water', 'es pura agua'],
   'short.off-map': ['nothing out there', 'ahí no hay nada'],
   'short.already-built': ['there is one already', 'ya hay una'],
