@@ -1026,6 +1026,15 @@ export function introBriefing() {
   return buildBriefing(events);
 }
 
+// On a phone whoever waits is only a face, so the first task of a match is also
+// said in words, once.
+export function tellFirstTask() {
+  const [first] = state.briefing || [];
+  const unit = first?.focus === 'unit' ? getUnitById(first.id) : null;
+  if (!unit || !compactHud()) return;
+  notice(first.text, '', { kind: 'city', who: subjectOf(unit), ground: 'calm', rank: 2, look: 'Look', go: () => focusBriefingItem(0) });
+}
+
 // ---- The first thing to do ----
 // Until there is a second city: found it here, or walk to the nearest land
 // where it can be. That land is marked on the board while it is the task.
@@ -2705,6 +2714,11 @@ function boxOf(node) {
   const b = node.getBoundingClientRect();
   if (!b.width || !b.height) return null;
   return { x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height };
+}
+
+// What stands over the board while the rival plays: its plate and the news.
+export function overTheBoard() {
+  return [boxOf(ui.rivalPlate), boxOf(liveNotice())].filter(Boolean);
 }
 
 function measureHud() {

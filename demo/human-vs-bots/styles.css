@@ -145,6 +145,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .city-now.idle { padding-left: 18px; }
 .now-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .now-line svg { flex: none; }
+.now-eta { white-space: nowrap; }
 .now-line { display: flex; align-items: center; gap: 9px; }
 .city-next { grid-column: 1 / -1; margin: 7px 14px 0; min-height: 25px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .city-build { grid-column: 1 / -1; margin: 6px 14px 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -269,7 +270,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 
 /* ---- Phones, upright or held sideways ---------------------------------------------- */
 @media (max-width: 760px), (max-height: 540px) {
-  .barra { height: calc(50px + var(--safe-t)); gap: 9px; padding-right: 14px; }
+  .barra { height: calc(50px + var(--safe-t)); gap: 9px; padding-right: 23px; }
   .dato .ico { width: 23px; height: 23px; }
   .turno .ico { width: 21px; height: 21px; }
   .turno { padding: 0 8px 4px calc(9px + var(--safe-l)); gap: 5px; }
@@ -296,7 +297,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .unit-card .card-steps { margin-top: 5px; }
   .unit-card .dice .card-state { display: none; }
   .unit-card .dice .card-steps { display: flex; }
-  .unit-card .dice:has(.combat) .card-steps { display: none; }
+  .unit-card .dice:has(.combat) .card-steps, .unit-card[data-status="working"] .card-steps { display: none; }
   .card-actions { grid-template-columns: repeat(4, 1fr); gap: 7px; }
 
   /* Picking a place: a strip with what to do and the way out. */
@@ -312,6 +313,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .city-card .ajena > .cara { left: 13px; }
   .city-now { min-height: 40px; padding: 0 12px 0 62px; }
   .todo .city-now { min-height: 48px; }
+  /* Beside Drop it there is room for the words or for the marks. */
+  .todo .now-line svg { display: none; }
   .city-now .cara { left: 8px; }
   .city-now.idle { padding-left: 14px; }
   .now-tx { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }

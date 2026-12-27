@@ -174,11 +174,13 @@ import {
   foldGoalsAndBriefing,
   clearNotices,
   hideBanner,
+  tellFirstTask,
   initPhoneLayout,
   introBriefing,
   log,
   matchTurnLimit,
   nearestOwnCityName,
+  overTheBoard,
   noteBriefing,
   payoffItems,
   readVictoryToggles,
@@ -1155,14 +1157,14 @@ export function aiPacing() {
 }
 
 // Before an AI action the camera glides to the actor (only when the viewer
-// can see it and it sits near the edge or off screen).
+// can see it and it sits near the edge, off screen or under the rival's plate).
 async function beforeAiAction(action) {
   if (!paced() || !action) return;
   const unit = getUnitById(action.unitId);
   if (!unit?.alive || !inSight(unit.q, unit.r)) return;
   // Spectating (LLM vs LLM) the camera follows more closely.
   const zone = state.matchMode === 'llm-vs-llm' ? 0.3 : 0.2;
-  const ms = activeRenderer?.camera?.glideTo?.(unit.q, unit.r, pacer.glideMs, { zone }) || 0;
+  const ms = activeRenderer?.camera?.glideTo?.(unit.q, unit.r, pacer.glideMs, { zone, avoid: overTheBoard() }) || 0;
   if (ms) await pause(ms);
 }
 
@@ -2722,6 +2724,7 @@ export async function startGame() {
     const handicap = handicapText();
     if (handicap) log(`Handicap (${state.selectedDifficulty}): ${handicap}.`, '', { toast: false, kind: 'system' });
     logIdleCities();
+    tellFirstTask();
     emitGameEvent('match.started');
   } finally {
     startInFlight = false;

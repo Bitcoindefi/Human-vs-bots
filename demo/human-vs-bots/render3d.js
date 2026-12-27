@@ -1412,14 +1412,17 @@ export function createRenderer3D(deps) {
   // its length in ms, 0 when the hex is already comfortably in view. Any
   // manual camera input cancels it.
   // zone: the share of the view on each side that counts as "near the edge".
-  function glideTo(q, r, ms = 360, { zone = 0.2 } = {}) {
+  // avoid: boxes of the view, in px, that something else covers: a hex under one
+  // of them is not in view either.
+  function glideTo(q, r, ms = 360, { zone = 0.2, avoid = [] } = {}) {
     if (!layout || !camera) return 0;
     const p = cellPosition3d(q, r);
     const rig = currentRig();
     const sp = projectPoint(poseOf(rig), viewport, { x: p.x, y: cellAt(q, r)?.top ?? 0.25, z: p.z });
     const mx = viewport.width * zone;
     const my = viewport.height * zone;
-    if (sp.visible && sp.x > mx && sp.x < viewport.width - mx && sp.y > my && sp.y < viewport.height - my * 1.4) return 0;
+    const under = avoid.some(box => sp.x > box.x - 30 && sp.x < box.x + box.w + 30 && sp.y > box.y - 10 && sp.y < box.y + box.h + 50);
+    if (sp.visible && !under && sp.x > mx && sp.x < viewport.width - mx && sp.y > my && sp.y < viewport.height - my * 1.4) return 0;
     const to = clampRig(centerRigOn(rig, p.x, p.z), limits());
     if (!(ms > 0) || !animOn()) {
       glide = null;
