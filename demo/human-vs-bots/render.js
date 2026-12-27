@@ -506,6 +506,7 @@ export function buildFrame() {
       name: cityName(city.name),
       capital: !!city.capital,
       pop: city.pop,
+      buildings: city.buildings,
       era: eraIndex(state.research[city.owner]?.researched || []),
       idle: isIdleHumanCity(city),
       selected: state.selectedCityId === city.id,
@@ -518,6 +519,8 @@ export function buildFrame() {
     worksSignature: known.signature,
     // M8: raider camps as the viewer knows them (remembered ones dimmed) and
     // resources on every hex it has seen.
+    // The herds in sight. tame: whose, or null.
+    herds: (state.herds || []).filter(herd => !fog || fog.visible.has(key(herd.q, herd.r))).map(herd => ({ ...herd, tame: herd.home == null ? null : herd.by })),
     camps,
     campsSignature: camps.map(c => `${c.id}:${c.q},${c.r}:${c.remembered ? 'm' : Math.round(c.hpPct * 20)}:${c.guarded ? 1 : 0}`).join(';'),
     resources: resources.list,

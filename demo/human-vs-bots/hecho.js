@@ -66,6 +66,47 @@ export function merged(parts) {
   return g;
 }
 
+/**
+ * What a piece does by itself on the board (vida3d.js): lamp, the colour it
+ * shines with after dark; wave, how freely it moves in the wind, from the pole
+ * (0) to its loose end (1).
+ */
+export function alive(geometry, { lamp = null, wave = 0 } = {}) {
+  const count = geometry.attributes.position.count;
+  const c = new THREE.Color(lamp || '#000000');
+  const data = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) data.set([c.r, c.g, c.b, typeof wave === 'function' ? wave(geometry.attributes.position.getX(i), geometry.attributes.position.getY(i), geometry.attributes.position.getZ(i)) : wave], i * 4);
+  geometry.setAttribute('life', new THREE.BufferAttribute(data, 4));
+  return geometry;
+}
+
+const LAMPS = ['#ffe28a', '#fff0b8']; // the lit pieces of the portraits
+
+/**
+ * Everything in a group as it stands now, as one geometry with a `life`.
+ * recolor: { from: to } for the vertex colours; lamp: what its lights turn to
+ * after dark; skip(mesh): what to leave out.
+ */
+export function baked(group, { recolor = null, lamp = '#ffc45c', skip = () => false } = {}) {
+  group.updateMatrixWorld(true);
+  const swaps = recolor ? Object.entries(recolor).map(([a, b]) => [new THREE.Color(a), new THREE.Color(b)]) : [];
+  const same = (c, i, k) => Math.abs(c.getX(i) - k.r) + Math.abs(c.getY(i) - k.g) + Math.abs(c.getZ(i) - k.b) < 0.004;
+  const lamps = LAMPS.map(color => new THREE.Color(color));
+  const parts = [];
+  group.traverse(node => {
+    if (!node.isMesh || !node.visible || skip(node)) return;
+    const g = node.geometry.clone().applyMatrix4(node.matrixWorld);
+    const { color } = g.attributes;
+    alive(g, { lamp: lamps.some(k => same(color, 0, k)) ? lamp : null });
+    if (swaps.length) for (let i = 0; i < color.count; i++) {
+      const swap = swaps.find(([from]) => same(color, i, from));
+      if (swap) color.setXYZ(i, swap[1].r, swap[1].g, swap[1].b);
+    }
+    parts.push(g);
+  });
+  return parts.length ? merged(parts) : null;
+}
+
 /** part() with the position first: piece(box(1, 1, 1), '#fff', [0, 1, 0], { turn, size }). */
 export function piece(geometry, color, [x = 0, y = 0, z = 0] = [], { turn = [0, 0, 0], size = [1, 1, 1] } = {}) {
   return part(geometry, color, { x, y, z, rx: turn[0], ry: turn[1], rz: turn[2], sx: size[0], sy: size[1], sz: size[2] });
@@ -107,6 +148,7 @@ export function relight(object) {
 /** Puffs of smoke that leave `at` one after another. Returns drift(t, on). */
 export function smoke(parent, { at, size, count = 4, color = '#f2ead8', rise = 0.42, lean = 0.22, period = 3, cut = false }) {
   const puffs = Array.from({ length: count }, () => solid(parent, [piece(ball(size, 8, 6), color)], { glow: true, cut }));
+  for (const puff of puffs) puff.name = 'air';
   return (t, on = true) => puffs.forEach((puff, i) => {
     const age = ((t / period + i / count) % 1 + 1) % 1;
     puff.visible = on;
