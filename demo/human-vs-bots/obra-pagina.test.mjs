@@ -8,7 +8,10 @@ import { fakePage } from './fake-page.mjs';
 
 fakePage({ search: 'motion=off&view=2d&seed=7&size=small', values: { seedInput: '7' } });
 const { drawnOn, endPlayerTurn, haltUnit, isUnderWay, lineLeft, orderOf, playAction, resetArena, sendWork, startGame, state, workPlan } = await import('./game.js');
-const { chronicle } = await import('./ui.js');
+const { chronicle, syncUi, ui } = await import('./ui.js');
+const { openPlace, closePlace, placeOpen, takeWay } = await import('./hallazgo.js');
+const { selectUnit } = await import('./input.js');
+const { favourNow } = await import('./encargos.js');
 const { refreshFog, spawnUnit } = await import('./ciclo.js');
 const { key, neighbors } = await import('./hex.js');
 const { bookTrouble, resumeMatch } = await import('./libro.js');
@@ -101,6 +104,63 @@ test('the names and the signs of the player come back with the match, and the ne
   await endPlayerTurn();
   while (!chronicle.list().some(entry => entry.text.startsWith('Lagunita grew')) && state.turn < 30) await endPlayerTurn();
   assert.ok(state.turn < 30);
+});
+
+test('the card of a place: two ways, what came of the one taken, and what went on afterwards', async () => {
+  const [home] = state.cities;
+  const visitor = state.humans.find(unit => unit.alive && unit.unitType === 'warrior');
+  Object.assign(visitor, { acted: false, stays: 0, movesLeft: visitor.mpMax });
+  const place = state.places.find(one => one.kind === 'hermit');
+  const at = neighbors(visitor.q, visitor.r).find(({ q, r }) => land(state.mapByKey[key(q, r)]) && !state.cities.some(city => city.q === q && city.r === r));
+  Object.assign(place, { tale: 'radio', state: 'known', q: at.q, r: at.r, choice: null, by: null, lit: false, luck: 0 });
+  refreshFog(state);
+  selectUnit(visitor);
+  // Only to look: nobody was sent.
+  openPlace(page.getMatch().state.places.find(one => one.id === place.id));
+  assert.equal(ui.placeCard.hidden, false);
+  assert.equal(ui.unitCard.hidden, true, 'one card at a time');
+  assert.equal(takeWay('wait'), false, 'somebody has to be there');
+  openPlace(place, visitor);
+  assert.deepEqual(ui.placeWays.children.map(node => node.dataset.way), ['wait', 'fix']);
+  assert.equal(takeWay('nothing of the kind'), false);
+  assert.equal(takeWay('wait'), true);
+  assert.equal(state.places.find(one => one.id === place.id).choice, 'wait');
+  assert.match(ui.placeHint.textContent, /science.*stays 1 turn/, ui.placeHint.textContent);
+  closePlace();
+  assert.equal(placeOpen(), null);
+  // The one who stayed says so.
+  selectUnit(visitor);
+  assert.match(ui.unitCardHint.textContent, /^Busy at .*: 1 turn more/);
+  await endPlayerTurn();
+  openPlace(state.places.find(one => one.id === place.id));
+  assert.match(ui.placeHint.textContent, /That was turn \d+\. She speaks well of us\./);
+  // What somebody else took in the fog is not told as ours.
+  Object.assign(state.places.find(one => one.id === place.id), { by: 'bot' });
+  closePlace();
+  openPlace(state.places.find(one => one.id === place.id));
+  assert.match(ui.placeSays.textContent, /Somebody was here before us/);
+  closePlace();
+  assert.ok(home);
+});
+
+test('a favour reads plainly on the page of the World, and the board has a flag where it is', async () => {
+  ui.panelDrawer.classList.add('open');
+  // Nobody has a city to found: that task comes first.
+  for (const unit of state.humans) if (unit.unitType === 'settler') unit.acted = true;
+  const spot = state.mapCells.find(cell => land(cell) && state.fog.human.seen.has(key(cell.q, cell.r)));
+  const carrier = state.humans.find(unit => unit.alive && unit.unitType === 'warrior');
+  for (const [step, says] of [[0, /has to get there/], [1, new RegExp('^(Warrior|La Turca) has it')]]) {
+    state.world.favour = { id: 'boots', n: 1, who: 'tomas', step, since: state.turn, steps: [{ do: 'go', q: spot.q, r: spot.r }, { do: 'carry', q: spot.q, r: spot.r }], city: state.cities[0].name, other: null, unitId: step ? carrier.id : null, stayed: 0 };
+    assert.equal(favourNow(state).do, step ? 'carry' : 'go');
+    syncUi();
+    assert.match(ui.worldWho.textContent, /asks a favour/);
+    assert.match(ui.worldPlain.textContent, says);
+    assert.equal(ui.worldLook.hidden, false);
+  }
+  assert.equal(ui.siteFlag.firstElementChild.textContent, 'Over here');
+  state.world.favour = null;
+  ui.panelDrawer.classList.remove('open');
+  syncUi();
 });
 
 test('changing the language says again what the event log and the notebook had said', () => {

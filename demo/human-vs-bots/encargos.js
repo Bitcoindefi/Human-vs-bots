@@ -38,7 +38,7 @@ import { isCivilian } from './empire.js';
 import { cityNear, isOpen } from './lugares.js';
 import { atPeace, landOf } from './mundo.js';
 import { createSeededRng } from './rng.js';
-import { cityName, givesText, t } from './textos.js';
+import { cityName, givesText, inRow, t } from './textos.js';
 
 const SIDE = 'human';
 /** Turns whoever asks waits; for a road or a field, longer. */
@@ -360,5 +360,5 @@ export function favourText(entry, part = '') {
   const said = t(`favour.${entry.id}${line ? `.${line}` : ''}`, vars);
   if (part !== 'done' || !entry.gives) return said;
   const what = entry.gives.people ? t('favour.thanks.people') : givesText(entry.gives);
-  return `${said} ${t('favour.thanks', { what })}`;
+  return inRow(said, ' ', t('favour.thanks', { what }));
 }

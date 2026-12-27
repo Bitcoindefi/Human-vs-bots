@@ -35,6 +35,7 @@ class FakeNode {
   }
 
   get children() { return this.childNodes; }
+  get parentElement() { return this.parentNode || this.part('parent'); }
   // A part that is asked for and was never made: it is there, and empty.
   part(name) { return ((this.parts ||= {})[name] ||= new FakeNode(name)); }
   get content() { return this.part('content'); }
@@ -62,6 +63,7 @@ class FakeNode {
   replaceChildren(...nodes) { this.childNodes = []; this.append(...nodes); }
   removeChild(node) { this.childNodes = this.childNodes.filter(child => child !== node); }
   remove() { this.parentNode?.removeChild(this); }
+  insertAdjacentHTML() {}
   after() {}
   before() {}
   cloneNode() { return new FakeNode(this.tagName); }
@@ -147,7 +149,7 @@ export function fakePage({ search = '', kept = {}, values = {} } = {}) {
     navigator: { webdriver: true, languages: ['en'], userAgent: 'node', maxTouchPoints: 0 },
     localStorage: { getItem: name => kept[name] ?? null, setItem: (name, value) => { kept[name] = String(value); }, removeItem: name => { delete kept[name]; } },
     matchMedia: () => ({ matches: false, addEventListener: nothing }),
-    getComputedStyle: () => new Proxy({}, { get: () => '' }),
+    getComputedStyle: () => new Proxy({}, { get: (_, name) => (name === 'getPropertyValue' ? () => '' : '') }),
     requestAnimationFrame: () => 0,
     cancelAnimationFrame: nothing,
     addEventListener: nothing,

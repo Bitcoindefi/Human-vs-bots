@@ -105,6 +105,19 @@ test('nobody draws over water, over land they have not seen or over a rival\'s',
   assert.equal(drawTo(viewOf(match, 'human'), line, near), line);
 });
 
+test('a road goes on over a mended bridge, and never over the water beside it', () => {
+  const { state, home } = world(7);
+  const wet = state.mapCells.find(cell => cell.terrain === 'water' && neighbors(cell.q, cell.r).filter(({ q, r }) => land(state.mapByKey[key(q, r)])).length > 1);
+  const [from, to] = neighbors(wet.q, wet.r).map(({ q, r }) => state.mapByKey[key(q, r)]).filter(land);
+  const line = [{ q: from.q, r: from.r }];
+  assert.equal(drawTo(state, line, wet), line);
+  wet.road = true;
+  const over = drawTo(state, drawTo(state, line, wet), to);
+  assert.deepEqual(over.map(({ q, r }) => key(q, r)), [from, wet, to].map(({ q, r }) => key(q, r)));
+  assert.deepEqual(progressOf(state, { line: [wet], work: 'road' }), { done: 1, total: 1 });
+  assert.ok(home);
+});
+
 test('the hand draws hex after hex, rubs out what it goes back over, and closes a ring', () => {
   const { state, home } = world(7);
   const [a, b, c, d, e, f] = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]].map(([q, r]) => ({ q: home.q + q, r: home.r + r }));

@@ -84,10 +84,12 @@ export function landOf(frame) {
     if (!known(q, r)) continue;
     const k = key(q, r);
     hexes.push({ q, r, terrain, dim: !!fog && !fog.visible.has(k) });
-    if (terrain === 'water') continue;
     const work = decodeWork(works?.get(k));
+    if (terrain === 'water' && !work.road) continue;
+    // A road over the water is a bridge.
     if (work.road) roads.push({ q, r, links: roadLinks(q, r, (a, b) => (works.get(key(a, b)) || '').includes('r')).filter(i => i < 3) });
     if (work.improvement === 'fence') fences.push({ q, r, links: roadLinks(q, r, (a, b) => (works.get(key(a, b)) || '').includes('e')).filter(i => i < 3) });
+    if (terrain === 'water') continue;
     HEX_DIRS.forEach(([dq, dr], i) => {
       const next = frame.mapByKey[key(q + dq, r + dr)];
       if (!next || (known(q + dq, r + dr) && next.terrain === 'water')) coast.push([q, r, i]);
@@ -100,7 +102,7 @@ export function landOf(frame) {
 /**
  * What stands on the land, from the bottom up: [{ kind, q, r, ... }]. kind: 'place'
  * (done), 'camp', 'sign', 'flag', 'tower', 'city' (side, pop), 'unit' (side,
- * selected). Only what the frame of the board shows, which is what the player knows.
+ * selected), 'aim' (where somebody asked to go). Only what the frame of the board shows, which is what the player knows.
  */
 export function marksOf(frame) {
   const out = [];
@@ -114,6 +116,7 @@ export function marksOf(frame) {
     // Whoever is at home is with the city.
     if (!unit.onCity || unit.selected) out.push({ kind: 'unit', q: unit.q, r: unit.r, side: unit.kind, selected: unit.selected });
   }
+  if (frame.aim) out.push({ kind: 'aim', q: frame.aim.q, r: frame.aim.r });
   return out;
 }
 
@@ -309,6 +312,14 @@ export function paintMarks(c, sheet, marks, view = null) {
         c.lineWidth = width;
         c.beginPath();
         for (const [a, b] of [[-1, -1], [1, -1]]) { c.moveTo(x + a * k * 0.7, y + b * k * 0.7); c.lineTo(x - a * k * 0.7, y - b * k * 0.7); }
+        c.stroke();
+      }
+    } else if (mark.kind === 'aim') {
+      for (const [color, width] of [[INKS.paper, k * 0.95], [INKS.ink, k * 0.62], [INKS.ochre, k * 0.34]]) {
+        c.strokeStyle = color;
+        c.lineWidth = width;
+        c.beginPath();
+        c.arc(x, y, k * 1.75, 0, Math.PI * 2);
         c.stroke();
       }
     } else if (mark.kind === 'place') {

@@ -10,9 +10,9 @@
  *   placeBeside(unit)        a place still to be seen to by this unit, or null
  */
 
-import { atPlace, isOpen, optionCost, optionGives, optionName, placeLine, placeName, placeOptions, visitLine, whyNot } from './lugares.js';
+import { atPlace, cityNear, isOpen, optionCost, optionGives, optionName, placeLine, placeName, placeOptions, placesSeen, visitLine, whyNot } from './lugares.js';
 import { capital, t } from './textos.js';
-import { getNeighbors, getSelectedHuman, getUnitById, knownPlaceAt, playAction, routeTo, sendUnit, state, whoIs } from './game.js';
+import { fogViewer, getNeighbors, getSelectedHuman, getUnitById, knownPlaceAt, playAction, routeTo, sendUnit, state, whoIs } from './game.js';
 import { canGiveOrders, idleHumanUnits, selectUnit } from './input.js';
 import { compactHud, dropFace, el, enter, face, makeRoom, syncUi, ui } from './ui.js';
 import { dress } from './piel.js';
@@ -24,8 +24,13 @@ let signature = '';
 /** The place the card is about, as the player knows it, or null. */
 export function placeOpen() {
   if (!shown) return null;
-  const place = (state.places || []).find(one => one.id === shown.id);
-  return place && knownPlaceAt(place.q, place.r);
+  return placesSeen(state, fogViewer() || 'human').find(one => one.id === shown.id) || null;
+}
+
+/** The place where a unit is still busy (unit.stays), or null. */
+export function busyAt(unit) {
+  if (!unit?.stays) return null;
+  return placesSeen(state, 'human').filter(place => place.by === 'human' && atPlace(unit, place)).sort((a, b) => b.turn - a.turn)[0] || null;
 }
 
 /** The place this unit could see to from where it stands: its own hex first. */
@@ -60,6 +65,22 @@ export function closePlace() {
 // What a way leaves, thing by thing, each one a line of its own.
 const sentences = text => text.split('. ').filter(Boolean).map((one, i) => (i ? capital(one) : one)).join('. ');
 
+// What was done there and what went on afterwards, for whoever comes back.
+function pastOf(place) {
+  if (place.by !== 'human') return { line: t('find.others'), gives: '' };
+  const city = cityNear(state, 'human', place.q, place.r);
+  const hermit = place.kind === 'hermit';
+  const after = [
+    place.turn != null && t('find.when', { turn: place.turn }),
+    place.left > 0 && t('find.left', { n: place.left }),
+    place.watch > 0 && place.lit && t('find.watch', { k: place.watch }),
+    place.kind === 'bridge' && place.lit && t('find.pass'),
+    hermit && !place.lit && t('find.moved'),
+    hermit && place.lit && place.mood && t(`find.${place.mood}`),
+  ];
+  return { line: visitLine({ ...place, cityName: city?.name ?? '' }), gives: after.filter(Boolean).join(' ') };
+}
+
 // Who could go when nobody is there: the one who gets there soonest.
 function whoCouldGo(place) {
   let pick = null;
@@ -82,7 +103,8 @@ export function takeWay(choice) {
   if (!out.ok) return false;
   const event = out.events.find(ev => ev.type === 'visited');
   // The card stays to tell what came of it.
-  shown.told = { line: event ? visitLine(event) : '', gives, stays: option.cost.turns || 0 };
+  const stays = option.cost.turns ? ` ${t('find.stays', { who: whoIs(unit), turns: t('turns', { n: option.cost.turns }) })}` : '';
+  shown.told = { line: event ? visitLine(event) : '', gives: `${gives}.${stays}` };
   signature = '';
   syncUi();
   ui.placeWays.querySelector('button')?.focus({ preventScroll: true });
@@ -148,7 +170,7 @@ export function renderPlaceCard() {
   if (next === signature) return;
   signature = next;
   if (opened) enter(ui.placeSheet);
-  const told = shown.told || (isOpen(place) ? null : { line: visitLine(place), gives: '' });
+  const told = shown.told || (isOpen(place) ? null : pastOf(place));
   ui.placeSheet.dataset.tone = shown.told ? 'chosen' : 'calm';
   face(ui.placeFace, { subject: placeSubject(place), mood: placeMood(place), px: phone ? 104 : 172, live: true });
   ui.placeTitle.textContent = placeName(place);
@@ -162,7 +184,7 @@ export function renderPlaceCard() {
   }
   for (const node of nodes) if (node.dataset.do === 'send') node.dataset.unit = String(goer.unit.id);
   ui.placeWays.replaceChildren(...nodes);
-  const hint = shown.told?.gives || (told || can ? '' : there ? t('find.tomorrow', { who: whoIs(unit) }) : goer ? '' : t('find.nobody'));
+  const hint = told?.gives || (told || can ? '' : there ? t('find.tomorrow', { who: whoIs(unit) }) : goer ? '' : t('find.nobody'));
   ui.placeHint.textContent = hint && `${hint.replace(/\.$/, '')}.`;
   ui.placeHint.hidden = !hint;
 }

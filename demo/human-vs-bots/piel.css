@@ -210,6 +210,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .panel .lugares [data-skinned="button"] { justify-content: flex-start; gap: 10px; padding-inline: 12px; font: 17px/1.1 var(--text); text-transform: none; text-align: left; }
 .lugares small { margin-left: auto; flex: none; color: var(--letter); }
 .mundo-hoja { padding-bottom: 14px; border-bottom: 3px solid var(--ink); }
+.mundo-llano { font-weight: 700; }
 .mundo-cuanto { font: 21px/1 var(--cut); }
 .mundo-nota { font-size: 15px; color: var(--pencil); }
 .mundo-hecho li { padding-left: 10px; border-left: 4px solid var(--bottle); font-size: 16px; line-height: 1.2; }

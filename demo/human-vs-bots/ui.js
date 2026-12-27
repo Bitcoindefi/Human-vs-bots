@@ -45,7 +45,7 @@ import { buildBriefing, newlySighted } from './briefing.js';
 import { MARKS_MAX, placeName, signBlocker } from './obra.js';
 import { createMap, tallFor, viewOnMap } from './minimapa.js';
 import { renderWords } from './renglon.js';
-import { closePlace, initPlaceCard, placeBeside, placeOpen, renderPlaceCard } from './hallazgo.js';
+import { busyAt, closePlace, initPlaceCard, placeBeside, placeOpen, renderPlaceCard } from './hallazgo.js';
 import { placeName as findName, placesSeen } from './lugares.js';
 import { createUxState, startGame as uxStartGame, updateOutcome } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
@@ -74,7 +74,8 @@ import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, 
 import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
 import { safeStorage, SETTINGS_KEYS } from './settings.js';
 import { atPeace, crowdOf, hasRival, isHurt, isWorld } from './mundo.js';
-import { aimHow, aimText, worldGoal, worldIdea, worldRecord } from './metas.js';
+import { favourNow } from './encargos.js';
+import { aimHow, aimText, worldFavour, worldGoal, worldIdea, worldRecord } from './metas.js';
 import { drawCover, initCover, renderCover } from './portada.js';
 import { initPause, renderPause } from './pausa.js';
 import {
@@ -279,6 +280,7 @@ export const ui = {
   worldFace: document.getElementById('worldFace'),
   worldWho: document.getElementById('worldWho'),
   worldSays: document.getElementById('worldSays'),
+  worldPlain: document.getElementById('worldPlain'),
   worldHow: document.getElementById('worldHow'),
   worldNote: document.getElementById('worldNote'),
   worldLook: document.getElementById('worldLook'),
@@ -1008,6 +1010,12 @@ function renderWorldPage() {
   face(ui.worldFace, { subject: goal?.who || me(), mood: goal ? 'talk' : 'calm', px: 104 });
   ui.worldWho.textContent = goal ? t(goal.favour ? 'favour.now' : 'aim.now', { who: calledNow(goal.who) }) : t('aim.now.none');
   ui.worldSays.textContent = goal ? aimText(goal, 'ask') : '';
+  // A favour is told with its own words, and then plainly.
+  const favour = goal?.favour ? favourNow(state) : null;
+  const carrier = favour?.unitId != null ? getUnitById(favour.unitId) : null;
+  const plain = favour ? t(`favour.do.${favour.do}`, { who: carrier ? nameOf(carrier) || capital(thing(carrier.unitType, { side: carrier.kind })) : '' }) : '';
+  ui.worldPlain.textContent = plain;
+  ui.worldPlain.hidden = !plain;
   const how = goal ? aimHow(goal) : '';
   ui.worldHow.textContent = how;
   ui.worldHow.hidden = !how;
@@ -2167,7 +2175,12 @@ function renderTurnDock() {
   const waiting = canPlay ? nextIdleUnit(idle, state.selectedUnitId) : null;
   const pioneer = canPlay ? pioneerWaiting() : null;
   const task = pioneer && !pioneer.acted && idle.includes(pioneer) ? firstTaskFor(pioneer) : null;
-  siteShown = task?.site || null;
+  // The land of the first task, or else where the favour somebody asked for is.
+  const favour = canPlay && isWorld(state) ? worldFavour(state) : null;
+  aimed = isWorld(state) && state.inMatch ? favour || worldIdea(state) : null;
+  siteShown = task?.site || (favour?.q != null ? { q: favour.q, r: favour.r } : null);
+  const flagSays = t(task?.site ? 'first.flag' : 'favour.flag');
+  if (ui.siteFlag.firstElementChild.textContent !== flagSays) ui.siteFlag.firstElementChild.textContent = flagSays;
   const who = standing({
     canPlay,
     cardOpen: !ui.cityCard.hidden || !ui.placeCard.hidden || (!!selected && !unitAway),
@@ -2277,6 +2290,7 @@ function renderUnitCard() {
   const signWhy = unit.unitType === 'worker' ? signBlocker(state, unit) : null;
   if (signWhy) blockers.sign = signWhy;
   const find = unit.acted ? null : placeBeside(unit);
+  const busy = busyAt(unit);
   const task = isWorking(unit) ? { label: thing(unit.task.improvement), a: thing(unit.task.improvement, { a: true }), turnsLeft: unit.task.turnsLeft } : null;
   const order = orderOf(unit);
   hearRoute(unit, order);
@@ -2296,6 +2310,7 @@ function renderUnitCard() {
     improvements,
     find: find && { name: findName(find) },
     stays: unit.stays || 0,
+    staysAt: busy ? inLine(findName(busy)) : '',
     sign: unit.unitType === 'worker' ? { reason: signWhy && t(has(`words.no.${signWhy}`) ? `words.no.${signWhy}` : 'words.no.no', { n: MARKS_MAX }) } : undefined,
     task,
     explored,
@@ -2334,16 +2349,16 @@ function renderUnitCard() {
   const total = Math.max(1, Math.round(unit.mpMax / THIRDS));
   const left = Math.max(0, Math.round((movesLeftOf(unit) / THIRDS) * 10) / 10);
   const along = order?.kind === 'work' ? order : null;
-  const says = along ? t('work.steps', along) : task ? `${task.label}: ${turnsLabel(task.turnsLeft)}` : left ? t('steps', { n: left }) : t('steps.none');
+  const says = along ? t('work.steps', along) : unit.stays ? t('stays.steps', { turns: turnsLabel(unit.stays) }) : task ? `${task.label}: ${turnsLabel(task.turnsLeft)}` : left ? t('steps', { n: left }) : t('steps.none');
   const stepSig = `${says}/${total}`;
   if (ui.unitCardSteps.dataset.sig !== stepSig) {
     ui.unitCardSteps.dataset.sig = stepSig;
-    ui.unitCardSteps.replaceChildren(icon(along ? ORDER_ICON[`draw:${along.work}`] : task ? 'craft' : 'steps', 22));
+    ui.unitCardSteps.replaceChildren(icon(along ? ORDER_ICON[`draw:${along.work}`] : task || unit.stays ? 'craft' : 'steps', 22));
     // A drawn work, cut by cut: a long one, by tenths.
     if (along) {
       const cuts = Math.min(along.total, 10);
       ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.floor((along.done / along.total) * cuts), cuts, { tone: 'ochre', step: 10, height: 21 }));
-    } else if (!task) ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.min(total, Math.ceil(left)), total, { tone: 'indigo', step: total > 3 ? 11 : 13, height: 21 }));
+    } else if (!task && !unit.stays) ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.min(total, Math.ceil(left)), total, { tone: 'indigo', step: total > 3 ? 11 : 13, height: 21 }));
     ui.unitCardSteps.append(el('span', '', says));
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
@@ -2800,8 +2815,9 @@ export function drawMaps(frame, { hexSize }) {
   const stamp = `${frame.mapVersion}|${frame.ownerSignature}|${frame.fogSignature}|${frame.worksSignature}`;
   const raised = activeRenderer?.kind === '3d';
   const view = viewOnMap({ camera: state.camera, view: viewport, hexSize, ...(raised ? state.view3d : {}) });
-  if (corner) maps.corner.draw(frame, view, stamp);
-  if (book) maps.book.draw(frame, compactHud() ? null : view, stamp);
+  const told = aimed?.q == null ? frame : { ...frame, aim: { q: aimed.q, r: aimed.r } };
+  if (corner) maps.corner.draw(told, view, stamp);
+  if (book) maps.book.draw(told, compactHud() ? null : view, stamp);
 }
 
 // Every place on the map that has a name, nearest to home first.
@@ -3041,8 +3057,10 @@ export function positionCards() {
   placeMessages();
 }
 
-// The land the first task points at.
+// The land the first task points at, or where a favour is; and what somebody of the
+// World wants, for the little map.
 let siteShown = null;
+let aimed = null;
 
 function positionSite(r) {
   const at = siteShown ? r.anchorClient(siteShown.q, siteShown.r, 0) : null;

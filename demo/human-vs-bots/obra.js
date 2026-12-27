@@ -21,7 +21,7 @@
  * page writes it with textContent.
  */
 
-import { improvementBlocker, IMPROVEMENTS, isWorking } from './terrain-work.js';
+import { improvementBlocker, IMPROVEMENTS, isBridge, isWorking } from './terrain-work.js';
 import { cityAt, matesAt, mpMaxOf, movesLeftOf, stepCost } from './rules.js';
 import { alarm, nextStep, routes, trace } from './rumbo.js';
 import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
@@ -185,11 +185,11 @@ export function missing(view, { q, r }, work, side = 'human') {
   return improvementBlocker(view.mapByKey?.[key(q, r)], work, { side, researched: view.research?.[side]?.researched, cityHere: cityOn(view, q, r) }) === null;
 }
 
-// A line goes over what is already done and through cities, never over water, land
-// nobody has seen or a rival's.
+// A line goes over what is already done, through cities and across bridges, never
+// over water, land nobody has seen or a rival's.
 function open(view, q, r, work, side) {
   const cell = view.mapByKey?.[key(q, r)];
-  if (!cell || cell.terrain === 'water') return false;
+  if (!cell || (cell.terrain === 'water' && !isBridge(cell))) return false;
   return (cell.owner !== 'human' && cell.owner !== 'bot') || cell.owner === side || !!cell[IMPROVEMENTS[work].field] || cityOn(view, q, r);
 }
 

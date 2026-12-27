@@ -18,7 +18,7 @@ import {
   siegeLeft,
   siegeMax,
 } from './rules.js';
-import { isWorking } from './terrain-work.js';
+import { isBridge, isWorking } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
 import { nextIdleUnit, tapMeaning } from './context-actions.js';
 import { inSentence, modelOptions, modeName, rivalId } from './rival-labels.js';
@@ -206,8 +206,9 @@ function meaningOf(q, r) {
     mate: mate && !self ? { acted: !!mate.acted } : null,
     foe: !!foeSeenAt(q, r),
     city: city ? (city.owner === 'human' ? 'own' : 'rival') : null,
-    // A hex nobody has seen does not give away what it is.
-    water: cell?.terrain === 'water' && hexSeen(q, r),
+    // A hex nobody has seen does not give away what it is; over a bridge one
+    // walks, and to a fallen one one goes.
+    water: cell?.terrain === 'water' && hexSeen(q, r) && !isBridge(drawnOn().mapByKey[key(q, r)]) && !knownPlaceAt(q, r),
     place: me ? isOpen(knownPlaceAt(q, r)) : !!knownPlaceAt(q, r),
   });
 }
@@ -910,14 +911,14 @@ function moveCursor(dx, dy) {
 function cursorText(q, r) {
   if (state.draft || planting) {
     const there = knownCityAt(q, r);
-    const what = there ? cityName(there.name) : hexSeen(q, r) ? t(`land.${state.mapByKey[key(q, r)].terrain}`) : t('land.unseen');
+    const what = there ? cityName(there.name) : groundName(q, r);
     const plan = state.draft?.plan;
     return plan ? t('cursor.draw', { what, n: plan.todo.length, turns: t('turns', { n: plan.turns }) }) : what;
   }
   const tip = pathTipText(q, r);
   const unit = getSelectedHuman();
   const city = knownCityAt(q, r);
-  const ground = city ? cityName(city.name) : hexSeen(q, r) ? t(`land.${state.mapByKey[key(q, r)].terrain}`) : t('land.unseen');
+  const ground = city ? cityName(city.name) : groundName(q, r);
   const mate = getCellUnit(q, r, 'human');
   switch (meaningOf(q, r)) {
     case 'attack':
@@ -933,6 +934,13 @@ function cursorText(q, r) {
     }
     default: return tip || ground;
   }
+}
+
+// What the ground of a hex is, as far as the player knows.
+function groundName(q, r) {
+  if (!hexSeen(q, r)) return t('land.unseen');
+  const cell = drawnOn().mapByKey[key(q, r)] || state.mapByKey[key(q, r)];
+  return t(isBridge(cell) ? 'land.bridge' : `land.${cell.terrain}`);
 }
 
 function useCursor() {

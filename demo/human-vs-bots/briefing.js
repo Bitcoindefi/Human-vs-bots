@@ -22,7 +22,7 @@
 // here in the words of the player (textos.js); what, by, near, name and text
 // come said already.
 
-import { cityName, listText, t, thing } from './textos.js';
+import { cityName, inRow, listText, t, thing } from './textos.js';
 
 export const BRIEFING_MAX = 3;
 
@@ -74,7 +74,7 @@ function itemFor(kind, list) {
       return { kind, text: count === 1 ? first.text : t(`brief.trips.${kind}`, { n: count, text: first.text }), focus: first.id != null ? 'unit' : focus, id: first.id ?? null, ...hex, count };
     case 'goal':
     case 'idea':
-      return { kind, text: list.map(e => e.text).join(' '), focus, ...hex, count, who: first.who ?? null };
+      return { kind, text: count === 1 ? first.text : inRow(...list.flatMap((e, i) => (i ? [' ', e.text] : [e.text]))), focus, ...hex, count, who: first.who ?? null };
     case 'lost':
       return { kind, text: count === 1 ? t('brief.lost', { who: first.what, near: near(first.near) }) : t('brief.lost.many', { n: count, near: near(first.near) }), focus, ...hex, count };
     case 'plundered':
@@ -93,7 +93,7 @@ function itemFor(kind, list) {
       const opens = (last.opens || []).slice(0, 2);
       const what = listText(list.map(e => e.name));
       const head = era ? t('brief.tech.era', { era, what }) : t('brief.tech', { what });
-      return { kind, text: opens.length ? `${head}${t('brief.tech.opens', { what: listText(opens) })}` : head, focus: 'research', q: null, r: null, count };
+      return { kind, text: opens.length ? inRow(head, t('brief.tech.opens', { what: listText(opens) })) : head, focus: 'research', q: null, r: null, count };
     }
     case 'grew':
       return {

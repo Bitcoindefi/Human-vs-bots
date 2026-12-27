@@ -12,7 +12,7 @@
 import { emitGameEvent, fogViewer, getUnitById, inSight, log, nearText, ours, pushFx, state, whoIs } from './game.js';
 import { placeName, placesSeen, rumourLine } from './lugares.js';
 import { aimText } from './metas.js';
-import { capital, cityName, t } from './textos.js';
+import { capital, cityName, t, inRow } from './textos.js';
 import { noteBriefing } from './ui.js';
 
 // The first sight of a place, by its name: it is worth going to.
@@ -74,7 +74,8 @@ export function tellFavour(ev) {
   const done = ev.type === 'favour_done';
   // Who carries it is worth knowing: nobody else can deliver it.
   const carrier = ev.type === 'favour' && ev.step > 0 ? getUnitById(ev.unitId) : null;
-  const text = `${aimText(ev, done ? 'done' : 'ask')}${carrier ? ` ${t('favour.carrier', { who: whoIs(carrier, { hit: true }) })}` : ''}`;
+  const said = aimText(ev, done ? 'done' : 'ask');
+  const text = carrier ? inRow(said, ' ', t('favour.carrier', { who: whoIs(carrier, { hit: true }) })) : said;
   const at = ev.q == null ? null : { q: ev.q, r: ev.r };
   if (ev.type === 'place') placesSighted.add(ev.placeId);
   if (ev.type === 'favour_gone') {

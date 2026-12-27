@@ -1260,6 +1260,18 @@ const O = {
 
   // The page of the World, when somebody asks for a favour (encargos.js).
   'favour.now': ['{who} asks a favour', '{who} te pide algo'],
+  // What it takes, plainly, whatever the one who asks says about it.
+  'favour.do.go': ['Somebody of yours has to get there.', 'Alguno de los tuyos tiene que llegar hasta ahí.'],
+  'favour.do.carry': ['{who} has it and has to get there.', 'Lo lleva {who}, y tiene que llegar hasta ahí.'],
+  'favour.do.stay': ['Somebody of yours has to stay there.', 'Alguno de los tuyos tiene que quedarse ahí.'],
+  'favour.do.gather': ['Three of yours have to be there at once.', 'Tres de los tuyos tienen que juntarse ahí.'],
+  'favour.do.take': ['{who} has to end the turn by the water.', '{who} tiene que terminar el día al lado del agua.'],
+  'favour.do.road': ['It takes a road from a city of yours to there.', 'Hace falta un camino desde una ciudad tuya hasta ahí.'],
+  'favour.do.work': ['It takes a farm or a mine there.', 'Hace falta una chacra o una mina ahí.'],
+  'favour.do.flag': ['That land has to be yours.', 'Esa tierra tiene que ser tuya.'],
+  'favour.do.clear': ['That camp has to go.', 'Ese campamento se tiene que ir.'],
+  'favour.do.visit': ['Somebody of yours has to look in there.', 'Alguno de los tuyos tiene que asomarse ahí.'],
+  'favour.flag': ['Over here', 'Es acá'],
   'favour.now.why': ['A favour, not a duty: if nobody goes, it sorts itself out.', 'Es un favor, no una obligación: si no va nadie, se arregla solo.'],
   'aim.also': ['{who} still has this in mind. {what}', '{who} sigue con esto en la cabeza. {what}'],
 
@@ -1272,9 +1284,22 @@ const O = {
   'find.send': ['Send {who}, {turns}', 'Mandar a {who}, {turns}'],
   'find.nobody': ['Somebody has to go and see.', 'Alguien tiene que ir a ver.'],
   'find.tomorrow': ['{who} is done for today: tomorrow.', '{who} ya hizo lo suyo por hoy: mañana.'],
+  'find.stays': ['{who} stays {turns}.', '{who} se queda {turns}.'],
+  // What went on afterwards, for whoever comes back to look.
+  'find.others': ['Somebody was here before us. Whatever there was, they have it.', 'Alguien pasó antes que nosotros. Lo que había, lo tiene otro.'],
+  'find.when': ['That was turn {turn}.', 'Eso fue el día {turn}.'],
+  'find.left': ['It goes on giving for {n} more turn.|It goes on giving for {n} more turns.', 'Sigue rindiendo {n} día más.|Sigue rindiendo {n} días más.'],
+  'find.watch': ['From here we always see {k} hexes around.', 'Desde acá se ven siempre {k} casillas a la redonda.'],
+  'find.friend': ['She speaks well of us.', 'Habla bien de nosotros.'],
+  'find.cross': ['She has not got over it.', 'Todavía no se le pasó.'],
+  'find.moved': ['She does not live here any more.', 'Ya no vive acá.'],
+  'find.pass': ['One can walk across.', 'Se puede cruzar caminando.'],
   'find.more': ['Go on', 'Seguir'],
   'find.close': ['Close', 'Cerrar'],
-  'hint.stays': ['Busy there: {turns} more.', 'Está en eso: {turns} más.'],
+  'hint.stays': ['Busy with this: {turns} more. Then it waits for orders.', 'Está ocupado con esto: {turns} más. Después espera órdenes.'],
+  'hint.stays.at': ['Busy at {what}: {turns} more. Then it waits for orders.', 'Ocupado en {what}: {turns} más. Después espera órdenes.'],
+  'stays.steps': ['{turns} more', '{turns} más'],
+  'land.bridge': ['Bridge', 'Puente'],
   'cursor.place': ['{what}: look in', '{what}: asomarse'],
 
   // The player's own words: one form for all of them.
@@ -1863,6 +1888,7 @@ const AGAIN = {
   gives: x => givesText(x),
   all: x => listText(x.map(sayAgain)),
   any: x => listText(x.map(sayAgain), { or: true }),
+  row: x => inRow(...x.map(sayAgain)),
 };
 
 /** The same line in the language of now, from what howSaid gave. */
@@ -1934,6 +1960,9 @@ export const eraWord = era => (has(`era.${String(era).toLowerCase()}`) ? t(`era.
 
 /** '+1 food, +2 science', from { food, prod, sci }. */
 export const givesText = (yields = {}) => remember(['food', 'prod', 'sci'].filter(id => yields[id] > 0).map(id => t(`gives.${id}`, { n: yields[id] })).join(', '), { f: 'gives', x: yields });
+
+/** Several lines one after the other, as one that can still be said again. */
+export const inRow = (...parts) => remember(parts.join(''), { f: 'row', x: parts.map(traced) });
 
 /** 'Haven, Kestrel Point and Lowmarsh'; or: with 'or' before the last one. */
 export function listText(names, { or = false } = {}) {

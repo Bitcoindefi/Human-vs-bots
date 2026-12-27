@@ -57,6 +57,15 @@ test('a border goes round the land of each side, and roads and fences join', () 
   assert.deepEqual(land.fences.map(fence => fence.links.length), [0]);
 });
 
+test('a bridge is on the map, and the water around it stays water', () => {
+  const wet = cells.find(c => c.terrain === 'water' && hexDistance(c.q, c.r, middle.q, middle.r) <= 6 && cells.some(n => n.terrain !== 'water' && hexDistance(c.q, c.r, n.q, n.r) === 1));
+  const bare = landOf(frameOf(9));
+  const crossed = landOf(frameOf(9, { works: new Map([[key(wet.q, wet.r), 'r']]) }));
+  assert.equal(bare.roads.length, 0);
+  assert.deepEqual(crossed.roads.map(({ q, r }) => ({ q, r })), [{ q: wet.q, r: wet.r }]);
+  assert.deepEqual(crossed.coast, bare.coast);
+});
+
 test('the marks: what the board shows, nobody hidden under a roof, and no birds given away', () => {
   const at = (q, r) => ({ q: middle.q + q, r: middle.r + r });
   const marks = marksOf(frameOf(4, {
@@ -70,6 +79,7 @@ test('the marks: what the board shows, nobody hidden under a roof, and no birds 
   assert.deepEqual(marks.map(mark => mark.kind), ['tower', 'place', 'place', 'camp', 'sign', 'flag', 'city', 'unit', 'unit']);
   assert.deepEqual(marks.filter(mark => mark.kind === 'place').map(mark => mark.done), [false, true]);
   assert.equal(marks.find(mark => mark.selected)?.side, 'human');
+  assert.deepEqual(marksOf(frameOf(4, { aim: at(1, 1) })), [{ kind: 'aim', ...at(1, 1) }]);
   assert.ok(!JSON.stringify(marks).includes('"x"'), 'what a sign says is not for the map');
 });
 
