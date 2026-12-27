@@ -85,7 +85,7 @@ export const MOODS = Object.freeze(['calm', 'chosen', 'work', 'hit', 'weak', 'th
 
 const HIT_MS = 900; // a blow passes; a siege stays
 const MAX_SIDE = 640;
-const SHARP_SIDE = 420; // bigger faces are drawn once per pixel, not twice
+const SHARP_SIDE = 640; // bigger faces are drawn once per pixel, not twice
 // The drawing that stands for a mood when nothing moves.
 const POSED_AT = { calm: 0, chosen: 1.2, work: 0.7, hit: 0.1, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2 };
 
@@ -118,7 +118,7 @@ function moves(now) {
 }
 
 // How the page is doing, from the time between frames. When it falls behind the
-// portraits give way first: eight simpler drawings a second under 50 frames, and
+// portraits give way first: eight simpler drawings a second under 48 frames, and
 // none under 25. A screen that is held at 30 to save power keeps its faces alive.
 const pace = { from: 0, frames: 0, last: 0, good: 0, ease: 0 };
 const PACE_MS = 2000;
@@ -136,10 +136,10 @@ function measure(now) {
   const each = (now - pace.from) / pace.frames;
   pace.from = now;
   pace.frames = 0;
-  if (each > (pace.ease ? 40 : 20)) {
+  if (each > (pace.ease ? 40 : 20.8)) {
     pace.ease = Math.min(2, pace.ease + 1);
     pace.good = 0;
-  } else if (pace.ease && each < (pace.ease === 2 ? 34 : 18)) {
+  } else if (pace.ease && each < (pace.ease === 2 ? 34 : 20.2)) {
     pace.good += 1;
     if (pace.good < 3) return;
     pace.ease -= 1;
@@ -178,7 +178,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const offset = chance(count++, 3) * 40; // two copies of a face do not move together
   const point = node.closest('button, a, label') || node;
-  let base = mood;
+  let base = mood === 'hit' ? 'calm' : mood; // where a blow leaves it
   let current = mood;
   let since = performance.now();
   let drawn = NaN; // the drawing on the canvas, counted from the start of the mood
