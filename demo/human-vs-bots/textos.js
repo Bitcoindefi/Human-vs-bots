@@ -1783,7 +1783,7 @@ const D = {
   'herd.guanaco': ['guanacos', 'guanacos'],
   'herd.capybara': ['capybaras', 'carpinchos'],
   'herd.rhea': ['rheas', 'ñandúes'],
-  'news.herd.seen': ['{what}{near}. A soldier beside them hunts. A pioneer or a worker, with patience, wins them over', '{what}{near}. Con un soldado al lado, se caza. Con una pionera o un obrero, y paciencia, se amansan'],
+  'news.herd.seen': ['There are {what}{near}. A soldier beside them hunts. A pioneer or a worker, with patience, wins them over', 'Hay {what}{near}. Con un soldado al lado, se cazan. Con una pionera o un obrero, y paciencia, se amansan'],
   'news.herd.hunted': ['{who} came back with meat: +{food} food for {city}. There are {left} left', '{who} volvió con carne: +{food} de comida para {city}. Quedan {left}'],
   'news.herd.tended': ['The {what} let {who} come closer: {care} of {need}', 'Los {what} dejan que se arrime {who}: {care} de {need}'],
   'news.herd.tamed': ['The {what} are staying in {city}. Nobody had to ask twice', 'Los {what} se quedan en {city}. No hubo que pedirlo dos veces'],

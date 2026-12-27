@@ -42,16 +42,16 @@ const wordsBox = ({ text, flag }, { x, y }) => {
   return flag ? { x, y: y - 62, w, h: 26 } : { x: x - w / 2, y: y - 37, w, h: 26 };
 };
 // The tag of a city: over its roofs, with how many live there and what it lacks.
-const tagBox = ({ name }, at) => {
+const tagBox = ({ name, idle }, at) => {
   if (!at?.visible) return null;
-  const w = name.length * LETTER + 44;
+  const w = name.length * LETTER + (idle ? 102 : 44);
   return { x: at.x - w / 2, y: at.y - at.scale * 1.05 - 24, w, h: 26 };
 };
 
 /**
  * The player's signs and flags over the board. host: the node they go in. update(list,
  * anchor): list is [{ q, r, text, flag }], anchor(q, r) gives the middle of a hex in
- * px of the board as the renderers do; cities: [{ q, r, name }], whose tags come
+ * px of the board as the renderers do; cities: [{ q, r, name, idle }], whose tags come
  * first: a sign that would lie over one keeps only its post. What they say is only
  * ever written as text.
  */
