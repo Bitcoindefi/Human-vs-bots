@@ -396,7 +396,7 @@ function renderLog() {
   ui.log.dataset.empty = ui.log.children.length ? 'false' : 'true';
 }
 
-// short: what a phone's message says instead of the first statement of text;
+// short: what the notice says instead of text;
 // phone: false when the phone's bars already show it; rank: how much the
 // player needs it (pushMessage); always: it floats up in an opponent turn too;
 // at: the hex it is about, for a Look button.
@@ -424,7 +424,7 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   if (!showToast || (busy && !always && !toastWorthy(entry))) return;
   const small = compactHud();
   if (small && !phone) return;
-  notice(small ? short || shortToast(text) : text, cls, { kind: entry.kind, side: entry.side, title: text, rank, at });
+  notice(short || (small ? shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at });
 }
 
 export function setLogFilter(filter) {
@@ -733,6 +733,7 @@ export function initPhoneLayout() {
 
 // The notebook opened or closed: reading it clears the mark.
 export function onDrawerToggle(open) {
+  document.body.toggleAttribute('data-notebook', open);
   if (open) briefingNew = 0;
   else ui.drawerSheet.scrollTop = 0;
   syncUi();
@@ -1659,6 +1660,7 @@ function scheduleFeedRender() {
 const CELLS = 9;
 let plateOpen = false; // a phone shows only the face until it is tapped
 let plateBusy = false;
+let rivalMet = false; // somebody has seen it in this match
 let planSignature = '';
 
 function onRivalPlate() {
@@ -1702,6 +1704,8 @@ function renderRival() {
   const viewer = fogViewer();
   const intel = sideIntel(side, viewer);
   const near = !intel.full && intel.units > 0;
+  if (state.turn <= 1) rivalMet = false;
+  rivalMet ||= intel.cities > 0 || intel.units > 0;
   const name = usesLlmProvider() ? aiName({ side }) : rival.name;
   if (ui.rivalName.textContent !== name) ui.rivalName.textContent = name;
   ui.rivalName.classList.toggle('largo', name.length > 9);
@@ -1731,7 +1735,7 @@ function renderRival() {
     streak: state.dominion[side],
     hold: DOMINION_HOLD_TURNS,
     siege: gatesOf(),
-    met: intel.cities > 0 || !!state.fog?.human?.metRival,
+    met: rivalMet,
   });
   if (ui.rivalLine.textContent !== line) ui.rivalLine.textContent = line;
   ui.rivalPlate.setAttribute('aria-expanded', String(phone ? plateOpen : busy));
@@ -2153,7 +2157,7 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', why: model.why, telling };
+  unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
   renderUnitHint(unit);
 
   const orders = ordersShown(model.actions, ordersPage);
@@ -2171,7 +2175,7 @@ function renderUnitCard() {
     // Founding a city has its own sound.
     if (action.id === 'found') button.dataset.sfx = 'none';
     button.append(icon(ORDER_ICON[action.id] || 'more', 24));
-    const words = el('span', 'btn-label', action.label);
+    const words = el('span', action.label.length > 9 ? 'btn-label largo' : 'btn-label', action.label);
     const why = action.enabled ? '' : shortWhy(action.id.replace('improve:', ''), blockers[action.id] || 'none');
     if (why) words.append(el('small', '', why));
     button.append(words);
@@ -2182,7 +2186,7 @@ function renderUnitCard() {
   }));
 }
 
-let unitHint = { text: '', why: '', telling: false };
+let unitHint = { text: '', short: '', telling: false };
 
 // M8: touch has no hover, so the card previews the fights next door, a line
 // for each of up to three foes (a tap on a foe attacks it at once, so every one
@@ -2205,7 +2209,7 @@ function renderUnitHint(unit) {
   };
   const text = foes.length
     ? near.map(me => attackPreviewShort(unit, me.foe, wayTo(me))).join('\n')
-    : (compactHud() && !unitHint.telling && unitHint.why) || unitHint.text;
+    : (compactHud() && !unitHint.telling && unitHint.short) || unitHint.text;
   if (ui.unitCardHint.textContent !== text) ui.unitCardHint.textContent = text;
   ui.unitCardHint.hidden = !text;
   ui.unitCardHint.classList.toggle('combat', foes.length > 0);
@@ -2563,6 +2567,7 @@ function drawCover() {
   if (!w || !h) return;
   const tall = w <= 760 && h > w;
   ui.setupCard.classList.toggle('alto', tall);
+  dress(ui.rivalPick, { kind: 'plate', bleed: tall ? '' : 'right bottom' });
   const foot = tall ? ui.posterFoot.offsetHeight : 0;
   const u = tall ? Math.min(w / POSTER.tallW, (h - foot) / POSTER.tallH) : Math.min(w / POSTER.w, h / POSTER.h);
   const rival = rivalId(state.selectedAI);
@@ -2582,7 +2587,10 @@ function drawCover() {
     seam = metal;
     if (tall) dress(ui.posterFoot, { kind: 'card', tone: 'calm', seed: 'foot', bleed: 'left right bottom', hatch: null, line: 6 });
   }
-  face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round((tall ? 392 : 668) * u), live: true });
+  // Her hat may brush the title, never cover it: the title ends at 203 of the
+  // sheet (at 212, with BOTS, on an upright phone).
+  const room = tall ? h - foot + 16 - 212 * u : h - 203 * u;
+  face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
   face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round((tall ? 330 : 618) * u), live: true });
   if (same) return;
   // The machine never crosses the seam.
@@ -2628,9 +2636,10 @@ function renderSetupCard() {
   for (const button of ui.rivalPickFaces.children) {
     const on = button.dataset.rival === rival.id;
     button.setAttribute('aria-pressed', String(on));
-    face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: compactHud() ? 56 : 70 });
   }
   drawCover();
+  // After the cover, which says how much room each one has.
+  for (const button of ui.rivalPickFaces.children) face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: button.clientWidth || 70 });
 }
 
 export function openSetup() {
@@ -2753,6 +2762,7 @@ function cardJob(kind, r) {
       order: phone ? (hud.w > hud.h ? ['right', 'left', 'below', 'above'] : ['below', 'above']) : ['left', 'right', 'below', 'above'],
       last: sheet.dataset.placed || '',
       margin: phone ? 9 : 12,
+      gap: kind === 'city' && !phone ? 44 : 14,
     },
   };
 }
@@ -2810,6 +2820,7 @@ function positionSite(r) {
   const show = !!at && at.visible !== false && Number.isFinite(at.x);
   if (ui.siteFlag.hidden === show) ui.siteFlag.hidden = !show;
   if (!show) return;
+  ui.siteFlag.classList.toggle('izq', at.x > arenaWrap.clientWidth - 150);
   const transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
   if (ui.siteFlag.style.transform !== transform) ui.siteFlag.style.transform = transform;
 }

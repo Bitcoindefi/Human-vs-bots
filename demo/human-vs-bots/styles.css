@@ -106,7 +106,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .board-alert { position: absolute; left: 50%; top: calc(10px + var(--safe-t)); transform: translateX(-50%); z-index: 4; min-height: 44px; padding: 8px 18px 10px; }
 .view-note { position: absolute; left: 50%; top: calc(70px + var(--safe-t)); transform: translateX(-50%); z-index: 3; max-width: min(520px, 86vw); }
 .focus-ping, .site-flag { position: absolute; left: 0; top: 0; z-index: 1; }
-.turn-banner { position: absolute; left: 50%; top: 26%; z-index: 3; }
+.turn-banner { position: absolute; left: 50%; top: 26%; z-index: 3; white-space: nowrap; }
 
 /* ---- Cards ------------------------------------------------------------------ */
 /* ui.js moves the outer box; the sheet inside turns and grows on its own. */
@@ -220,7 +220,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .poster-h { z-index: 1; left: calc(50% - 637 * var(--u)); top: calc(42 * var(--u)); }
 .poster-vs { z-index: 3; left: calc(50% + 23 * var(--u)); top: calc(58 * var(--u)); width: calc(104 * var(--u)); height: calc(88 * var(--u)); display: grid; place-items: center; }
 .poster-b { z-index: 2; right: calc(50% - 637 * var(--u)); top: calc(44 * var(--u)); }
-.setup-card > .poster-human { z-index: 2; left: calc(50% - 383 * var(--u)); bottom: 0; height: var(--face); width: var(--face); }
+.setup-card > .poster-human { z-index: 2; left: calc(50% - 49 * var(--u) - var(--face) / 2); bottom: 0; height: var(--face); width: var(--face); }
 .setup-card > .poster-bot { z-index: 1; left: calc(50% + 65 * var(--u)); bottom: calc(14 * var(--u)); height: var(--face); width: var(--face); }
 .poster-foot { display: contents; }
 .poster-foot > .talla { display: none; }
@@ -267,7 +267,9 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .rival { padding: calc(7px + var(--safe-t)) calc(7px + var(--safe-r)) 9px 9px; }
   .rival .rival-tx { display: none; }
   .rival.abierta .rival-tx { display: flex; width: 172px; }
-  .rival.piensa { width: calc(300px + var(--safe-r)); min-height: 0; padding: calc(10px + var(--safe-t)) 10px 14px 12px; gap: 10px 12px; }
+  body[data-notebook] .rival { visibility: hidden; }
+  /* Under the bar, so that it hides nothing of it. */
+  .rival.piensa { top: calc(50px + var(--safe-t)); z-index: 3; width: calc(300px + var(--safe-r)); min-height: 0; padding: 12px 10px 14px 12px; gap: 10px 12px; }
   .rival.piensa .placa { width: 112px; height: 112px; }
   .rival.piensa .rival-tx { display: flex; width: 150px; gap: 5px; padding-top: 0; }
   .rival-now { gap: 6px; margin-bottom: 2px; }
@@ -319,7 +321,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .rival-btn { width: 56px; height: 56px; }
   .setup-more { padding: 8px; }
   .sheet-body { padding: 14px 15px 18px; }
-  .setup-grid { grid-template-columns: 104px 1fr; gap: 8px 10px; }
+  .setup-grid { grid-template-columns: 96px 1fr; gap: 8px 10px; }
+  #victoryLabel, .victory-toggles { grid-column: 1 / -1; }
 
   .overlay { padding: 60px 9px 14px; }
   .end-card .ficha { padding: 16px 16px 18px; gap: 10px; }
@@ -333,17 +336,17 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .alto .poster-h { left: calc(var(--ox) + 13 * var(--u)); top: calc(14 * var(--u)); }
 .alto .poster-vs { left: calc(var(--ox) + 96 * var(--u)); top: calc(126 * var(--u)); width: calc(62 * var(--u)); height: calc(54 * var(--u)); }
 .alto .poster-b { right: calc(var(--ox) + 9 * var(--u)); top: calc(128 * var(--u)); }
-.alto.setup-card > .poster-human { left: calc(var(--ox) - 52 * var(--u)); bottom: calc(var(--foot) - 16px); }
+.alto.setup-card > .poster-human { left: calc(var(--ox) + 144 * var(--u) - var(--face) / 2); bottom: calc(var(--foot) - 16px); }
 .alto.setup-card > .poster-bot { left: calc(var(--ox) + 148 * var(--u)); bottom: calc(var(--foot) - 12px); }
 .alto .poster-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: grid; gap: 11px; padding: 20px 14px calc(14px + var(--safe-b)); }
 .alto .poster-foot > .talla { display: block; }
 .alto .poster-menu { display: contents; }
-.alto .poster-menu .jugar { order: 1; min-height: 84px; }
+.alto .poster-menu .jugar { order: 1; min-height: 80px; }
 .alto .setup-outcome { order: 0; }
-.alto .rivales { order: 2; position: relative; padding: 11px 10px 13px 14px; }
+.alto .rivales { order: 2; position: relative; min-height: 0; padding: 10px 10px 11px 13px; gap: 9px; }
 .alto .rivales-tx { flex: 1; width: auto; min-width: 0; }
-.alto .rivales-caras { gap: 9px; }
-.alto .rival-btn { width: 50px; height: 50px; }
+.alto .rivales-caras { gap: 11px; }
+.alto .rival-btn { width: 47px; height: 47px; }
 .alto .mas-opciones { order: 3; }
 
 /* Held sideways: height is scarce. The card goes beside its unit, low, and the
