@@ -387,7 +387,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .rivales-tx strong { font-size: 24px; }
   .alto .rivales-tx { gap: 3px; line-height: 1.05; }
   .hoja .sheet-head h2 { font-size: 28px; }
-  .opciones [data-skinned="button"] { font-size: 16px; }
+  .opciones [data-skinned="button"] { padding-inline: 2px; font-size: 15px; }
   .alto .rivales-tx strong { font-size: 22px; }
   .result-plate { font-size: 32px; }
 }

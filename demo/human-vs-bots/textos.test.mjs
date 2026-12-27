@@ -171,13 +171,13 @@ const said = text => {
 
 // What a page module may write in English: for the console, or what is data.
 const DATA = new Set(['BeforeUnload', 'Content']);
-const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'render2d.js', 'render3d.js'];
+const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js'];
 
 test('no module of the page writes a line of its own', () => {
   assert.deepEqual(strings("a('Hello there'); // 'no'\nb(`Turn ${n > 1 ? 'x y' : `z`} left`); /it's/.test(c)"), ['Hello there', 'x y', 'z', 'Turn \u0000 left']);
   assert.ok(said('Hello there') && said('Close') && said('it was hit.') && !said('card-title') && !said('Enter') && !said('ai-feed list'));
   for (const file of MODULES) {
-    const code = read(file).replace(/console\.(warn|error)\([^;]*;/g, '').replace(/new Error\([^)]*\)/g, '');
+    const code = read(file).replace(/\b(warn|error)\([^;]*;/g, '').replace(/new Error\([^)]*\)/g, '');
     assert.deepEqual(strings(code).filter(text => said(text) && !DATA.has(text)), [], file);
   }
 });

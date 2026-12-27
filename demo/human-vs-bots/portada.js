@@ -175,7 +175,7 @@ export function drawCover({ again = false } = {}) {
   const tall = w <= 760 && h > w;
   ui.setupCard.classList.toggle('alto', tall);
   ui.setupCard.classList.toggle('bajo', !tall && h <= 540);
-  dress(ui.rivalPick, { kind: 'plate', bleed: 'right bottom' });
+  dress(ui.rivalPick, { kind: 'plate', bleed: tall ? 'left right' : 'right bottom' });
   const foot = tall ? dom.foot.offsetHeight : 0;
   const u = tall ? Math.min(w / POSTER.tallW, (h - foot) / POSTER.tallH) : Math.min(w / POSTER.w, h / POSTER.h);
   const rival = rivalId(state.selectedAI);
