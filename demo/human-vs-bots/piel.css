@@ -275,7 +275,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 [data-winner="bot"] .tl-line.human { stroke: var(--calm); }
 [data-winner="bot"] :is(.tl-mark, .tl-end).bot { fill: var(--watching); }
 [data-winner="bot"] :is(.tl-mark, .tl-end).human { fill: var(--calm); }
-.end-marks, .tl-chip { font-size: 14px; }
+.tl-chip { font-size: 14px; }
 
 /* ---- On the board ------------------------------------------------------------------------------ */
 .map-label { will-change: transform; }

@@ -302,7 +302,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .city-now.idle { padding-left: 14px; }
   .now-tx { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
   .city-next { display: none; }
-  .city-card .danger-shown .city-next, .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
+  .city-card [data-tone="danger"] .city-next, .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
   .city-build { margin: 5px 9px 0; gap: 6px; }
   .city-more { margin: 8px 12px 0; }
   .city-card .todo .city-build { max-height: calc(100dvh - 400px); min-height: 90px; margin: 6px 7px 0; }

@@ -74,7 +74,7 @@ import {
 import { cells, dress, dressAll, INKS, marks, point, poster, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { cityLine, count as inWords, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
 import {
   aiName,
   aiPacing,
@@ -183,7 +183,6 @@ export const ui = {
   aiBudgetSeconds: document.getElementById('aiBudgetSeconds'),
   aiBudgetLast: document.getElementById('aiBudgetLast'),
   // The view.
-  mapTools: document.getElementById('mapTools'),
   btnZoomIn: document.getElementById('btnZoomIn'),
   btnZoomOut: document.getElementById('btnZoomOut'),
   btnFit: document.getElementById('btnFit'),
@@ -235,7 +234,6 @@ export const ui = {
   posterArt: document.getElementById('posterArt'),
   posterHuman: document.getElementById('posterHuman'),
   posterBot: document.getElementById('posterBot'),
-  posterMenu: document.getElementById('posterMenu'),
   posterFoot: document.getElementById('posterFoot'),
   setupOutcome: document.getElementById('setupOutcome'),
   setupMore: document.getElementById('setupMore'),
@@ -274,7 +272,6 @@ export const ui = {
   researchNote: document.getElementById('researchNote'),
   researchDone: document.getElementById('researchDone'),
   eraState: document.getElementById('eraState'),
-  logGroup: document.getElementById('logGroup'),
   log: document.getElementById('log'),
   logFilters: document.getElementById('logFilters'),
   btnMute: document.getElementById('btnMute'),
