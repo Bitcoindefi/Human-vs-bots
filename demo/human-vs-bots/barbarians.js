@@ -12,10 +12,12 @@
 // There are no dice to put away with a match: where the camps go comes from the
 // map seed and the turn they appear in (planCampsHex), and the raiders never roll.
 
-import { createBarbarianUnit, planBarbarianCamps, shouldSpawnFromCamp } from '../engine/barbarian-model.js';
+import { planBarbarianCamps, shouldSpawnFromCamp } from '../engine/barbarian-model.js';
 import { generateResourceMap, RESOURCE_DEFS } from '../engine/resource-model.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { applyAction, BARBARIAN, cityAt, isOccupied, movePoints, raiderAt, reachable, STRENGTH_SCALE } from './rules.js';
+import { placeAt } from './lugares.js';
+import { landOf } from './mundo.js';
+import { addRaider, applyAction, BARBARIAN, cityAt, isOccupied, movePoints, raiderAt, reachable } from './rules.js';
 import { stepCost } from './terrain-work.js';
 
 export { BARBARIAN };
@@ -155,6 +157,9 @@ export function planCampsHex(state, { seed = state.seed, turn = state.turn, coun
   const capitals = cities.filter(city => city.capital);
   const all = planBarbarianCamps({ map: g.grid, seed: `${seed}:camps:${turn}`, count: g.width * g.height, safeZones: [], minDistance: 0 });
   const taken = (state.camps || []).filter(camp => !camp.cleared).map(camp => ({ q: camp.q, r: camp.r }));
+  // Nobody camps where nobody can walk to, nor on top of a place.
+  const owner = cities[0]?.owner;
+  const land = owner ? new Set(landOf(state, owner).map(hex => key(hex.q, hex.r))) : null;
   const pick = [];
   const spare = [];
   const spaced = (list, q, r) => list.every(other => hexDistance(other.q, other.r, q, r) >= CAMP_SPACING);
@@ -165,6 +170,7 @@ export function planCampsHex(state, { seed = state.seed, turn = state.turn, coun
     if (capitals.some(city => hexDistance(city.q, city.r, q, r) < CAMP_MIN_CAPITAL_DISTANCE)) continue;
     if (cities.some(city => hexDistance(city.q, city.r, q, r) < CAMP_MIN_CITY_DISTANCE)) continue;
     if (isOccupied(state, q, r) || cityAt(state, q, r)) continue;
+    if ((land && !land.has(key(q, r))) || placeAt(state, q, r)) continue;
     if (avoid?.has(key(q, r))) {
       spare.push({ q, r });
       continue;
@@ -199,37 +205,12 @@ function unitOnHex(state, q, r) {
   return state.humansByPos?.[k] != null || state.botsByPos?.[k] != null;
 }
 
-// createBarbarianUnit, mapped to this game's unit shape. The model's raider
-// (hp 70, strength 22, defence 10) keeps its hp and defence; its strength is
-// already on combat-model's scale, so its attack here is 22 / STRENGTH_SCALE.
+// One more raider out of a camp (rules.addRaider), or null with nowhere to stand.
 export function spawnRaider(state, camp, turn = state.turn) {
   const at = raiderSpawnHex(state, camp);
   if (!at) return null;
-  const made = createBarbarianUnit({ id: camp.id, x: at.q, y: at.r }, state.nextId++, turn);
-  const mp = movePoints('raider');
-  const unit = {
-    id: made.id,
-    kind: BARBARIAN,
-    unitType: 'raider',
-    q: made.x,
-    r: made.y,
-    hp: made.hp,
-    hpMax: made.hp,
-    atk: Math.round(made.atk / STRENGTH_SCALE),
-    def: made.def,
-    campId: made.campId,
-    spawnedTurn: made.spawnedTurn,
-    mpMax: mp,
-    movesLeft: mp,
-    acted: false,
-    alive: true,
-  };
-  if (!state.barbarians) state.barbarians = [];
-  state.barbarians.push(unit);
-  if (!state.barbariansByPos) state.barbariansByPos = {};
-  state.barbariansByPos[key(unit.q, unit.r)] = unit.id;
   camp.lastSpawnTurn = turn;
-  return unit;
+  return addRaider(state, at, { campId: camp.id, turn });
 }
 
 export function raidersOf(state, camp) {

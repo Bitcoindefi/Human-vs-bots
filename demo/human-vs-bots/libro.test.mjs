@@ -65,12 +65,15 @@ test('matches of every size, rival and difficulty played again give the same boa
 test('one changed order gives another seal, and a file that says otherwise is found out', () => {
   const { book } = record(77, { turns: 12 });
   const file = fileOf(book);
-  const at = file.turns.findIndex((line, i) => i > 2 && /^m|\sm/.test(line));
-  const [move] = /(?<=^|\s)m\d+:-?\d+,-?\d+/.exec(file.turns[at]);
-  const { unitId, q, r } = actionFor(move);
+  // The first step of the person after a few turns that could have been another one.
+  const steps = file.turns.flatMap((line, i) => (i > 2 ? [...line.matchAll(/(?<=^|\s)m\d+:-?\d+,-?\d+/g)].map(([move]) => ({ at: i, move })) : []));
   const orders = line => line.split(';')[0].split(' ').filter(word => word[0] !== '>');
   let other = null;
-  for (const [dq, dr] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [-1, 1]]) {
+  let at = 0;
+  for (const [step, [dq, dr]] of steps.flatMap(one => [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [-1, 1]].map(way => [one, way]))) {
+    const { move } = step;
+    at = step.at;
+    const { unitId, q, r } = actionFor(move);
     const changed = copy(file);
     changed.turns[at] = changed.turns[at].replace(move, wordFor({ type: 'move', unitId, q: q + dq, r: r + dr }));
     assert.equal(playBook(changed).trouble, 'touched', 'the marks and the seal are the ones of the real match');

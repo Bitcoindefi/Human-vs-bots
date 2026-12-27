@@ -9,6 +9,7 @@ import { aimHow, aimText, CAMPS_BACK, closeWorldTurn, GOAL_IDS, IDEA_REST, IDEA_
 import { spawnUnit } from './ciclo.js';
 import { foundCityBlocker } from './empire.js';
 import { hexDistance, key } from './hex.js';
+import { landOf } from './mundo.js';
 import { PEOPLE } from './voces.js';
 import { setLanguage, TEXTS } from './textos.js';
 
@@ -18,7 +19,7 @@ const ids = (news, type = 'goal') => news.filter(ev => ev.type === type).map(ev 
 
 // One more city of the player's, somewhere legal.
 function settle(state, pop = 1) {
-  const cell = state.mapCells.find(c => !foundCityBlocker(state.mapByKey, state.cities, c.q, c.r, 'human'));
+  const cell = landOf(state).find(c => !foundCityBlocker(state.mapByKey, state.cities, c.q, c.r, 'human'));
   const city = addCity(state, 'human', cell.q, cell.r);
   city.pop = pop;
   return city;

@@ -16,9 +16,10 @@
 
 import { cityAt, isOccupied, matesAt, mpMaxOf, movesLeftOf, stepCost, unitAt } from './rules.js';
 import { foundCityBlocker } from './empire.js';
+import { placeAt } from './lugares.js';
 import { atPeace } from './mundo.js';
 import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
-import { cellYield } from './terrain-work.js';
+import { cellYield, isBridge } from './terrain-work.js';
 import { sightRadius } from './fog.js';
 
 /** Under this share of its HP a unit that was hit stops for good. */
@@ -114,10 +115,13 @@ export function routes(view, unit) {
   return { q: unit.q, r: unit.r, full, first, clocks, across };
 }
 
-// Hexes nobody stops on: somebody stands there, or it is a rival city, which is
-// besieged from the next hex and never walked through.
+// Hexes nobody stops on: somebody stands there, it is a bridge that has fallen,
+// or it is a rival city, which is besieged from the next hex and never walked
+// through.
 function closed(view, unit, q, r) {
   if (isOccupied(view, q, r)) return true;
+  const cell = view.mapByKey?.[key(q, r)];
+  if (cell?.terrain === 'water' && !isBridge(cell)) return true;
   const city = cityAt(view, q, r);
   return !!city && city.owner !== unit.kind;
 }
@@ -170,12 +174,14 @@ export function besideOnly(view, unit, goal) {
  * The route to a hex and how long it takes, or null when there is no way.
  * path[0] is where the unit stands and path[1] to path[today] are walked this
  * turn; `turns` counts this one (0 when the unit is already there). A goal
- * with somebody on it, or a rival city, is reached from the hex next to it.
+ * with somebody on it, a rival city or a fallen bridge is reached from the hex
+ * next to it.
  * keep: a route to stay on wherever it is still one of the soonest.
  */
 export function trace(view, unit, goal, { tree = routes(view, unit), keep = null } = {}) {
   const cell = view.mapByKey?.[key(goal.q, goal.r)];
-  if (!cell || cell.terrain === 'water') return null;
+  // Nobody goes into the water, but a fallen bridge is seen to from the shore.
+  if (!cell || (cell.terrain === 'water' && !isBridge(cell) && !placeAt(view, goal.q, goal.r))) return null;
   let end = goal;
   if (besideOnly(view, unit, goal)) {
     end = null;

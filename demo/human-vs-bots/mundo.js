@@ -18,6 +18,7 @@
  */
 
 import { key, neighbors } from './hex.js';
+import { isBridge } from './terrain-work.js';
 
 /**
  * What createMatch takes for each mode. turnLimit undefined: by map size;
@@ -58,21 +59,24 @@ export function newWorld({ rival = MODES.world.rival } = {}) {
 
 /**
  * The land a side can get to on foot from its first city, as [{ q, r }]. An
- * islet nobody will ever stand on is no part of its world. known: a Set of hex
+ * islet nobody can walk to is no part of its world. known: a Set of hex
  * keys to stay in, or null for all the land there is.
  */
 export function landOf(state, side = 'human', known = null) {
   const home = (state.cities || []).find(city => city.owner === side);
   if (!home) return [];
   const seen = new Set([key(home.q, home.r)]);
-  const out = [{ q: home.q, r: home.r }];
-  for (const at of out) {
+  const walk = [{ q: home.q, r: home.r }];
+  const out = [];
+  for (const at of walk) {
+    // One walks over a bridge, and there is no land on it.
+    if (!isBridge(state.mapByKey[key(at.q, at.r)])) out.push(at);
     for (const next of neighbors(at.q, at.r)) {
       const k = key(next.q, next.r);
       const cell = state.mapByKey[k];
-      if (seen.has(k) || !cell || cell.terrain === 'water' || (known && !known.has(k))) continue;
+      if (seen.has(k) || !cell || (cell.terrain === 'water' && !isBridge(cell)) || (known && !known.has(k))) continue;
       seen.add(k);
-      out.push({ q: next.q, r: next.r });
+      walk.push({ q: next.q, r: next.r });
     }
   }
   return out;

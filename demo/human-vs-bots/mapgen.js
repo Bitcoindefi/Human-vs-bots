@@ -16,6 +16,12 @@ export const MAP_SIZES = Object.freeze({
 export const DEFAULT_MAP_SIZE = 'standard';
 export const TERRAINS = Object.freeze(['plains', 'forest', 'hill', 'desert', 'water']);
 export const CAPITAL_MIN_DISTANCE = 8;
+// Off the coast there is an islet, one hex of water away: nobody walks there
+// until somebody mends the bridge (lugares.js). How many hexes it would like to
+// have, and how far from both capitals the crossing is.
+export const ISLET_HEXES = Object.freeze({ small: 3, standard: 5, large: 6 });
+export const ISLET_LEAST = 3;
+export const CROSSING_CAPITAL_DISTANCE = 4;
 export const MAX_ATTEMPTS = 8;
 // Seeds after the first one tried before giving up (never hit in practice).
 const MAX_SEED_STEPS = 64;
@@ -159,6 +165,56 @@ export function mapProblem(map) {
   return null;
 }
 
+// The crossing and the islet behind it, as { bridge, islet } with plain hexes,
+// or null when the sea has no room. It has its own dice, so the island is the
+// same with it or without it. Writes the new land on `cells`.
+function addIslet(rng, cells, byKey, { cols, rows }, size, capitals) {
+  if (!capitals.human || !capitals.bot) return null;
+  const inside = c => columnOf(c.q, c.r) > 0 && columnOf(c.q, c.r) < cols - 1 && c.r > 0 && c.r < rows - 1;
+  const around = c => HEX_DIRS.map(([dq, dr]) => byKey[key(c.q + dq, c.r + dr)]).filter(Boolean);
+  const openSea = c => !isLand(c) && inside(c) && !around(c).some(isLand);
+  const main = mainLand(byKey, capitals.human);
+  const far = c => [capitals.human, capitals.bot].every(city => hexDistance(city.q, city.r, c.q, c.r) >= CROSSING_CAPITAL_DISTANCE);
+  const want = ISLET_HEXES[size];
+  const options = [];
+  for (const bridge of cells) {
+    if (isLand(bridge) || !inside(bridge) || !far(bridge)) continue;
+    if (!around(bridge).some(c => main.has(key(c.q, c.r)))) continue;
+    for (const first of around(bridge)) {
+      if (!openSea(first)) continue;
+      const islet = [first];
+      for (const at of islet) {
+        for (const next of around(at)) {
+          if (islet.length < want && openSea(next) && !islet.includes(next)) islet.push(next);
+        }
+      }
+      if (islet.length >= ISLET_LEAST) options.push({ bridge, islet });
+    }
+  }
+  if (!options.length) return null;
+  const most = Math.max(...options.map(option => option.islet.length));
+  const best = options.filter(option => option.islet.length === most);
+  const { bridge, islet } = best[Math.floor(rng() * best.length)];
+  for (const cell of islet) cell.terrain = ['plains', 'plains', 'forest', 'hill'][Math.floor(rng() * 4)];
+  const hexOf = ({ q, r }) => ({ q, r });
+  return { bridge: hexOf(bridge), islet: islet.map(hexOf) };
+}
+
+// The hexes one can walk to from a hex, as a Set of keys.
+function mainLand(byKey, from) {
+  const seen = new Set([key(from.q, from.r)]);
+  const list = [from];
+  for (const { q, r } of list) {
+    for (const [dq, dr] of HEX_DIRS) {
+      const next = byKey[key(q + dq, r + dr)];
+      if (!isLand(next) || seen.has(key(next.q, next.r))) continue;
+      seen.add(key(next.q, next.r));
+      list.push(next);
+    }
+  }
+  return seen;
+}
+
 function attempt(seed, size, tryIndex) {
   const { cols, rows } = MAP_SIZES[size];
   const rng = createSeededRng(`${seed}:${size}:${tryIndex}`);
@@ -170,10 +226,11 @@ function attempt(seed, size, tryIndex) {
     human: human ? { q: human.q, r: human.r } : null,
     bot: bot ? { q: bot.q, r: bot.r } : null,
   };
-  return { cols, rows, cells, capitals };
+  const crossing = addIslet(createSeededRng(`${seed}:${size}:${tryIndex}:islet`), cells, byKey, { cols, rows }, size, capitals);
+  return { cols, rows, cells, capitals, crossing };
 }
 
-// generate(seed, size) -> { seed, usedSeed, size, cols, rows, cells, capitals, attempts }
+// generate(seed, size) -> { seed, usedSeed, size, cols, rows, cells, capitals, crossing, attempts }
 // Up to MAX_ATTEMPTS tries per seed; a seed that never validates falls back
 // to seed + 1 (usedSeed says which seed actually built the map).
 export function generate(seed, size = DEFAULT_MAP_SIZE) {

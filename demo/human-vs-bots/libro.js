@@ -37,6 +37,7 @@
  * Orders, one word each:
  *   m12:3,4 move   a12:33 attack   c12:3,4 claim   f12 found a city
  *   i12:farm improve   w12 wait   p5:warrior build in city 5
+ *   v12:33,bell see to place 33 in that way (lugares.js)
  *   u5:0 take the first thing out of the queue of city 5   r:smeltery study
  *   .  the person is done and the others play   x  the match was ended by hand
  *   >m12:3,4 what the machine decided (">-": nothing). A language model is not
@@ -71,10 +72,13 @@ const WORDS = {
   found_city: ['f', 'unitId', []],
   wait: ['w', 'unitId', []],
   improve: ['i', 'unitId', 'improvement'],
+  visit: ['v', 'unitId', ['placeId', 'choice']],
   produce: ['p', 'cityId', 'itemId'],
   unqueue: ['u', 'cityId', ['index']],
   research: ['r', null, 'techId'],
 };
+// The fields of a list that are a word and not a number.
+const SPOKEN = new Set(['choice']);
 const TYPES = new Map(Object.entries(WORDS).map(([type, [letter]]) => [letter, type]));
 
 /** An action as one word. */
@@ -98,8 +102,8 @@ export function actionFor(word) {
     action[rest] = match[3];
     return action;
   }
-  const values = match[3] ? match[3].split(',').map(Number) : [];
-  if (values.length !== rest.length || !values.every(Number.isInteger)) return null;
+  const values = match[3] ? match[3].split(',').map((value, i) => (SPOKEN.has(rest[i]) ? value : Number(value))) : [];
+  if (values.length !== rest.length || !values.every(value => value && (typeof value === 'string' || Number.isInteger(value)) || value === 0)) return null;
   rest.forEach((field, i) => { action[field] = values[i]; });
   return action;
 }

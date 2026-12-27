@@ -19,6 +19,7 @@ import { BARBARIAN } from './rules.js';
 import { FOUND_MIN_DISTANCE } from './empire.js';
 import { hexDistance, key } from './hex.js';
 import { createSeededRng } from './rng.js';
+import { isBridge } from './terrain-work.js';
 import { createAIOpponentController } from './ai-opponent.js';
 
 export { refreshFog } from './ciclo.js';
@@ -149,7 +150,7 @@ export function boardProblems(state) {
       if (seen.has(k)) problems.push(`units ${seen.get(k)} and ${unit.id} share ${k}`);
       seen.set(k, unit.id);
       const cell = state.mapByKey[k];
-      if (!cell || cell.terrain === 'water') problems.push(`unit ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
+      if (!cell || (cell.terrain === 'water' && !isBridge(cell))) problems.push(`unit ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
     }
   }
   // M8: raiders keep their own index, never share a hex with a unit or
@@ -164,7 +165,7 @@ export function boardProblems(state) {
     if (seen.has(k)) problems.push(`raider ${unit.id} shares ${k} with ${seen.get(k)}`);
     seen.set(k, unit.id);
     const cell = state.mapByKey[k];
-    if (!cell || cell.terrain === 'water') problems.push(`raider ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
+    if (!cell || (cell.terrain === 'water' && !isBridge(cell))) problems.push(`raider ${unit.id} stands on ${cell ? 'water' : 'no hex'} at ${k}`);
     if (state.cities.some(c => c.q === unit.q && c.r === unit.r)) problems.push(`raider ${unit.id} stands in a city at ${k}`);
   }
   for (const camp of state.camps || []) {
@@ -172,6 +173,15 @@ export function boardProblems(state) {
     const cell = state.mapByKey[k];
     if (!cell || cell.terrain === 'water') problems.push(`camp ${camp.id} on ${cell ? 'water' : 'no hex'} at ${k}`);
     if (state.humansByPos[k] != null || state.botsByPos[k] != null) problems.push(`a unit stands on camp ${camp.id} at ${k}`);
+  }
+  // One place to a hex, on land one can stand next to; a bridge is on the water.
+  const placed = new Set();
+  for (const place of state.places || []) {
+    const k = key(place.q, place.r);
+    if (placed.has(k)) problems.push(`two places at ${k}`);
+    placed.add(k);
+    if ((state.mapByKey[k]?.terrain === 'water') !== (place.kind === 'bridge')) problems.push(`${place.kind} ${place.id} on ${state.mapByKey[k]?.terrain} at ${k}`);
+    if (state.cities.some(city => city.q === place.q && city.r === place.r)) problems.push(`place ${place.id} under a city at ${k}`);
   }
   for (let i = 0; i < state.cities.length; i++) {
     for (let j = i + 1; j < state.cities.length; j++) {

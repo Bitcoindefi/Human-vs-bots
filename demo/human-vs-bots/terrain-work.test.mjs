@@ -113,7 +113,7 @@ test('a job stops when its hex falls to the rival', () => {
   assert.equal(state.humans[0].task, null);
 });
 
-test('road to road costs 1 third; otherwise the terrain cost; water stays closed', () => {
+test('road to road costs 1 third; otherwise the terrain cost; water stays closed, but for a bridge', () => {
   assert.equal(ROAD_COST, 1);
   const road = terrain => cell(terrain, { road: true });
   assert.equal(stepCost(road('plains'), road('hill')), 1);
@@ -121,7 +121,10 @@ test('road to road costs 1 third; otherwise the terrain cost; water stays closed
   assert.equal(stepCost(cell('plains'), road('hill')), 6);
   assert.equal(stepCost(road('plains'), cell('forest')), 6);
   assert.equal(stepCost(road('plains'), cell('desert')), 3);
-  assert.equal(stepCost(road('plains'), cell('water', { road: true })), Infinity);
+  assert.equal(stepCost(road('plains'), cell('water')), Infinity);
+  assert.equal(stepCost(cell('plains'), road('water')), 3);
+  assert.equal(stepCost(road('plains'), road('water')), 1);
+  assert.equal(stepCost(road('water'), cell('forest')), 6);
   assert.equal(moveCost('hill'), 6);
 });
 

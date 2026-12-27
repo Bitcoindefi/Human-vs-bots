@@ -56,6 +56,7 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
+import { placeAt, placeName, placesSeen, visitLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
@@ -562,6 +563,7 @@ function initializeArena() {
 // What the page remembers of the match that was on the board.
 function forgetEverything() {
   campsSighted.clear();
+  placesSighted.clear();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -590,6 +592,31 @@ function noteCampSightings() {
   }
 }
 
+// So does the first sight of a place, by its name: it is worth going to.
+const placesSighted = new Set();
+function notePlaceSightings() {
+  if (!state.inMatch) return;
+  const viewer = fogViewer() || 'human';
+  for (const place of placesSeen(state, viewer)) {
+    if (placesSighted.has(place.id)) continue;
+    placesSighted.add(place.id);
+    const at = { q: place.q, r: place.r };
+    if (place.state === 'done') {
+      log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
+      continue;
+    }
+    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at });
+    emitGameEvent('place.sighted', { kind: place.kind, ...at });
+  }
+}
+
+// A hermit who has met us moves in somewhere else: she sends word.
+function tellPlace(ev) {
+  const place = state.places.find(other => other.id === ev.placeId);
+  if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
+  log(t('news.place.back', { near: nearText(ev.q, ev.r) }), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
+}
+
 // Whose fog the board shows, or null for the whole map: the human player,
 // the side picked in the View select in LLM vs LLM, everyone once a match
 // is over.
@@ -607,6 +634,14 @@ export function seenBy(viewer, owner, q, r) {
 export function knownCityAt(q, r) {
   const city = getCityAt(q, r);
   return city && seenBy(fogViewer(), city.owner, q, r) ? city : null;
+}
+
+// The place on a hex as the viewer knows it (lugares.js), or null: one nobody
+// has come upon is not there for a tap, and one somebody else dealt with in the
+// fog looks as it did.
+export function knownPlaceAt(q, r) {
+  const viewer = fogViewer();
+  return viewer ? placeAt({ places: placesSeen(state, viewer) }, q, r) : placeAt(state, q, r);
 }
 
 // The state a side's AI may read: its own units and cities, every hex it
@@ -656,7 +691,10 @@ const toneOf = side => (side === 'human' ? 'ok' : isWorld(state) ? '' : 'warn');
 
 const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
-  fog: () => noteCampSightings(),
+  fog: () => {
+    noteCampSightings();
+    notePlaceSightings();
+  },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
   grew: ({ side, city }) => {
@@ -703,6 +741,7 @@ const HEARD = {
   },
   raider: ({ events, unit }) => queueActionFx(events, BARBARIAN, { q: unit.q, r: unit.r }),
   beacons: ({ cancelled, winners }) => reportBeacons(cancelled, winners),
+  places: ({ news }) => news.forEach(tellPlace),
   world: ({ news }) => news.forEach(tellWorld),
   turn: () => closeOnPage(),
   over: ({ result }) => {
@@ -879,6 +918,17 @@ function reportEvents(events, source) {
           emitGameEvent('city.founded', { side: ev.side });
         }
         break;
+      case 'visited': {
+        const place = { kind: ev.kind, tale: ev.tale };
+        const at = { q: ev.q, r: ev.r };
+        // What the player chose is told where it happened, whole; of the others
+        // only that they were there first, and only to whoever sees it.
+        if (ours(ev.side)) log(visitLine(ev), 'ok', { always: true, kind: 'place', side: ev.side, rank: 2, at });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.place.other', { who: doer(ev.side), what: placeName(place) }), '', { kind: 'place', side: ev.side, at });
+        if (ev.joined != null) dressUnit(getUnitById(ev.joined));
+        emitGameEvent('place.visited', { side: ev.side, kind: ev.kind, choice: ev.choice });
+        break;
+      }
       case 'conquered':
         if (source === 'player') log(t('news.claimed', { who: whoIs(unit) }), 'ok', { kind, side: ev.side, rank: 0 });
         else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.claimed.near', { who: combatantName(unit), near: nearText(ev.q, ev.r) }), ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
@@ -1067,6 +1117,12 @@ function queueActionFx(events, side, before) {
         }
         break;
       }
+      case 'visited':
+        if (inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.5 });
+        if (ev.joined != null) pushFx({ type: 'spawn', unitId: ev.joined });
+        for (const id of ev.woke) pushFx({ type: 'spawn', unitId: id });
+        lastActionPace = { kind: 'city', visible: inSight(ev.q, ev.r) };
+        break;
       case 'razed':
         if (Number.isFinite(ev.q)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 1.5 });
         break;
@@ -2561,8 +2617,9 @@ function openMatchFile(file, photo = null) {
   return null;
 }
 
-// The camps somebody saw before are no news.
+// The camps and the places somebody saw before are no news.
 function knowCamps() {
+  for (const place of placesSeen(state, fogViewer() || 'human')) placesSighted.add(place.id);
   for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
 
