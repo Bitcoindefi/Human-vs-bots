@@ -1208,13 +1208,17 @@ async function beforeAiAction(action) {
 }
 
 const PASSING_MS = 60;
+const BESIDE_MS = 240;
 
 async function afterAiAction() {
   if (lastActionPace?.ours && lastActionPace.visible) roundTouched = true;
   if (!paced() || !lastActionPace) return;
   // What has nothing to do with the player goes by all at once, one hard on the
-  // heels of the other: nobody waits for it.
-  await pause(lastActionPace.ours ? pacer.pauseFor(lastActionPace) : lastActionPace.visible ? PASSING_MS : 0);
+  // heels of the other, and whoever comes up to one of theirs a little slower. Only
+  // a blow, a siege or a city is waited for to its end.
+  const { ours, visible, kind } = lastActionPace;
+  if (!visible) return;
+  await pause(!ours ? PASSING_MS : kind === 'move' ? BESIDE_MS : pacer.pauseFor(lastActionPace));
 }
 
 export function setMotion(next, { persist = true } = {}) {

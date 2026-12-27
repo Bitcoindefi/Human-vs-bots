@@ -98,6 +98,7 @@ import {
   arenaWrap,
   centerOnSelection,
   fitCamera,
+  groundAtClient,
   HEX_SIZE,
   hexAtClient,
   hexToClient,
@@ -409,13 +410,13 @@ function drawStroke({ phase, x, y }) {
   const before = state.draft.line;
   if (phase === 'start') {
     pencil = { x, y };
-    const hex = hexAtClient(x, y);
+    const hex = groundAtClient(x, y);
     if (hex) strokeFrom(hex);
   } else if (phase === 'move' && pencil) {
     const from = pencil;
     const steps = Math.min(60, Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / STROKE_PX)));
     for (let i = 1; i <= steps; i += 1) {
-      const hex = hexAtClient(from.x + ((x - from.x) * i) / steps, from.y + ((y - from.y) * i) / steps);
+      const hex = groundAtClient(from.x + ((x - from.x) * i) / steps, from.y + ((y - from.y) * i) / steps);
       if (hex && !sameHex(hex, state.draft.line.at(-1))) setLine(drawTo(drawnOn(), state.draft.line, hex, { work: state.draft.work }));
     }
     pencil = { x, y };

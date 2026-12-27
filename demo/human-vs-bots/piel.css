@@ -421,8 +421,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .card-title { font-size: 34px; }
   .card-state, .unit-card .card-hint { margin-top: 3px; font-size: 16px; line-height: 1.14; }
   .unit-card .card-hint.combat { font-size: 15px; }
-  .unit-card .ficha.trazo .taco { min-height: 50px; flex-direction: row; font-size: 19px; }
-  .unit-card .ficha.trazo .btn-label { font-size: 19px; }
+  .unit-card .ficha.trazo .taco, .unit-card .larga .taco:only-child { min-height: 50px; flex-direction: row; gap: 9px; font-size: 19px; }
+  .unit-card .ficha.trazo .btn-label, .unit-card .larga .taco:only-child .btn-label { font-size: 19px; }
   .unit-card .ficha.trazo .card-title { font-size: 24px; }
   .place-card .card-title { font-size: 23px; }
   .place-card .card-state { font-size: 16px; }
