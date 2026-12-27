@@ -16,7 +16,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 // One light for all: a high key from the left, little fill, a rim from behind.
 // They follow the camera, so every face is shaded from the same side.
-function createStudio() {
+export function createStudio() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(20, 1, 0.05, 60);
   const sky = new THREE.HemisphereLight('#dbeafe', '#6a604c', 1.35);
