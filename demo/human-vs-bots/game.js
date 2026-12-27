@@ -57,6 +57,7 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
+import { grewInto } from './caserio.js';
 import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
@@ -733,6 +734,7 @@ const HEARD = {
     // With four cities somebody grows every turn: the notebook has them together.
     if (side === 'human') noteBriefing({ kind: 'grew', city: city.name, pop: city.pop, q: city.q, r: city.r });
     if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { toast: ours(side) && citiesOf(side).length < 4, kind: 'city', side });
+    if (ours(side) && grewInto(city)) log(t(`news.town.${grewInto(city)}`, { city: cityName(city.name) }), 'ok', { kind: 'city', side, rank: 1, at: { q: city.q, r: city.r } });
     emitGameEvent('city.grew', { side });
   },
   built: ({ side, city, item }) => {

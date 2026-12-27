@@ -6,7 +6,8 @@
 // only when somebody is on the board; until then the block stands empty.
 
 import { PIGMENT } from './huellas.js';
-import { CELL } from './retratos-hojas.js';
+import { herdSubject, placeSubject, subjectOf } from './retratos.js';
+import { CELL, posesOf, sheetOf as sheetName } from './retratos-hojas.js';
 
 const INK = Object.freeze({
   ...PIGMENT,
@@ -40,6 +41,9 @@ const wobble = (seed, i) => {
   return x - Math.floor(x) - 0.5;
 };
 
+// A tank shares its model with a car, and not its face.
+const faceOf = unit => unit.person || subjectOf({ kind: unit.kind, unitType: unit.unitType }) || unit.modelId;
+
 /** The outline of a hand-cut block of w x h from its top left corner, as points. */
 export function blockOutline(x, y, w, h, seed, shake = 2.2) {
   const d = i => wobble(seed, i) * shake;
@@ -53,8 +57,9 @@ export function blockOutline(x, y, w, h, seed, shake = 2.2) {
 export function createPieces({ ctx, invalidate }) {
   const sheets = new Map(); // subject -> { image, ready }
 
-  function sheetOf(subject) {
-    if (!subject) return null;
+  function sheetOf(face) {
+    if (!face) return null;
+    const subject = sheetName(face);
     let sheet = sheets.get(subject);
     if (!sheet) {
       sheet = { image: new Image(), ready: false };
@@ -78,10 +83,11 @@ export function createPieces({ ctx, invalidate }) {
     trace(points);
     ctx.fill();
   };
-  const face = (image, x, y, side) => {
+  // pose: which drawing of the sheet, by its place in it.
+  const face = (image, x, y, side, pose = 0) => {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, 0, 0, CELL, CELL, x, y, side, side);
+    ctx.drawImage(image, 0, pose * CELL, CELL, CELL, x, y, side, side);
   };
 
   // Paper, ink and a coloured edge below; the head stands out over the top.
@@ -92,7 +98,7 @@ export function createPieces({ ctx, invalidate }) {
     const inner = blockOutline(left, top, w, h - 4, seed, 1.2);
     paint(inner, groundOfPiece(unit));
     paint(blockOutline(left, top + h - 4, w, 4, seed + 1, 0.8), INK.indigo);
-    const image = sheetOf(unit.person || unit.modelId);
+    const image = sheetOf(faceOf(unit));
     if (!image) return;
     ctx.save();
     ctx.beginPath();
@@ -113,7 +119,7 @@ export function createPieces({ ctx, invalidate }) {
     ctx.fillRect(left - 1.6, top - 1.6, side + 3.2, side + 3.2);
     ctx.fillStyle = INK.metal;
     ctx.fillRect(left, top, side, side);
-    const image = sheetOf(unit.modelId);
+    const image = sheetOf(faceOf(unit));
     if (image) face(image, left, top, side);
     ctx.fillStyle = INK.watching;
     ctx.fillRect(left, top + side - 3, side, 3);
@@ -128,7 +134,7 @@ export function createPieces({ ctx, invalidate }) {
     ];
     paint(cut(2), INK.ink);
     paint(cut(0), INK.ochre);
-    const image = sheetOf(unit.modelId);
+    const image = sheetOf(faceOf(unit));
     if (!image) return;
     ctx.save();
     trace([[x - 18, y - 26], [x + 18, y - 26], ...cut(0).slice(1)]);
@@ -176,7 +182,7 @@ export function createPieces({ ctx, invalidate }) {
     /** A city of the frame, at the middle of its hex. */
     drawCity(city, { x, y }) {
       const mine = city.owner === 'human';
-      const image = sheetOf(mine ? 'city-human' : 'city-bot');
+      const image = sheetOf(subjectOf(city));
       if (mine) {
         // Its ground: a sheet of paper cut to the shape of the place.
         const land = grow => [[-28, 6], [-14, 15], [2, 19], [17, 15], [29, 7], [25, -1], [1, -5], [-24, 0]].map(([dx, dy], i) => [x + dx * grow + wobble(city.id, i) * 1.6, y + 3 + dy * grow]);
@@ -199,6 +205,29 @@ export function createPieces({ ctx, invalidate }) {
       ctx.fillStyle = INK.metal;
       ctx.fillRect(left, top, side, side);
       if (image) face(image, left, top, side);
+    },
+
+    /** A herd: its portrait on the land, with a cut for every animal and a rag of whose it is. s: the hex radius. */
+    drawHerd(herd, { x, y }, s) {
+      const image = sheetOf(herdSubject(herd));
+      if (image) face(image, x - s * 0.62, y - s * 0.86, s * 1.24, herd.fear > 1 ? posesOf('herd-').indexOf('hit') : 0);
+      ctx.fillStyle = INK.ink;
+      for (let i = 0; i < herd.size; i += 1) {
+        const at = x + (i - (herd.size - 1) / 2) * s * 0.12;
+        trace([[at - 1.3, y + s * 0.62], [at + 0.4, y + s * 0.42], [at + 1.5, y + s * 0.61]]);
+        ctx.fill();
+      }
+      if (herd.tame) paint([[x + s * 0.36, y - s * 0.6], [x + s * 0.68, y - s * 0.52], [x + s * 0.6, y - s * 0.4], [x + s * 0.68, y - s * 0.3], [x + s * 0.36, y - s * 0.36]], herd.tame === 'bot' ? INK.watching : INK.indigo);
+    },
+
+    /** A place of the island (paisaje.js), as it stands: nobody has seen to it, there is life in it, or it is over. */
+    drawPlace(place, { x, y }, s) {
+      const subject = placeSubject(place);
+      const image = sheetOf(subject);
+      const side = s * 1.36;
+      paint(blockOutline(x - side / 2 - 2, y - side / 2 - 2, side + 4, side + 4, place.id), INK.ink);
+      paint(blockOutline(x - side / 2, y - side / 2, side, side, place.id, 1.2), place.stage === 'lit' ? INK.chosen : place.stage === 'spent' ? INK.hurt : INK.calm);
+      if (image) face(image, x - side / 2, y - side / 2, side, place.stage === 'open' ? 0 : posesOf(subject).indexOf(place.stage === 'lit' ? 'lit' : 'done'));
     },
 
     /** A raider camp: two tents, a pole with a rag, and a fire while somebody is there. s: the hex radius. */
