@@ -85,7 +85,7 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
     const cell = layout.byKey[key(place.q, place.r)];
     if (!cell) return;
     const bridge = place.kind === 'bridge';
-    const banks = bridge ? banksOf(EDGE_DIRS.map(([dq, dr]) => { const next = layout.byKey[key(place.q + dq, place.r + dr)]; return !!next && next.terrain !== 'water'; })) : null;
+    const banks = bridge ? place.banks || banksOf(EDGE_DIRS.map(([dq, dr]) => { const next = layout.byKey[key(place.q + dq, place.r + dr)]; return !!next && next.terrain !== 'water'; })) : null;
     const stamp = `${place.kind}|${place.tale}|${place.stage}|${place.by}|${banks || ''}`;
     let entry = entries.get(place.id);
     if (entry?.stamp === stamp) return;

@@ -480,7 +480,9 @@ export function buildFrame() {
       damaged: unit.hp < unit.hpMax,
       selected: unit.id === state.selectedUnitId && unit.kind === 'human',
       // A worker on a job is busy, not spent: it keeps its colours.
-      acted: !!unit.acted && !isWorking(unit),
+      acted: !!unit.acted && !isWorking(unit) && !unit.stays,
+      // Days it is still busy seeing to a place (lugares.js).
+      stays: unit.stays || 0,
       onCity: !!state.cityByPos[key(unit.q, unit.r)],
       // A job in progress: { improvement, turnsLeft, turns }.
       working: isWorking(unit)

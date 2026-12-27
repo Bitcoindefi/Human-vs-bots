@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { PLACE_KINDS, TALE_IDS } from './lugares.js';
 import { herdsFor, hourOf, landscapeOf, placesFor, RUMOUR, rumoursFor } from './paisaje.js';
-import { herdMood, herdSubject, placeMood, placeSubject, subjectOf } from './retratos.js';
+import { herdMood, herdSubject, moodOf, placeMood, placeSubject, subjectOf } from './retratos.js';
 import { hexDistance, key } from './hex.js';
 
 const vendor = new URL('../vendor/three/', import.meta.url).href;
@@ -20,7 +20,7 @@ const { placeSite, PLACES, STAGES } = await import('./parajes.js');
 const { banksOf } = await import('./parajes3d.js');
 const { lightAt } = await import('./luz3d.js');
 const { spotsOf } = await import('./fauna3d.js');
-const { KIT_IDS } = await import('./pertrechos.js');
+const { campShape, KIT_IDS } = await import('./pertrechos.js');
 const { HERD_KINDS, HERDS } = await import('./fauna.js');
 const { BEAST_KINDS, beastShape } = await import('./bichos.js');
 
@@ -104,6 +104,21 @@ test('a bridge joins the two banks that are furthest apart', () => {
   assert.deepEqual(banksOf(land([0, 1, 3])), [0, 3]);
   assert.deepEqual(banksOf(land([2])), [2, 5]);
   assert.deepEqual(banksOf(land([])), [0, 3]);
+});
+
+test('a bridge goes from the island to its islet, and whoever crosses it stands on the deck', () => {
+  const mapByKey = Object.fromEntries([[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]].map(([q, r], i) => [key(q, r), { q, r, terrain: [0, 1, 4].includes(i) ? 'plains' : 'water' }]));
+  // Land on sides 0, 1 and 4; the islet is behind side 1.
+  const state = { mapByKey, mapInfo: { crossing: { bridge: { q: 0, r: 0 }, islet: [{ q: 0, r: 1 }] } }, places: [place(1, 0, { kind: 'bridge', tale: 'planks', state: 'done', lit: true })] };
+  assert.deepEqual(placesFor(state, null)[0].banks, [4, 1]);
+  assert.equal(placesFor({ ...state, mapInfo: null }, null)[0].banks, null);
+});
+
+test('whoever stays at a place puts up a camp, each side its own', () => {
+  const shapes = ['human', 'bot'].map(campShape);
+  for (const shape of shapes) assert.equal(shape.attributes.life.count, shape.attributes.position.count);
+  assert.notEqual(shapes[0].attributes.position.count, shapes[1].attributes.position.count);
+  assert.equal(moodOf({ alive: true, hp: 9, hpMax: 9, stays: 2 }), 'work');
 });
 
 test('each animal has its room in the hex, and makes some for whoever comes', () => {
