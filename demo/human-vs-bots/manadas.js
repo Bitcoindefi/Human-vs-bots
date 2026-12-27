@@ -113,7 +113,7 @@ export function herdPortrait(kind, owner = null, seed = 0) {
         }
         beast.bend(pose);
         const down = mood === 'fallen' && !i ? smooth(t / 0.6) : 0;
-        beast.group.position.y = jump * 0.07 * (i ? 0.7 : 1) + 0.004 * wave(own, 2.6);
+        beast.group.position.y = jump * (kind === 'capybara' ? 0.07 : 0.028) * (i ? 0.7 : 1) + 0.004 * wave(own, 2.6);
         beast.group.rotation.set(0, beast.yaw + (mood === 'hit' && i ? smooth(t / 0.4) * 1.2 : 0), down * 1.4);
       });
     },
