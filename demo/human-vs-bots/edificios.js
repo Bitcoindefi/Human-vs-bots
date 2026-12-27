@@ -17,11 +17,19 @@ const STEEL = '#9aa4ab';
 const RED = '#c8452b';
 const GREEN = '#4f8a5c';
 const LIGHT = '#ffe28a';
+const SACK = '#dcc49a';
 const GRASS = '#7da05a';
 
 const sides = [-1, 1];
 const UPRIGHT = [Math.PI / 2, 0, 0];
 const plot = (color = GRASS) => piece(tube(0.62, 0.66, 0.06, 6), color, [0, -0.03, 0], { turn: [0, Math.PI / 6, 0] });
+
+// A tied sack of grain that stands at (x, y, z).
+const sackPieces = (x, y, z, size) => [
+  piece(tube(0.06, 0.115, 0.13, 7), SACK, [x, y + 0.065 * size, z], { size: [size, size, size * 0.85] }),
+  piece(tube(0.062, 0.03, 0.035, 7), SACK, [x, y + 0.155 * size, z], { size: [size, size, size] }),
+  piece(tube(0.045, 0.045, 0.022, 7), RED, [x, y + 0.136 * size, z], { size: [size, size, size] }),
+];
 
 // Each builder adds its meshes to `site` and returns what moves, as move(seconds).
 const cut = { cut: true };
@@ -35,11 +43,11 @@ const BUILDERS = {
       piece(cone(0.36, 0.34, 12), STRAW, [-0.1, 0.69, 0]),
       piece(box(0.14, 0.2, 0.04), DARK, [-0.02, 0.13, 0.245]),
       piece(box(0.42, 0.035, 0.035), WOOD, [0.22, 0.62, 0.12]),
-      piece(ball(0.1, 8, 6), PAPER, [0.33, 0.08, 0.3], { size: [1.1, 0.8, 1] }),
-      piece(ball(0.09, 8, 6), PAPER, [0.17, 0.07, 0.38], { size: [1.1, 0.8, 1] }),
+      ...sackPieces(0.31, 0, 0.3, 1),
+      ...sackPieces(0.12, 0, 0.42, 0.85),
     ], cut);
     const rope = solid(site, [piece(box(0.014, 1, 0.014), DARK)], { at: [0.4, 0.4, 0.12], ...cut });
-    const sack = solid(site, [piece(ball(0.085, 8, 6), PAPER, [0, 0, 0], { size: [1, 1.2, 1] })], { at: [0.4, 0.3, 0.12], ...cut });
+    const sack = solid(site, sackPieces(0, -0.1, 0, 0.9), { at: [0.4, 0.3, 0.12], ...cut });
     return t => {
       const y = 0.33 + 0.17 * wave(t, 3.4);
       sack.position.y = y;
@@ -117,7 +125,7 @@ const BUILDERS = {
       for (const pan of pans) pan.rotation.z = -beam.rotation.z;
     };
   },
-  workshop(site) { // A smoking chimney and a water wheel.
+  workshop(site) { // A smoking chimney and a brass gear that turns.
     solid(site, [
       piece(box(0.52, 0.32, 0.42), WALL, [-0.04, 0.16, 0]),
       piece(gable(0.6, 0.24, 0.52), TILE, [-0.04, 0.32, 0]),
@@ -127,15 +135,16 @@ const BUILDERS = {
       piece(box(0.014, 0.11, 0.03), DARK, [0.06, 0.18, 0.22]),
     ], cut);
     solid(site, [piece(box(0.13, 0.11, 0.02), LIGHT, [0.06, 0.18, 0.215])], lamp);
-    const wheel = pivot(site, 0.36, 0.22, 0.06);
-    solid(wheel, [
-      piece(ring(0.2, 0.026, 18), WOOD, [0, 0, 0], { turn: [0, Math.PI / 2, 0] }),
-      ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => piece(box(0.12, 0.09, 0.024), WOOD, [0, Math.sin(i * TAU / 8) * 0.2, Math.cos(i * TAU / 8) * 0.2], { turn: [-i * TAU / 8, 0, 0] })),
-      ...[0, 1].map(i => piece(box(0.02, 0.4, 0.03), DARK, [0, 0, 0], { turn: [i * TAU / 4, 0, 0] })),
+    const gear = pivot(site, 0.3, 0.2, 0.27);
+    solid(gear, [
+      piece(tube(0.165, 0.165, 0.06, 16), STRAW, [0, 0, 0], { turn: UPRIGHT }),
+      ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => piece(box(0.075, 0.075, 0.06), STRAW, [Math.cos(i * TAU / 8) * 0.185, Math.sin(i * TAU / 8) * 0.185, 0], { turn: [0, 0, i * TAU / 8] })),
+      ...[0, 1, 2, 3].map(i => piece(tube(0.034, 0.034, 0.02, 8), DARK, [Math.cos((i + 0.5) * TAU / 4) * 0.095, Math.sin((i + 0.5) * TAU / 4) * 0.095, 0.03], { turn: UPRIGHT })),
+      piece(tube(0.035, 0.035, 0.05, 8), RED, [0, 0, 0.03], { turn: UPRIGHT }),
     ], cut);
     const drift = smoke(site, { at: [-0.2, 0.8, -0.06], size: 0.075, cut: true });
     return t => {
-      wheel.rotation.x = t * 0.55;
+      gear.rotation.z = -t * 0.6;
       drift(t);
     };
   },

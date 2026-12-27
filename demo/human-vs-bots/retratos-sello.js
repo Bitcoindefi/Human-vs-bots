@@ -24,17 +24,20 @@ const LETTERS = {
 
 const WORDS = { people: 'FALLEN', machine: 'SCRAP' };
 
-/** Stamps a side x side canvas; `age` is how long ago the fall began, in seconds. */
-export function drawSeal(ctx, side, machine, age) {
+/**
+ * Stamps a side x side canvas. machine: whose words and ink; low: over the feet,
+ * where what fell is still in the picture; age: seconds since the fall began.
+ */
+export function drawSeal(ctx, side, { machine = false, low = false }, age) {
   const t = (age - STAMPED_AT) / 0.12;
   if (t <= 0) return;
   const word = machine ? WORDS.machine : WORDS.people;
-  const unit = side / 42;
+  const unit = side / 50;
   const step = 5.1;
   const wide = word.length * step - (step - 3.6);
   const press = 1 + (1 - smooth(t)) * 0.7;
   ctx.save();
-  ctx.translate(side * 0.5, side * 0.46);
+  ctx.translate(side * 0.5, side * (low ? 0.83 : 0.44));
   ctx.rotate(machine ? 0 : -0.2);
   ctx.scale(unit * press, unit * press);
   ctx.globalAlpha = smooth(t);

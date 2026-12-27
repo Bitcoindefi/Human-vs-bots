@@ -64,7 +64,7 @@ const SOLDIER = {
   },
   fallen: t => {
     const down = smooth(t / 0.75);
-    return { nod: 0.5 * down, tilt: 0.34 * down, bow: 0.45 * down, up: -0.92 * down * down };
+    return { nod: 0.62 * down, tilt: 0.3 * down, bow: 0.5 * down, up: -0.5 * down * down };
   },
 };
 
@@ -187,8 +187,8 @@ function figure(model, { machine, seed }) {
       if (drill) drill.rotation.y = working ? t * 22 : 0;
       for (const wheel of wheels) wheel.rotation.x = 0;
       const turn = mood === 'chosen' ? rad(machine ? 24 : 22) * smooth(t / 0.25) : working || down ? 0 : machine ? sweep(t, seed + 1, 1) * rad(7.5) : glance(t, seed) * 0.3;
-      inner.rotation.set(down * (machine ? 0.12 : 0.5) + (mood === 'weak' ? 0.12 : 0), turn, jolt * 0.25 + down * 0.35 + (mood === 'weak' ? 0.12 : 0));
-      inner.position.set(jolt * half * 0.2, (machine ? (working ? Math.round(wave(t, 0.18)) * 0.004 : 0) : wave(t, mood === 'weak' ? 1.5 : 3.1) * 0.006) - down * half * (machine ? 0.35 : 1.15), 0);
+      inner.rotation.set(down * (machine ? 0.12 : 0.2) + (mood === 'weak' ? 0.12 : 0), turn, jolt * 0.25 + down * (machine ? 0.35 : -0.12) + (mood === 'weak' ? 0.12 : 0));
+      inner.position.set(jolt * half * 0.2, (machine ? (working ? Math.round(wave(t, 0.18)) * 0.004 : 0) : wave(t, mood === 'weak' ? 1.5 : 3.1) * 0.006) - down * half * (machine ? 0.35 : 0.95), 0);
       spark(machine && mood === 'hit' ? t / 0.5 : -1);
     },
   };
@@ -238,7 +238,7 @@ function city(template, side) {
   const middle = bounds.getCenter(new THREE.Vector3());
   const wide = Math.max(size.x, size.z);
   const [tower, second, third] = peaks(object);
-  const half = 0.5 * Math.hypot(size.x, size.y, size.z) * 0.9 * (side === 'bot' ? 0.6 : 0.5);
+  const half = 0.5 * Math.hypot(size.x, size.y, size.z) * 0.9 * (side === 'bot' ? 0.6 : 0.56);
 
   const mast = wide * 0.2;
   solid(group, [piece(tube(0.007 * wide, 0.007 * wide, mast, 5), '#e6dcc2')], { at: [tower.x, tower.y + mast * 0.42, tower.z] });
@@ -250,7 +250,7 @@ function city(template, side) {
 
   return {
     group,
-    frame: { at: [middle.x - 0.02 * wide, middle.y * 1.05 + 0.12 * wide, middle.z], half, fov: 22, yaw: 35, pitch: 13, deep: 1.6 * wide },
+    frame: { at: [middle.x + 0.01 * wide, middle.y * 1.05 + (side === 'bot' ? 0.12 : 0.17) * wide, middle.z], half, fov: 22, yaw: 35, pitch: 13, deep: 1.6 * wide },
     ink: { black: 0.24, hatch: 0.34, light: 0.74, crease: 2.2 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
@@ -267,7 +267,7 @@ function city(template, side) {
         cloth.wave(t * (mood === 'chosen' || under ? 1.7 : 1), mood === 'chosen' || under ? 1.5 : 0.8);
       }
       hearth(t, !under && !falls);
-      fires.forEach((fire, i) => fire(t + i * 0.7, under || (falls && i === 0)));
+      fires.forEach((fire, i) => fire(t + i * 0.7, (under && !(i === 2 && side === 'bot')) || (falls && i === 0)));
       group.position.x = under ? shudder(t, 0.6) * wide * 0.01 : 0;
     },
   };
@@ -279,7 +279,7 @@ const MODELS = {
   'unit-warrior': (lib, seed) => bust(lib.template('unit-warrior'), { machine: false, seed, zoom: 1.12 }),
   'unit-robot': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.12 }),
   'unit-car': (lib, seed) => vehicle(lib.template('unit-car'), { yaw: 38, zoom: 0.92, seed }),
-  'unit-seeder': (lib, seed) => vehicle(lib.template('unit-seeder'), { yaw: 32, zoom: 0.8, lift: 0.04, hovers: true, seed }),
+  'unit-seeder': (lib, seed) => vehicle(lib.template('unit-seeder'), { yaw: 32, zoom: 0.68, lift: 0.06, hovers: true, seed }),
   'unit-digger': (lib, seed) => figure(lib.createObject('unit-digger'), { machine: true, seed }),
   'unit-raider': (lib, seed) => figure(lib.createObject('unit-raider'), { machine: false, seed }),
   'city-human': lib => city(lib.template('city-human'), 'human'),
