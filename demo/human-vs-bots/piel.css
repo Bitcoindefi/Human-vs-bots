@@ -257,7 +257,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .alto .poster-b { font-size: calc(92 * var(--u)); }
 .jugar[data-skinned] { justify-content: flex-start; padding-inline: 20px; font-size: max(34px, calc(62 * var(--u))); }
 .jugar .dos { gap: 0; }
-.jugar small { font-size: 16px; }
+.jugar small { font-size: 16px; white-space: nowrap; }
 .alto .jugar[data-skinned] { font-size: 50px; padding-inline: 16px; }
 /* Longer than JUGAR: one line all the same. */
 .jugar.largo[data-skinned] { font-size: max(24px, calc(43 * var(--u))); white-space: nowrap; }
