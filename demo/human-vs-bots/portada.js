@@ -268,6 +268,7 @@ function renderSheet(saved) {
   for (const button of dom.worldRival.children) button.setAttribute('aria-pressed', String((button.dataset.value === 'calm') === calm));
   const asks = asked === 'world' && saved;
   write(dom.worldName, t(asks ? 'cover.sure' : 'cover.world'));
+  dom.world.classList.toggle('largo', !!asks);
   write(dom.worldLine, asks ? t('cover.sure.why', { n: saved.turn }) : t(calm ? 'cover.world.line.calm' : 'cover.world.line'));
 }
 
