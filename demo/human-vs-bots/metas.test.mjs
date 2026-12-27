@@ -79,6 +79,21 @@ test('one idea at a time; done, it is told once, written with its turn, and the 
   assert.deepEqual(ids(quiet), [], 'never told twice');
 });
 
+test('whoever the player is does not bring news to themselves', () => {
+  for (const person of ['alba', 'bruno', 'ines', 'tomas']) {
+    const state = start();
+    state.person = person;
+    const told = [];
+    for (let i = 0; i < 90; i++) {
+      told.push(...close(state));
+      if (worldGoal(state)) assert.notEqual(worldGoal(state).who, person);
+      if (i === 30) settle(state, 10);
+    }
+    assert.ok(told.length > 3);
+    assert.ok(told.every(ev => PEOPLE[ev.who] && ev.who !== person), person);
+  }
+});
+
 test('nobody insists: an idea left alone gives way to another, and comes back when there is no other', () => {
   const state = start();
   close(state);

@@ -12,8 +12,9 @@
  *   worldGoal(state)       what is proposed now, or null:
  *                          { id, who, since, have, need, q, r, place, other }
  *   worldRecord(state)     what got done, oldest first: [{ id, turn, place, other }]
- * who: 'alba' | 'bruno' | 'ines' | 'tomas'. q, r: where to look, or null.
- * place, other: the cities it is about, by name, or null.
+ * who: 'alba' | 'bruno' | 'ines' | 'tomas', never the one the player is.
+ * q, r: where to look, or null. place, other: the cities it is about, by name,
+ * or null.
  *
  * The words are in textos.js: aim.<id> (its name), aim.<id>.ask (the idea) and
  * aim.<id>.done (the news); aimText and aimHow say them.
@@ -238,8 +239,14 @@ export const GOAL_IDS = Object.freeze(GOALS.map(goal => goal.id));
 
 const isDone = ({ have, need }) => have >= need;
 
-function news(type, goal, seen, turn) {
-  return { type, id: goal.id, who: goal.who, turn, have: seen.have, need: seen.need, q: seen.q ?? null, r: seen.r ?? null, place: seen.place ?? null, other: seen.other ?? null };
+// Whoever the player is does not bring news to themselves: the other one of the
+// same trade does.
+const STANDS_IN = Object.freeze({ alba: 'tomas', tomas: 'alba', ines: 'bruno', bruno: 'ines' });
+const teller = (who, state) => (who === state.person ? STANDS_IN[who] : who);
+
+function news(type, goal, seen, state) {
+  const { turn } = state;
+  return { type, id: goal.id, who: teller(goal.who, state), turn, have: seen.have, need: seen.need, q: seen.q ?? null, r: seen.r ?? null, place: seen.place ?? null, other: seen.other ?? null };
 }
 
 /**
@@ -263,7 +270,7 @@ export function worldGoal(state) {
   const goal = idea && BY_ID.get(idea.id);
   if (!goal) return null;
   const seen = goal.look(state);
-  return { id: goal.id, who: goal.who, since: idea.since, have: seen.have, need: seen.need, q: seen.q ?? null, r: seen.r ?? null, place: seen.place ?? null, other: seen.other ?? null };
+  return { id: goal.id, who: teller(goal.who, state), since: idea.since, have: seen.have, need: seen.need, q: seen.q ?? null, r: seen.r ?? null, place: seen.place ?? null, other: seen.other ?? null };
 }
 
 /** What got done, oldest first. */
@@ -290,7 +297,7 @@ export function closeWorldTurn(state) {
     if (done.has(goal.id)) continue;
     const seen = goal.look(state);
     if (!isDone(seen)) continue;
-    const told = news('goal', goal, seen, turn);
+    const told = news('goal', goal, seen, state);
     out.push(told);
     done.add(goal.id);
     world.done.push({ id: goal.id, turn, place: told.place, other: told.other });
@@ -311,7 +318,7 @@ export function closeWorldTurn(state) {
     const goal = nextIdea(state, done, world.shelved);
     if (goal) {
       world.idea = { id: goal.id, since: turn };
-      out.push(news('idea', goal, goal.look(state), turn));
+      out.push(news('idea', goal, goal.look(state), state));
     }
   }
 
@@ -325,7 +332,7 @@ export function closeWorldTurn(state) {
       }
     } else if (world.quiet != null) {
       world.quiet = null;
-      out.push({ type: 'camps_back', who: 'bruno', turn });
+      out.push({ type: 'camps_back', who: teller('bruno', state), turn });
     }
   }
   state.world = world;
