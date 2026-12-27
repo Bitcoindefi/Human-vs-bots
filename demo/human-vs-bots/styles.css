@@ -158,8 +158,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .place-card .ficha { width: 430px; padding: 15px 14px 13px; display: grid; grid-template-columns: 172px 1fr; grid-template-rows: minmax(130px, auto) auto; row-gap: 11px; }
 .place-card .cara { grid-area: 1 / 1; align-self: end; height: 0; left: -14px; bottom: 0; }
 /* The words go round the button that closes it, whatever lines the name takes. */
-.place-card .card-tx { grid-area: 1 / 2; min-width: 0; }
-.place-card .card-tx::before { content: ""; float: right; width: 44px; height: 42px; }
+.place-card .card-tx { grid-area: 1 / 2; min-width: 0; padding-right: 8px; }
+.place-card .card-tx::before { content: ""; float: right; width: 36px; height: 42px; }
 .place-card .card-close { position: absolute; right: 7px; top: 7px; z-index: 2; }
 .place-card:focus { outline: none; }
 .tratos { grid-area: 2 / 1 / 3 / 3; display: grid; gap: 8px; }
@@ -414,7 +414,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .unit-card .ficha.trazo .card-actions { grid-area: 2 / 1 / 3 / 3; grid-template-columns: 1.5fr 1fr; }
   .place-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 9px 9px 8px; grid-template-columns: 98px 1fr; grid-template-rows: minmax(74px, auto) auto; row-gap: 7px; }
   .place-card .cara { left: -9px; }
-  .place-card .card-tx::before { width: 43px; height: 47px; }
+  .place-card .card-tx::before { width: 35px; height: 43px; }
   .tratos { gap: 6px; }
   .nombre-ico .ico { width: 18px; height: 18px; }
   .renglon { left: calc(9px + var(--safe-l)); top: calc(58px + var(--safe-t)); transform: none; }
