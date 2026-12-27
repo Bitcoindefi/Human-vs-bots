@@ -50,7 +50,7 @@ const lit = (geometry, color, spot, lamp, extra) => alive(piece(geometry, color,
 const sites = new Map(); // building, side -> its geometry, to be copied
 function siteShape(id, side) {
   const name = `${side}:${id}`;
-  if (!sites.has(name)) sites.set(name, baked(siteOf(id), { skip: mesh => mesh.name === 'air', recolor: side === 'bot' ? BOT_SITE : HUMAN_SITE, lamp: side === 'bot' ? HOT : WINDOW }));
+  if (!sites.has(name)) sites.set(name, baked(siteOf(id), { skip: mesh => mesh.name === 'air' || mesh.name === 'beam', recolor: side === 'bot' ? BOT_SITE : HUMAN_SITE, lamp: side === 'bot' ? HOT : WINDOW }));
   return sites.get(name).clone();
 }
 
@@ -296,6 +296,12 @@ export function townShape(plan, { flag = true, bare = false } = {}) {
   for (const lot of lots) parts.push(...placed([siteShape(lot.id, side)], lot));
   if (wall) parts.push(...wallOf(plan));
   return merged(parts.map(born));
+}
+
+/** The lamp of the Beacon of a plan, or null: its beam turns after dark (pueblos3d.js). */
+export function lampOf(plan) {
+  const lot = plan.lots.find(({ id }) => id === 'beacon');
+  return lot ? { x: lot.x, y: 0.72 * lot.scale, z: lot.z } : null;
 }
 
 /** Where smoke comes out, for a plan of people: over the first hearths. */

@@ -13,8 +13,9 @@
  *                               { ..., do, q, r, need, have } or null
  *
  * state.world.favour, plain data:
- *   { id, n, who, step, since, steps: [{ do, q, r, ... }], city, other, unitId,
- *     stayed }
+ *   { id, n, who, step, got, since, steps: [{ do, q, r, ... }], city, other,
+ *     unitId, stayed }
+ *   got     the furthest step it ever got to: a thing can be dropped on the way
  *   who     who of yours brings it: 'alba' | 'bruno' | 'ines' | 'tomas'
  *   do      'go'     somebody of yours next to (q, r) as the turn closes
  *           'carry'  the same one who was at the step before (unitId)
@@ -35,7 +36,7 @@ import { isBridge, isTilled, improvementBlocker } from './terrain-work.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { isCivilian } from './empire.js';
 import { cityNear, isOpen } from './lugares.js';
-import { landOf } from './mundo.js';
+import { atPeace, landOf } from './mundo.js';
 import { createSeededRng } from './rng.js';
 import { cityName, givesText, t } from './textos.js';
 
@@ -184,6 +185,8 @@ const FAVOURS = {
   jam: {
     who: 'ines', gives: { food: 12 },
     make: (state, rng) => {
+      // Nobody takes jam to somebody they are fighting with.
+      if (!atPeace(state, 'bot')) return null;
       const theirs = pick(state.cities.filter(city => city.owner !== SIDE && state.fog[SIDE].seen.has(key(city.q, city.r))), rng);
       const ours = theirs && cityNear(state, SIDE, theirs.q, theirs.r);
       return ours ? { steps: [{ do: 'go', ...hexOf(ours) }, { do: 'carry', ...hexOf(theirs) }], city: ours.name, other: theirs.name } : null;
@@ -257,7 +260,7 @@ export function askFavour(state) {
   const order = [...FAVOUR_IDS].sort((a, b) => told.lastIndexOf(a) - told.lastIndexOf(b) || dice.get(a) - dice.get(b));
   for (const id of order) {
     const made = FAVOURS[id].make(state, rng);
-    if (made) return { id, n: told.length, who: FAVOURS[id].who, step: 0, since: turn, city: null, other: null, place: null, unitId: null, stayed: 0, ...made };
+    if (made) return { id, n: told.length, who: FAVOURS[id].who, step: 0, got: 0, since: turn, city: null, other: null, place: null, unitId: null, stayed: 0, ...made };
   }
   return null;
 }
@@ -300,7 +303,9 @@ export function stepFavour(state, before) {
     if (met.id != null) favour.unitId = met.id;
     favour.step += 1;
     if (favour.step >= favour.steps.length) return { favour, what: 'done' };
-    favour.since = state.turn ?? 0;
+    // Picked up again after somebody dropped it: that is no news, and no more time.
+    if (favour.step <= favour.got) return { favour, what: null };
+    Object.assign(favour, { got: favour.step, since: state.turn ?? 0 });
     return { favour, what: 'next' };
   }
   const wait = ['road', 'work'].includes(step.do) ? FAVOUR_TURNS_WORK : FAVOUR_TURNS;

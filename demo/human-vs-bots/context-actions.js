@@ -27,7 +27,6 @@ const WORK_KEYS = Object.freeze([['road', 'R'], ['farm', 'I'], ['mine', 'I'], ['
 // waiting }, the turns it still has to walk, and whether its own people hold it up
 // (game.js orderOf); a drawn work also has { work, done, total }
 // find: null, or { name }: a place of the island it can see to from here
-// herd: '' or what it would do to the animals beside it if the turn ended now
 // stays: turns it is still busy where it is, seeing to one
 // sign (workers): undefined, or { reason }, null when one can be put up here
 // siege: the empty rival city next to a soldier, { name, left, max, blow,
@@ -41,7 +40,7 @@ const WORK_KEYS = Object.freeze([['road', 'R'], ['farm', 'I'], ['mine', 'I'], ['
 //
 // The orders come in the order the card shows them: where to go first, then
 // what the unit is for, then rest.
-export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false, sign = undefined, find = null, stays = 0, herd = '' }) {
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false, sign = undefined, find = null, stays = 0 }) {
   if (!unit) return null;
   const settler = unit.unitType === 'settler';
   const worker = unit.unitType === 'worker';
@@ -72,8 +71,6 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     hint = order.kind === 'explore'
       ? t('hint.exploring')
       : t('hint.going', { turns: turnsText(Math.max(1, order.turns || 1)) });
-  } else if (herd && !captureMode && !siege) {
-    hint = herd;
   } else if (unit.acted) {
     hint = otherIdle > 0 ? t('hint.done.others', { n: otherIdle }) : t('hint.done');
   } else if (captureMode) {

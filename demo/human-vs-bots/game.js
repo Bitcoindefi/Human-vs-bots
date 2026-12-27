@@ -57,7 +57,10 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
-import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
+import { grewInto } from './caserio.js';
+import { placeAt, placeName, placesSeen, visitLine } from './lugares.js';
+import { forgetSightings, knowSightings, noteSightings, tellFavour, tellHerd, tellPlace } from './novedades.js';
+import { keepChoices, takeChoices } from './opciones.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
@@ -564,9 +567,7 @@ function initializeArena() {
 // What the page remembers of the match that was on the board.
 function forgetEverything() {
   campsSighted.clear();
-  placesSighted.clear();
-  herdsSighted.clear();
-  deedsTold.clear();
+  forgetSightings();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -576,7 +577,7 @@ function forgetEverything() {
 
 // ' near Haven', or nothing when no city of the player's is close: nobody counts
 // hexes to know where something is.
-function nearText(q, r) {
+export function nearText(q, r) {
   const city = nearestOwnCityName(q, r);
   return city ? t('near', { city }) : '';
 }
@@ -593,59 +594,6 @@ function noteCampSightings() {
     log(t('news.camp.seen', { near: nearText(camp.q, camp.r), n: CAMP_REWARD }), 'warn', { kind: 'combat', side: null, at: { q: camp.q, r: camp.r } });
     emitGameEvent('camp.sighted', { q: camp.q, r: camp.r });
   }
-}
-
-// So does the first sight of a place, by its name: it is worth going to.
-const placesSighted = new Set();
-function notePlaceSightings() {
-  if (!state.inMatch) return;
-  const viewer = fogViewer() || 'human';
-  for (const place of placesSeen(state, viewer)) {
-    if (placesSighted.has(place.id)) continue;
-    placesSighted.add(place.id);
-    const at = { q: place.q, r: place.r };
-    if (place.state === 'done') {
-      log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
-      continue;
-    }
-    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at });
-    emitGameEvent('place.sighted', { kind: place.kind, ...at });
-  }
-}
-
-// A hermit who has met us moves in somewhere else: she sends word.
-function tellPlace(ev) {
-  const place = state.places.find(other => other.id === ev.placeId);
-  if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
-  placesSighted.add(place.id);
-  log(rumourLine(ev), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
-}
-
-// The first herd of each kind, with what one can do about it, and what the
-// player's own people did beside one (fauna.js). What the others do is theirs.
-const herdsSighted = new Set();
-const deedsTold = new Set();
-const herdName = kind => t(`herd.${kind}`);
-function noteHerdSightings() {
-  if (!state.inMatch) return;
-  for (const herd of state.herds || []) {
-    if (herdsSighted.has(herd.kind) || !inSight(herd.q, herd.r)) continue;
-    herdsSighted.add(herd.kind);
-    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r } });
-  }
-}
-
-function tellHerd(ev) {
-  const lost = ev.type === 'herd_hunted' && ev.from === 'human' && ev.side !== 'human';
-  const deed = ev.type.slice('herd_'.length);
-  if (!ours('human') || (!lost && (ev.side !== 'human' || !['hunted', 'tended', 'tamed'].includes(deed)))) return;
-  const unit = getUnitById(ev.unitId);
-  const vars = { what: herdName(ev.kind), who: unit ? whoIs(unit, { hit: deed === 'tended' }) : '', city: cityName(ev.cityName), food: ev.food, left: ev.left, care: ev.care, need: ev.need };
-  // Once it is known how it goes, it is only for the notebook; what stays or is
-  // lost is always worth saying.
-  const loud = lost || deed === 'tamed' || !deedsTold.has(deed);
-  deedsTold.add(deed);
-  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r } });
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
@@ -724,8 +672,7 @@ const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
   fog: () => {
     noteCampSightings();
-    notePlaceSightings();
-    noteHerdSightings();
+    noteSightings();
   },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
@@ -733,6 +680,7 @@ const HEARD = {
     // With four cities somebody grows every turn: the notebook has them together.
     if (side === 'human') noteBriefing({ kind: 'grew', city: city.name, pop: city.pop, q: city.q, r: city.r });
     if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { toast: ours(side) && citiesOf(side).length < 4, kind: 'city', side });
+    if (ours(side) && grewInto(city)) log(t(`news.town.${grewInto(city)}`, { city: cityName(city.name) }), 'ok', { kind: 'city', side, rank: 1, at: { q: city.q, r: city.r } });
     emitGameEvent('city.grew', { side });
   },
   built: ({ side, city, item }) => {
@@ -803,7 +751,7 @@ function hear(news, data) {
   }
 }
 
-function log(text, cls = '', options = {}) {
+export function log(text, cls = '', options = {}) {
   if (!replaying) say(text, cls, options);
   else if (!deaf) chronicle.add({ text, kind: options.kind, side: options.side, turn: state.turn, tone: cls, who: options.who });
 }
@@ -838,28 +786,8 @@ function tellWorld(ev) {
   emitGameEvent('goal.done', { side: 'human' });
 }
 
-// Somebody asks for a favour, or got it, or a place turned up: one of the
-// player's people says it, like an idea.
-function tellFavour(ev) {
-  const done = ev.type === 'favour_done';
-  // Who carries it is worth knowing: nobody else can deliver it.
-  const carrier = ev.type === 'favour' && ev.step > 0 ? getUnitById(ev.unitId) : null;
-  const text = `${aimText(ev, done ? 'done' : 'ask')}${carrier ? ` ${t('favour.carrier', { who: whoIs(carrier, { hit: true }) })}` : ''}`;
-  const at = ev.q == null ? null : { q: ev.q, r: ev.r };
-  if (ev.type === 'place') placesSighted.add(ev.placeId);
-  if (ev.type === 'favour_gone') {
-    log(text, '', { toast: false, kind: 'turn', side: 'human', who: ev.who });
-    return;
-  }
-  noteBriefing({ kind: done ? 'goal' : 'idea', text, who: ev.who, ...at });
-  log(text, done ? 'ok' : '', { toast: true, always: true, kind: done ? 'place' : 'turn', side: 'human', who: ev.who, at, ...(done ? {} : { brief: aimText(ev, 'brief') }) });
-  if (replaying || !done) return;
-  if (at && inSight(at.q, at.r)) pushFx({ type: 'pulse', ...at, tone: 'gold', size: 1.5 });
-  emitGameEvent('favour.done', { side: 'human' });
-}
-
 // The player's own side, for the lines that say "we".
-const ours = side => side === 'human' && state.matchMode !== 'llm-vs-llm';
+export const ours = side => side === 'human' && state.matchMode !== 'llm-vs-llm';
 
 // The modifiers of a blow in words; combat names some of them its own way.
 const MOD_NAMES = { Counter: 'Type advantage', 'Defender counter': 'Defender type advantage' };
@@ -2768,8 +2696,7 @@ function openMatchFile(file, photo = null) {
 
 // The camps, the places and the herds somebody saw before are no news.
 function knowCamps() {
-  if (state.turn > 1) for (const herd of state.herds || []) herdsSighted.add(herd.kind);
-  for (const place of placesSeen(state, fogViewer() || 'human')) placesSighted.add(place.id);
+  knowSightings();
   for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
 
@@ -2786,56 +2713,6 @@ function showChoices() {
     [ui.aiEndpointInput, state.aiOpponent.endpoint],
     [ui.aiModelInput, state.aiOpponent.model],
   ]) if (select) select.value = value;
-}
-
-// ---- The options of the cover, kept for next time ---------------------------------
-// Who is against, how hard, how big an island, how it can be won, who lives next
-// door in a world and who plays. Not the seed, which is a new island every time,
-// nor a language model: that one may cost money, and is picked each time.
-
-const CHOICES_KEY = 'hvb-choices-v1';
-const picks = () => ({
-  watch: state.matchMode === 'llm-vs-llm',
-  rival: state.selectedAI,
-  self: state.selectedHumanModel,
-  difficulty: state.selectedDifficulty,
-  size: normalizeMapSize(ui.mapSizeSelect.value),
-  victories: readVictoryToggles(),
-  neighbour: state.worldRival,
-});
-
-let pickedBefore = '';
-function keepChoices() {
-  const text = JSON.stringify(picks());
-  if (text === pickedBefore) return;
-  pickedBefore = text;
-  store.set(CHOICES_KEY, text);
-}
-
-// What was kept goes back on the controls, whatever of it still makes sense.
-// Returns whether there was anything.
-function takeChoices() {
-  let kept = null;
-  try {
-    kept = JSON.parse(store.get(CHOICES_KEY));
-  } catch { /* nothing worth reading */ }
-  if (!kept || typeof kept !== 'object') return false;
-  state.matchMode = kept.watch === true ? 'llm-vs-llm' : 'human-vs-llm';
-  state.selectedAI = rivalId(kept.rival, state.selectedAI);
-  state.selectedHumanModel = rivalId(kept.self, state.selectedHumanModel);
-  if (Object.hasOwn(DIFFICULTY_HANDICAP, kept.difficulty)) state.selectedDifficulty = kept.difficulty;
-  state.worldRival = kept.neighbour === 'calm' ? 'calm' : 'none';
-  for (const [select, value] of [
-    [ui.modeSelect, state.matchMode],
-    [ui.aiSelect, state.selectedAI],
-    [ui.llmHumanSelect, state.selectedHumanModel],
-    [ui.difficultySelect, state.selectedDifficulty],
-    [ui.mapSizeSelect, normalizeMapSize(kept.size)],
-  ]) select.value = value;
-  for (const button of ui.victoryToggles.querySelectorAll('[data-victory]')) {
-    if (typeof kept.victories?.[button.dataset.victory] === 'boolean') button.setAttribute('aria-pressed', String(kept.victories[button.dataset.victory]));
-  }
-  return true;
 }
 
 keepBook({

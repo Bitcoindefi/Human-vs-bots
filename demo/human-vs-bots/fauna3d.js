@@ -284,7 +284,7 @@ export function createFaunaLayer({ scene }) {
 
   // Gulls where the land the viewer knows meets the sea, never two circles close by.
   function findCircles(frame, layout, ctx) {
-    const next = `${frame.mapVersion}|${frame.fogSignature}|${frame.placesSignature || ''}`;
+    const next = `${frame.mapVersion}|${frame.fogSignature}|${frame.rumoursSignature || ''}`;
     if (next === circlesOf) return;
     circlesOf = next;
     circles = [];
@@ -299,8 +299,7 @@ export function createFaunaLayer({ scene }) {
       circles.push({ x: cell.x, y: 1.35 + luck * 2, z: cell.z, radius: 0.9 + luck * 2, count: 2 + Math.floor(luck * 9), speed: 0.42, tint: '#f7f4ec', size: 0.3, seed: luck * 90 });
     }
     // Something is there, under the paper: they know it before you do.
-    for (const { q, r, stage, id } of frame.places || []) {
-      if (stage !== 'hidden') continue;
+    for (const { q, r, id } of frame.rumours || []) {
       const { x, z } = cellPosition3d(q, r);
       circles.push({ x, y: 1.15, z, radius: 0.55, count: 3, speed: 0.6, tint: '#2b2420', size: 0.36, seed: id * 7.3, shadow: true });
     }

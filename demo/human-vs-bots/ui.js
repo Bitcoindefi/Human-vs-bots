@@ -69,6 +69,7 @@ import {
 } from './chronicle.js';
 import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
+import { deedLine, herdDeed } from './fauna.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
 import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, listText, onLanguage, sayAgain, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
@@ -2277,7 +2278,6 @@ function renderUnitCard() {
   const signWhy = unit.unitType === 'worker' ? signBlocker(state, unit) : null;
   if (signWhy) blockers.sign = signWhy;
   const find = unit.acted ? null : placeBeside(unit);
-  const besideHerd = herdLine(unit);
   const task = isWorking(unit) ? { label: thing(unit.task.improvement), a: thing(unit.task.improvement, { a: true }), turnsLeft: unit.task.turnsLeft } : null;
   const order = orderOf(unit);
   hearRoute(unit, order);
@@ -2297,7 +2297,6 @@ function renderUnitCard() {
     improvements,
     find: find && { name: findName(find) },
     stays: unit.stays || 0,
-    herd: besideHerd,
     sign: unit.unitType === 'worker' ? { reason: signWhy && t(has(`words.no.${signWhy}`) ? `words.no.${signWhy}` : 'words.no.no', { n: MARKS_MAX }) } : undefined,
     task,
     explored,
@@ -2349,8 +2348,8 @@ function renderUnitCard() {
     ui.unitCardSteps.append(el('span', '', says));
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
-  const telling = !!(state.goTo || order || task || siege || find || unit.stays || besideHerd || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? t('hint.first') : '', short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
+  const telling = !!(state.goTo || order || task || siege || find || unit.stays || state.captureMode || (unit.acted && canGiveOrders()));
+  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : (canGiveOrders() && deedLine(herdDeed(state, unit))) || (state.turn <= 1 && canGiveOrders() ? t('hint.first') : ''), short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
   renderUnitHint(unit);
 
   const orders = draft
@@ -2384,13 +2383,6 @@ function renderUnitCard() {
     dress(button, { kind: 'button', tone: ORDER_TONE[action.id] || (action.primary ? 'main' : 'plain'), seed: action.id });
     return button;
   }));
-}
-
-// What the end of the turn would bring to whoever stands beside a herd (fauna.js).
-function herdLine(unit) {
-  const deed = herdDeed(state, unit);
-  if (!deed) return '';
-  return t(`hint.herd.${deed.deed}`, { what: t(`herd.${deed.herd.kind}`), n: deed.deed === 'tend' ? deed.left : deed.food, city: nameOfCity(deed.city) });
 }
 
 // The name on a card is a button: it takes another one there (renglon.js).

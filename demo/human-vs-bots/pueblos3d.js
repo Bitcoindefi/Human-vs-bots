@@ -7,10 +7,10 @@
 import * as THREE from 'three';
 
 import { townPlan } from './caserio.js';
-import { hearthsOf, townShape } from './caserio3d.js';
+import { hearthsOf, lampOf, townShape } from './caserio3d.js';
 import { easeOutBack, timingFor } from './motion.js';
 import { cityAnchor } from './scene-layout.js';
-import { livingMaterial } from './vida3d.js';
+import { livingMaterial, sky } from './vida3d.js';
 
 // How tall each size reads, for its name and for the mouse: the mast goes on.
 const TALL = Object.freeze({ human: [0.42, 0.56, 0.88], bot: [0.55, 0.62, 0.95] });
@@ -26,6 +26,19 @@ export function createTownLayer({ scene, dust, pulse }) {
   const puffGeometry = new THREE.IcosahedronGeometry(1, 0);
   const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true });
   const sootMaterial = new THREE.MeshLambertMaterial({ color: '#3b342e', flatShading: true });
+  // The beam of a Beacon: two fans of light that thin out.
+  const beamGeometry = new THREE.BufferGeometry();
+  {
+    const at = [];
+    const light = [];
+    for (const k of [-1, 1]) for (const [y0, y1] of [[-0.07, 0], [0, 0.07]]) {
+      at.push(0, 0, 0, k * 1.5, y0 * 2, 0, k * 1.5, y1 * 2, 0);
+      light.push(1, 0.86, 0.5, 0, 0, 0, 0, 0, 0);
+    }
+    beamGeometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    beamGeometry.setAttribute('color', new THREE.Float32BufferAttribute(light, 3));
+  }
+  const beamMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const entries = new Map(); // city id -> entry
   let growing = false;
   let version = 0;
@@ -179,6 +192,24 @@ export function createTownLayer({ scene, dust, pulse }) {
     entry.soot.instanceMatrix.needsUpdate = true;
   }
 
+  // The Beacon sweeps the island after dark.
+  function sweep(entry, now, on) {
+    const lamp = lampOf(entry.plan);
+    if (!lamp || !on || sky.uNight.value < 0.05) {
+      if (entry.beam) entry.beam.visible = false;
+      return;
+    }
+    if (!entry.beam) {
+      entry.beam = new THREE.Mesh(beamGeometry, beamMaterial);
+      entry.beam.renderOrder = 5;
+      entry.group.add(entry.beam);
+    }
+    beamMaterial.opacity = sky.uNight.value * 0.8;
+    entry.beam.visible = true;
+    entry.beam.position.set(lamp.x, lamp.y, lamp.z);
+    entry.beam.rotation.y = now / 1400;
+  }
+
   return {
     entries,
     /** Changes with the shape of any city: the shadows are drawn again. */
@@ -188,6 +219,8 @@ export function createTownLayer({ scene, dust, pulse }) {
     // ctx: { cellAt, roadsAt(q, r): the sides a road leaves by, now, on, mode, scaleOf(id) }
     update(frame, ctx) {
       const seen = new Set();
+      let made = false;
+      let waiting = false;
       growing = false;
       for (const city of frame.cities) {
         seen.add(city.id);
@@ -195,7 +228,10 @@ export function createTownLayer({ scene, dust, pulse }) {
         let entry = entries.get(city.id);
         const stamp = `${city.owner}|${city.pop}|${(city.buildings || []).join()}|${roads.join()}`;
         const at = cityAnchor(city.q, city.r, ctx.cellAt(city.q, city.r)?.terrain || 'plains');
-        if (!entry || entry.stamp !== stamp) {
+        // One town is made in a frame, so four that grew on the same day are no hitch.
+        if (entry && entry.stamp !== stamp && made && ctx.on) waiting = true;
+        else if (!entry || entry.stamp !== stamp) {
+          made = !!entry;
           const plan = townPlan(city, { roads });
           if (!entry) {
             entry = make(city, plan);
@@ -212,12 +248,14 @@ export function createTownLayer({ scene, dust, pulse }) {
         if (entry.old || entry.fresh) growing = settle(entry, ctx.now, ctx.on ? ctx.mode : 'off') || growing;
         blow(entry, city, ctx.now, ctx.on);
         burn(entry, city, ctx.now, ctx.on);
+        sweep(entry, ctx.now, ctx.on);
       }
       for (const id of [...entries.keys()]) if (!seen.has(id)) remove(id);
+      growing ||= waiting;
     },
     dispose() {
       for (const id of [...entries.keys()]) remove(id);
-      for (const thing of [material, puffGeometry, smokeMaterial, sootMaterial]) thing.dispose();
+      for (const thing of [material, puffGeometry, smokeMaterial, sootMaterial, beamGeometry, beamMaterial]) thing.dispose();
     },
   };
 }

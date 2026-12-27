@@ -33,6 +33,7 @@
  */
 
 import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { capital, cityName, t } from './textos.js';
 
 /**
  * lands: how much each ground is to its taste. shore: how much more beside the
@@ -368,4 +369,18 @@ function partWays(state, taken, turn, news) {
     news.push({ type: 'herd_split', herdId: herd.id, kind: herd.kind, q: spot.q, r: spot.r, newId });
   }
   if (gone.size) state.herds = state.herds.filter(herd => !gone.has(herd.id));
+}
+
+// ---- The words --------------------------------------------------------------------------
+
+/** 'Guanacos'. */
+export const herdName = ({ kind }) => capital(t(`herd.${kind}`));
+
+/** What one says of a herd: whose it is, how few are left, or what they are like. */
+export const herdLine = (herd, city = null) => (city ? t('herd.tame', { city: cityName(city.name) }) : herd.size <= SPARED ? t('herd.few') : t(`herd.${herd.kind}.says`));
+
+/** What a unit is about to do to the herd beside it (herdDeed), in a line, or ''. */
+export function deedLine(deed) {
+  if (!deed) return '';
+  return deed.deed === 'spare' ? t('herd.few') : t(`herd.deed.${deed.deed}`, { n: deed.deed === 'hunt' ? deed.food : deed.left, city: cityName(deed.city.name) });
 }

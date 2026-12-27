@@ -426,7 +426,8 @@ const BUILDERS = {
       solid(arm, [piece(box(0.25, 0.018, 0.018), DARK, [k * 0.12, 0, 0]), piece(box(0.1, 0.1, 0.012), k > 0 ? STRAW : PAPER, [k * 0.24, 0, 0])]);
       return { arm, k };
     });
-    const own = stage === 'spent' ? still : LEFT[tale]?.(body) || still;
+    // The stork moved out before the fire was lit.
+    const own = stage === 'spent' || (lit && tale === 'nest') ? still : LEFT[tale]?.(body) || still;
     let flame = null;
     if (lit) {
       flame = solid(body, [piece(cone(0.085, 0.2, 6), EMBER, [0, 0.1, 0]), piece(cone(0.048, 0.13, 6), LIGHT, [0.01, 0.075, 0.03])], { at: [0, 0.93, 0], ...glow });
@@ -524,7 +525,7 @@ const NEAR = {
   ruin: { at: [0, 0.34, 0], half: 0.6 },
   workshop: { at: [0.03, 0.33, 0], half: 0.62 },
   tower: { at: [0, 0.84, 0], half: 0.47, pitch: 6 },
-  bridge: { at: [0.1, 0.17, 0.04], half: 0.6, pitch: 25 },
+  bridge: { at: [0.16, 0.16, 0.02], half: 0.62, pitch: 22, yaw: 58 },
 };
 
 /** The portrait of a place that has no face of its own. */
@@ -539,10 +540,10 @@ export function placePortrait(kind, tale) {
     group.add(made.site);
     return [stage, made];
   }));
-  const { at, half, pitch = 17 } = NEAR[kind];
+  const { at, half, pitch = 17, yaw = 26 } = NEAR[kind];
   return {
     group,
-    frame: { at, half, fov: 22, yaw: 26, pitch },
+    frame: { at, half, fov: 22, yaw, pitch },
     pose(mood, t) {
       CUT.constant = 99;
       const stage = mood === 'lit' ? 'lit' : mood === 'done' ? 'spent' : 'open';

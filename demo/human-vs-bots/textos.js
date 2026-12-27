@@ -1274,9 +1274,6 @@ const O = {
   'find.tomorrow': ['{who} is done for today: tomorrow.', '{who} ya hizo lo suyo por hoy: mañana.'],
   'find.more': ['Go on', 'Seguir'],
   'find.close': ['Close', 'Cerrar'],
-  'hint.herd.hunt': ['Beside the {what} when the turn ends there is meat: +{n} food for {city}.', 'Si cierra el día al lado de los {what}, hay carne: +{n} de comida para {city}.'],
-  'hint.herd.tend': ['{n} more turn beside the {what} and they are yours.|{n} more turns beside the {what} and they are yours.', '{n} día más al lado de los {what} y son tuyos.|{n} días más al lado de los {what} y son tuyos.'],
-  'hint.herd.spare': ['Too few {what} left: nobody touches them.', 'Quedan muy pocos {what}: a esos se los deja en paz.'],
   'hint.stays': ['Busy there: {turns} more.', 'Está en eso: {turns} más.'],
   'cursor.place': ['{what}: look in', '{what}: asomarse'],
 
@@ -1766,9 +1763,28 @@ const D = {
   'news.herd.lost': ['Somebody hunted the {what} of {city}', 'Alguien cazó los {what} de {city}'],
 };
 
-export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O, ...D });
+// ---- Block E: the herds, and how a city grows (part 3b) --------------------------------
+
+const E = {
+  // What one says of a herd; their names and their news are in block D.
+  'herd.guanaco.says': ['They look down on you, in every sense.', 'Te miran desde arriba, en todo sentido.'],
+  'herd.capybara.says': ['Nothing worries them. It is catching.', 'Nada los preocupa. Es contagioso.'],
+  'herd.rhea.says': ['They run first and ask later.', 'Primero corren y después preguntan.'],
+  'herd.few': ['There are two left. Nobody bothers them.', 'Quedan dos. Nadie los molesta.'],
+  'herd.tame': ['They live in {city}.', 'Viven en {city}.'],
+  // What the unit beside them does to them if its day ends there.
+  'herd.deed.hunt': ['If the day ends here, there is meat: +{n} food for {city}.', 'Si termina el día acá, hay carne: +{n} de comida para {city}.'],
+  'herd.deed.tend': ['If the day ends here, they get used to people. {n} more day and they move to {city}.|If the day ends here, they get used to people. {n} more days and they move to {city}.', 'Si termina el día acá, se acostumbran a la gente. Falta {n} día y se mudan a {city}.|Si termina el día acá, se acostumbran a la gente. Faltan {n} días y se mudan a {city}.'],
+  'town.0': ['Village', 'Aldea'],
+  'town.1': ['Town', 'Pueblo'],
+  'town.2': ['City', 'Ciudad'],
+  'news.town.1': ['{city} is a town now. Somebody is already complaining about the noise.', '{city} ya es un pueblo. Alguien ya se queja del ruido.'],
+  'news.town.2': ['{city} is a city now. The clock on the tower runs two minutes late, on purpose.', '{city} ya es una ciudad. El reloj de la torre atrasa dos minutos, a propósito.'],
+};
+
+export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O, ...D, ...E });
 /** The blocks, for the test that keeps a key in one of them only. */
-export const BLOCKS = Object.freeze({ A, B, C, D, O });
+export const BLOCKS = Object.freeze({ A, B, C, D, E, O });
 
 // ---- Which language ----------------------------------------------------------------
 

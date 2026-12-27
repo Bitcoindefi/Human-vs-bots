@@ -3,39 +3,38 @@
 // adds it to the frame that both renderers draw. Pure: no DOM, no clock.
 //
 //   herds   [{ id, kind, q, r, size, fear, tame }], tame: 'human' | 'bot' | null
-//   places  [{ id, kind, tale, q, r, stage, by }], stage:
-//             'open'    somebody came upon it and nobody has seen to it
+//   places  [{ id, kind, tale, q, r, state, stage, by }] the ones the viewer knows.
+//           state: 'known' | 'done', as in lugares.js; stage says a done one apart:
+//             'open'    nobody has seen to it
 //             'lit'     it was seen to and there is life in it
 //             'spent'   it was seen to and nothing is left
-//             'hidden'  nobody has come upon it: only { id, q, r, stage }, and only
-//                       within RUMOUR hexes of the land the viewer knows. The board
-//                       draws the birds that circle over it, never what it is.
+//   rumours [{ id, q, r }] the ones it is about to: within RUMOUR hexes of the land
+//           it knows. The board draws the birds that circle over them, and nothing
+//           says what they are.
 //   hour    0 a new day, 1 nobody has anything left to do, 2 the others' turn
 
+import { placesSeen } from './fog.js';
 import { hexesInRadius, key } from './hex.js';
 
 /** How far beyond the known land the birds give a place away. */
 export const RUMOUR = 2;
 
-const stageOf = place => (place.state !== 'done' ? 'open' : place.lit ? 'lit' : 'spent');
+const asDrawn = (place, done) => ({
+  id: place.id, kind: place.kind, tale: place.tale, q: place.q, r: place.r,
+  state: done ? 'done' : 'known', stage: !done ? 'open' : place.lit ? 'lit' : 'spent', by: done ? place.by ?? null : null,
+});
 
-/** The places a viewer knows, and the ones it is about to. fog: its fog, or null for all there is. */
+/** The places a viewer knows. fog: its fog, or null for all there is. */
 export function placesFor(state, fog) {
-  const out = [];
-  for (const place of state.places || []) {
-    const { id, kind, tale, q, r } = place;
-    if (!fog) {
-      out.push({ id, kind, tale, q, r, stage: stageOf(place), by: place.by ?? null });
-      continue;
-    }
-    const known = fog.places?.[id];
-    if (known || fog.visible.has(key(q, r))) {
-      // Dealt with by somebody else while nobody looked: it still looks as it did.
-      const done = known === 'done' || fog.visible.has(key(q, r));
-      out.push({ id, kind, tale, q, r, stage: done ? stageOf(place) : 'open', by: done ? place.by ?? null : null });
-    } else if (hexesInRadius(q, r, RUMOUR).some(hex => fog.seen.has(key(hex.q, hex.r)))) out.push({ id, q, r, stage: 'hidden' });
-  }
-  return out;
+  if (!fog) return (state.places || []).map(place => asDrawn(place, place.state === 'done'));
+  // One that somebody else saw to while nobody looked is as it was seen last.
+  return placesSeen(state, null, fog.places).map(place => asDrawn(place, place.state === 'done'));
+}
+
+/** The ones it is about to come upon. */
+export function rumoursFor(state, fog) {
+  if (!fog) return [];
+  return (state.places || []).filter(place => !fog.places?.[place.id] && hexesInRadius(place.q, place.r, RUMOUR).some(hex => fog.seen.has(key(hex.q, hex.r)))).map(({ id, q, r }) => ({ id, q, r }));
 }
 
 export function herdsFor(state, fog) {
@@ -56,10 +55,13 @@ export function hourOf(state, side = 'human') {
 /** All of it, for a frame. */
 export function landscapeOf(state, viewer, fog) {
   const places = placesFor(state, fog);
+  const rumours = rumoursFor(state, fog);
   return {
     herds: herdsFor(state, fog),
     places,
     placesSignature: places.map(place => `${place.id}:${place.stage}`).join(';'),
+    rumours,
+    rumoursSignature: rumours.map(place => place.id).join(','),
     hour: hourOf(state, viewer || 'human'),
   };
 }

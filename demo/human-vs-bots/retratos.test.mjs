@@ -122,7 +122,7 @@ function fill(cells, a, b, c) {
   }
 }
 
-const TIMES = { calm: [0, 1.7, 4.1, 9.3], chosen: [0, 0.4, 3], work: [0, 0.5, 0.95], hit: [0, 0.15, 0.6], weak: [0.4, 5], think: [0, 1.1], fallen: [0, 0.4, 1, 4] };
+const TIMES = { calm: [0, 1.7, 4.1, 9.3], chosen: [0, 0.4, 3], work: [0, 0.5, 0.95], hit: [0, 0.15, 0.6], weak: [0.4, 5], think: [0, 1.1], fallen: [0, 0.4, 1, 4], lit: [0, 1.3], done: [0, 2] };
 
 for (const subject of SUBJECTS) {
   test(`${subject} shows something in every mood, from the first drawing to the last`, () => {
@@ -259,7 +259,10 @@ test('every unit, city and thing to build has a portrait', () => {
     for (const unitType of ['warrior', 'car', 'tank', 'robot', 'robot_mk2', 'sentinel', 'settler', 'worker']) {
       assert.ok(SUBJECTS.includes(page.subjectOf({ id: 77, kind: side, unitType, hp: 1, alive: true })), `${side} ${unitType}`);
     }
-    assert.equal(page.subjectOf({ id: 1, owner: side, buildings: [] }), `city-${side}`);
+    // A city says how big it is and what it has; every size has its sheet.
+    assert.equal(page.subjectOf({ id: 1, owner: side, buildings: [] }), `city-${side}-2`);
+    assert.equal(page.subjectOf({ id: 1, owner: side, pop: 5, buildings: ['library', 'granary'] }), `city-${side}-1-gl`);
+    for (const pop of [1, 5, 12]) assert.ok(SUBJECTS.includes(sheetOf(page.subjectOf({ id: 1, owner: side, pop, buildings: ['walls'] }))));
   }
   assert.equal(page.subjectOf({ id: 5, kind: 'barbarian', unitType: 'raider' }), 'unit-raider');
   assert.equal(page.subjectOf({ id: 5, kind: 'human', unitType: 'settler', person: 'tomas' }), 'tomas');
@@ -390,7 +393,7 @@ test('every face has its sheet for the views without 3D, and it is light', () =>
     }
   }
   for (const subject of POSTERS.subjects) assert.deepEqual(webpSize(new URL(`${subject}-poster.webp`, sheets)), [POSTERS.side, POSTERS.side], subject);
-  assert.ok(total < 640 * 1024, `${total} bytes`);
+  assert.ok(total < 1100 * 1024, `${total} bytes`);
 });
 
 test('the timing helpers stay in their range', () => {
