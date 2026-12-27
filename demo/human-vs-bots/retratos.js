@@ -104,7 +104,7 @@ export function moodOf(unit) {
   if (unit.alive === false || unit.hp <= 0) return 'fallen';
   const share = unit.hpPct ?? (unit.hpMax > 0 ? unit.hp / unit.hpMax : 1);
   if (share < 0.35) return 'weak';
-  if (unit.task || unit.working) return 'work';
+  if (unit.task || unit.working || unit.stays) return 'work';
   return unit.selected ? 'chosen' : 'calm';
 }
 

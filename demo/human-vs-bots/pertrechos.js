@@ -5,7 +5,7 @@
 // portraits (nucleo.js).
 
 import * as THREE from 'three';
-import { ball, box, cone, merged, piece, ring, tube } from './hecho.js';
+import { alive, ball, box, cone, gable, merged, piece, ring, tube } from './hecho.js';
 
 const sides = [-1, 1];
 const FRONT = [Math.PI / 2, 0, 0]; // a tube that points forward
@@ -162,3 +162,29 @@ export function giveKit(object, kit, places, material) {
 export const kitHeight = kit => KITS[kit].height;
 /** The gear of a kind of unit, or null: 'tank', 'robot_mk2' and 'sentinel' have their own. */
 export const kitOf = unitType => (Object.hasOwn(KITS, unitType || '') ? unitType : null);
+
+/**
+ * What whoever stays for some days at a place puts up beside it, as one geometry
+ * with a `life` (vida3d.js): people a tent, a bedroll and a fire; a machine, a
+ * post to plug in to. It stands to the right of the unit, a step back.
+ */
+export function campShape(kind) {
+  const parts = kind === 'bot' ? [
+    piece(tube(0.1, 0.12, 0.04, 6), PLATE, [0.42, 0.02, -0.12]),
+    piece(box(0.07, 0.34, 0.06), DARK, [0.42, 0.2, -0.12]),
+    piece(box(0.12, 0.08, 0.09), RED, [0.42, 0.4, -0.12]),
+    alive(piece(box(0.07, 0.02, 0.01), '#e8503a', [0.42, 0.4, -0.07]), { lamp: '#ff3a1c' }),
+    ...[[0.36, 0.3, -0.08, 0.26, 0.12, 0], [0.26, 0.12, 0, 0.12, 0.2, 0.02]].map(([x, y, z, u, v, w]) => {
+      const way = new THREE.Vector3(u - x, v - y, w - z);
+      return piece(tube(0.012, 0.012, way.length(), 5), DARK).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize())).translate((x + u) / 2, (y + v) / 2, (z + w) / 2);
+    }),
+  ] : [
+    piece(gable(0.34, 0.24, 0.3), BLUE, [0.44, 0.0, -0.16], { turn: [0, Math.PI / 2 - 0.35, 0] }),
+    piece(new THREE.ConeGeometry(0.09, 0.17, 3), DARK, [0.49, 0.08, 0.0], { turn: [0, -0.35, 0], size: [1, 1, 0.3] }),
+    piece(tube(0.03, 0.03, 0.17, 7), OCHRE, [0.22, 0.03, -0.24], { turn: [0, 0.5, Math.PI / 2] }),
+    ...[0, 1, 2].map(i => piece(tube(0.011, 0.011, 0.13, 4), '#6b4a2b', [0.3, 0.02, 0.2], { turn: [Math.PI / 2, 0, i * 1.05] })),
+    alive(piece(cone(0.035, 0.1, 5), '#ff8a3c', [0.3, 0.07, 0.2]), { lamp: '#ff7a1c' }),
+    alive(piece(cone(0.02, 0.06, 5), '#ffe28a', [0.305, 0.055, 0.215]), { lamp: '#ffb84a' }),
+  ];
+  return merged(parts.map(part => (part.attributes.life ? part : alive(part))));
+}

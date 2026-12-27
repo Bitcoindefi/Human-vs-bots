@@ -69,7 +69,8 @@ import { createEscort } from './uncover.js';
 import { groundOf } from './ground.js';
 import { createPropsLayer } from './props3d.js';
 import { createDaylight, NOON } from './luz3d.js';
-import { sky } from './vida3d.js';
+import { campShape } from './pertrechos.js';
+import { livingMaterial, sky } from './vida3d.js';
 import { createWorksLayer } from './works3d.js';
 import { createFaunaLayer } from './fauna3d.js';
 import { createPlacesLayer, DECK } from './parajes3d.js';
@@ -158,6 +159,8 @@ export function createRenderer3D(deps) {
   let groundSignature = null;
   let sun = null;
   let light = null; // the hour of the day (luz3d.js)
+  let campMaterial = null; // the tent of whoever stays at a place (pertrechos.js)
+  const campShapes = {};
   let shadowSignature = '';
   let shadowMoving = false; // something walked or fought in the last frame
   let shadowWait = 0; // frames since the shadows were last drawn
@@ -266,6 +269,8 @@ export function createRenderer3D(deps) {
     pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     towns = createTownLayer({ scene, dust: (x, y, z, size) => dust.kick(x, y, z, now, size, '#d9c7a0'), pulse: addPulse });
+    campMaterial = track(livingMaterial());
+    for (const kind of ['human', 'bot']) campShapes[kind] = track(campShape(kind));
     fauna = createFaunaLayer({ scene });
     places = createPlacesLayer({ scene, dress: fogLayer.dress, dust: (x, y, z, size) => dust.kick(x, y, z, now, size, '#d9c7a0'), pulse: addPulse });
     works = createWorksLayer({ scene, dress: fogLayer.dress });
@@ -619,6 +624,15 @@ export function createRenderer3D(deps) {
       entry.group.rotation.y = entry.yaw;
       entry.group.scale.setScalar(on ? spawnScale(`u${u.id}`) : 1);
       entry.group.visible = onScreen(px, pz, py);
+      if (!!entry.camp !== u.stays > 0) {
+        if (entry.camp) entry.group.remove(entry.camp);
+        entry.camp = u.stays > 0 ? new THREE.Mesh(campShapes[u.kind] || campShapes.human, campMaterial) : null;
+        if (entry.camp) {
+          entry.camp.castShadow = true;
+          entry.group.add(entry.camp);
+        }
+      }
+      if (entry.camp) entry.camp.rotation.y = -entry.yaw; // it was put up looking south
       entry.body.rotation.set(entry.pitch, 0, entry.roll);
       entry.moving = moving;
 
@@ -1623,7 +1637,7 @@ export function createRenderer3D(deps) {
     if (props.update(frame, layout, known, terrain)) shadowSignature = '';
     updateTracks(frame, on);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${towns.version}|${places.version}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working || u.stays ? 1 : 0}`).join(';')}|${towns.version}|${places.version}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0 || towns.growing || places.growing || (light.moving && tierName === 'high'));
     const cutting = tracks.tick(now, pixelAtOne());
     const dusty = dust.tick(now);
