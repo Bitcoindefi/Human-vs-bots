@@ -376,11 +376,11 @@ function renderLog() {
   ui.log.dataset.empty = ui.log.children.length ? 'false' : 'true';
 }
 
-// short: what the notice says instead of text;
+// short: what the notice says instead of text; brief: the same, on a phone;
 // phone: false when the phone's bars already show it; rank: how much the
 // player needs it (pushMessage); always: it floats up in an opponent turn too;
 // at: the hex it is about, for a Look button; who: the one who says it.
-export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true, rank = 1, always = false, at = null, who = '' } = {}) {
+export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true, rank = 1, always = false, at = null, who = '', brief = '' } = {}) {
   const entry = chronicle.add({ text, kind, side, turn: state.inMatch || state.matchOver ? state.turn : 0, tone: cls, who });
   if (ui.log && matchesFilter(entry, logFilter)) {
     let group = ui.log.firstElementChild;
@@ -404,7 +404,7 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   if (!showToast || (busy && !always && !toastWorthy(entry))) return;
   const small = compactHud();
   if (small && !phone) return;
-  notice(short || (small ? shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at, who });
+  notice(short || (small ? brief || shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at, who });
 }
 
 export function setLogFilter(filter) {

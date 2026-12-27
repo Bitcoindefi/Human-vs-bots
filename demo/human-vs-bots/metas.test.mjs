@@ -42,9 +42,11 @@ test('a match has no goals of this kind', () => {
 test('every goal has somebody who says it, in both languages, and no hole is left empty', () => {
   const state = start();
   for (const id of GOAL_IDS) {
-    for (const part of ['', '.ask', '.done']) {
-      if (part === '.ask' && ['hundred', 'year'].includes(id)) continue;
+    for (const part of ['', '.ask', '.brief', '.done']) {
+      if (['.ask', '.brief'].includes(part) && ['hundred', 'year'].includes(id)) continue;
       assert.ok(TEXTS[`aim.${id}${part}`], `aim.${id}${part}`);
+      // A phone has two lines of some 26 letters.
+      if (part === '.brief') for (const line of TEXTS[`aim.${id}${part}`]) assert.ok(line.length <= 48, line);
     }
   }
   const seen = new Set();
