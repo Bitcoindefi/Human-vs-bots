@@ -382,3 +382,11 @@ test('the best site is legal, near, and the best land of the ones it reaches fir
   city(tiny, 'human', 1, 0);
   assert.equal(bestSite(fogView(tiny, 'human', everything(tiny)), q), null);
 });
+
+test('rumbo.js stays pure and plain', async () => {
+  const { readFileSync } = await import('node:fs');
+  const code = readFileSync(new URL('./rumbo.js', import.meta.url), 'utf8');
+  assert.ok(!/\b(document|window|navigator|performance)\.|Math\.random|Date\.now/.test(code));
+  assert.ok(!/from '\.\/(game|render|ui|input)\.js'|from 'three/.test(code));
+  assert.ok(/^[\x00-\x7f]*$/.test(code));
+});

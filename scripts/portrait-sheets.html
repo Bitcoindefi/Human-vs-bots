@@ -1,0 +1,163 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Portrait sheets</title>
+<!--
+  Prints the sheets of demo/assets/portraits/ from the living portraits, for the
+  views without 3D (demo/human-vs-bots/retratos-hojas.js). Serve the repository
+  (scripts/serve-human-vs-bots.sh), open this page in Chrome and press Save after
+  changing a figure or the filter. ?look shows every face in every mood.
+-->
+<script type="importmap">
+{ "imports": { "three": "../demo/vendor/three/build/three.module.min.js", "three/addons/": "../demo/vendor/three/examples/jsm/" } }
+</script>
+<style>
+  body { margin: 16px; background: #CBD9DC; color: #1D1A15; font: 14px "Trebuchet MS", sans-serif; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .row > span { width: 90px; flex: none; }
+  canvas { display: block; }
+</style>
+<button id="save">Save every sheet</button>
+<div id="faces"></div>
+<script type="module">
+  import * as THREE from 'three';
+  import { blink, glance, sweep } from '../demo/human-vs-bots/gestos.js';
+  import { createModelLibrary } from '../demo/human-vs-bots/models3d.js';
+  import { MODEL_IDS } from '../demo/human-vs-bots/model-manifest.js';
+  import { desk, isMachine, MOODS } from '../demo/human-vs-bots/retratos.js';
+  import { CELL, posesOf, POSTERS } from '../demo/human-vs-bots/retratos-hojas.js';
+  import { paint } from '../demo/human-vs-bots/retratos3d.js';
+  import { seedOf, SUBJECTS } from '../demo/human-vs-bots/sujetos.js';
+
+  const GROUND = { calm: '#CBD9DC', chosen: '#E8C766', work: '#D3DCC2', hit: '#DDA08C', weak: '#D9CDB1', think: '#CBD9DC', fallen: '#D9CDB1', talk: '#CBD9DC', cheer: '#E8C766' };
+  const faces = document.getElementById('faces');
+  const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas') });
+  const lib = createModelLibrary({ baseUrl: '../demo/assets/models/' });
+  await lib.loadManifest();
+  lib.startLoading();
+  while (!MODEL_IDS.every(id => lib.hasTemplate(id))) await new Promise(done => setTimeout(done, 50));
+
+  // One drawing at a time, in the order they are asked for.
+  const orders = [];
+  desk.next = () => orders.shift() || null;
+  (function loop() {
+    paint(renderer, performance.now());
+    requestAnimationFrame(loop);
+  })();
+
+  function shot(subject, mood, seconds, size, progress = 0.4) {
+    return new Promise((done, fail) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const slot = {
+        px: size,
+        show(pixels) { canvas.getContext('2d').putImageData(pixels, 0, 0); done(canvas); },
+        wait() { fail(new Error(subject)); },
+      };
+      orders.push({ slot, subject, mood, seconds, progress, size, sharp: true });
+    });
+  }
+
+  // The moment of each drawing of the sheets.
+  function momentOf(subject, pose) {
+    const seed = seedOf(subject);
+    const looks = isMachine(subject) ? t => sweep(t, seed) / 2 : t => glance(t, seed);
+    const when = test => { for (let t = 0; t < 200; t += 1 / 12) if (test(t)) return t; return 0; };
+    const steady = t => !blink(t, seed) && looks(t) === looks(t - 0.4) && looks(t) === looks(t + 0.2);
+    switch (pose) {
+      case 'left': return ['calm', when(t => steady(t) && looks(t) <= -0.9)];
+      case 'right': return ['calm', when(t => steady(t) && looks(t) >= 0.9)];
+      case 'blink': return isMachine(subject) ? ['calm', subject === 'defensive' ? 2.32 : 2.72] : ['calm', when(t => blink(t, seed) && Math.abs(looks(t)) < 0.1)];
+      case 'turn2': return ['calm', 0.4];
+      case 'turn3': return ['calm', 0.8];
+      case 'hit2': return ['hit', 0.75];
+      case 'hit': return ['hit', subject.startsWith('city-') ? 0.3 : 0.16];
+      case 'chosen': return ['chosen', 1.4];
+      case 'weak': return ['weak', 0.9];
+      case 'think': return ['think', 0.5];
+      case 'fallen': return ['fallen', 4];
+      case 'work': return ['work', 0.75, 0.22];
+      case 'work2': return ['work', 0.95, 0.55];
+      case 'work3': return ['work', 0.75, 0.9];
+      default: return ['calm', 0];
+    }
+  }
+
+  // Few colours: the inks stay as they are and the soft pixels between two of
+  // them take the nearest one that is already there. A third of the size.
+  function flatten(canvas) {
+    const ctx = canvas.getContext('2d');
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const { data } = image;
+    const count = new Map();
+    const at = i => (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3]) count.set(at(i), (count.get(at(i)) || 0) + 1);
+    const inks = [...count].sort((a, b) => b[1] - a[1]).slice(0, 48).map(([c]) => [c >> 16, (c >> 8) & 255, c & 255]);
+    const nearest = new Map();
+    const inkFor = c => {
+      if (!nearest.has(c)) {
+        const [r, g, b] = [c >> 16, (c >> 8) & 255, c & 255];
+        nearest.set(c, inks.reduce((best, ink) => {
+          const far = 2 * (ink[0] - r) ** 2 + 3 * (ink[1] - g) ** 2 + (ink[2] - b) ** 2;
+          return far < best.far ? { far, ink } : best;
+        }, { far: Infinity }).ink);
+      }
+      return nearest.get(c);
+    };
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = Math.round(data[i + 3] / 85) * 85;
+      const [r, g, b] = alpha ? inkFor(at(i)) : [0, 0, 0];
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = alpha;
+    }
+    ctx.putImageData(image, 0, 0);
+    return canvas;
+  }
+
+  async function sheet(subject) {
+    const poses = posesOf(subject);
+    const canvas = document.createElement('canvas');
+    canvas.width = CELL;
+    canvas.height = CELL * poses.length;
+    for (const [i, pose] of poses.entries()) {
+      const [mood, seconds, progress] = momentOf(subject, pose);
+      canvas.getContext('2d').drawImage(await shot(subject, mood, seconds, CELL, progress), 0, i * CELL);
+    }
+    return flatten(canvas);
+  }
+
+  // Chrome writes lossless WebP at quality 1.
+  const fileOf = canvas => new Promise(done => canvas.toBlob(done, 'image/webp', 1));
+
+  async function everySheet() {
+    const files = {};
+    for (const subject of SUBJECTS) files[`${subject}.webp`] = await fileOf(await sheet(subject));
+    for (const subject of POSTERS.subjects) files[`${subject}-poster.webp`] = await fileOf(flatten(await shot(subject, 'chosen', 1.4, POSTERS.side)));
+    return files;
+  }
+
+  async function look({ subjects = SUBJECTS, moods = MOODS.slice(0, 7), size = 96, times = { calm: 0, chosen: 1.4, work: 0.75, hit: 0.16, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2 } } = {}) {
+    faces.replaceChildren();
+    for (const subject of subjects) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.append(Object.assign(document.createElement('span'), { textContent: subject }));
+      for (const mood of moods) {
+        const face = await shot(subject, mood, times[mood], size);
+        face.style.background = GROUND[mood];
+        row.append(face);
+      }
+      faces.append(row);
+    }
+  }
+
+  document.getElementById('save').onclick = async () => {
+    for (const [name, blob] of Object.entries(await everySheet())) {
+      Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }).click();
+      await new Promise(done => setTimeout(done, 150));
+    }
+  };
+  Object.assign(globalThis, { portraits: { everySheet, look, shot } });
+  if (new URLSearchParams(location.search).has('look')) await look();
+</script>

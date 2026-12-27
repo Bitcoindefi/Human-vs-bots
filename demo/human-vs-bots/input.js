@@ -372,7 +372,7 @@ export function conquerTargetsFor(unit) {
 function toggleConquer() {
   const selected = getSelectedHuman();
   if (!selected || selected.acted) {
-    log('Select a human unit with available action first', 'warn');
+    log('Select somebody who can still act', 'warn');
     return;
   }
   if (!state.captureMode && !conquerTargetsFor(selected)) {

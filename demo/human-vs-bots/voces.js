@@ -32,12 +32,21 @@ export function etaShort(turns) {
   return turns <= 1 ? 'next turn' : `${turns} turns`;
 }
 
-/** How somebody is: 'Pioneer, unhurt.' or 'Warrior, badly hurt: 28 of 95.' */
-export function unitLine({ trade, hp, hpMax, level = 1, dug = false }) {
+/**
+ * How somebody is: 'Pioneer, unhurt.' or 'Warrior, badly hurt: 28 of 95.'
+ * Without a trade, when the title says it already: 'Badly hurt: 28 of 95.'
+ */
+export function unitLine({ trade = '', hp, hpMax, level = 1, dug = false }) {
   const share = hpMax ? hp / hpMax : 1;
   const how = share >= 1 ? 'unhurt' : share > 0.66 ? 'scratched' : share >= 0.35 ? 'hurt' : 'badly hurt';
   const rest = capital([level > 1 ? `level ${level}` : '', dug ? 'dug in' : ''].filter(Boolean).join(', '));
-  return `${trade}, ${how}${share >= 1 ? '' : `: ${Math.max(0, Math.round(hp))} of ${hpMax}`}.${rest ? ` ${rest}.` : ''}`;
+  return `${trade ? `${trade}, ${how}` : capital(how)}${share >= 1 ? '' : `: ${Math.max(0, Math.round(hp))} of ${hpMax}`}.${rest ? ` ${rest}.` : ''}`;
+}
+
+/** One of several fights next door, short: 'Upper right: deal 15, take 11'. */
+export function fightLine(way, { kills = false, attackerDamage = 0, defenderDamage = 0 } = {}) {
+  const back = kills ? 'and it falls' : defenderDamage > 0 ? `take ${defenderDamage}` : 'take nothing';
+  return `${capital(way || 'here')}: deal ${attackerDamage}, ${back}`;
 }
 
 /** 'Three people. Four next turn.' */

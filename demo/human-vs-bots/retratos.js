@@ -118,7 +118,8 @@ function moves(now) {
 }
 
 // How the page is doing, from the time between frames. When it falls behind the
-// portraits give way first: fewer and simpler drawings, then none.
+// portraits give way first: eight simpler drawings a second under 50 frames, and
+// none under 25. A screen that is held at 30 to save power keeps its faces alive.
 const pace = { from: 0, frames: 0, last: 0, good: 0, ease: 0 };
 const PACE_MS = 2000;
 
@@ -135,11 +136,15 @@ function measure(now) {
   const each = (now - pace.from) / pace.frames;
   pace.from = now;
   pace.frames = 0;
-  if (each > (pace.ease ? 28 : 20)) {
+  if (each > (pace.ease ? 40 : 20)) {
     pace.ease = Math.min(2, pace.ease + 1);
     pace.good = 0;
-  } else if (each < 18 && pace.ease && ++pace.good >= 3) {
+  } else if (pace.ease && each < (pace.ease === 2 ? 34 : 18)) {
+    pace.good += 1;
+    if (pace.good < 3) return;
     pace.ease -= 1;
+    pace.good = 0;
+  } else {
     pace.good = 0;
   }
 }
