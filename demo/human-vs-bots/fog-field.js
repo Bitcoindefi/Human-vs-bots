@@ -230,8 +230,8 @@ export function fogSheetTile(noise, perUnit = 14) {
       const slope = Math.max(1e-4, Math.abs(levels[j * (size + 1) + i + 1] - l) + Math.abs(levels[(j + 1) * (size + 1) + i] - l));
       const line = 1 - smooth(0, 1, Math.abs(l - Math.floor(l) - 0.5) / slope);
       // The shader works in linear light: the same line is about 0.45 as
-      // strong on screen values.
-      const lift = 1 + line * FOG_LINE_LIGHT * 0.45;
+      // strong on screen values. It comes out wider here, so it is drawn fainter.
+      const lift = 1 + line * FOG_LINE_LIGHT * 0.32;
       for (let c = 0; c < 3; c++) out[o + c] = Math.round((deep[c] + (sheet[c] - deep[c]) * tone) * lift);
       out[o + 3] = 255;
     }

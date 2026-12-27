@@ -234,6 +234,10 @@ test('orders given hex by hex make one walk: the pace goes on', () => {
   near(start.z, at.z, 1e-9);
   near(start.speed, at.speed, 1e-9);
   assert.equal(hexOn(BEND, walkLine(BEND), 1e6), BEND.length - 1);
+  // There and back: the second visit is not taken for the first.
+  const back = [BEND[0], BEND[1], BEND[2], BEND[1], BEND[0]];
+  const line = walkLine(back);
+  assert.deepEqual(line.middle.map(d => hexOn(back, line, d)), [0, 1, 2, 3, 4]);
 });
 
 test('the body leans into its pace, and a machine rocks when it stops', () => {

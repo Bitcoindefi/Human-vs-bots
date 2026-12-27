@@ -173,6 +173,10 @@ test('on the board: one mesh for all of it, cut one after the other, at once wit
   assert.equal(tracks.tick(9001, 0.001), false);
   lay(9000, true, [...marks, { ...marks[0], key: 'another' }]);
   assert.equal(tracks.tick(9001, 0.001), true);
+  // A ring stays level where the ground does not.
+  const [first] = marks.filter(m => m.key.startsWith('ring:'));
+  tracks.set([first], { heightAt: x => x * 9, now: 9400, on: true });
+  assert.ok(Math.abs(tracks.object.geometry.attributes.tipA.getY(0)) < 0.1);
   lay(9500, true, []);
   assert.equal(tracks.object.geometry.instanceCount, 0);
   lay(9600, false);

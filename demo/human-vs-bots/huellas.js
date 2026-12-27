@@ -43,7 +43,7 @@ function ring(id, at, radius, n, wide, tone, cover, turn = 0.06) {
   return Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2 + turn;
     const b = a + ((Math.PI * 2) / n) * cover;
-    return { key: `${id}:${i}`, order: i * 0.4, tone, wide, over: 0.05, x0: at.x + Math.cos(a) * radius, z0: at.z + Math.sin(a) * radius, x1: at.x + Math.cos(b) * radius, z1: at.z + Math.sin(b) * radius };
+    return { key: `${id}:${i}`, order: i * 0.4, tone, wide, over: 0.22, about: at, x0: at.x + Math.cos(a) * radius, z0: at.z + Math.sin(a) * radius, x1: at.x + Math.cos(b) * radius, z1: at.z + Math.sin(b) * radius };
   });
 }
 
@@ -93,8 +93,9 @@ const steps = n => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 // is drawn right now, and around: how far off its ring lies. walk: { path, line,
 // d } while it is on its way. scale: CSS px per hex radius on the screen.
 // Returns { marks, flag }: marks as { key, order, tone, wide, over, x0, z0, x1, z1 }
-// in hex radii (over: how much of what stands in front of it a mark ignores), and
-// flag as { x, z, text } or null.
+// in hex radii (over: how much of what stands in front of it a mark ignores; about:
+// the point a ring goes round, so it stays level on a slope), and flag as
+// { x, z, text } or null.
 export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null, around = RING, scale = 60 }) {
   const h = frame.highlights || {};
   const chosen = frame.units.find(u => u.selected);
@@ -155,7 +156,8 @@ export function chipPath(x0, y0, x1, y1, wide) {
 export const FLAG_FONT = "20px Gubia, 'Trebuchet MS', sans-serif";
 
 // The flag, with the foot of its pole at 0, 0 and up as negative y; it flies to the
-// right, and mirrored when there is no room there. wide: how much room its words take. The outline is cut by hand: no side is square.
+// right, and mirrored when there is no room there. wide: how much room its words
+// take. The outline is cut by hand: no side is square.
 export function flagShape(wide) {
   const w = Math.round(wide) + 27;
   return {
