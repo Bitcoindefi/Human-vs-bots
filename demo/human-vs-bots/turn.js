@@ -59,8 +59,6 @@ function tally(match) {
 export function createMatch(seed, size = 'standard', { styles = null, handicap = 1, ...choices } = {}) {
   const match = newMatch({ ...choices, seed, size, handicap, self: styles?.human ?? 'balanced', rival: styles?.bot ?? choices.rival ?? 'balanced' });
   tally(match);
-  // The person's own luck: the match's dice belong to the machine.
-  match.hand = createSeededRng(`${match.state.seed}:hand`);
   beginMatch(match);
   return match;
 }
@@ -68,6 +66,8 @@ export function createMatch(seed, size = 'standard', { styles = null, handicap =
 // The person's turn, played by the built-in AI: something to build in every
 // idle city and an order for every unit, given like a person gives them.
 export function playPerson(match, side = 'human') {
+  // The person's own luck: the match's dice belong to the machine.
+  match.hand ||= createSeededRng(`${match.state.seed}:hand`);
   const answer = ask => heuristicAnswer(match, ask, match.hand);
   play(match, pickBuilds(match, side, { asPerson: true }), answer);
   play(match, moveUnits(match, side, { asPerson: true }), answer);

@@ -1185,7 +1185,7 @@ export function playAction(action) {
 
 // ---- Trips (rumbo.js) --------------------------------------------------------
 // "Go to" and "Explore". An order is a promise of the page, never of the rules:
-// it turns into plain one-hex moves through applyAction, so the fog opens as
+// it turns into plain one-hex moves through giveOrder, so the fog opens as
 // the unit walks and it can stop half way. It is walked at once as far as it
 // goes today, and again each time the player ends a turn.
 
