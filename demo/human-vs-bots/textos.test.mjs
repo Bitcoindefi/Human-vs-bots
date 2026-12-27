@@ -169,17 +169,23 @@ const said = text => {
   return /^[A-Z\u00bf\u00a1][a-z\u00e0-\u00ff']+([ .,:!?]|$)/.test(plain) || /[a-z]{2,} [a-z]{2,}.*[.!?]$/i.test(plain) || /^ ?(by|near|of|turns?) /.test(plain);
 };
 
-// What a page module may write in English: for the console, or what is data.
-const DATA = new Set(['BeforeUnload', 'Content']);
-const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js'];
+// What a module may write in English: the names of the models, and what is data.
+// So are the labels of victory.js, empire.js, tech-tree.js and the like, which
+// go into proofs and prompts: the page says them through thing(), t('goal...')
+// and their neighbours.
+const DATA = new Set(['Heuristic fallback ready', 'Type advantage', 'Defender counter', 'Defender type advantage', 'Arrow']);
+const isData = text => DATA.has(text) || /^Claude /.test(text);
+const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js', 'game.js', 'input.js', 'render.js', 'briefing.js', 'metas.js', 'mundo.js', 'ciclo.js', 'libro.js', 'chronicle.js', 'retratos.js', 'rumbo.js', 'settings.js', 'audio.js'];
 
 test('no module of the page writes a line of its own', () => {
   assert.deepEqual(strings("a('Hello there'); // 'no'\nb(`Turn ${n > 1 ? 'x y' : `z`} left`); /it's/.test(c)"), ['Hello there', 'x y', 'z', 'Turn \u0000 left']);
   assert.ok(said('Hello there') && said('Close') && said('it was hit.') && !said('card-title') && !said('Enter') && !said('ai-feed list'));
+  const loose = [];
   for (const file of MODULES) {
-    const code = read(file).replace(/\b(warn|error)\([^;]*;/g, '').replace(/new Error\([^)]*\)/g, '');
-    assert.deepEqual(strings(code).filter(text => said(text) && !DATA.has(text)), [], file);
+    const code = read(file).replace(/\b(warn|warnOnce|error)\([^;]*;/g, '').replace(/new Error\([^)]*\)/g, '');
+    loose.push(...strings(code).filter(text => said(text) && !isData(text)).map(text => `${file}: ${text}`));
   }
+  assert.deepEqual(loose, []);
 });
 
 test('the page has no words of its own: every one is a data-t', () => {

@@ -201,7 +201,7 @@ export function renderPause() {
   ui.btnConnect.hidden = state.connected;
   dom.fields.hidden = !usesLlmProvider();
   dom.room.classList.toggle('two-ais', state.matchMode === 'llm-vs-llm');
-  write(ui.aiConnectionState, playing ? t('room.ai.locked') : state.aiOpponent.connectionState);
+  write(ui.aiConnectionState, playing ? t('room.ai.locked') : usesLlmProvider() ? state.aiOpponent.connectionState : t('room.ai.ready'));
 }
 
 export function initPause() {

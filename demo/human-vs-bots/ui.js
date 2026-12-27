@@ -660,14 +660,8 @@ function menuOpen() {
 }
 
 // ---- The turn bar ----
-// The block with the turn opens the notebook; input.js writes a plain word on
-// it (setDrawerOpen), so its pieces are kept here and put back.
-let turnBlock = null;
-
 function renderTurnBlock() {
-  turnBlock ||= [...ui.btnTogglePanel.childNodes].filter(node => node.nodeType === 1 && !node.classList.contains('talla'));
   const open = menuOpen();
-  if (ui.hudTurn.parentNode !== ui.btnTogglePanel) ui.btnTogglePanel.replaceChildren(...turnBlock);
   const limit = matchTurnLimit();
   const playing = state.inMatch || state.matchOver;
   const turn = playing ? String(shownTurn()) : '0';
