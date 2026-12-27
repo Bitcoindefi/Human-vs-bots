@@ -414,7 +414,9 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .jugar small { font-size: 14px; white-space: nowrap; }
   .mundo[data-skinned] { justify-content: center; font-size: 20px; padding-inline: 4px; }
   .mundo :is([data-ico], small), .menor [data-ico] { display: none; }
-  .menor[data-skinned] { min-width: 0; font-size: 16px; }
+  .menor[data-skinned] { min-width: 0; padding-inline: 3px; font-size: 15px; }
+  .quien-tx strong { font-size: 17px; }
+  .pause-match #btnPauseBack { font-size: 20px; }
   .sala[data-skinned] { min-width: 0; padding-inline: 4px; font-size: 15px; line-height: .95; text-align: center; }
 }
 
