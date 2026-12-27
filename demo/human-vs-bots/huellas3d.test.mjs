@@ -120,6 +120,8 @@ test('the edge of the reach goes round all of it once, and never through it', ()
   const { marks } = tracksOf(frameOf({ highlights: { move } }), { spotOf });
   const edge = marks.filter(m => m.key.startsWith('edge:'));
   assert.equal(edge.length, 42 * 2); // 42 sides around 37 hexes
+  const far = tracksOf(frameOf({ highlights: { move } }), { spotOf, scale: 34 }).marks;
+  assert.equal(far.filter(m => m.key.startsWith('edge:')).length, 42, 'one per side where hexes are small');
   for (const m of edge) assert.equal(hexDistance(0, 0, ...Object.values(hexAtPoint((m.x0 + m.x1) / 2, (m.z0 + m.z1) / 2))), 3);
 });
 
