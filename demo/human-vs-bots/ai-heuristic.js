@@ -118,18 +118,22 @@ export function chooseSettlerAction(unit, side, legalActions, view) {
   return best;
 }
 
-// Travel cost (thirds) from `from` to every known land hex of the view, with
-// road costs; other units block (except on `from` itself and `mover`).
+// Travel cost (thirds) from `from` to every known land hex of the view where a
+// unit of the same side (mover's, or else from's) could stop, with road costs.
+// Its own people are walked past; units of others block. `from` itself and
+// `mover` never count as somebody in the way.
 export function travelCosts(view, from, { ignoreUnits = false, mover = null } = {}) {
   const blocked = new Set();
+  const mates = new Set();
   if (!ignoreUnits) {
+    const side = (mover || from).kind;
     for (const list of [view.humans || [], view.bots || []]) {
-      for (const u of list) if (u.alive) blocked.add(key(u.q, u.r));
+      for (const u of list) if (u.alive) (u.kind === side ? mates : blocked).add(key(u.q, u.r));
     }
   }
   const start = key(from.q, from.r);
   blocked.delete(start);
-  if (mover) blocked.delete(key(mover.q, mover.r));
+  for (const hex of [from, mover]) if (hex) mates.delete(key(hex.q, hex.r));
   const best = new Map([[start, 0]]);
   const frontier = [{ q: from.q, r: from.r, cost: 0 }];
   while (frontier.length) {
@@ -151,6 +155,7 @@ export function travelCosts(view, from, { ignoreUnits = false, mover = null } = 
       frontier.push({ q, r, cost });
     }
   }
+  for (const k of mates) best.delete(k);
   return best;
 }
 

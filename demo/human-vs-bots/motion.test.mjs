@@ -82,7 +82,7 @@ test('motion setting: URL, then stored, then reduced motion or automation, else 
 
 test('pathBetween walks hex by hex to the goal, start and goal included', () => {
   const state = { mapByKey: board(line(4)), humans: [], bots: [] };
-  const unit = { id: 1, q: 0, r: 0, alive: true };
+  const unit = { id: 1, kind: 'human', q: 0, r: 0, alive: true };
   const path = pathBetween(state, unit, { q: 3, r: 0 });
   assert.deepEqual(path, [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]);
   for (let i = 1; i < path.length; i++) assert.equal(hexDistance(path[i - 1].q, path[i - 1].r, path[i].q, path[i].r), 1);
@@ -96,7 +96,7 @@ test('pathBetween avoids water, forest when cheaper and other units', () => {
   rows[key(1, -1)] = 'plains';
   rows[key(2, -1)] = 'plains';
   const state = { mapByKey: board(rows), humans: [], bots: [] };
-  const unit = { id: 1, q: 0, r: 0, alive: true };
+  const unit = { id: 1, kind: 'human', q: 0, r: 0, alive: true };
   const path = pathBetween(state, unit, { q: 2, r: 0 });
   assert.ok(!path.some(h => h.q === 1 && h.r === 0), 'never through water');
   assert.deepEqual(path[0], { q: 0, r: 0 });

@@ -111,19 +111,64 @@ test('water is never offered and never entered', () => {
   assert.equal(applyAction(s, { type: 'move', unitId: car.id, q: 1, r: 0 }, 'human').ok, false);
 });
 
-test('occupied hexes are never offered, and units never pass through them', () => {
-  const s = board(['pppp']);
+test('occupied hexes are never offered; a unit walks past its own people and nobody else', () => {
+  const s = board(['pppppp']);
   const car = put(s, 'human', 'car', 0, 0);
-  put(s, 'human', 'warrior', 1, 0);
-  const moves = moveKeys(legalActionsFor(s, car, 'human'));
-  assert.ok(!moves.includes('1,0'));
-  assert.ok(!moves.includes('2,0'), 'the only way to 2,0 runs through a unit');
+  const mates = [put(s, 'human', 'warrior', 1, 0), put(s, 'human', 'worker', 2, 0)];
+  const reach = reachable(s, car);
+  assert.deepEqual([...reach.keys()], ['3,0', '4,0', '5,0'], 'only where nobody stands');
+  assert.deepEqual([...reach.through.keys()], ['1,0', '2,0']);
+  assert.deepEqual(moveKeys(legalActionsFor(s, car, 'human')), ['3,0', '4,0', '5,0']);
+  assert.equal(applyAction(s, { type: 'move', unitId: car.id, q: 2, r: 0 }, 'human').ok, false, 'never on top of them');
+  const walked = applyAction(s, { type: 'move', unitId: car.id, q: 3, r: 0 }, 'human');
+  assert.deepEqual(walked.events[0].path.map(h => h.q), [0, 1, 2, 3]);
+  assert.equal(car.movesLeft, movePoints('car') - 9, 'it pays for every hex');
+  assert.deepEqual(mates.map(u => [u.q, s.humansByPos[key(u.q, 0)] === u.id]), [[1, true], [2, true]], 'and they stay where they were');
+  // Rivals and raiders shut the way, and so does a camp.
+  for (const shut of [
+    st => put(st, 'bot', 'robot', 1, 0),
+    st => { st.barbarians = [{ id: 900, kind: 'barbarian', unitType: 'raider', q: 1, r: 0, hp: 70, hpMax: 70, atk: 16, alive: true }]; st.barbariansByPos = { '1,0': 900 }; },
+    st => { st.camps = [{ id: 901, q: 1, r: 0, hp: 40, hpMax: 40, cleared: false }]; },
+  ]) {
+    const t = board(['pppp']);
+    const warrior = put(t, 'human', 'warrior', 0, 0);
+    shut(t);
+    assert.equal(reachable(t, warrior).size, 0);
+  }
   const s2 = board(['ppp', 'ppp']);
   const car2 = put(s2, 'human', 'car', 0, 0);
   const bot = put(s2, 'bot', 'robot', 1, 0);
   const actions = legalActionsFor(s2, car2, 'human');
   assert.ok(!moveKeys(actions).includes('1,0'));
   assert.ok(actions.some(a => a.type === 'attack' && a.targetId === bot.id));
+});
+
+test('whoever is short of moves to get off a mate does not start across it', () => {
+  // The wood behind the worker costs 6: a warrior with 9 thirds makes it, one
+  // that already walked a hex does not, and it never ends up on the worker.
+  const s = board(['ppfp']);
+  const warrior = put(s, 'human', 'warrior', 0, 0);
+  put(s, 'human', 'worker', 1, 0);
+  assert.deepEqual([...reachable(s, warrior).keys()], ['2,0']);
+  warrior.movesLeft = 6;
+  assert.equal(reachable(s, warrior).size, 0);
+});
+
+test('nobody besieges a city from a hex one of its own stands on', () => {
+  const s = board(['pppp']);
+  const car = put(s, 'human', 'car', 0, 0);
+  city(s, 'bot', 2, 0, 3);
+  put(s, 'human', 'warrior', 1, 0);
+  assert.equal(reachable(s, car).size, 0, 'the only hex beside the city is taken');
+  const t = board(['pppp', 'pppp']);
+  const other = put(t, 'human', 'car', 0, 0);
+  const town = city(t, 'bot', 2, 0, 3);
+  put(t, 'human', 'warrior', 1, 0);
+  const result = applyAction(t, { type: 'move', unitId: other.id, q: 2, r: 0 }, 'human');
+  assert.ok(result.ok);
+  assert.equal(result.events.at(-1).type, 'besieged');
+  assert.notEqual(key(other.q, other.r), '1,0');
+  assert.equal(town.siege.left, 6);
 });
 
 // How a siege goes, point by point: siege.test.mjs.

@@ -191,13 +191,21 @@ export function cityAt(state, q, r) {
 
 // ---- Movement --------------------------------------------------------------
 
+// Somebody of `side` stands on (q, r): its own people walk past, and cannot
+// stop there. A camp is no way through, not even for its raiders.
+export function matesAt(state, side, q, r) {
+  return !!unitAt(state, q, r, side) && !campAt(state, q, r);
+}
+
 // Every hex the unit can end its move on this turn, keyed by hex key:
 // { q, r, cost, capture, prev } with the cheapest cost in thirds and the key
-// of the hex it is entered from. Units never pass through another unit or
-// through water. A rival city with nobody in it is a target, not a way
-// through: `capture` marks it, and a move there is a siege (see besiege);
-// settlers and workers never get one. Hexes missing from state.mapByKey
-// (never seen, in a fogView) are not entered.
+// of the hex it is entered from. A unit walks past its own people but never
+// stops on top of them: the hexes it only crosses are in reach.through, with
+// the same fields, and are nowhere to go. Rivals, raiders, camps and water shut
+// the way. A rival city with nobody in it is a target, not a way through:
+// `capture` marks it, and a move there is a siege (see besiege), made from a
+// hex the soldier can stand on; settlers and workers never get one. Hexes
+// missing from state.mapByKey (never seen, in a fogView) are not entered.
 export function reachable(state, unit) {
   const budget = movesLeftOf(unit);
   if (budget <= 0) return new Map();
@@ -210,7 +218,7 @@ export function pathTo(reach, unit, hex) {
   const start = key(unit.q, unit.r);
   const out = [];
   for (let k = key(hex.q, hex.r); k !== start;) {
-    const step = reach.get(k);
+    const step = reach.get(k) || reach.through?.get(k);
     if (!step) return null;
     out.push({ q: step.q, r: step.r });
     k = step.prev;
@@ -221,7 +229,7 @@ export function pathTo(reach, unit, hex) {
 
 // The cheapest way for `unit` to `to` with no limit of moves, as pathTo
 // gives it, or null when there is none. Same doors as reachable: water,
-// other units and hexes the view does not hold are closed, and nobody walks
+// units of others and hexes the view does not hold are closed, and nobody walks
 // through a rival city. `to` itself may be taken by someone (who may be gone
 // by the time the unit arrives) or be a rival city, for a soldier.
 export function cheapestPath(view, unit, to) {
@@ -233,6 +241,8 @@ export function cheapestPath(view, unit, to) {
 // always take one step. goal: stop once this hex is settled.
 function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
   const out = new Map();
+  const through = new Map();
+  out.through = through;
   const side = unit.kind;
   const civilian = isCivilian(unit.unitType);
   const best = new Map([[key(unit.q, unit.r), 0]]);
@@ -245,6 +255,7 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
     if (curKey === goal) break;
     if (cur.cost > best.get(curKey)) continue;
     const here = cellAt(state, cur.q, cur.r);
+    const crossing = through.has(curKey);
     for (const [dq, dr] of HEX_DIRS) {
       const q = cur.q + dq;
       const r = cur.r + dr;
@@ -252,12 +263,14 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
       const cell = cellAt(state, q, r);
       if (!cell) continue;
       const step = stepCost(here, cell);
-      if (!Number.isFinite(step) || (k !== goal && occupied(state, q, r))) continue;
+      const mate = k !== goal && matesAt(state, side, q, r);
+      if (!Number.isFinite(step) || (k !== goal && !mate && occupied(state, q, r))) continue;
       const city = cityAt(state, q, r);
       // Raiders never enter a city (they plunder from next to it).
       if (city && side === BARBARIAN) continue;
       const capture = !!city && city.owner !== side;
-      if (capture && civilian) continue;
+      // Nobody besieges a city standing on somebody else's shoulders.
+      if (capture && (civilian || crossing)) continue;
       let cost = cur.cost + step;
       if (cost > budget) {
         // A unit with all its moves can always take one step.
@@ -266,7 +279,7 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
       }
       if (best.has(k) && best.get(k) <= cost) continue;
       best.set(k, cost);
-      out.set(k, { q, r, cost, capture, prev: curKey });
+      (mate ? through : out).set(k, { q, r, cost, capture, prev: curKey });
       if (k === goal || (!capture && cost < budget)) frontier.push({ q, r, cost });
     }
   }
@@ -652,13 +665,13 @@ export function healUnits(state, side) {
 // At 0 the soldier walks in. A whole turn without an attempt and the city is
 // as strong as ever.
 
-export const SIEGE = Object.freeze({ base: 6, walls: 4, popShare: 2, blow: 12 });
+export const SIEGE = Object.freeze({ base: 6, walls: 4, popShare: 2, blow: 12, most: 12 });
 
 // How many attempts a city holds out for: 6, plus 4 with Ramparts, plus 1
-// for every 2 people.
+// for every 2 people, and never more than 12.
 export function siegeMax(city) {
   const walls = (city.buildings || []).includes('walls') ? SIEGE.walls : 0;
-  return SIEGE.base + walls + Math.floor((city.pop || 0) / SIEGE.popShare);
+  return Math.min(SIEGE.most, SIEGE.base + walls + Math.floor((city.pop || 0) / SIEGE.popShare));
 }
 
 // True while somebody lays siege to the city: an attempt this turn or the
