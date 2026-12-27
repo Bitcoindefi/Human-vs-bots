@@ -248,7 +248,7 @@ test('what a language model decided is written down, and it is not asked again',
   const luck = createSeededRng('model');
   let calls = 0;
   const provider = { id: 'proxy', decideTurn: async ({ legalActions }) => { calls += 1; return luck() < 0.1 ? 'nonsense' : legalActions[Math.floor(luck() * legalActions.length)]; } };
-  const match = createMatch(64, 'small', { handicap: null, asked: { provider: 'proxy', model: 'some-model' } });
+  const match = createMatch(65, 'small', { handicap: null, asked: { provider: 'proxy', model: 'some-model' } });
   const own = createSeededRng('stand-in');
   const controller = createAIOpponentController({ provider, fallbackDecider: ({ unit, subject, legalActions, gameState }) => heuristicAnswer(match, { side: 'bot', ...subject, unit, legal: legalActions, view: gameState }, own) });
   const book = openBook(match, { clock: () => 1.8e9 });
