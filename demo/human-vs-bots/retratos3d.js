@@ -137,7 +137,6 @@ function createPress(renderer) {
     if (job.size !== size) job.pixels = new ImageData(size, size);
     job.size = size;
     job.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
     jobs.push(Object.assign(job, { order }));
   }
 
@@ -148,7 +147,7 @@ function createPress(renderer) {
     collect() {
       while (jobs.length) {
         const job = jobs[0];
-        const status = gl.clientWaitSync(job.fence, 0, 0);
+        const status = gl.clientWaitSync(job.fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
         if (status === gl.TIMEOUT_EXPIRED) return;
         jobs.shift();
         gl.deleteSync(job.fence);
