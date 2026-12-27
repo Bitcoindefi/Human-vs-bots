@@ -115,9 +115,11 @@ function pickRival(id) {
 // ---- The buttons -----------------------------------------------------------------------
 
 
-// Where and when the match was left: 'Haven, turn 14, yesterday'.
+// Where and when the match was left: 'Haven, turn 14, yesterday', or 'World,
+// turn 43, 12 things done, yesterday'.
 function whereLeft(saved) {
   const when = ago(Date.parse(saved.savedAt) || Number(saved.savedAt) || Date.now());
+  if (saved.mode === 'world') return t(saved.done ? 'cover.continue.where.world' : 'cover.continue.new.world', { turn: saved.turn, n: saved.done, when });
   return t(saved.city ? 'cover.continue.where' : 'cover.continue.nowhere', { city: cityName(saved.city), n: saved.turn, when });
 }
 

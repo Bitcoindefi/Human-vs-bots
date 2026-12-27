@@ -102,13 +102,17 @@ export function seenDoing({ deed = 'wait', who = '', what = '', city = '', into 
  * Who fought, in the news: 'Your Warrior', 'Alba', 'Rival Robot', 'Raider'.
  * name: what it is called, and a: the same with its article ('a Robot').
  * hit: the one that takes the blow, further on in the line ('a rival Robot');
- * of: the name of its side, when two AIs play.
+ * of: the name of its side, when two AIs play; neighbour: the others are a calm
+ * neighbour, not a rival.
  */
-export function fighter(unit, { name = '', a = '', hit = false, of = '' } = {}) {
+export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbour = false } = {}) {
   if (!unit || unit.unitType === 'camp') return t(hit ? 'who.camp.hit' : 'who.camp');
   if (unit.kind === 'barbarian') return t(hit ? 'who.raider.hit' : 'who.raider');
   if (of) return t('who.of', { what: name, side: of });
-  if (unit.kind === 'bot') return t(hit ? 'who.rival.hit' : 'who.rival', { what: name, a: a || inLine(name) });
+  if (unit.kind === 'bot') {
+    const own = neighbour ? 'who.neighbour' : 'who.rival';
+    return t(hit ? `${own}.hit` : own, { what: name, a: a || inLine(name) });
+  }
   return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }
 

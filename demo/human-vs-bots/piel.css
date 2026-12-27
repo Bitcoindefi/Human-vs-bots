@@ -226,6 +226,12 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .pause-match #btnPauseBack { font-size: 27px; }
 .opciones [data-skinned="button"] { min-width: 0; min-height: 48px; padding-inline: 4px; font-size: 17px; text-align: center; }
 .ajuste-sonido [data-skinned="button"] { font-size: 18px; }
+/* Somebody going over the pages: a nod for each one. Only transform, so it
+   keeps on while the page itself is busy. */
+.faena-tx strong { font: 34px/.95 var(--cut); text-transform: uppercase; }
+.faena-tx p { font-size: 17px; }
+@keyframes repasa { 0%, 100% { transform: none; } 18% { transform: translate(3px, 3px) rotate(2.4deg); } 36% { transform: translate(1px, 0) rotate(.6deg); } 58% { transform: translate(-3px, 3px) rotate(-2deg); } 78% { transform: translate(-1px, 0); } }
+.faena-cara { transform-origin: 50% 100%; will-change: transform; animation: repasa 1.5s steps(9) infinite; }
 /* All of it is metal: what is typed glows, what is a title is punched through. */
 .room-card { color: var(--glow); }
 .room-card h2 { font: 34px/.95 var(--punched); letter-spacing: .02em; color: var(--watching); }
@@ -266,7 +272,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .alto.sigue .jugar[data-skinned] { font-size: 38px; }
 .sigue .jugar.largo[data-skinned] { font-size: max(22px, calc(38 * var(--u))); }
 :is(.seguir, .mundo)[data-skinned] { justify-content: flex-start; padding-inline: 16px; font-size: 25px; gap: 13px; }
-:is(.seguir, .mundo) small { font-size: 16px; white-space: nowrap; }
+:is(.seguir, .mundo) .dos { min-width: 0; }
+:is(.seguir, .mundo) small { padding-bottom: 2px; overflow: hidden; text-overflow: ellipsis; font-size: 16px; white-space: nowrap; }
 .menor[data-skinned] { padding-inline: 5px; font-size: min(18px, max(15px, calc(18 * var(--u)))); gap: 6px; white-space: nowrap; }
 .sala[data-skinned] { font-size: 18px; }
 .alto .mundo[data-skinned] { justify-content: center; font-size: 24px; padding-inline: 6px; }

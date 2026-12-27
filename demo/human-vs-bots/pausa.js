@@ -10,7 +10,8 @@ import { language, onLanguage, setLanguage, t } from './textos.js';
 import { RULES_VERSION } from './proof.js';
 import { audioSettings, motion, resetArena, roundInFlight, setAudioSettings, state, store, urlOptions, usesLlmProvider } from './game.js';
 import { activeRenderer, switchRenderer } from './render.js';
-import { enter, openSetup, syncUi, ui } from './ui.js';
+import { compactHud, dropFace, enter, face, me, openSetup, syncUi, ui } from './ui.js';
+import { PEOPLE } from './voces.js';
 import { canGiveOrders, setDrawerOpen } from './input.js';
 
 const by = id => document.getElementById(id);
@@ -32,6 +33,10 @@ const dom = {
   proofs: by('proofCount'),
   wallet: by('walletHint'),
   fields: by('aiModelFields'),
+  work: by('workSheet'),
+  workFace: by('workFace'),
+  workName: by('workName'),
+  workSays: by('workSays'),
 };
 
 // ---- Two sheets, one at a time ----------------------------------------------------
@@ -148,11 +153,36 @@ function saveFile() {
   dom.says.textContent = t('room.export.done', { file: name });
 }
 
+// Going over a long match takes a slow phone some seconds, and the page can do
+// nothing else meanwhile: somebody says so. The face is drawn before the work
+// begins, and it moves with a transform, which goes on by itself.
+const FACE_IN = 420; // ms for the face to be there
+async function whileSomebodyWorks(line, job) {
+  const who = me() === 'ines' ? 'bruno' : 'ines';
+  dom.workName.textContent = PEOPLE[who];
+  dom.workSays.textContent = line;
+  dom.work.hidden = false;
+  if (open) open.inert = true;
+  face(dom.workFace, { subject: who, mood: 'talk', px: compactHud() ? 120 : 150 });
+  await new Promise(resolve => setTimeout(resolve, FACE_IN));
+  try {
+    return job();
+  } finally {
+    dom.work.hidden = true;
+    dropFace(dom.workFace);
+    if (open) open.inert = false;
+  }
+}
+
 async function openFile(file) {
   if (!file || state.inMatch) return;
   const text = await file.text().catch(() => '');
-  const read = importMatch(text);
-  if (read.ok && resumeMatch()) {
+  let read = { ok: false, trouble: 'broken' };
+  const going = await whileSomebodyWorks(t('room.import.work'), () => {
+    read = importMatch(text);
+    return read.ok && resumeMatch();
+  });
+  if (going) {
     dom.says.textContent = t('room.import.done');
     closeSheets();
     syncUi();

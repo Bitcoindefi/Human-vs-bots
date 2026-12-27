@@ -66,7 +66,7 @@ import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
 import { capital, cityName, eraWord, givesText, has, inLine, language, listText, onLanguage, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
-import { atPeace, crowdOf, hasRival, isHurt, isWorld, rivalKind } from './mundo.js';
+import { atPeace, crowdOf, hasRival, isHurt, isWorld } from './mundo.js';
 import { aimHow, aimText, worldGoal, worldRecord } from './metas.js';
 import { drawCover, initCover, renderCover } from './portada.js';
 import { initPause, renderPause } from './pausa.js';
@@ -998,10 +998,10 @@ function foesInView() {
     out.push({ key: id, what, q, r, near: near && dist <= 6 ? nameOfCity(near) : '', dist });
   };
   // A neighbour at peace comes and goes: nobody reports each one of them.
-  for (const unit of atPeace(state, 'bot') ? [] : state.bots) if (unit.alive) add(`unit:${unit.id}`, t('brief.sighted.rival', { what: kindOf(unit) }), unit.q, unit.r);
+  for (const unit of atPeace(state, 'bot') ? [] : state.bots) if (unit.alive) add(`unit:${unit.id}`, t(isWorld(state) ? 'brief.sighted.neighbour' : 'brief.sighted.rival', { what: kindOf(unit) }), unit.q, unit.r);
   for (const unit of state.barbarians || []) if (unit.alive) add(`raider:${unit.id}`, thing('raider'), unit.q, unit.r);
   for (const camp of state.camps || []) add(`camp:${camp.id}`, thing('camp'), camp.q, camp.r);
-  for (const city of citiesOf('bot')) add(`city:${city.id}`, t('brief.sighted.city', { city: nameOfCity(city) }), city.q, city.r);
+  for (const city of citiesOf('bot')) add(`city:${city.id}`, t(isWorld(state) ? 'brief.sighted.neighbour.city' : 'brief.sighted.city', { city: nameOfCity(city) }), city.q, city.r);
   return out.sort((a, b) => a.dist - b.dist);
 }
 
@@ -1498,7 +1498,8 @@ function hudPhase() {
 // only what is in sight. Dominion streaks and Beacon countdowns are public.
 function renderStatus() {
   const phase = hudPhase();
-  const said = t(`phase.${phase}`);
+  const world = isWorld(state) && phase === 'bot';
+  const said = t(world ? (hasRival(state) ? 'phase.neighbour' : 'phase.night') : `phase.${phase}`);
   if (ui.hudPhase.textContent !== said) ui.hudPhase.textContent = said;
   ui.hudPhase.dataset.phase = phase;
   ui.hud.dataset.phase = phase;
@@ -1751,7 +1752,10 @@ function onRivalPlate() {
   ui.feedGroup.scrollIntoView({ block: 'nearest' });
 }
 
-const rivalOf = side => RIVALS[rivalId(side === 'human' ? state.selectedHumanModel : state.selectedAI)];
+// The calm neighbour of a world has the face of the one that is never in a hurry,
+// and its own name.
+const calmOne = Object.freeze({ id: 'balanced', get name() { return t('plate.neighbour'); }, get line() { return t(isHurt(state) ? 'plate.angry' : 'plate.calm'); } });
+const rivalOf = side => (side === 'bot' && isWorld(state) ? calmOne : RIVALS[rivalId(side === 'human' ? state.selectedHumanModel : state.selectedAI)]);
 
 // The city of the player that a rival is wearing down, if any.
 function gatesOf() {
@@ -1803,10 +1807,8 @@ function renderRival() {
     renderPlan(said);
   }
   ui.rivalPlan.hidden = !busy || !ui.rivalPlan.childNodes.length;
-  const calm = rivalKind(state) === 'calm';
-  const own = calm ? t(isHurt(state) ? 'plate.angry' : 'plate.calm') : rival.line;
-  const line = busy || (calm && isHurt(state)) ? own : rivalLine({
-    line: own,
+  const line = busy || isHurt(state) ? rival.line : rivalLine({
+    line: rival.line,
     cities: intel.cities,
     units: intel.full ? 0 : intel.units,
     beacon: state.beacons?.[side]?.turnsLeft ?? null,
@@ -2407,7 +2409,7 @@ function renderCityCard() {
   ui.cityCardState.textContent = mine && sieged
     ? t('city.siege', { n: left })
     : mine ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
-    : `${cityLine({ pop: city.pop })} ${t(city.capital ? 'city.theirs.first' : 'city.theirs')}`;
+    : `${cityLine({ pop: city.pop })} ${t(isWorld(state) ? 'city.neighbour' : city.capital ? 'city.theirs.first' : 'city.theirs')}`;
 
   renderBench({ city, head, prod, manageable, idle, mine });
 
@@ -2492,7 +2494,9 @@ function renderBuildFaces({ city, prod, manageable, suggestion }) {
   const queued = city.queue.items.slice(1).map(item => item.id);
   // What waits its turn comes first, in its order.
   const rank = option => (option.id === suggestion?.itemId ? -1 : queued.includes(option.id) ? queued.indexOf(option.id) : option.check.ok ? 100 : 200);
-  const all = city.queue.options.map(option => ({ ...option, check: canQueueItem(city, option.id, ctx) }));
+  // What stands already is not offered again: the figures of the city name it.
+  const all = city.queue.options.map(option => ({ ...option, check: canQueueItem(city, option.id, ctx) }))
+    .filter(option => !['already-built', 'beacon-taken'].includes(option.check.reason) || queued.includes(option.id));
   const sorted = all.map((option, i) => ({ option, i })).sort((a, b) => rank(a.option) - rank(b.option) || a.i - b.i).map(x => x.option);
   const fits = sorted.length <= FACES_IN_ROW;
   const shown = cityAll || fits ? sorted : sorted.slice(0, FACES_IN_ROW - 1);

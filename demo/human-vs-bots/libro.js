@@ -7,7 +7,8 @@
  * scripts/rejugar.mjs.
  *
  * What the pages of the game use:
- *   savedMatch()       null, or { mode, turn, city, person, rival, size, savedAt }
+ *   savedMatch()       null, or { mode, turn, city, person, rival, size, savedAt };
+ *                      and done in a world, how many things got done
  *   resumeMatch()      builds the match again; false when the file is no good
  *   forgetMatch()
  *   exportMatch()      the text of the match on the board, or of the saved one
@@ -177,6 +178,8 @@ export function bookText(book, { page = null, savedAt = null } = {}) {
       rival: book.start.rival,
       size: book.start.size,
       savedAt,
+      // What got done in a world (metas.js), for the cover.
+      ...(book.start.mode === 'world' ? { done: state.world?.done?.length ?? 0 } : {}),
     },
     turns: book.turns,
     now: nowText(book),

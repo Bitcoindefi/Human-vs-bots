@@ -15,7 +15,7 @@ import {
   getAntiFarmMetadata,
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
-import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spectatedSides } from './rival-labels.js';
+import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, RIVALS, spectatedSides } from './rival-labels.js';
 import { alarm, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   BEACON_TURNS,
@@ -57,7 +57,7 @@ import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
 import { aimText } from './metas.js';
-import { isWorld, normalizeMode } from './mundo.js';
+import { hasRival, isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
 import {
   playerResult,
@@ -439,7 +439,7 @@ function combatantById(id) {
 function combatantName(unit, { hit = false } = {}) {
   const of = unit && state.matchMode === 'llm-vs-llm' ? sideLabel(unit.kind) : '';
   const named = ['human', 'bot'].includes(unit?.kind);
-  return fighter(unit, { name: named ? unitName(unit) : '', a: named ? thing(unit.unitType, { side: unit.kind, a: true }) : '', hit, of });
+  return fighter(unit, { name: named ? unitName(unit) : '', a: named ? thing(unit.unitType, { side: unit.kind, a: true }) : '', hit, of, neighbour: isWorld(state) });
 }
 
 export function humanCapital() {
@@ -522,7 +522,15 @@ function dressUnit(unit) {
 
 export function sideLabel(side) {
   if (state.matchMode === 'llm-vs-llm') return spectatedSides(usesLlmProvider())[side];
-  return t(side === 'human' ? 'side.human' : 'side.bot');
+  if (side === 'human') return t('side.human');
+  return t(isWorld(state) ? 'side.neighbour' : 'side.bot');
+}
+
+// Who did it, in the news of the other side: one name, so the line agrees with
+// it. 'Ram founded a city', 'The neighbour lost a Beacon'.
+function doer(side) {
+  if (side === 'human' || isWorld(state) || state.matchMode === 'llm-vs-llm') return sideLabel(side);
+  return RIVALS[rivalId(state.selectedAI)].name;
 }
 
 export function getCityById(id) {
@@ -674,7 +682,7 @@ const HEARD = {
     if (isWorld(state)) log(t('news.beacon.lit.world', { city: cityName(city.name) }), side === 'human' ? 'ok' : '', { toast: side !== 'human', kind: 'beacon', side });
     else log(ours(side)
       ? t('news.beacon.lit', { city: cityName(city.name), n: BEACON_TURNS })
-      : t('news.beacon.lit.other', { city: cityName(city.name), who: sideLabel(side), n: BEACON_TURNS }), side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side });
+      : t('news.beacon.lit.other', { city: cityName(city.name), who: doer(side), n: BEACON_TURNS }), side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side });
     if (inSight(city.q, city.r)) pushFx({ type: 'pulse', q: city.q, r: city.r, tone: 'gold', size: 1.7 });
   },
   studying: ({ side, tech }) => {
@@ -819,7 +827,7 @@ function reportEvents(events, source) {
         break;
       case 'camp_cleared':
         if (!viewer || ev.side === viewer || inSight(ev.q, ev.r)) {
-          const line = !ours(ev.side) ? t('news.camp.other', { who: sideLabel(ev.side) }) : ev.cityName ? t('news.camp.for', { n: ev.reward, city: cityName(ev.cityName) }) : t('news.camp');
+          const line = !ours(ev.side) ? t('news.camp.other', { who: doer(ev.side) }) : ev.cityName ? t('news.camp.for', { n: ev.reward, city: cityName(ev.cityName) }) : t('news.camp');
           log(line, ev.side === 'bot' ? 'warn' : 'ok', { kind: 'combat', side: ev.side });
         }
         emitGameEvent('city.captured', { side: ev.side });
@@ -835,25 +843,25 @@ function reportEvents(events, source) {
       case 'beacon_lost':
         log(ours(ev.side)
           ? t('news.beacon.dark', { city: cityName(ev.cityName) })
-          : t('news.beacon.dark.other', { who: sideLabel(ev.side), city: cityName(ev.cityName) }), ev.side === 'human' ? 'warn' : 'ok', { kind, side: ev.side, rank: 2 });
+          : t('news.beacon.dark.other', { who: doer(ev.side), city: cityName(ev.cityName) }), ev.side === 'human' ? 'warn' : 'ok', { kind, side: ev.side, rank: 2 });
         break;
       case 'razed':
-        if (ev.from === 'human') noteBriefing({ kind: 'captured', city: ev.cityName, by: sideLabel(ev.by), razed: true, q: ev.q ?? null, r: ev.r ?? null });
+        if (ev.from === 'human') noteBriefing({ kind: 'captured', city: ev.cityName, by: doer(ev.by), razed: true, q: ev.q ?? null, r: ev.r ?? null });
         if (state.selectedCityId === ev.cityId) state.selectedCityId = null;
         if (state.cityCardId === ev.cityId) state.cityCardId = null;
         log(ours(ev.by)
           ? t('news.razed', { city: cityName(ev.cityName) })
-          : t('news.razed.other', { who: sideLabel(ev.by), city: cityName(ev.cityName) }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
+          : t('news.razed.other', { who: doer(ev.by), city: cityName(ev.cityName) }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
         emitGameEvent('city.razed', { side: ev.by });
         break;
       case 'captured':
         if (ev.from === 'human') {
           const lostCity = getCityById(ev.cityId);
-          noteBriefing({ kind: 'captured', city: ev.cityName, by: sideLabel(ev.by), q: lostCity?.q ?? ev.q ?? null, r: lostCity?.r ?? ev.r ?? null });
+          noteBriefing({ kind: 'captured', city: ev.cityName, by: doer(ev.by), q: lostCity?.q ?? ev.q ?? null, r: lostCity?.r ?? ev.r ?? null });
         }
         log(ours(ev.by)
           ? t('news.captured', { city: cityName(ev.cityName), n: ev.pop })
-          : t('news.captured.other', { who: sideLabel(ev.by), city: cityName(ev.cityName), n: ev.pop }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
+          : t('news.captured.other', { who: doer(ev.by), city: cityName(ev.cityName), n: ev.pop }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
         emitGameEvent('city.captured', { side: ev.by });
         break;
       case 'founded':
@@ -863,7 +871,7 @@ function reportEvents(events, source) {
         if (seenBy(viewer, ev.side, ev.q, ev.r)) {
           log(ours(ev.side)
             ? t('news.founded', { city: cityName(ev.cityName) })
-            : t('news.founded.other', { who: sideLabel(ev.side), city: cityName(ev.cityName), near: nearText(ev.q, ev.r) }), ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side, at: ev.side === 'human' ? null : { q: ev.q, r: ev.r } });
+            : t('news.founded.other', { who: doer(ev.side), city: cityName(ev.cityName), near: nearText(ev.q, ev.r) }), ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side, at: ev.side === 'human' ? null : { q: ev.q, r: ev.r } });
           emitGameEvent('city.founded', { side: ev.side });
         }
         break;
@@ -926,7 +934,7 @@ function reportResearch(side, techIds, eraBefore) {
     if (!visible) break;
     const opens = listText(unlockText(side, id));
     const what = techName(id);
-    const line = !ours(side) ? t('news.studied.other', { who: sideLabel(side), what }) : t(opens ? 'news.studied.opens' : 'news.studied', { what, opens });
+    const line = !ours(side) ? t('news.studied.other', { who: doer(side), what }) : t(opens ? 'news.studied.opens' : 'news.studied', { what, opens });
     log(line, side === 'human' ? 'ok' : '', { kind: 'research', side });
   }
   const era = eraIndex(state.research[side].researched);
@@ -941,7 +949,7 @@ function reportResearch(side, techIds, eraBefore) {
   // A new era shows on the city art, so both sides hear of it.
   if (era > eraBefore) {
     const name = eraWord(ERAS[era].name);
-    log(ours(side) ? t('news.era', { era: name }) : t('news.era.other', { who: sideLabel(side), era: name }), side === 'human' ? 'ok' : 'warn', { kind: 'research', side });
+    log(ours(side) ? t('news.era', { era: name }) : t('news.era.other', { who: doer(side), era: name }), side === 'human' ? 'ok' : 'warn', { kind: 'research', side });
   }
   if (playerPicksResearch(side) && state.research[side].current) HEARD.studying({ side, tech: state.research[side].current });
   emitGameEvent('research.done', { side });
@@ -949,13 +957,13 @@ function reportResearch(side, techIds, eraBefore) {
 
 // One more turn of the Beacons that are sending.
 function reportBeacons(cancelled, winners) {
-  for (const side of cancelled) log(ours(side) ? t('news.beacon.lost') : t('news.beacon.lost.other', { who: sideLabel(side) }), side === 'human' ? 'warn' : 'ok', { kind: 'beacon', side, rank: 2 });
+  for (const side of cancelled) log(ours(side) ? t('news.beacon.lost') : t('news.beacon.lost.other', { who: doer(side) }), side === 'human' ? 'warn' : 'ok', { kind: 'beacon', side, rank: 2 });
   if (winners.length) return;
   for (const side of match.sides) {
     const beacon = state.beacons[side];
     const city = beacon && getCityById(beacon.cityId);
     if (!city) continue;
-    log(t(ours(side) ? 'news.beacon.left' : 'news.beacon.left.other', { city: cityName(city.name), who: sideLabel(side), n: beacon.turnsLeft }), side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side, rank: 2 });
+    log(t(ours(side) ? 'news.beacon.left' : 'news.beacon.left.other', { city: cityName(city.name), who: doer(side), n: beacon.turnsLeft }), side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side, rank: 2 });
   }
 }
 
@@ -1427,7 +1435,7 @@ function foeWords(foe) {
   if (foe.kind === 'camp') return t('who.camp.hit');
   if (foe.kind === 'city') return cityName(foe.name);
   const unit = getUnitById(foe.id);
-  return unit ? combatantName(unit, { hit: true }) : t('who.arival');
+  return unit ? combatantName(unit, { hit: true }) : t(isWorld(state) ? 'who.aneighbour' : 'who.arival');
 }
 
 // A trip that ended. Getting there with the order just given needs no words;
@@ -1987,8 +1995,10 @@ async function handOver(walkMs) {
   state.cityCardId = null;
   for (const unit of state.humans) unit.selected = false;
   syncUi();
-  log(t('news.rival.turn', { who: inSentence(aiName({ style: true })) }), '', { kind: 'turn', side: 'bot' });
-  showTurnBanner(t('news.rival.turn', { who: aiName({ style: true }) }), 'bot');
+  // In a world it is the neighbour, or only the night.
+  const line = isWorld(state) ? t(hasRival(state) ? 'phase.neighbour' : 'phase.night') : t('news.rival.turn', { who: inSentence(aiName({ style: true })) });
+  log(line, '', { kind: 'turn', side: 'bot' });
+  showTurnBanner(line, 'bot');
   await pause(Math.min(walkMs, OWN_WALK_MAX_MS));
 }
 
