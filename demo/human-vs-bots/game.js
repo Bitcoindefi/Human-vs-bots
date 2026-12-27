@@ -113,7 +113,7 @@ import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
 import { followMotion, subjectOf } from './retratos.js';
-import { PEOPLE } from './voces.js';
+import { fighter, PEOPLE } from './voces.js';
 import { normalizeAudioSettings } from './audio-events.js';
 import {
   animates,
@@ -506,14 +506,10 @@ function combatantById(id) {
   return getUnitById(id) || campCombatant(state.camps.find(c => c.id === id));
 }
 
-// Who fought, in the news: "Your Warrior", "Alba", "Rival Robot", "Raider". hit:
-// the one that takes the blow, further on in the line: "a rival Robot".
+// Who fought, in the news (voces.js).
 function combatantName(unit, { hit = false } = {}) {
-  if (!unit || unit.unitType === 'camp') return hit ? 'a raider camp' : 'Raider camp';
-  if (unit.kind === BARBARIAN) return hit ? 'a raider' : 'Raider';
-  if (state.matchMode === 'llm-vs-llm') return `${unitName(unit)} of ${sideLabel(unit.kind)}`;
-  if (unit.kind === 'bot') return hit ? `a rival ${unitName(unit)}` : `Rival ${unitName(unit)}`;
-  return PEOPLE[unit.person] || `${hit ? 'your' : 'Your'} ${unitName(unit)}`;
+  const of = unit && state.matchMode === 'llm-vs-llm' ? sideLabel(unit.kind) : '';
+  return fighter(unit, { name: ['human', 'bot'].includes(unit?.kind) ? unitName(unit) : '', hit, of });
 }
 
 export function humanCapital() {
@@ -2408,10 +2404,19 @@ async function runSimulationRound() {
 }
 
 // walkMs: how long the player's own people take to walk what they walk now.
+// When the board last changed hands: the second tap of a nervous double one
+// neither skips the rival's turn nor ends the next (input.js).
+let handedAt = -Infinity;
+const HAND_GUARD_MS = 500;
+export function justHanded() {
+  return performance.now() - handedAt < HAND_GUARD_MS;
+}
+
 async function runBotTurn(walkMs = 0) {
   if (state.phase !== 'player') return;
 
   const since = performance.now();
+  handedAt = since;
   state.phase = 'bot';
   // The board is the rival's now: no card of ours stays over it.
   state.captureMode = false;
@@ -2434,6 +2439,7 @@ async function runBotTurn(walkMs = 0) {
   if (!state.inMatch) return;
 
   state.phase = 'player';
+  handedAt = performance.now();
   completeTurnCycle(proof => `Turn ${state.turn - 1} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
   finishBriefingRound();
   if (state.inMatch) showTurnBanner(`Turn ${state.turn}: your move`, 'human');

@@ -12,7 +12,7 @@ import { iconMarkup, ICONS } from './iconos.js';
 import { ordersShown } from './phone-hud.js';
 import { BUTTON_STATES, BUTTON_TONES, cells, drawing, INKS, marks, poster } from './piel.js';
 import { RIVALS } from './rival-labels.js';
-import { cityLine, eta, etaShort, fightLine, firstTask, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
+import { cityLine, eta, etaShort, fighter, fightLine, firstTask, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const css = { 'styles.css': read('./styles.css'), 'piel.css': read('./piel.css') };
@@ -273,6 +273,17 @@ test('what the rival was seen doing is told in passing, with no numbers of units
   assert.equal(seenDoing({ subject: 'Robot #8', text: 'move 2 hexes east at Relay Seven' }), 'Robot moves into Relay Seven');
   assert.equal(seenDoing({ subject: 'Seeder #8', text: 'found a city' }), 'Seeder founds a city');
   assert.equal(seenDoing({ subject: 'Robot #8', text: 'wait' }), 'Robot waits');
+});
+
+test('a fight is told by whose people they are', () => {
+  const warrior = { kind: 'human', unitType: 'warrior' };
+  assert.equal(fighter(warrior, { name: 'Warrior' }), 'Your Warrior');
+  assert.equal(fighter({ ...warrior, person: 'alba' }, { name: 'Pioneer', hit: true }), 'Alba');
+  assert.equal(fighter({ kind: 'bot', unitType: 'robot' }, { name: 'Robot' }), 'Rival Robot');
+  assert.equal(fighter({ kind: 'bot', unitType: 'robot' }, { name: 'Robot', hit: true }), 'a rival Robot');
+  assert.equal(fighter({ kind: 'barbarian', unitType: 'raider' }, { name: 'Raider', hit: true }), 'a raider');
+  assert.equal(fighter({ unitType: 'camp' }, { hit: true }), 'a raider camp');
+  assert.equal(fighter(warrior, { name: 'Warrior', of: 'AI A' }), 'Warrior of AI A');
 });
 
 test('bad news of a fight comes on the ground of danger', () => {

@@ -53,6 +53,7 @@ import {
   humanReach,
   improveReasonText,
   isUnderWay,
+  justHanded,
   knownCityAt,
   LLM_MODELS,
   motion,
@@ -445,7 +446,7 @@ function applyIntents(intents) {
       case 'tap': {
         // A tap while an opponent turn plays out skips the animation.
         if (aiPacing()) {
-          skipAnimation();
+          if (!justHanded()) skipAnimation();
           break;
         }
         const hex = hexAtClient(intent.x, intent.y);
@@ -756,7 +757,7 @@ export function initInput() {
       case 'E':
         if (event.repeat) return;
         event.preventDefault();
-        if (ui.btnTurn.dataset.action === 'end' && !ui.btnTurn.disabled) endPlayerTurn();
+        if (ui.btnTurn.dataset.action === 'end' && !ui.btnTurn.disabled && !justHanded()) endPlayerTurn();
         return;
       case ' ':
         event.preventDefault();
@@ -954,7 +955,7 @@ export function initInput() {
   // The corner button: Start, End turn or Run round, as turnButtonModel says.
   ui.btnTurn.addEventListener('click', () => {
     if (ui.btnTurn.dataset.action === 'start') startGame();
-    else if (ui.btnTurn.dataset.action === 'end') endPlayerTurn();
+    else if (ui.btnTurn.dataset.action === 'end' && !justHanded()) endPlayerTurn();
   });
 
   ui.dockChips.addEventListener('click', event => {

@@ -283,6 +283,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 
   .rival { padding: calc(7px + var(--safe-t)) calc(7px + var(--safe-r)) 9px 9px; }
   .rival .rival-tx { display: none; }
+  .rival.abierta { top: calc(50px + var(--safe-t)); }
   .rival.abierta .rival-tx { display: flex; width: 172px; }
   body[data-notebook] .rival { visibility: hidden; }
   /* Under the bar, so that it hides nothing of it. */
@@ -385,7 +386,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 @media (max-height: 540px) and (min-width: 541px) {
   .poster-menu { left: calc(18px + var(--safe-l)); top: calc(232 * var(--u)); }
   .rivales-tx { width: 150px; }
-  .rival.piensa { top: 0; }
+  .rival.piensa, .rival.abierta { top: 0; }
   /* Everything a city can build, beside its figures. */
   .city-card .todo { width: 620px; grid-template-columns: 296px 1fr; grid-template-rows: auto auto auto 1fr; }
   .city-card .todo .card-tx { grid-area: 1 / 1; }

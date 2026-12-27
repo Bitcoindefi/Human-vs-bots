@@ -340,10 +340,15 @@ function face(slot, { subject, mood = 'calm', px, live = false, progress } = {})
     now.handle.mood(mood, progress);
     return;
   }
+  // The same face in another size starts from the picture it had: no blink.
+  const was = now?.subject === subject ? now.handle.canvas : null;
   now?.handle.remove();
   faces.delete(slot);
   slot.style.setProperty('--face', `${px}px`);
-  if (subject) faces.set(slot, { subject, px, live, handle: mount(slot, { subject, mood, px, live, progress }) });
+  if (!subject) return;
+  const handle = mount(slot, { subject, mood, px, live, progress });
+  if (was) handle.canvas.getContext('2d').drawImage(was, 0, 0, handle.canvas.width, handle.canvas.height);
+  faces.set(slot, { subject, px, live, handle });
 }
 
 const FACE_PX = { unit: [192, 164], city: [220, 146], rivalCity: [172, 96], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };

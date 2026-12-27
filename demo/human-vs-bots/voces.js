@@ -107,6 +107,19 @@ export function seenDoing({ subject = '', text = '', kind = 'unit' } = {}) {
   return [who, `${verb}s`, ...rest].join(' ').replace(/ (\d+ hex(es)? )?(north|south|east|west)\w* (near|toward|at) /, ' $4 ').replace(/ moves at /, ' moves into ');
 }
 
+/**
+ * Who fought, in the news: 'Your Warrior', 'Alba', 'Rival Robot', 'Raider'.
+ * hit: the one that takes the blow, further on in the line ('a rival Robot');
+ * of: the name of its side, when two AIs play.
+ */
+export function fighter(unit, { name = '', hit = false, of = '' } = {}) {
+  if (!unit || unit.unitType === 'camp') return hit ? 'a raider camp' : 'Raider camp';
+  if (unit.kind === 'barbarian') return hit ? 'a raider' : 'Raider';
+  if (of) return `${name} of ${of}`;
+  if (unit.kind === 'bot') return hit ? `a rival ${name}` : `Rival ${name}`;
+  return PEOPLE[unit.person] || `${hit ? 'your' : 'Your'} ${name}`;
+}
+
 /** Who brings a piece of news, and on what ground. */
 export function speaker({ kind = 'system', side = null, cls = '' } = {}) {
   const bad = cls === 'warn';
