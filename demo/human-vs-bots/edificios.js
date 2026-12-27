@@ -142,7 +142,7 @@ const BUILDERS = {
       ...[0, 1, 2, 3].map(i => piece(tube(0.034, 0.034, 0.02, 8), DARK, [Math.cos((i + 0.5) * TAU / 4) * 0.095, Math.sin((i + 0.5) * TAU / 4) * 0.095, 0.03], { turn: UPRIGHT })),
       piece(tube(0.035, 0.035, 0.05, 8), RED, [0, 0, 0.03], { turn: UPRIGHT }),
     ], cut);
-    const drift = smoke(site, { at: [-0.2, 0.8, -0.06], size: 0.075, cut: true });
+    const drift = smoke(site, { at: [-0.2, 0.8, -0.06], size: 0.065, rise: 0.24, lean: 0.12, cut: true });
     return t => {
       gear.rotation.z = -t * 0.6;
       drift(t);
@@ -231,7 +231,7 @@ export function building(id) {
   const tall = id === 'workshop';
   return {
     group,
-    frame: { at: [0, tall ? 0.46 : 0.38, 0], half: tall ? 0.66 : 0.58, fov: 22, yaw: 28, pitch: 20 },
+    frame: { at: [0, tall ? 0.52 : 0.38, 0], half: tall ? 0.69 : 0.58, fov: 22, yaw: 28, pitch: 20 },
     pose(mood, t, progress = 0.4) {
       const built = Math.min(1, Math.max(0, progress));
       works.visible = mood === 'work';

@@ -170,7 +170,7 @@ function createPress(renderer) {
       const print = printOf(size);
       const lit = figure.eye ? figure.eye(mood, seconds) : true;
       studio.stage(figure, figure.alarm?.(mood));
-      filter.set(picture, figure, { size, css: slot.px, camera: studio.camera, eye: lit === false ? 'off' : mood === 'think' ? 'amber' : 'red' });
+      filter.set(picture, figure, { size, css: slot.px, camera: studio.camera, seconds, eye: lit === false ? 'off' : mood === 'think' ? 'amber' : 'red' });
       borrow(() => {
         renderer.setRenderTarget(picture);
         renderer.render(studio.scene, studio.camera);

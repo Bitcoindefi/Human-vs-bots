@@ -99,14 +99,14 @@ export function rival(style, seed = 0) {
 
   return {
     group,
-    frame: { at: [0, 0.34, 0], half: 0.52, fov: 20, yaw: 22, pitch: 3 },
+    frame: { at: [0, 0.385, 0], half: 0.565, fov: 20, yaw: 22, pitch: 3 },
     pose(mood, t) {
       const thinking = mood === 'think';
       const stares = mood === 'chosen';
       const falls = mood === 'fallen';
       const drop = falls ? smooth(t / 0.35) : 0;
       const yaw = stares ? rad(22) : falls || mood === 'hit' ? 0 : sweep(t, seed, thinking ? 1 : 2) * rad(15);
-      head.rotation.set(falls ? 0.25 * drop : 0, yaw, falls ? rad(24) * drop : mood === 'weak' ? rad(-15) : mood === 'hit' ? shudder(t) * 0.3 : 0);
+      head.rotation.set(falls ? 0.25 * drop : 0, yaw, falls ? rad(24) * drop : mood === 'weak' ? rad(-12) : mood === 'hit' ? shudder(t) * 0.3 : 0);
       head.position.set(mood === 'hit' ? shudder(t) * 0.1 : 0, 0.08 - drop * 0.08, 0);
       move(falls ? 0 : t, thinking, stares);
       const lit = falls ? t < 1.1 && flicker(t, seed) : mood === 'weak' ? flicker(t, seed) : mood === 'hit' ? t > 0.5 || flicker(t, seed) : (t + 1) % 3.7 > 0.1;
