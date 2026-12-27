@@ -1567,6 +1567,8 @@ const D = {
   'deal.life': ['{n} life', '{n} de vida'],
   'deal.prod': ['{n} production of {city}', '{n} de oficio de {city}'],
   'deal.food': ['{n} food of {city}', '{n} de comida de {city}'],
+  'deal.only.prod': ['{n} production', '{n} de oficio'],
+  'deal.only.food': ['{n} food', '{n} de comida'],
   'deal.turns': ['{n} more turn there|{n} more turns there', '{n} día más ahí|{n} días más ahí'],
   'deal.for': ['{what} for {city}', '{what} para {city}'],
   'deal.work': ['+{prod} production a turn for {city}, {n} turns', '+{prod} de oficio por día para {city}, {n} días'],

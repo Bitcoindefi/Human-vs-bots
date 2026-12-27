@@ -488,20 +488,22 @@ export const placeLine = place => t(`${wordOf(place)}.says`);
 export const optionName = (place, option) => t(`${wordOf(place)}.${option.choice}`);
 
 /** What it costs: '8 production of Haven', or 'only the turn'. */
-export function optionCost({ cost, city }) {
+export function optionCost({ cost, city }, { alone = false } = {}) {
   const list = [];
   if (cost.life) list.push(t('deal.life', { n: cost.life }));
-  if (cost.prod) list.push(t('deal.prod', { n: cost.prod, city: cityName(city) }));
-  if (cost.food) list.push(t('deal.food', { n: cost.food, city: cityName(city) }));
+  for (const what of ['prod', 'food']) if (cost[what]) list.push(t(alone ? `deal.only.${what}` : `deal.${what}`, { n: cost[what], city: cityName(city) }));
   if (cost.turns) list.push(t('deal.turns', { n: cost.turns }));
   return list.length ? listText(list) : t('deal.free');
 }
 
-/** What it gives, one thing after another: '+14 production for Haven. a raider on our heels'. */
-export function optionGives({ gives, later, city }) {
+/**
+ * What it gives, one thing after another: '+14 production for Haven. a raider on our heels'.
+ * alone: the player has a single city, which goes without saying.
+ */
+export function optionGives({ gives, later, city }, { alone = false } = {}) {
   const list = [];
   const home = givesText(gives);
-  if (home) list.push(gives.prod || gives.food ? t('deal.for', { what: home, city: cityName(city) }) : home);
+  if (home) list.push(!alone && (gives.prod || gives.food) ? t('deal.for', { what: home, city: cityName(city) }) : home);
   if (gives.work) list.push(t('deal.work', { n: gives.work.turns, prod: gives.work.prod, city: cityName(city) }));
   if (gives.people) list.push(t('deal.people', { city: cityName(city) }));
   if (gives.good) list.push(t('deal.good', { city: cityName(city) }));

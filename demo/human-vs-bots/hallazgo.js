@@ -62,7 +62,9 @@ export function closePlace() {
   return true;
 }
 
-// What a way leaves, thing by thing, each one a line of its own.
+// Whoever has a single city need not be told which one.
+const alone = () => state.cities.filter(city => city.owner === 'human').length < 2;
+// What a way leaves, thing by thing.
 const sentences = text => text.split('. ').filter(Boolean).map((one, i) => (i ? capital(one) : one)).join('. ');
 
 // What was done there and what went on afterwards, for whoever comes back.
@@ -98,7 +100,7 @@ export function takeWay(choice) {
   if (!unit || !canGiveOrders() || unit.acted) return false;
   const option = placeOptions(state, unit, place).find(one => one.choice === choice);
   if (!option?.ok) return false;
-  const gives = capital(sentences(optionGives(option)));
+  const gives = capital(sentences(optionGives(option, { alone: alone() })));
   const out = playAction({ type: 'visit', unitId: unit.id, placeId: place.id, choice });
   if (!out.ok) return false;
   const event = out.events.find(ev => ev.type === 'visited');
@@ -120,19 +122,26 @@ export function takeWayAt(index) {
   return !!button && button.getAttribute('aria-disabled') !== 'true' && takeWay(button.dataset.way);
 }
 
-function wayNode(place, option, i, can) {
-  const button = el('button', 'trato');
-  button.type = 'button';
-  button.dataset.way = option.choice;
-  const open = can && option.ok;
-  if (!open) button.setAttribute('aria-disabled', 'true');
+// there: somebody stands beside the place, so the way is a button, open or not.
+// From afar it is something to read.
+function wayNode(place, option, i, { can, there }) {
   const why = option.ok ? '' : whyNot(option);
   const deal = el('small', 'trato-tx');
   deal.append(
-    el('span', 'trato-cuesta', `${why ? t('find.not', { why }) : t('find.costs', { what: optionCost(option) })}. `),
-    el('span', 'trato-deja', `${t('find.gives', { what: sentences(optionGives(option)) })}.`),
+    el('span', 'trato-cuesta', `${why ? t('find.not', { why }) : t('find.costs', { what: optionCost(option, { alone: alone() }) })}. `),
+    el('span', 'trato-deja', `${t('find.gives', { what: sentences(optionGives(option, { alone: alone() })) })}.`),
   );
-  button.append(el('span', 'trato-que', optionName(place, option)), deal);
+  const name = el('span', 'trato-que', optionName(place, option));
+  if (!there) {
+    const line = el('div', 'trato-leer');
+    line.append(name, deal);
+    return line;
+  }
+  const button = el('button', 'trato');
+  button.type = 'button';
+  button.dataset.way = option.choice;
+  if (!can || !option.ok) button.setAttribute('aria-disabled', 'true');
+  button.append(name, deal);
   if (can) button.title = t('order.key', { key: String(i + 1) });
   dress(button, { kind: 'button', smooth: true, seed: `${place.kind} ${place.tale} ${option.choice}` });
   return button;
@@ -179,7 +188,7 @@ export function renderPlaceCard() {
   const nodes = [];
   if (shown.told) nodes.push(plainButton('close', t('find.more'), 'main'));
   else if (!told) {
-    nodes.push(...ways.map((option, i) => wayNode(place, option, i, can)));
+    nodes.push(...ways.map((option, i) => wayNode(place, option, i, { can, there })));
     if (goer) nodes.push(plainButton('send', t('find.send', { who: whoIs(goer.unit, { hit: true }), turns: t('turns', { n: goer.turns }) }), 'main'));
   }
   for (const node of nodes) if (node.dataset.do === 'send') node.dataset.unit = String(goer.unit.id);

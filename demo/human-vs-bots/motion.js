@@ -471,11 +471,11 @@ export function buildGrow(mode, elapsed) {
 // After each AI action the game waits for pauseFor(...) ms so the human can
 // follow it. Only actions the viewer can see are paced; unseen ones are
 // instant. Each pause is capped, and once the turn has spent most of its
-// budget the pauses shrink, so a typical bot turn takes about 2 to 6 seconds
+// budget the pauses shrink, so a typical bot turn takes about 2 to 5 seconds
 // however many units act.
 
 export const PACE = Object.freeze({
-  full: Object.freeze({ glide: 360, settle: 140, attack: 560, city: 700, cap: 1300, budget: 6000, floor: 160 }),
+  full: Object.freeze({ glide: 360, settle: 140, attack: 560, city: 700, cap: 1300, budget: 4200, floor: 160 }),
   fast: Object.freeze({ glide: 0, settle: 0, attack: 0, city: 0, cap: 0, budget: 0, floor: 0 }),
   off: Object.freeze({ glide: 0, settle: 0, attack: 0, city: 0, cap: 0, budget: 0, floor: 0 }),
 });

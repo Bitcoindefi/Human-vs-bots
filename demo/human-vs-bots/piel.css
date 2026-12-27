@@ -121,6 +121,9 @@ a { color: inherit; }
 [data-skinned] small.trato-tx { font-size: 15.5px; line-height: 1.14; }
 .trato-tx span { display: block; }
 .trato-deja { font-weight: 700; }
+.trato-leer { padding: 6px 2px 0 12px; border-left: 5px solid var(--ink); }
+.trato-leer .trato-que { display: block; }
+.trato-leer .trato-tx { display: block; margin-top: 3px; font-size: 15.5px; line-height: 1.14; }
 .trato-fin { width: 100%; }
 .nombre { background: none; color: inherit; }
 .nombre-ico { color: var(--pencil); }
@@ -431,6 +434,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .trato-que { font-size: 17px; }
   [data-skinned] small.trato-tx { font-size: 15px; line-height: 1.08; }
   .trato-tx span { display: inline; }
+  .trato-leer { padding: 1px 0 0 8px; }
+  .trato-leer .trato-tx { margin-top: 1px; font-size: 15px; line-height: 1.08; }
   .trato-fin { font-size: 18px; }
   .renglon-tt { font-size: 23px; }
   .renglon-nota { font-size: 15.5px; }
