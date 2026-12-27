@@ -159,7 +159,10 @@ export function settlerHex(state, city, centre) {
 // match.barbs counts what they did.
 // opts.victories: the victory toggles (all on by default); opts.turnLimit:
 // turns before the score decides (default by map size; 0 turns it off).
-export function createMatch(seed, size = 'standard', { barbarians = true, difficulty = 'normal', victories = null, turnLimit = undefined } = {}) {
+// opts.styles: how each side's heuristic plays; opts.handicap: what the bot
+// side's production and science are multiplied by, as the browser game does
+// with the difficulty (DIFFICULTY_HANDICAP).
+export function createMatch(seed, size = 'standard', { barbarians = true, difficulty = 'normal', victories = null, turnLimit = undefined, styles = null, handicap = 1 } = {}) {
   const map = generate(seed, size);
   const mapCells = map.cells.map(({ q, r, terrain }) => ({ q, r, terrain, owner: 'neutral' }));
   const mapByKey = {};
@@ -219,6 +222,8 @@ export function createMatch(seed, size = 'standard', { barbarians = true, diffic
     improvedBy: {},
     barbarians,
     difficulty,
+    styles: { human: 'balanced', bot: 'balanced', ...styles },
+    handicap,
     barbs: { camps: 0, spawned: 0, cleared: { human: 0, bot: 0 }, plundered: 0, kills: 0, lost: 0, firstCampTurn: null, raiderSteps: [] },
     winner: null,
     reason: null,
@@ -311,6 +316,7 @@ export function runCityPhase(match, side, { autoBuild = true, pickResearch = tru
   const { state } = match;
   for (const ev of tickWork(state, side)) if (ev.type === 'improved') match.improved[side] += 1;
   const own = state.cities.filter(c => c.owner === side);
+  const multiplier = side === 'bot' ? match.handicap ?? 1 : 1;
   let science = 0;
   for (const city of own) {
     if (autoBuild && city.queue.items.length === 0) {
@@ -318,7 +324,7 @@ export function runCityPhase(match, side, { autoBuild = true, pickResearch = tru
       const queued = queueItem(city, pick, { beaconTaken: beaconTaken(state.beacons, state.cities, side) });
       if (queued.ok) city.queue = queued.city.queue;
     }
-    const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length });
+    const result = advanceCity(city, state.mapByKey, { empireCityCount: own.length, prodMultiplier: multiplier });
     science += result.economy.totalYields.sci;
     Object.assign(city, result.city);
     claimCityTerritory(state.mapByKey, city);
@@ -336,7 +342,7 @@ export function runCityPhase(match, side, { autoBuild = true, pickResearch = tru
     }
   }
   refreshFog(state);
-  runResearch(state, side, science, { pick: pickResearch });
+  runResearch(state, side, scaleScience(state, side, science, multiplier), { pick: pickResearch });
 }
 
 // One side's units, each asked until it has acted (STEPS_PER_UNIT at most),
@@ -353,7 +359,7 @@ export function runUnits(match, side) {
       const view = fogView(state, side, state.fog[side]);
       const explore = nearestUnseenHex(unit, state.mapCells, state.fog[side].seen);
       const legal = legalActionsFor(view, unit, side, { goals: explore ? [explore] : [] });
-      const action = chooseHeuristicAction(unit, side, legal, view, { style: 'balanced', rng, explore });
+      const action = chooseHeuristicAction(unit, side, legal, view, { style: match.styles[side], rng, explore });
       if (!action) break;
       const result = applyAction(state, action, side);
       if (!result.ok) break;
@@ -521,7 +527,7 @@ export function heuristicDecider(match, side) {
     if (!actor) return null;
     const view = fogView(state, side, state.fog[side]);
     const explore = nearestUnseenHex(actor, state.mapCells, state.fog[side].seen);
-    return chooseHeuristicAction(actor, side, legalActions, view, { style: 'balanced', rng, explore });
+    return chooseHeuristicAction(actor, side, legalActions, view, { style: match.styles[side], rng, explore });
   };
 }
 

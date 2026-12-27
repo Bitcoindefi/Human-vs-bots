@@ -71,8 +71,9 @@ export const UNIT_MOVES = Object.freeze({
 });
 
 // Legal move actions offered per unit: the nearest MOVE_CAP reachable hexes,
-// plus the best step toward each goal (the nearest known enemy city and any
-// goal the caller adds, such as the nearest unseen hex).
+// plus the best step toward each goal (the nearest known enemy city, the
+// nearest city of its own under siege and any goal the caller adds, such as
+// the nearest unseen hex).
 export const MOVE_CAP = 12;
 
 const TERRAIN_DEFENSE = { forest: 1.14, hill: 1.22 };
@@ -283,15 +284,24 @@ function bestStepToward(reach, goal) {
   return pick;
 }
 
-function nearestKnownEnemyCity(state, unit) {
+function nearestTo(unit, places) {
   let pick = null;
   let pickDist = Infinity;
-  for (const city of state.cities || []) {
-    if (city.owner === unit.kind) continue;
-    const d = hexDistance(unit.q, unit.r, city.q, city.r);
-    if (d < pickDist) { pick = city; pickDist = d; }
+  for (const place of places) {
+    const d = hexDistance(unit.q, unit.r, place.q, place.r);
+    if (d < pickDist) { pick = place; pickDist = d; }
   }
   return pick;
+}
+
+function nearestKnownEnemyCity(state, unit) {
+  return nearestTo(unit, (state.cities || []).filter(city => city.owner !== unit.kind));
+}
+
+// The nearest city of its own under siege, for a soldier.
+function besiegedHome(state, unit) {
+  if (isCivilian(unit.unitType)) return null;
+  return nearestTo(unit, (state.cities || []).filter(city => city.owner === unit.kind && besiegedNow(city, state.turn ?? 0)));
 }
 
 // Why this worker may not build `id` where it stands, or null when it may.
@@ -327,7 +337,7 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
   ));
   const chosen = new Set(ordered.slice(0, MOVE_CAP).map(hex => key(hex.q, hex.r)));
   const city = nearestKnownEnemyCity(state, unit);
-  for (const goal of [city, ...goals].filter(Boolean)) {
+  for (const goal of [city, besiegedHome(state, unit), ...goals].filter(Boolean)) {
     const step = bestStepToward(reach, goal);
     if (step) chosen.add(key(step.q, step.r));
   }

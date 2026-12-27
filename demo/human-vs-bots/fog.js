@@ -26,9 +26,14 @@ export function sightRadius(unit, mapByKey) {
   return sight;
 }
 
+// The hexes around 0,0 by radius: a walk asks for the same few circles
+// thousands of times.
+const circles = new Map();
+
 function addCircle(out, mapByKey, q, r, radius) {
-  for (const hex of hexesInRadius(q, r, radius)) {
-    const k = key(hex.q, hex.r);
+  if (!circles.has(radius)) circles.set(radius, hexesInRadius(0, 0, radius));
+  for (const hex of circles.get(radius)) {
+    const k = key(q + hex.q, r + hex.r);
     if (mapByKey[k]) out.add(k);
   }
 }
