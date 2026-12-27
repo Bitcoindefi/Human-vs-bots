@@ -190,16 +190,48 @@ export function cityAt(state, q, r) {
 
 // ---- Movement --------------------------------------------------------------
 
-// Every hex the unit can end its move on this turn, keyed by hex key, with
-// the cheapest cost in thirds (Dijkstra). Units never pass through another
-// unit or through water. Entering a rival city captures it and ends the
-// move there; settlers and workers never enter one. Hexes missing from state.mapByKey
+// Every hex the unit can end its move on this turn, keyed by hex key:
+// { q, r, cost, capture, prev } with the cheapest cost in thirds and the key
+// of the hex it is entered from. Units never pass through another unit or
+// through water. A rival city with nobody in it is a target, not a way
+// through: `capture` marks it, and a move there is a siege (see besiege);
+// settlers and workers never get one. Hexes missing from state.mapByKey
 // (never seen, in a fogView) are not entered.
 export function reachable(state, unit) {
-  const out = new Map();
   const budget = movesLeftOf(unit);
-  if (budget <= 0) return out;
-  const full = budget >= mpMaxOf(unit);
+  if (budget <= 0) return new Map();
+  return walk(state, unit, { budget, full: budget >= mpMaxOf(unit) });
+}
+
+// The hexes of `reach` (what reachable gave) a unit crosses to get to `hex`,
+// its own hex first: [{ q, r }, ...]. null when `hex` is not in reach.
+export function pathTo(reach, unit, hex) {
+  const start = key(unit.q, unit.r);
+  const out = [];
+  for (let k = key(hex.q, hex.r); k !== start;) {
+    const step = reach.get(k);
+    if (!step) return null;
+    out.push({ q: step.q, r: step.r });
+    k = step.prev;
+  }
+  out.push({ q: unit.q, r: unit.r });
+  return out.reverse();
+}
+
+// The cheapest way for `unit` to `to` with no limit of moves, as pathTo
+// gives it, or null when there is none. Same doors as reachable: water,
+// other units and hexes the view does not hold are closed, and nobody walks
+// through a rival city. `to` itself may be taken by someone (who may be gone
+// by the time the unit arrives) or be a rival city, for a soldier.
+export function cheapestPath(view, unit, to) {
+  const goal = key(to.q, to.r);
+  return pathTo(walk(view, unit, { goal }), unit, to);
+}
+
+// The search behind both (Dijkstra). full: a unit with all its moves can
+// always take one step. goal: stop once this hex is settled.
+function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
+  const out = new Map();
   const side = unit.kind;
   const civilian = isCivilian(unit.unitType);
   const best = new Map([[key(unit.q, unit.r), 0]]);
@@ -208,7 +240,9 @@ export function reachable(state, unit) {
     let pick = 0;
     for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
     const cur = frontier.splice(pick, 1)[0];
-    if (cur.cost > best.get(key(cur.q, cur.r))) continue;
+    const curKey = key(cur.q, cur.r);
+    if (curKey === goal) break;
+    if (cur.cost > best.get(curKey)) continue;
     const here = cellAt(state, cur.q, cur.r);
     for (const [dq, dr] of HEX_DIRS) {
       const q = cur.q + dq;
@@ -217,7 +251,7 @@ export function reachable(state, unit) {
       const cell = cellAt(state, q, r);
       if (!cell) continue;
       const step = stepCost(here, cell);
-      if (!Number.isFinite(step) || occupied(state, q, r)) continue;
+      if (!Number.isFinite(step) || (k !== goal && occupied(state, q, r))) continue;
       const city = cityAt(state, q, r);
       // Raiders never enter a city (they plunder from next to it).
       if (city && side === BARBARIAN) continue;
@@ -231,8 +265,8 @@ export function reachable(state, unit) {
       }
       if (best.has(k) && best.get(k) <= cost) continue;
       best.set(k, cost);
-      out.set(k, { q, r, cost, capture });
-      if (!capture && cost < budget) frontier.push({ q, r, cost });
+      out.set(k, { q, r, cost, capture, prev: curKey });
+      if (k === goal || (!capture && cost < budget)) frontier.push({ q, r, cost });
     }
   }
   return out;
@@ -601,6 +635,34 @@ export function healUnits(state, side) {
   return healed;
 }
 
+// ---- Sieges ------------------------------------------------------------------
+// A rival city with nobody in it does not fall to the first soldier who walks
+// up: it holds out. Each attempt, made from the next hex, takes 1 off what
+// the city has left and SIEGE.blow HP off the soldier, and ends its turn.
+// At 0 the soldier walks in. A whole turn without an attempt and the city is
+// as strong as ever.
+
+export const SIEGE = Object.freeze({ base: 6, walls: 4, popShare: 2, blow: 12 });
+
+// How many attempts a city holds out for: 6, plus 4 with Ramparts, plus 1
+// for every 2 people.
+export function siegeMax(city) {
+  const walls = (city.buildings || []).includes('walls') ? SIEGE.walls : 0;
+  return SIEGE.base + walls + Math.floor((city.pop || 0) / SIEGE.popShare);
+}
+
+// True while somebody lays siege to the city: an attempt this turn or the
+// last one.
+export function besiegedNow(city, turn) {
+  return !!city?.siege && turn - city.siege.turn <= 1;
+}
+
+// How many attempts the city can still take.
+export function siegeLeft(city, turn) {
+  const max = siegeMax(city);
+  return besiegedNow(city, turn) ? Math.min(max, city.siege.left) : max;
+}
+
 // ---- Applying actions (full state only) ---------------------------------
 
 export function attackDamage(attacker, defenderCell) {
@@ -659,13 +721,48 @@ function captureCityWith(state, unit, city, events) {
     releaseCityTerritory(state.mapCells, city.id);
     state.cities = state.cities.filter(candidate => candidate.id !== city.id);
     delete state.cityByPos[key(city.q, city.r)];
-    events.push({ type: 'razed', cityId: city.id, cityName: city.name, from, by: unit.kind, unitId: unit.id });
+    events.push({ type: 'razed', cityId: city.id, cityName: city.name, from, by: unit.kind, unitId: unit.id, q: city.q, r: city.r });
     return;
   }
   Object.assign(city, result.city);
   transferCityTerritory(state.mapCells, city);
   claimCityTerritory(state.mapByKey, city);
-  events.push({ type: 'captured', cityId: city.id, cityName: city.name, from, by: unit.kind, unitId: unit.id, pop: city.pop });
+  events.push({ type: 'captured', cityId: city.id, cityName: city.name, from, by: unit.kind, unitId: unit.id, q: city.q, r: city.r, pop: city.pop });
+}
+
+function walkTo(state, unit, path, cost, side, events) {
+  const from = path[0];
+  const to = path[path.length - 1];
+  setPos(state, unit, to.q, to.r);
+  unit.fortified = false;
+  spend(unit, cost);
+  events.push({ type: 'moved', unitId: unit.id, side, from, to, path, cost });
+}
+
+// A soldier sent at an empty rival city: it walks up to the hex next to it
+// and makes one attempt (see SIEGE). The attempt that leaves the city at 0
+// also takes the soldier in, if it lives through it.
+function besiege(state, unit, reach, dest, side, events) {
+  const city = cityAt(state, dest.q, dest.r);
+  const path = pathTo(reach, unit, dest);
+  const stand = path.slice(0, -1);
+  if (stand.length > 1) walkTo(state, unit, stand, reach.get(dest.prev).cost, side, events);
+  const turn = state.turn ?? 0;
+  const max = siegeMax(city);
+  const left = Math.max(0, siegeLeft(city, turn) - 1);
+  city.siege = { turn, left };
+  unit.hp = Math.max(0, unit.hp - SIEGE.blow);
+  unit.fortified = false;
+  events.push({ type: 'besieged', unitId: unit.id, side, cityId: city.id, q: city.q, r: city.r, left, max, dmg: SIEGE.blow });
+  if (unit.hp <= 0) {
+    killUnit(state, unit);
+    events.push({ type: 'destroyed', unitId: unit.id, side, by: null });
+  } else if (left === 0) {
+    city.siege = null;
+    walkTo(state, unit, path.slice(-2), dest.cost - (reach.get(dest.prev)?.cost ?? 0), side, events);
+    captureCityWith(state, unit, city, events);
+  }
+  endTurn(unit);
 }
 
 function fail(reason) {
@@ -696,22 +793,19 @@ export function applyAction(state, action, side) {
   if (movesLeftOf(unit) <= 0) return fail('no-moves');
 
   if (action.type === 'move') {
-    const dest = reachable(state, unit).get(key(action.q, action.r));
+    const reach = reachable(state, unit);
+    const dest = reach.get(key(action.q, action.r));
     if (!dest) return fail('unreachable');
-    const from = { q: unit.q, r: unit.r };
+    if (dest.capture) {
+      besiege(state, unit, reach, dest, side, events);
+      return { ok: true, events };
+    }
     // Walking away from a job drops it.
     if (unit.task) {
       events.push({ type: 'work_stopped', unitId: unit.id, side, q: unit.q, r: unit.r, improvement: unit.task.improvement, reason: 'moved' });
       unit.task = null;
     }
-    setPos(state, unit, dest.q, dest.r);
-    if (unit.fortified) unit.fortified = false;
-    spend(unit, dest.cost);
-    events.push({ type: 'moved', unitId: unit.id, side, from, to: { q: dest.q, r: dest.r }, cost: dest.cost });
-    if (dest.capture) {
-      endTurn(unit);
-      captureCityWith(state, unit, cityAt(state, dest.q, dest.r), events);
-    }
+    walkTo(state, unit, pathTo(reach, unit, dest), dest.cost, side, events);
     return { ok: true, events };
   }
 
