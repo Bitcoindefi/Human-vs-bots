@@ -602,7 +602,26 @@ export function watchSkin(root = document) {
     piece.down = false;
     paint(node, piece);
   };
-  root.addEventListener('pointerover', event => event.pointerType === 'mouse' && set(event, { over: true }));
+  // A button that hides under the pointer, or with the keyboard on it, never
+  // hears that they left: whoever comes next puts it out.
+  const last = { over: null, focus: null };
+  const pass = (event, name) => {
+    const [node, piece] = lively(event);
+    const before = last[name];
+    if (before && before[0] !== node) {
+      last[name] = null;
+      if (before[1][name]) {
+        before[1][name] = false;
+        paint(...before);
+      }
+    }
+    if (piece) last[name] = [node, piece];
+  };
+  root.addEventListener('pointerover', event => {
+    if (event.pointerType !== 'mouse') return;
+    pass(event, 'over');
+    set(event, { over: true });
+  });
   root.addEventListener('pointerout', event => {
     const [node, piece] = lively(event);
     if (!piece || (event.relatedTarget instanceof Node && node.contains(event.relatedTarget))) return;
@@ -638,6 +657,10 @@ export function watchSkin(root = document) {
   for (const name of ['pointerup', 'pointercancel', 'blur']) addEventListener(name, release);
   root.addEventListener('keydown', event => (event.key === ' ' || event.key === 'Enter') && set(event, { down: true }));
   root.addEventListener('keyup', event => set(event, { down: false }));
-  root.addEventListener('focusin', event => event.target instanceof Element && set(event, { focus: event.target.matches(':focus-visible') }));
+  root.addEventListener('focusin', event => {
+    if (!(event.target instanceof Element)) return;
+    pass(event, 'focus');
+    set(event, { focus: event.target.matches(':focus-visible') });
+  });
   root.addEventListener('focusout', event => set(event, { focus: false, down: false }));
 }

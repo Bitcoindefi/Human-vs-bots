@@ -45,6 +45,8 @@ test('a siege is told by its last blow, right after a city lost', () => {
   assert.deepEqual([items[1].focus, items[1].q, items[1].count], ['hex', 1, 1]);
   const [two] = buildBriefing([{ kind: 'besieged', city: 'Haven', left: 6, max: 7 }, { kind: 'besieged', city: 'Forge', left: 2, max: 7 }]);
   assert.equal(two.text, 'Haven and Forge are under siege');
+  const fell = buildBriefing([{ kind: 'besieged', city: 'Forge', left: 1, max: 7 }, { kind: 'captured', city: 'Forge', by: 'Bots', q: 5, r: 5 }]);
+  assert.deepEqual(fell.map(i => i.kind), ['captured'], 'a city that fell is under siege no more');
 });
 
 test('a trip that stopped leads to its unit, before the news that can wait', () => {

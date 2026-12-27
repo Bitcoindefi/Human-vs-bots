@@ -109,8 +109,11 @@ function itemFor(kind, list) {
 export function buildBriefing(events = [], { max = BRIEFING_MAX } = {}) {
   const intro = [];
   const groups = new Map();
+  // A city that fell this round is under siege no more.
+  const fell = new Set(events.filter(ev => ev?.kind === 'captured').map(ev => ev.city));
   for (const ev of events) {
     if (!ev || !(ev.kind in BRIEFING_PRIORITY)) continue;
+    if (ev.kind === 'besieged' && fell.has(ev.city)) continue;
     if (ev.kind === 'intro') {
       intro.push({ kind: 'intro', text: ev.text, focus: ev.focus || null, q: ev.q ?? null, r: ev.r ?? null, id: ev.id ?? null, count: 1 });
       continue;

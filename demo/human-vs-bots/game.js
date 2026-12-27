@@ -172,6 +172,7 @@ import {
   feedLine,
   finishBriefingRound,
   foldGoalsAndBriefing,
+  clearNotices,
   hideBanner,
   initPhoneLayout,
   introBriefing,
@@ -503,11 +504,14 @@ function combatantById(id) {
   return getUnitById(id) || campCombatant(state.camps.find(c => c.id === id));
 }
 
-// "HUMAN Warrior", "Raider", "a raider camp".
-function combatantName(unit) {
-  if (!unit || unit.unitType === 'camp') return 'a raider camp';
-  if (unit.kind === BARBARIAN) return 'Raider';
-  return `${kindLabel(unit.kind)} ${unitName(unit)}`;
+// Who fought, in the news: "Your Warrior", "Alba", "Rival Robot", "Raider". hit:
+// the one that takes the blow, further on in the line: "a rival Robot".
+function combatantName(unit, { hit = false } = {}) {
+  if (!unit || unit.unitType === 'camp') return hit ? 'a raider camp' : 'Raider camp';
+  if (unit.kind === BARBARIAN) return hit ? 'a raider' : 'Raider';
+  if (state.matchMode === 'llm-vs-llm') return `${unitName(unit)} of ${sideLabel(unit.kind)}`;
+  if (unit.kind === 'bot') return hit ? `a rival ${unitName(unit)}` : `Rival ${unitName(unit)}`;
+  return PEOPLE[unit.person] || `${hit ? 'your' : 'Your'} ${unitName(unit)}`;
 }
 
 export function humanCapital() {
@@ -835,10 +839,6 @@ export function whoIs(unit) {
 // AI, goes through rules.applyAction (rules.js); the game reports the events
 // it returns (log, sounds, selection) and refreshes the fog.
 
-function kindLabel(side) {
-  return String(side).toUpperCase();
-}
-
 function reportEvents(events, source) {
   const viewer = fogViewer();
   for (const ev of events) {
@@ -852,7 +852,7 @@ function reportEvents(events, source) {
         if (source === 'player') log(`${whoIs(unit)} moved`, '', { kind, side: ev.side });
         else if (source !== 'order' && ev.path.some(h => seenBy(viewer, ev.side, h.q, h.r))) {
           if (ev.side === BARBARIAN) log(`A raider moved to ${ev.to.q},${ev.to.r}`, '', { kind, side: null });
-          else log(`${kindLabel(ev.side)} ${unitName(unit)} moved`, '', { kind, side: ev.side });
+          else log(`${combatantName(unit)} moved`, '', { kind, side: ev.side });
         }
         break;
       case 'attacked': {
@@ -863,8 +863,8 @@ function reportEvents(events, source) {
         if (mine || inSight(at.q, at.r) || inSight(unit.q, unit.r)) {
           // M8: the combat-model preview line (damage, counter, modifiers).
           const line = ev.text
-            ? `${combatantName(unit)} attacks ${combatantName(target)}: ${ev.text.replace(/^\S+( \S+)? deals /, 'deals ')}`
-            : `${combatantName(unit)} hits ${combatantName(target)} for ${ev.dmg}`;
+            ? `${combatantName(unit)} attacks ${combatantName(target, { hit: true })}: ${ev.text.replace(/^\S+( \S+)? deals /, 'deals ')}`
+            : `${combatantName(unit)} hits ${combatantName(target, { hit: true })} for ${ev.dmg}`;
           log(line, '', { kind, side: unit.kind === BARBARIAN ? null : unit.kind });
         }
         emitGameEvent('unit.attacked', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind, unitId: ev.unitId, targetId: ev.targetId, counter: ev.counter || 0 });
@@ -881,8 +881,8 @@ function reportEvents(events, source) {
         const by = getUnitById(ev.by);
         const mine = !viewer || ev.side === viewer || by?.kind === viewer;
         if (mine || inSight(unit.q, unit.r)) {
-          const how = ev.counter ? ' by the counter-attack' : ev.by == null ? ' under the walls' : '';
-          log(`${combatantName(unit)} destroyed${how}`, lossTone(ev.side, by?.kind, viewer || 'human'), { toast: true, kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
+          const how = ev.counter ? ' in its own attack' : ev.by == null ? ' under the walls' : '';
+          log(`${combatantName(unit)} ${ev.side === 'human' ? 'fell' : 'destroyed'}${how}`, lossTone(ev.side, by?.kind, viewer || 'human'), { toast: true, kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
         }
         emitGameEvent('unit.destroyed', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
         break;
@@ -935,7 +935,7 @@ function reportEvents(events, source) {
         break;
       case 'conquered':
         if (source === 'player') log(`${whoIs(unit)} claimed the land`, 'ok', { kind, side: ev.side, rank: 0 });
-        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} claimed land${nearText(ev.q, ev.r)}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${combatantName(unit)} claimed land${nearText(ev.q, ev.r)}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
         break;
       case 'work_started': {
         const label = IMPROVEMENTS[ev.improvement].label.toLowerCase();
@@ -2659,6 +2659,8 @@ export async function startGame() {
       resetArena({ quiet: true });
     }
     state.arenaUsed = true;
+    // What the last match still had to say is no news for this one.
+    clearNotices();
     // Without a wallet the match is a practice game: proofs are tagged
     // walletless and the anti-farm metadata marks them not reward-eligible.
     state.walletless = !state.connected;

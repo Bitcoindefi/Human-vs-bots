@@ -238,6 +238,9 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .alto .poster-b { font-size: calc(92 * var(--u)); }
 .jugar[data-skinned] { justify-content: flex-start; padding-inline: 20px; font-size: max(34px, calc(62 * var(--u))); }
 .alto .jugar[data-skinned] { font-size: 56px; }
+/* Two words in one line. */
+.jugar.largo[data-skinned] { font-size: max(27px, calc(47 * var(--u))); white-space: nowrap; }
+.alto .jugar.largo[data-skinned] { font-size: min(52px, 13vw); }
 .mas-opciones[data-skinned] { justify-content: flex-start; padding-inline: 18px; font-size: 24px; gap: 13px; }
 .mas-opciones small { font-size: 16px; white-space: nowrap; }
 .setup-outcome { font: 21px/1.05 var(--cut); text-transform: uppercase; }

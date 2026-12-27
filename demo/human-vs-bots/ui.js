@@ -460,6 +460,17 @@ function syncNews() {
   else delete ui.hud.dataset.news;
 }
 
+// A new match: nobody has said anything yet.
+export function clearNotices() {
+  noticeQueue = [];
+  for (const node of [...ui.toasts.children]) {
+    clearTimeout(node._timer);
+    faces.get(node._face)?.handle.remove();
+    node.remove();
+  }
+  syncNews();
+}
+
 const liveNotice = () => [...ui.toasts.children].find(node => !node.dataset.gone) || null;
 
 // A city card, and any card on a phone, has the screen: news waits, and the
@@ -1359,6 +1370,7 @@ export function syncUi() {
   if (ui.btnStart.dataset.says !== start) {
     ui.btnStart.dataset.says = start;
     ui.btnStart.textContent = start;
+    ui.btnStart.classList.toggle('largo', start.length > 5);
   }
   ui.btnOpenSetup.disabled = state.inMatch;
 
