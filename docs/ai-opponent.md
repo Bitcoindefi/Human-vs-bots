@@ -134,7 +134,7 @@ Fog: in Human vs LLM the feed deliberately shows the rival's research and produc
 
 ## Difficulty
 
-Difficulty no longer changes unit stats (the old per-model attack and hit point multipliers are gone, so models compare fairly). It is a disclosed handicap on the bot side's production and science: Easy 0.85, Normal 1, Hard 1.15. The status line shows it and every proof carries `handicap: { side, difficulty, multiplier }`.
+Difficulty no longer changes unit stats (the old per-model attack and hit point multipliers are gone, so models compare fairly). It is a disclosed handicap on the bot side's production and science: Easy 0.75, Normal 0.9, Hard 1.05. With the same player on both sides the bots, who move second, win 3 of 4 at 1 and it is even at 0.9. The status line shows it and every proof carries `handicap: { side, difficulty, multiplier }`.
 
 ## Provider Modes
 

@@ -224,7 +224,9 @@ export const FAST_SCIENCE = new URLSearchParams(globalThis.location?.search || '
 // Difficulty (M7) is a disclosed handicap on the bot side's city production
 // and science, shown in the HUD and written into every proof. Unit stats are
 // the same for both sides and for every model.
-export const DIFFICULTY_HANDICAP = { easy: 0.85, normal: 1, hard: 1.15 };
+// Measured with the same player on both sides (rules 0.10, 160 matches): at 1
+// the bots, who move second, win 3 of 4; at 0.9 it is even.
+export const DIFFICULTY_HANDICAP = { easy: 0.75, normal: 0.9, hard: 1.05 };
 
 function handicapFor(side) {
   if (side !== 'bot') return 1;
@@ -236,7 +238,7 @@ export function handicapRecord() {
   return { side: 'bot', difficulty: state.selectedDifficulty, multiplier };
 }
 
-// "Bots +15% production and science" (null on normal: no handicap).
+// "Bots -10% production and science" (null when there is no handicap).
 export function handicapText() {
   const multiplier = DIFFICULTY_HANDICAP[state.selectedDifficulty] ?? 1;
   if (multiplier === 1) return null;
@@ -1972,6 +1974,7 @@ function recommendedBuild(city, side) {
     cities: state.cities,
     units: side === 'human' ? state.humans : state.bots,
     beacons: state.beacons,
+    turn: state.turn,
   });
 }
 
