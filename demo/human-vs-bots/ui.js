@@ -64,10 +64,10 @@ import {
 import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { capital, cityName, eraWord, givesText, has, inLine, listText, onLanguage, sayPage, t, techName, thing } from './textos.js';
+import { capital, cityName, eraWord, givesText, has, inLine, language, listText, onLanguage, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
-import { hasRival, isWorld } from './mundo.js';
-import { worldGoal } from './metas.js';
+import { crowdOf, hasRival, isHurt, isWorld, rivalKind } from './mundo.js';
+import { aimHow, aimText, worldGoal, worldRecord } from './metas.js';
 import { drawCover, initCover, renderCover } from './portada.js';
 import { initPause, renderPause } from './pausa.js';
 import {
@@ -236,6 +236,14 @@ export const ui = {
   goalsStack: document.getElementById('goalsStack'),
   goalsStrip: document.getElementById('goalsStrip'),
   goalsDetail: document.getElementById('goalsDetail'),
+  worldPage: document.getElementById('worldPage'),
+  worldFace: document.getElementById('worldFace'),
+  worldWho: document.getElementById('worldWho'),
+  worldSays: document.getElementById('worldSays'),
+  worldHow: document.getElementById('worldHow'),
+  worldLook: document.getElementById('worldLook'),
+  worldRecord: document.getElementById('worldRecord'),
+  logGoals: document.getElementById('logGoals'),
   briefing: document.getElementById('briefing'),
   briefingTitle: document.getElementById('briefingTitle'),
   briefingList: document.getElementById('briefingList'),
@@ -688,6 +696,11 @@ function renderBar() {
     study: research?.current ? research.progress : null,
     people: own.reduce((sum, city) => sum + city.pop, 0),
   });
+  // A world has room for so many people, and no more.
+  if (isWorld(state)) {
+    const { people, cap } = crowdOf(state, side);
+    items.at(-1).says += `. ${t('crowd.says', { people, cap })}`;
+  }
   const signature = JSON.stringify(items);
   if (ui.barRes.dataset.sig === signature) return;
   ui.barRes.dataset.sig = signature;
@@ -728,6 +741,7 @@ export function initPhoneLayout() {
     ui.btnEnd.click();
   });
   ui.rivalPlate.addEventListener('click', onRivalPlate);
+  ui.worldLook.addEventListener('click', lookAtIdea);
   ui.feedGroup.addEventListener('toggle', () => onFeedToggle());
   ui.cityCard.addEventListener('click', event => {
     if (event.target instanceof Element && event.target.closest('[data-more]')) turnCityPage();
@@ -918,6 +932,45 @@ function renderGoals() {
   } else {
     goalsDetailSignature = '';
   }
+}
+
+// ---- A world: an idea and what got done (metas.js) ----
+
+let worldSignature = '';
+
+function renderWorldPage() {
+  const world = isWorld(state) && (state.inMatch || state.matchOver);
+  ui.logGoals.hidden = !world;
+  const show = world && menuOpen();
+  ui.worldPage.hidden = !show;
+  if (!show) {
+    worldSignature = '';
+    face(ui.worldFace, { subject: null, px: 0 });
+    return;
+  }
+  const goal = worldGoal(state);
+  const record = worldRecord(state);
+  const signature = JSON.stringify([goal, record, language()]);
+  if (signature === worldSignature) return;
+  worldSignature = signature;
+  face(ui.worldFace, { subject: goal?.who || me(), mood: goal ? 'talk' : 'calm', px: 104 });
+  ui.worldWho.textContent = goal ? t('aim.now', { who: PEOPLE[goal.who] }) : t('aim.now.none');
+  ui.worldSays.textContent = goal ? aimText(goal, 'ask') : '';
+  const how = goal ? aimHow(goal) : '';
+  ui.worldHow.textContent = how;
+  ui.worldHow.hidden = !how;
+  ui.worldLook.hidden = goal?.q == null;
+  const lines = record.length
+    ? [...record].reverse().map(entry => t('aim.record.line', { turn: entry.turn, what: aimText(entry) }))
+    : [t('aim.record.none')];
+  ui.worldRecord.replaceChildren(...lines.map(line => el('li', '', line)));
+}
+
+function lookAtIdea() {
+  const goal = worldGoal(state);
+  if (goal?.q == null) return;
+  if (compactHud()) setDrawerOpen(false);
+  focusHex(goal.q, goal.r);
 }
 
 export function setGoalsExpanded(open) {
@@ -1350,6 +1403,7 @@ export function syncUi() {
   renderFeed();
   renderBudgetPanel();
   renderGoals();
+  renderWorldPage();
   renderBriefing();
   renderResearchPanel();
   renderPause();
@@ -1751,8 +1805,10 @@ function renderRival() {
     renderPlan(said);
   }
   ui.rivalPlan.hidden = !busy || !ui.rivalPlan.childNodes.length;
-  const line = busy ? rival.line : rivalLine({
-    line: rival.line,
+  const calm = rivalKind(state) === 'calm';
+  const own = calm ? t(isHurt(state) ? 'plate.angry' : 'plate.calm') : rival.line;
+  const line = busy || (calm && isHurt(state)) ? own : rivalLine({
+    line: own,
     cities: intel.cities,
     units: intel.full ? 0 : intel.units,
     beacon: state.beacons?.[side]?.turnsLeft ?? null,

@@ -5,7 +5,6 @@
 // is on its own sheet, and the settings and the machine room are pausa.js.
 
 import { MAP_SIZES, normalizeMapSize } from './mapgen.js';
-import { MODES } from './mundo.js';
 import { bookTrouble, savedMatch, resumeMatch } from './libro.js';
 import { rivalId, rivalOptions, RIVALS } from './rival-labels.js';
 import { SETTINGS_KEYS } from './settings.js';
@@ -27,6 +26,8 @@ const dom = {
   goOn: by('btnContinue'),
   where: by('continueWhere'),
   world: by('btnWorld'),
+  worldLine: by('worldLine'),
+  worldRival: by('worldRival'),
   options: by('btnMoreOptions'),
   sheet: by('setupMore'),
   sheetClose: by('btnMoreClose'),
@@ -113,11 +114,6 @@ function pickRival(id) {
 
 // ---- The buttons -----------------------------------------------------------------------
 
-function play(mode) {
-  if (state.inMatch || startInFlight) return;
-  state.mode = mode;
-  startGame();
-}
 
 // Where and when the match was left: 'Haven, turn 14, yesterday'.
 function whereLeft(saved) {
@@ -139,7 +135,13 @@ export function initCover() {
   // always a match.
   ui.btnStart.addEventListener('click', () => { state.mode = 'match'; }, { capture: true });
   dom.goOn.addEventListener('click', goOn);
-  dom.world.addEventListener('click', () => play('world'));
+  dom.world.addEventListener('click', () => startGame({ mode: 'world', person: me() }));
+  dom.worldRival.addEventListener('click', event => {
+    const button = event.target instanceof Element ? event.target.closest('[data-value]') : null;
+    if (!button || state.inMatch) return;
+    state.worldRival = button.dataset.value;
+    syncUi();
+  });
   dom.options.addEventListener('click', () => openSheet(!sheetOpen));
   dom.sheetClose.addEventListener('click', () => openSheet(false));
   by('btnSettings').addEventListener('click', event => openPause(event.currentTarget));
@@ -228,6 +230,9 @@ function renderSheet() {
   const limit = turnLimitFor(size);
   const ways = victoryListText(readVictoryToggles());
   write(dom.ways, t(ways ? 'more.note' : 'more.note.score', { limit, ways }));
+  const calm = state.worldRival === 'calm';
+  for (const button of dom.worldRival.children) button.setAttribute('aria-pressed', String((button.dataset.value === 'calm') === calm));
+  write(dom.worldLine, t(calm ? 'cover.world.line.calm' : 'cover.world.line'));
 }
 
 let spoken = '';
@@ -257,7 +262,6 @@ export function renderCover() {
   dom.outcome.hidden = !outcome;
   const saved = savedMatch();
   dom.goOn.hidden = !saved;
-  dom.world.hidden = !MODES.world;
   if (saved && !dom.goOn.disabled) {
     write(dom.where, whereLeft(saved));
     dom.goOn.title = saved.mode === 'world' ? t('cover.continue.world') : t('cover.continue.says', { rival: RIVALS[rivalId(saved.rival)].name });
