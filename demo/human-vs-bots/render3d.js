@@ -94,6 +94,10 @@ const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
 const SHADOW_EVERY = 3;
+// The attack clips take 1.8 s: played this much faster, the blow comes with the
+// damage.
+const STRIKE_PACE = 2.6;
+const STRIKE_MS = 700;
 // The share of the warrior model's height that is its plinth.
 const PLINTH = 0.0615;
 // What the legs of a rigged model do more of than their walk clip.
@@ -149,6 +153,7 @@ export function createRenderer3D(deps) {
   let shadowMoving = false; // something walked or fought in the last frame
   let shadowWait = 0; // frames since the shadows were last drawn
   const brakes = createBrakes();
+  let worked = 0; // ms the last frame took to work out
   const unitObjects = new Map();
   const cityObjects = new Map();
   const labelNodes = new Map();
@@ -463,7 +468,7 @@ export function createRenderer3D(deps) {
         const a = anchorAt(u);
         group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, way: 0, rolled: 0, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, striking: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
       const path = on ? fx.steps.get(u.id) : null;
@@ -557,6 +562,7 @@ export function createRenderer3D(deps) {
         if (!lunge.swung) {
           lunge.swung = true;
           entry.pendingClip = 'attack';
+          entry.striking = now + STRIKE_MS;
         }
         const t = now - lunge.start;
         const target = anchorAt(lunge.to);
@@ -620,7 +626,7 @@ export function createRenderer3D(deps) {
           entry.saved = 0;
           if (entry.legs) relax(entry.legs);
           // The legs go with the ground: no way, no step.
-          anim.update((moving ? Math.max(ms * 0.2, clipMsFor(u.modelId, way)) : spent) / 1000);
+          anim.update((moving ? Math.max(ms * 0.2, clipMsFor(u.modelId, way)) : now < entry.striking ? spent * STRIKE_PACE : spent) / 1000);
           if (entry.legs) reachOut(entry, moving ? ratio : 0, ms);
           entry.stilled = false;
         } else if (!entry.stilled) {
@@ -1501,7 +1507,7 @@ export function createRenderer3D(deps) {
     if (!deps.perfWatchdog || !info?.backToBack) return;
     // Frames a little slow for long: the shadows stand still, then the picture gets
     // coarser. (The portraits give way before, on their own: retratos3d.js.)
-    if (brakes.feed(now - lastNow) && brakes.level === 2) renderer.setPixelRatio(Math.min(1, renderer.getPixelRatio()));
+    if (brakes.feed(now - lastNow, worked) && brakes.level === 2) renderer.setPixelRatio(Math.min(1, renderer.getPixelRatio()));
     perfSamples.push(info.time - info.requestedAt);
     if (perfSamples.length < 30) return;
     const sorted = [...perfSamples].sort((a, b) => a - b);
@@ -1597,6 +1603,7 @@ export function createRenderer3D(deps) {
     lastNow = now || performance.now();
     now = Number.isFinite(info?.time) ? info.time : performance.now();
     absorbStall(stallShift(now - lastNow));
+    const began = performance.now();
     const mode = deps.getMotion ? deps.getMotion() : 'off';
     if (mode !== motionMode) {
       motionMode = mode;
@@ -1658,6 +1665,7 @@ export function createRenderer3D(deps) {
     shadowMoving = moving;
     const pose = applyPose(currentRig());
     renderer.render(scene, camera);
+    worked = performance.now() - began;
     updateLabels(frame, pose);
     placeFlag(flagAt, pose);
     updatePops(pose);
