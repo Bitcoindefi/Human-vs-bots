@@ -230,7 +230,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
    keeps on while the page itself is busy. */
 .faena-tx strong { font: 34px/.95 var(--cut); text-transform: uppercase; }
 .faena-tx p { font-size: 17px; }
-@keyframes repasa { 0%, 100% { transform: none; } 18% { transform: translate(3px, 3px) rotate(2.4deg); } 36% { transform: translate(1px, 0) rotate(.6deg); } 58% { transform: translate(-3px, 3px) rotate(-2deg); } 78% { transform: translate(-1px, 0); } }
+@keyframes repasa { 0%, 100% { transform: none; } 18% { transform: translate(2px, 0) rotate(2.4deg); } 36% { transform: rotate(.6deg); } 58% { transform: translate(-2px, 0) rotate(-2deg); } 78% { transform: translate(-1px, 0); } }
 .faena-cara { transform-origin: 50% 100%; will-change: transform; animation: repasa 1.5s steps(9) infinite; }
 /* All of it is metal: what is typed glows, what is a title is punched through. */
 .room-card { color: var(--glow); }

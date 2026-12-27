@@ -672,7 +672,7 @@ const C = {
   'cover.continue': ['Continue', 'Seguir'],
   'cover.continue.where': ['{city}, turn {n}, {when}', '{city}, día {n}, {when}'],
   'cover.continue.nowhere': ['turn {n}, {when}', 'día {n}, {when}'],
-  'cover.continue.where.world': ['World, turn {turn}, {n} thing done, {when}|World, turn {turn}, {n} things done, {when}', 'Mundo, día {turn}, {n} logro, {when}|Mundo, día {turn}, {n} logros, {when}'],
+  'cover.continue.where.world': ['World, turn {turn}, {n} done, {when}|World, turn {turn}, {n} done, {when}', 'Mundo, día {turn}, {n} logro, {when}|Mundo, día {turn}, {n} logros, {when}'],
   'cover.continue.new.world': ['World, turn {turn}, {when}', 'Mundo, día {turn}, {when}'],
   'cover.continue.says': ['Go on with the match against {rival}', 'Seguir la partida contra {rival}'],
   'cover.continue.world': ['Go on with your world', 'Seguir con tu mundo'],
