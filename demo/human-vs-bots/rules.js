@@ -56,18 +56,18 @@ export { MOVE_COST, moveCost, stepCost } from './terrain-work.js';
 
 export const THIRDS = 3;
 
-// Moves per turn, in whole hexes of open ground. Fast units (the tier 2 and
-// tier 3 units of both sides) move 2.
+// Moves per turn, in whole hexes of open ground: 3 on foot, 6 for the fast
+// units (the tier 2 and tier 3 units of both sides), 2 for raiders.
 export const UNIT_MOVES = Object.freeze({
-  warrior: 1,
-  robot: 1,
-  settler: 1,
-  worker: 1,
-  car: 2,
-  robot_mk2: 2,
-  tank: 2,
-  sentinel: 2,
-  raider: 1,
+  warrior: 3,
+  robot: 3,
+  settler: 3,
+  worker: 3,
+  car: 6,
+  robot_mk2: 6,
+  tank: 6,
+  sentinel: 6,
+  raider: 2,
 });
 
 // Legal move actions offered per unit: the nearest MOVE_CAP reachable hexes,

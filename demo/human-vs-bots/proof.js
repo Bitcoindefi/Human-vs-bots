@@ -2,6 +2,7 @@
 // the timestamp and the anti-farm metadata, so the same match state always
 // gives the same stateHash.
 
+import { besiegedNow, siegeLeft } from './rules.js';
 import { eraIndex } from './tech-tree.js';
 import { countWorks } from './terrain-work.js';
 import { scoreBoard } from './victory.js';
@@ -24,7 +25,11 @@ import { scoreBoard } from './victory.js';
 // tech + 3 per city + 10 per Beacon turn, fixed tie-break). The hash commits
 // to the turn limit, the victory toggles and the dominion streaks;
 // snapshots carry both scores and, once the match is over, its result.
-export const RULES_VERSION = '0.9';
+// 0.10: units walk 3 hexes on foot and 6 on wheels (raiders 2) and see 3; an
+// empty rival city is besieged before it falls (rules.js SIEGE). The hash
+// commits to every siege under way: the turn of its last attempt and what the
+// city has left.
+export const RULES_VERSION = '0.10';
 
 // JSON with object keys sorted at every level; arrays keep their order.
 export function canonicalJson(value) {
@@ -122,6 +127,8 @@ export function hashInput(state) {
       buildings: [...(city.buildings || [])].sort(),
       prodBonus: city.prodBonus || 0,
       lastPlunderedTurn: city.lastPlunderedTurn ?? null,
+      // A siege nobody kept up is over: it is the same as no siege.
+      siege: besiegedNow(city, state.turn) ? { turn: city.siege.turn, left: siegeLeft(city, state.turn) } : null,
     }))
     .sort((a, b) => a.id - b.id);
   const research = { human: researchOf(state, 'human'), bot: researchOf(state, 'bot') };
