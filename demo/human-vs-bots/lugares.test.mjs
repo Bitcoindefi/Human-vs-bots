@@ -159,7 +159,7 @@ test('the words: its name, its deal and what came of it, with nothing left out',
   const { state, unit, place, city } = at('ruin', 'school');
   const [copy, bell] = placeOptions(state, unit, place);
   assert.equal(optionCost(copy), 'only the turn');
-  assert.equal(optionGives(bell), `+14 production for ${city.name}. A raider comes after us.`);
+  assert.equal(optionGives(bell), `+14 production for ${city.name}. a raider on our heels`);
   assert.equal(whyNot(copy), '');
 });
 

@@ -43,7 +43,7 @@ import { computeVisible } from './fog.js';
 import { HEX_DIRS, hexDistance, hexesInRadius, key } from './hex.js';
 import { hasRival, isWorld, landOf } from './mundo.js';
 import { createSeededRng } from './rng.js';
-import { capital, cityName, givesText, listText, t } from './textos.js';
+import { cityName, givesText, listText, t } from './textos.js';
 
 export { placesSeen } from './fog.js';
 
@@ -497,7 +497,7 @@ export function optionCost({ cost, city }) {
   return list.length ? listText(list) : t('deal.free');
 }
 
-/** What it gives, a sentence for each thing: '+14 production for Haven. A raider comes after us.' */
+/** What it gives, one thing after another: '+14 production for Haven. a raider on our heels'. */
 export function optionGives({ gives, later, city }) {
   const list = [];
   const home = givesText(gives);
@@ -514,7 +514,7 @@ export function optionGives({ gives, later, city }) {
   if (gives.pass) list.push(t('deal.pass'));
   if (gives.wakes) list.push(t('deal.wakes'));
   if (later) list.push(t(`deal.later.${later}`));
-  return `${list.map(capital).join('. ')}.`;
+  return list.join('. ');
 }
 
 /** Why a way is closed now, in a few words. */
