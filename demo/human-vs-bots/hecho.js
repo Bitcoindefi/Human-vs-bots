@@ -117,7 +117,7 @@ export function piece(geometry, color, [x = 0, y = 0, z = 0] = [], { turn = [0, 
 /** What a building under construction shows: everything below this plane. */
 export const CUT = new THREE.Plane(new THREE.Vector3(0, -1, 0), 99);
 
-const LIT = new THREE.MeshLambertMaterial({ vertexColors: true });
+export const LIT = new THREE.MeshLambertMaterial({ vertexColors: true });
 const FACETED = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true });
 const LIT_CUT = new THREE.MeshLambertMaterial({ vertexColors: true, clippingPlanes: [CUT] });

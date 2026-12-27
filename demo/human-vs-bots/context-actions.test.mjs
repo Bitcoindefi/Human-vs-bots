@@ -170,8 +170,8 @@ const offers = [
 
 test('unitCardModel: a worker offers Road and the farm or mine this hex takes', () => {
   const model = unitCardModel({ unit: workerUnit, canPlay: true, improvements: offers });
-  assert.deepEqual(ids(model), ['goto', 'explore', 'improve:road', 'improve:farm', 'wait', 'close']);
-  const [, , road, farm] = model.actions;
+  assert.deepEqual(ids(model), ['goto', 'draw:road', 'improve:farm', 'explore', 'wait', 'close']);
+  const [, road, farm] = model.actions;
   assert.equal(farm.primary, true);
   assert.equal(farm.key, 'I');
   assert.equal(road.key, 'R');
@@ -280,4 +280,20 @@ test('with Go to pressed the tap is the place, whatever is on it', () => {
 test('screenWay names the side of the screen', () => {
   assert.deepEqual([[10, 0], [8, 8], [0, 9], [-8, 8], [-5, 0], [-8, -8], [0, -9], [8, -8]].map(p => screenWay(...p)),
     ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right']);
+});
+
+test('unitCardModel: a worker has what looks after the land too, and a drawn work can be left at any time', () => {
+  const all = [...offers, { id: 'tower', label: 'Watchtower', turns: 3, reason: null, effect: 'it sees far' }, { id: 'fence', label: 'Fence', turns: 1, reason: 'There is a farm here already.', effect: 'no raiders' }];
+  const model = unitCardModel({ unit: workerUnit, canPlay: true, improvements: all, sign: { reason: null } });
+  assert.deepEqual(ids(model), ['goto', 'draw:road', 'improve:farm', 'draw:fence', 'improve:tower', 'sign', 'explore', 'wait', 'close']);
+  // What is drawn goes somewhere else than this hex: it always can.
+  assert.ok(model.actions.filter(a => a.id.startsWith('draw:')).every(a => a.enabled));
+  assert.deepEqual(model.actions.filter(a => a.primary).map(a => a.id), ['improve:farm']);
+  assert.equal(new Set(model.actions.filter(a => a.key).map(a => a.key)).size, model.actions.filter(a => a.key).length, 'a key each');
+  assert.equal(unitCardModel({ unit: workerUnit, canPlay: true, improvements: all, sign: { reason: 'No.' } }).actions.find(a => a.id === 'sign').enabled, false);
+  const order = { kind: 'work', work: 'road', done: 3, total: 8, turns: 10 };
+  const busy = unitCardModel({ unit: { ...workerUnit, acted: true }, canPlay: true, order, task: { label: 'Road', a: 'a road', turnsLeft: 1 } });
+  assert.deepEqual(ids(busy), ['halt', 'close']);
+  assert.match(busy.hint, /3 of 8.*10 turns/);
+  assert.ok(!ids(unitCardModel({ unit: workerUnit, canPlay: true, improvements: all, order })).includes('explore'));
 });

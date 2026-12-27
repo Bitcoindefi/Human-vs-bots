@@ -3,7 +3,9 @@
 // chips All, Combat, Cities, Research and, in a world, what you got done. Pure:
 // no DOM, no clock.
 
-export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'goal', 'turn', 'system']);
+import { howSaid, sayAgain } from './textos.js';
+
+export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'goal', 'place', 'turn', 'system']);
 
 // Which kinds each filter chip shows. The Beacon belongs to both Cities and
 // Research: it is a city project that ends the science race. Roads, farms and
@@ -56,7 +58,10 @@ export function kindForEvent(type) {
     case 'work_started':
     case 'work_stopped':
     case 'improved':
+    case 'signed':
       return 'work';
+    case 'visited':
+      return 'place';
     case 'beacon_lost':
       return 'beacon';
     default:
@@ -68,7 +73,7 @@ export function kindForEvent(type) {
 // Beacon, research breakthroughs, something you got done); moves and system
 // lines do not.
 export function toastWorthy(entry) {
-  return entry.kind === 'goal' || entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
+  return entry.kind === 'goal' || entry.kind === 'place' || entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
 }
 
 // The tone of "a unit was destroyed" for one side: bad news when the unit was
@@ -84,7 +89,8 @@ export function createChronicle({ limit = 160 } = {}) {
   return {
     // side: 'human' | 'bot' | null; tone: '' | 'ok' | 'warn' (the old log
     // classes, kept for colour); who: the one of your people who says it.
-    add({ text, kind = 'system', side = null, turn = 0, tone = '', who = null } = {}) {
+    // say: how it was said, when the line comes from a saved match.
+    add({ text, kind = 'system', side = null, turn = 0, tone = '', who = null, say = howSaid(text) } = {}) {
       seq += 1;
       const entry = {
         id: seq,
@@ -94,6 +100,8 @@ export function createChronicle({ limit = 160 } = {}) {
         turn: Number.isFinite(turn) ? turn : 0,
         tone: tone === 'ok' || tone === 'warn' ? tone : '',
         ...(who ? { who } : {}),
+        // How it was said, to say it in the other language one day.
+        ...(say ? { say } : {}),
       };
       entries.unshift(entry);
       if (entries.length > limit) {
@@ -101,6 +109,10 @@ export function createChronicle({ limit = 160 } = {}) {
         entries.splice(last < 0 ? limit : last, 1);
       }
       return entry;
+    },
+    /** Every line in the language of now, as far as somebody remembers how it was said. */
+    sayAgain() {
+      for (const entry of entries) if (entry.say) entry.text = sayAgain(entry.say) || entry.text;
     },
     clear() {
       entries.length = 0;

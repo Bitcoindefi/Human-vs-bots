@@ -54,7 +54,7 @@
                     <div class="ficha" id="unitSheet">
                         <span class="cara" id="unitFace" aria-hidden="true"></span>
                         <div class="card-tx">
-                            <strong class="card-title" id="unitCardTitle"></strong>
+                            <button type="button" class="nombre plain" id="btnUnitName" disabled><strong class="card-title" id="unitCardTitle"></strong><span class="nombre-ico" data-ico="gouge" data-size="20"></span></button>
                             <p class="card-state" id="unitCardState"></p>
                             <p class="card-hint" id="unitCardHint"></p>
                             <p class="card-steps" id="unitCardSteps"></p>
@@ -67,7 +67,7 @@
                     <div class="ficha" id="citySheet">
                         <span class="cara" id="cityFace" aria-hidden="true"></span>
                         <div class="card-tx">
-                            <strong class="card-title" id="cityCardTitle"></strong>
+                            <button type="button" class="nombre plain" id="btnCityName" disabled><strong class="card-title" id="cityCardTitle"></strong><span class="nombre-ico" data-ico="gouge" data-size="20"></span></button>
                             <p class="card-state" id="cityCardState"></p>
                         </div>
                         <button id="btnCityClose" class="card-close" type="button" data-t-title="city.close" data-skin="button" data-smooth data-seed="close"><span data-ico="cross" data-size="18"></span><span class="sr" data-t="city.close"></span></button>
@@ -81,6 +81,37 @@
                         <p class="card-hint" id="cityCardHint"></p>
                     </div>
                 </div>
+
+                <!-- A place somebody left on the island, and its two ways (hallazgo.js). -->
+                <div class="hud-card place-card" id="placeCard" hidden tabindex="-1" role="group" aria-labelledby="placeTitle">
+                    <div class="ficha" id="placeSheet" data-skin="card" data-tone="calm" data-seed="place" data-hatch="12,44">
+                        <span class="cara" id="placeFace" aria-hidden="true"></span>
+                        <div class="card-tx" role="status">
+                            <strong class="card-title" id="placeTitle"></strong>
+                            <p class="card-state" id="placeSays"></p>
+                            <p class="card-hint" id="placeHint"></p>
+                        </div>
+                        <button id="btnPlaceClose" class="card-close" type="button" data-t-title="find.close" data-skin="button" data-smooth data-seed="close place"><span data-ico="cross" data-size="18"></span><span class="sr" data-t="find.close"></span></button>
+                        <div class="tratos" id="placeWays"></div>
+                    </div>
+                </div>
+
+                <!-- One line of the player's own: a name, a sign, a flag (renglon.js). -->
+                <form class="renglon" id="wordCard" hidden autocomplete="off" role="group" aria-labelledby="wordTitle">
+                    <div class="ficha" id="wordSheet" data-skin="card" data-tone="calm" data-seed="words" data-hatch="10,40">
+                        <label class="renglon-tt" id="wordTitle" for="wordInput"></label>
+                        <span class="slot" data-skin="slot" data-seed="words"><input id="wordInput" type="text" enterkeyhint="done" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="wordNote"></span>
+                        <p class="renglon-nota" id="wordNote" role="status"></p>
+                        <div class="renglon-bt">
+                            <button type="submit" id="wordOk" data-skin="button" data-tone="main" data-seed="words ok"><span id="wordOkText"></span></button>
+                            <button type="button" id="wordOff" data-skin="button" data-tone="harm" data-seed="words off"><span data-t="words.off"></span></button>
+                            <button type="button" id="wordLeave" data-skin="button" data-seed="words leave"><span data-t="words.leave"></span></button>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- The little map (minimapa.js): a sheet of paper under the corner of the board. -->
+                <button type="button" class="mapita plain" id="btnLittleMap" data-t-label="map.little" data-skin="card" data-tone="paper" data-seed="little map" data-bleed="left bottom" data-hatch="none" data-sfx="none" hidden><canvas id="littleMap" aria-hidden="true"></canvas></button>
 
                 <!-- Who has something to say, bottom left; the sun, bottom right. -->
                 <div class="toasts" id="toasts" role="log" aria-live="polite"></div>
@@ -358,6 +389,20 @@
                     <ol class="briefing-list" id="briefingList"></ol>
                 </section>
 
+                <!-- The map on paper, and the names of what is on it. -->
+                <section class="mapa-hoja" id="mapPage" aria-labelledby="mapTitle" hidden>
+                    <h2 id="mapTitle" data-t="map.name"></h2>
+                    <div class="mapa-papel" data-skin="card" data-tone="paper" data-seed="map page" data-hatch="none"><canvas id="bookMap" role="img" data-t-label="map.paper"></canvas></div>
+                    <div class="btn-row">
+                        <button id="btnFlag" type="button" data-t-title="map.flag.why" data-skin="button" data-smooth data-seed="plant a flag"><span data-ico="flag" data-size="22"></span><span data-t="map.flag"></span></button>
+                        <button id="btnCorner" type="button" aria-pressed="true" data-t-title="map.corner.why" data-skin="button" data-smooth data-seed="map corner"><span data-t="map.corner"></span></button>
+                    </div>
+                    <details class="menu-group" id="placesGroup">
+                        <summary><span data-ico="map" data-size="22"></span><span data-t="map.places"></span></summary>
+                        <ol class="group-body lugares" id="placeList"></ol>
+                    </details>
+                </section>
+
                 <div class="goals-stack" id="goalsStack" hidden>
                     <button type="button" class="goals-strip plain" id="goalsStrip" aria-expanded="false" aria-controls="goalsDetail" data-t-title="goals.name">
                         <span class="goal" data-goal="conquest">
@@ -476,6 +521,9 @@
                     <div class="group-body">
                         <p class="key-hint" data-t="help.go"></p>
                         <p class="key-hint" data-t="help.orders"></p>
+                        <p class="key-hint" data-t="help.works"></p>
+                        <p class="key-hint" data-t="help.places"></p>
+                        <p class="key-hint" data-t="help.names"></p>
                         <p class="key-hint" data-t="help.siege"></p>
                         <p class="key-hint" data-t="help.city"></p>
                         <p class="key-hint" data-t="help.science"></p>

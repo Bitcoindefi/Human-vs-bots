@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 
 import { LOTS, SQUARE, WALL_AT } from './caserio.js';
-import { alive, baked, ball, box, cone, gable, merged, piece, tube } from './hecho.js';
+import { alive, baked, ball, box, cone, gable, merged, piece, ring, tube } from './hecho.js';
 import { siteOf } from './edificios.js';
 
 const DEG = Math.PI / 180;
@@ -121,7 +121,8 @@ const HEARTS = {
         const a = i * Math.PI / 2;
         const out = (x, y, far) => [Math.sin(a) * far + Math.cos(a) * x, y, Math.cos(a) * far - Math.sin(a) * x];
         return [
-          lit(tube(0.058, 0.058, 0.012, 14), '#f7efdc', out(0, 0.345, 0.097), '#ffd98a', { turn: [Math.PI / 2, 0, 0], ...(i % 2 ? { turn: [Math.PI / 2, 0, Math.PI / 2] } : {}) }),
+          piece(tube(0.07, 0.07, 0.01, 14), HUMAN.gold, out(0, 0.345, 0.096), { turn: i % 2 ? [Math.PI / 2, 0, Math.PI / 2] : [Math.PI / 2, 0, 0] }),
+          lit(tube(0.054, 0.054, 0.016, 14), '#f7efdc', out(0, 0.345, 0.097), '#ffd98a', { turn: [Math.PI / 2, 0, 0], ...(i % 2 ? { turn: [Math.PI / 2, 0, Math.PI / 2] } : {}) }),
           piece(box(0.008, 0.044, 0.006), HUMAN.dark, out(0, 0.363, 0.106), { turn: [0, a, 0] }),
           piece(box(0.03, 0.008, 0.006), HUMAN.dark, out(0.013, 0.345, 0.106), { turn: [0, a, 0] }),
           ...[-0.045, 0.045].map(x => lit(box(0.026, 0.055, 0.01), HUMAN.glass, out(x, 0.125, 0.096), WINDOW, { turn: [0, a, 0] })),
@@ -219,10 +220,18 @@ function groundOf(plan) {
     }
     return piece(g, color, [0, y, 0], { turn: [0, turn, 0] });
   };
-  if (side === 'bot') return [flat([0.62, 0.78, 0.9][size], 6, BOT.plate, 0.002), flat([0.3, 0.36, 0.42][size], 6, BOT.lane, 0.006)];
+  // After dark the lamps of a town light its ground.
+  const warm = (part, lamp) => alive(part, { lamp });
+  if (side === 'bot') return [
+    flat([0.62, 0.78, 0.9][size], 6, BOT.plate, 0.002), warm(flat([0.3, 0.36, 0.42][size], 6, BOT.lane, 0.006), '#3a0d06'),
+    // Where they land and line up: a ring on the square and the seams of the plate.
+    piece(ring(0.17, 0.008, 18), '#8b969d', [SQUARE.x, 0.02, SQUARE.z], { turn: [Math.PI / 2, 0, 0], size: [1, 1, 0.5] }),
+    piece(ring(0.07, 0.008, 12), BOT.red, [SQUARE.x, 0.02, SQUARE.z], { turn: [Math.PI / 2, 0, 0], size: [1, 1, 0.5] }),
+    ...[0, 1, 2, 3, 4, 5].map(i => piece(box(0.012, 0.004, [0.26, 0.36, 0.42][size]), '#626c73', [Math.sin(i * Math.PI / 3) * [0.45, 0.58, 0.66][size], 0.0135, Math.cos(i * Math.PI / 3) * [0.45, 0.58, 0.66][size]], { turn: [0, i * Math.PI / 3, 0] })),
+  ];
   if (size === 0) return [flat(0.5, 16, HUMAN.earth, 0.0, 0.09)];
-  if (size === 1) return [flat(0.7, 18, HUMAN.earth, 0.0, 0.055), flat(0.33, 12, HUMAN.paving, 0.004, 0.03)];
-  return [flat(0.88, 6, HUMAN.paving, 0.0), flat(0.47, 18, HUMAN.lane, 0.003), flat(0.4, 18, HUMAN.paving, 0.006)];
+  if (size === 1) return [flat(0.7, 18, HUMAN.earth, 0.0, 0.055), warm(flat(0.33, 12, HUMAN.paving, 0.004, 0.03), '#5a3a14')];
+  return [flat(0.88, 6, HUMAN.paving, 0.0), flat(0.47, 18, HUMAN.lane, 0.003), warm(flat(0.4, 18, HUMAN.paving, 0.006), '#6b4518')];
 }
 
 function wallOf(plan) {

@@ -7,6 +7,7 @@
  */
 
 import { chance, DRAWINGS } from './gestos.js';
+import { townSize } from './caserio.js';
 import { modelIdFor } from './model-manifest.js';
 import { animates, resolveMotion } from './motion.js';
 import { drawSheet } from './retratos-hojas.js';
@@ -21,10 +22,10 @@ export const TRADES = Object.freeze({ settler: ['alba', 'tomas'], worker: ['ines
 /** The four rivals, one per way of playing. */
 export const RIVALS = Object.freeze(['balanced', 'aggressive', 'defensive', 'swarm']);
 
-const MACHINES = new Set(['unit-robot', 'unit-seeder', 'unit-digger', 'city-bot', ...RIVALS]);
+const MACHINES = new Set(['unit-robot', 'unit-mk2', 'unit-sentinel', 'unit-seeder', 'unit-digger', ...RIVALS]);
 
 /** True for what is printed on dark plate, which fills its square; people have no background. */
-export const isMachine = subject => MACHINES.has(subject);
+export const isMachine = subject => MACHINES.has(subject) || String(subject).startsWith('city-bot');
 
 // Who holds which face. A new person takes the face with fewest living owners,
 // so none repeats until the third one of a trade.
@@ -53,20 +54,48 @@ function faceOf(unit, trade) {
 /**
  * The subject of a unit, a city or something a city can build: 'alba', 'bruno',
  * 'ines', 'tomas', the name of its model, or the id of a building. `side` tells
- * whose a production option is.
+ * whose a production option is. A city that says how many live in it is drawn as
+ * it stands ('city-human-1-gl': a town with a grain store and an archive). The
+ * herds of fauna.js ({ kind, size }) and the places of lugares.js ({ kind, tale })
+ * have theirs: herdSubject and placeSubject.
  */
 export function subjectOf(unit, side = 'human') {
   if (!unit) return null;
   if (typeof unit === 'string') return unit;
   if (unit.person) return unit.person;
   if (unit.kind === 'building' || unit.kind === 'project') return unit.buildingId || unit.id;
-  if (unit.type === 'city' || (unit.owner && !unit.unitType)) return modelIdFor({ type: 'city', owner: unit.owner });
+  if (unit.type === 'city' || (unit.owner && !unit.unitType)) return citySubject(unit);
   const kind = unit.kind === 'unit' || !unit.kind ? side : unit.kind;
   if (kind === 'human' && TRADES[unit.unitType]) {
     return Number.isFinite(unit.id) ? faceOf(unit, unit.unitType) : TRADES[unit.unitType][0];
   }
-  return modelIdFor({ kind, unitType: unit.unitType });
+  return OWN_FACE[unit.unitType] || modelIdFor({ kind, unitType: unit.unitType });
 }
+
+// They share a model with another one, and not a face.
+const OWN_FACE = { tank: 'unit-tank', robot_mk2: 'unit-mk2', sentinel: 'unit-sentinel' };
+
+/** The letter of each building in the name of a city's portrait, in this order. */
+export const BUILT = Object.freeze({ granary: 'g', walls: 'w', library: 'l', market: 'm', workshop: 'k', datahall: 'd', beacon: 'b' });
+
+function citySubject(city) {
+  const model = modelIdFor({ type: 'city', owner: city.owner });
+  if (city.pop == null) return `${model}-2`;
+  const built = Object.keys(BUILT).filter(id => (city.buildings || []).includes(id)).map(id => BUILT[id]).join('');
+  return `${model}-${townSize(city)}${built ? `-${built}` : ''}`;
+}
+
+/** The face of a herd: 'herd-guanaco', or 'herd-guanaco-human' once it belongs to somebody. */
+export const herdSubject = ({ kind, home = null, by = null, tame = home == null ? null : by }) => `herd-${kind}${tame ? `-${tame}` : ''}`;
+
+/** The face of a place, with the thing its tale left there: 'place-ruin-well'. */
+export const placeSubject = ({ kind, tale }) => `place-${kind}${tale ? `-${tale}` : ''}`;
+
+/** How a herd is: scared, the last ones of it, or calm. */
+export const herdMood = ({ fear = 0, size = 3 }) => (fear > 1 ? 'hit' : size <= 2 ? 'weak' : 'calm');
+
+/** How a place stands: 'calm' while nobody has seen to it, then 'lit' or 'done'. */
+export const placeMood = ({ state, stage, lit = stage === 'lit' }) => (state === 'done' || stage === 'spent' || stage === 'lit' ? (lit ? 'lit' : 'done') : 'calm');
 
 /** 'calm' | 'chosen' | 'work' | 'hit' | 'weak' | 'think' | 'fallen', for a unit or a city. */
 export function moodOf(unit) {
@@ -81,13 +110,13 @@ export function moodOf(unit) {
 
 // ---- Mounted portraits -------------------------------------------------------------
 
-export const MOODS = Object.freeze(['calm', 'chosen', 'work', 'hit', 'weak', 'think', 'fallen', 'talk', 'cheer']);
+export const MOODS = Object.freeze(['calm', 'chosen', 'work', 'hit', 'weak', 'think', 'fallen', 'talk', 'cheer', 'lit', 'done']);
 
 const HIT_MS = 900; // a blow passes; a siege stays
 const MAX_SIDE = 640;
 const SHARP_SIDE = 640; // bigger faces are drawn once per pixel, not twice
 // The drawing that stands for a mood when nothing moves.
-const POSED_AT = { calm: 0, chosen: 1.2, work: 0.7, hit: 0.1, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2 };
+const POSED_AT = { calm: 0, chosen: 1.2, work: 0.7, hit: 0.1, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2, lit: 0.4, done: 2 };
 
 const slots = new Set();
 let count = 0;

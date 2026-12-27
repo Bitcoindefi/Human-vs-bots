@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 
-import { BEAST_KINDS, beastShape, BENDS, birdShape } from './bichos.js';
+import { beastShape, BENDS, birdShape } from './bichos.js';
 import { HEX_DIRS, key } from './hex.js';
 import { angleGap } from './motion.js';
 import { cellHash, cellPosition3d, SIDE_COLORS } from './scene-layout.js';
@@ -431,4 +431,3 @@ export function createFaunaLayer({ scene }) {
   };
 }
 
-export { BEAST_KINDS };

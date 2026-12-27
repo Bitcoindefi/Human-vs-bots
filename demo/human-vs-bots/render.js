@@ -25,10 +25,12 @@ import { DEFAULT_PITCH } from './camera3d.js';
 import { createFrameScheduler } from './frame-scheduler.js';
 import { createRenderer2D } from './render2d.js';
 import { modelIdFor } from './model-manifest.js';
+import { landscapeOf } from './paisaje.js';
 import { saveFallbackFlag, saveRenderer } from './settings.js';
 import { createUncover } from './uncover.js';
 import { shownYields } from './yields.js';
 import { createYieldMarks } from './yield-marks.js';
+import { createMarks } from './map-tags.js';
 import { turnsToWalk } from './rumbo.js';
 import { cityName, t } from './textos.js';
 import {
@@ -60,6 +62,7 @@ import {
 } from './game.js';
 import {
   compactHud,
+  drawMaps,
   log,
   positionCards,
   syncUi,
@@ -69,6 +72,7 @@ import {
   aimedHex,
   boardCursor,
   canGiveOrders,
+  draftNow,
   gestures,
 } from './input.js';
 
@@ -318,6 +322,7 @@ export async function loadAssets() {
 export let activeRenderer = null;
 let renderer2d = null;
 const yieldPlates = createYieldMarks(mapLabels);
+const marksOnLand = createMarks(mapLabels);
 const uncover = createUncover();
 let drawMs = 0;
 // While the map comes to light, the time from one frame to the next tells
@@ -346,7 +351,9 @@ export const scheduler = createFrameScheduler({
       taken: frame.yields.length ? activeRenderer.takenBoxes(frame) : [],
       hexAt: activeRenderer.groundAt,
     });
+    marksOnLand.update(frame.signs, activeRenderer.anchorClient);
     positionCards();
+    drawMaps(frame, { hexSize: HEX_SIZE });
     // Running animations ask for the next frame; idle life (water, smoke,
     // clouds, breathing units) is redrawn at a lower rate.
     if (out?.active || more) scheduler.invalidate();
@@ -398,6 +405,12 @@ export function computeHighlights() {
   const sel = getSelectedHuman();
   if (!sel) return h;
   h.selected = { q: sel.q, r: sel.r };
+  // A line being drawn is a route already; with a single hex, that hex.
+  const draft = draftNow();
+  if (draft) {
+    if (draft.line.length === 1) h.conquer = draft.line.map(({ q, r }) => ({ q, r }));
+    return h;
+  }
   if (!state.inMatch || state.phase !== 'player' || state.matchMode !== 'human-vs-llm' || sel.acted) return h;
   const visible = state.fog?.human?.visible;
   for (const n of getNeighbors(sel.q, sel.r)) {
@@ -425,8 +438,15 @@ export function computeHighlights() {
 function currentTrail() {
   const unit = getSelectedHuman();
   if (!unit || !canGiveOrders() || state.captureMode) return null;
+  const draft = draftNow();
+  if (draft) {
+    const path = draft.plan?.path || draft.line;
+    return path.length > 1 ? { unitId: unit.id, path, today: path.length - 1, turns: draft.plan?.turns ?? 0 } : null;
+  }
   const aim = aimedHex(unit);
-  const route = aim ? routeTo(unit, aim) : orderOf(unit)?.route;
+  const order = aim ? null : orderOf(unit);
+  const route = aim ? routeTo(unit, aim) : order?.route;
+  if (order?.kind === 'work') return route?.path.length > 1 ? { unitId: unit.id, path: route.path, today: 0, turns: order.turns } : null;
   return route?.turns ? { unitId: unit.id, path: route.path, today: route.today, turns: turnsToWalk(route) } : null;
 }
 
@@ -519,17 +539,20 @@ export function buildFrame() {
     worksSignature: known.signature,
     // M8: raider camps as the viewer knows them (remembered ones dimmed) and
     // resources on every hex it has seen.
-    // The herds in sight. tame: whose, or null.
-    herds: (state.herds || []).filter(herd => !fog || fog.visible.has(key(herd.q, herd.r))).map(herd => ({ ...herd, tame: herd.home == null ? null : herd.by })),
+    // The herds, the places and the hour of the day (paisaje.js).
+    ...landscapeOf(state, viewer, fog),
     camps,
     campsSignature: camps.map(c => `${c.id}:${c.q},${c.r}:${c.remembered ? 'm' : Math.round(c.hpPct * 20)}:${c.guarded ? 1 : 0}`).join(';'),
     resources: resources.list,
     resourcesSignature: resources.signature,
+    // What the player wrote on the land (obra.js), and what others left on it.
+    signs: viewer === 'bot' ? [] : state.signs || [],
     highlights: computeHighlights(),
     trail: currentTrail(),
     yields: shownYields({
       playing: state.inMatch && state.phase === 'player' && state.matchMode === 'human-vs-llm',
-      unit: getSelectedHuman(),
+      // Whoever draws looks at the line.
+      unit: draftNow() ? null : getSelectedHuman(),
       cells: state.mapCells,
       fog,
       works: known.works,

@@ -12,7 +12,9 @@ import { audioSettings, motion, resetArena, roundInFlight, setAudioSettings, sta
 import { activeRenderer, switchRenderer } from './render.js';
 import { compactHud, dropFace, enter, face, me, openSetup, syncUi, ui } from './ui.js';
 import { PEOPLE } from './voces.js';
-import { canGiveOrders, setDrawerOpen } from './input.js';
+import { canGiveOrders, draftNow, setDrawerOpen } from './input.js';
+import { wordsOpen } from './renglon.js';
+import { placeOpen } from './hallazgo.js';
 
 const by = id => document.getElementById(id);
 const dom = {
@@ -297,7 +299,7 @@ export function initPause() {
     const free = canGiveOrders() || (state.inMatch && state.matchMode === 'llm-vs-llm' && !roundInFlight);
     if (event.key !== 'Escape' || event.repeat || !free) return;
     if (event.target instanceof Element && event.target.closest('input, select, textarea')) return;
-    const busy = state.selectedUnitId != null || state.cityCardId != null || state.goTo || state.captureMode || ui.panelDrawer.classList.contains('open');
+    const busy = state.selectedUnitId != null || state.cityCardId != null || state.goTo || state.captureMode || !!draftNow() || !!wordsOpen() || !!placeOpen() || ui.panelDrawer.classList.contains('open');
     if (busy) return;
     event.stopPropagation();
     openPause();

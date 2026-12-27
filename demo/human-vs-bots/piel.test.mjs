@@ -124,7 +124,7 @@ test('no colour comes from a catalogue: only the inks and the shades of the meta
 // ---- What must not come back --------------------------------------------------------
 
 test('no gradient, blur, soft shadow or round corner anywhere on the page', () => {
-  const page = { ...css, 'index.html': html, 'ui.js': read('./ui.js'), 'portada.js': read('./portada.js'), 'pausa.js': read('./pausa.js'), 'piel.js': read('./piel.js'), 'iconos.js': read('./iconos.js') };
+  const page = { ...css, 'index.html': html, 'ui.js': read('./ui.js'), 'portada.js': read('./portada.js'), 'pausa.js': read('./pausa.js'), 'renglon.js': read('./renglon.js'), 'map-tags.js': read('./map-tags.js'), 'piel.js': read('./piel.js'), 'iconos.js': read('./iconos.js') };
   for (const [file, text] of Object.entries(page)) {
     assert.doesNotMatch(text, /(linear|radial|conic)-?gradient/i, file);
     assert.doesNotMatch(text, /backdrop-filter|blur\(|drop-shadow\(/, file);
@@ -150,7 +150,7 @@ test('no letter under 14 px, and none of the letters everybody uses', () => {
 test('an icon never stands alone, and nothing asks for one that does not exist', () => {
   for (const [, tag, attrs, inside] of html.matchAll(/<(button|summary)([^>]*)>([\s\S]*?)<\/\1>/g)) {
     if (!inside.includes('data-ico')) continue;
-    assert.ok(/data-t="|<span id="/.test(inside), `${tag} ${attrs}`);
+    assert.ok(/data-t="|<(?:span|strong)[^>]* id="/.test(inside), `${tag} ${attrs}`);
   }
   for (const [, name] of html.matchAll(/data-ico="([^"]+)"/g)) assert.ok(ICONS[name], name);
   for (const [, name] of read('./ui.js').matchAll(/\bicon\('([a-z]+)'/g)) assert.ok(ICONS[name], name);
@@ -326,7 +326,7 @@ test('a card shows four orders, and the fourth is More when there are others', (
   const card = (unit, extra) => unitCardModel({ unit: { name: 'U', kind: 'human', acted: false, hpPct: 1, ...unit }, canPlay: true, otherIdle: 2, ...extra }).actions;
   assert.deepEqual(ordersShown(card({ unitType: 'settler' })).map(a => a.id), ['goto', 'explore', 'found', 'wait']);
   const worker = card({ unitType: 'worker' }, { improvements: [{ id: 'road', label: 'Road', turns: 2, reason: null, effect: '' }, { id: 'farm', label: 'Farm', turns: 3, reason: null, effect: '' }, { id: 'mine', label: 'Mine', turns: 4, reason: 'No.', effect: '' }] });
-  assert.deepEqual(ordersShown(worker).map(a => a.id), ['goto', 'improve:farm', 'explore', 'more']);
-  assert.deepEqual(ordersShown(worker, 1).map(a => a.id), ['improve:road', 'wait', 'more']);
+  assert.deepEqual(ordersShown(worker).map(a => a.id), ['goto', 'draw:road', 'improve:farm', 'more']);
+  assert.deepEqual(ordersShown(worker, 1).map(a => a.id), ['explore', 'wait', 'more']);
   assert.deepEqual(ordersShown(worker, 2), ordersShown(worker, 0));
 });

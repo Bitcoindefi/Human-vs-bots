@@ -1,13 +1,17 @@
 // The portraits of what the board already draws: soldiers and robots with a
 // skeleton, vehicles, the procedural figures and the cities. They are copies of
-// the loaded models (models3d.js), so a portrait never downloads anything.
+// the loaded models (models3d.js) or made by the same code, so a portrait never
+// downloads anything.
 // Every model stands on y = 0 and looks toward +z.
 
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { townPlan } from './caserio.js';
+import { HEART_AT, townShape } from './caserio3d.js';
 import { headBox } from './gorros.js';
-import { box, piece, pivot, rad, relight, smoke, solid, sparks, tube } from './hecho.js';
+import { giveKit, kitPlaces } from './pertrechos.js';
+import { box, LIT, piece, pivot, rad, relight, smoke, solid, sparks, tube } from './hecho.js';
 import { bump, chance, flicker, glance, shudder, smooth, sweep, swing, wave } from './gestos.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -82,7 +86,7 @@ const MACHINE = {
 };
 
 /** A soldier or a robot, from the shoulders up: the idle clip there and back, and the gesture on top. */
-function bust(template, { machine, seed, zoom }) {
+function bust(template, { machine, seed, zoom, kit = null, lift = 0 }) {
   const group = new THREE.Group();
   const object = copyOf(template);
   group.add(object);
@@ -91,6 +95,7 @@ function bust(template, { machine, seed, zoom }) {
   idle.play();
   mixer.update(0);
   object.updateMatrixWorld(true);
+  if (kit) giveKit(object, kit, kitPlaces(object, kit), LIT);
   const head = headBox(object) || boxOf(object);
   const size = head.getSize(new THREE.Vector3());
   const middle = head.getCenter(new THREE.Vector3());
@@ -107,7 +112,7 @@ function bust(template, { machine, seed, zoom }) {
 
   return {
     group,
-    frame: { at: [middle.x, middle.y - (machine ? 0.22 : 0.26) * tall, middle.z], half, fov: 20, yaw: 24, pitch: 0 },
+    frame: { at: [middle.x, middle.y + (lift - (machine ? 0.22 : 0.26)) * tall, middle.z], half, fov: 20, yaw: 24, pitch: 0 },
     pose(mood, t) {
       const gesture = { ...STILL, ...(moods[mood] || moods.calm)(t, seed) };
       const still = mood === 'fallen' || mood === 'hit';
@@ -138,10 +143,12 @@ function bust(template, { machine, seed, zoom }) {
 
 // ---- Vehicles and procedural figures -----------------------------------------------
 
-function vehicle(template, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed = 0 }) {
+function vehicle(template, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed = 0, kit = null }) {
   const group = new THREE.Group();
   const body = pivot(group);
-  body.add(copyOf(template));
+  const figure = copyOf(template);
+  if (kit) giveKit(figure, kit, kitPlaces(figure, kit), LIT);
+  body.add(figure);
   const bounds = boxOf(body);
   const size = bounds.getSize(new THREE.Vector3());
   const middle = bounds.getCenter(new THREE.Vector3());
@@ -202,22 +209,6 @@ const FLAGS = { human: '#3b82f6', bot: '#dc3c3c' };
 
 const CITY_YAW = 35;
 
-// The flag goes on the tallest place of a city; smoke comes out of the tallest
-// roof on each side of it, close enough to stay in the picture.
-function peaks(object, half) {
-  const points = [];
-  object.traverse(node => {
-    if (!node.isMesh) return;
-    const { position } = node.geometry.attributes;
-    for (let i = 0; i < position.count; i++) points.push(node.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(node.matrixWorld));
-  });
-  points.sort((a, b) => b.y - a.y);
-  const [tower] = points;
-  const across = p => ((p.x - tower.x) * Math.cos(rad(CITY_YAW)) - (p.z - tower.z) * Math.sin(rad(CITY_YAW))) / half;
-  const beside = side => points.find(p => across(p) * side > 0.35 && across(p) * side < 0.6) || tower;
-  return [tower, beside(-1), beside(1)];
-}
-
 // A flag that waves: a strip of narrow slats, each one a step behind the last.
 function flag(parent, at, size, color) {
   const pole = pivot(parent, ...at);
@@ -229,30 +220,36 @@ function flag(parent, at, size, color) {
   }); } };
 }
 
-/** A city from close by, its tallest tower and its flag. */
-function city(template, side) {
-  const group = new THREE.Group();
-  const object = copyOf(template);
-  group.add(object);
-  const bounds = boxOf(object);
-  const size = bounds.getSize(new THREE.Vector3());
-  const middle = bounds.getCenter(new THREE.Vector3());
-  const wide = Math.max(size.x, size.z);
-  const half = 0.5 * Math.hypot(size.x, size.y, size.z) * 0.9 * (side === 'bot' ? 0.6 : 0.56);
-  const [tower, second, third] = peaks(object, half);
+// What was built there, by the letter that stands for it (retratos.js).
+export const LETTERS = Object.freeze({ g: 'granary', w: 'walls', l: 'library', m: 'market', k: 'workshop', d: 'datahall', b: 'beacon' });
+const POP = [2, 6, 14]; // a village, a town and a city like any other
 
-  const mast = wide * 0.2;
-  solid(group, [piece(tube(0.007 * wide, 0.007 * wide, mast, 5), '#e6dcc2')], { at: [tower.x, tower.y + mast * 0.42, tower.z] });
-  const top = tower.y + mast * 0.78;
-  const own = flag(group, [tower.x, top, tower.z], wide * 0.17, FLAGS[side]);
-  const taken = flag(group, [tower.x, top, tower.z], wide * 0.17, FLAGS[side === 'bot' ? 'human' : 'bot']);
-  const hearth = smoke(group, { at: [second.x, second.y, second.z], size: wide * 0.03, rise: wide * 0.17, lean: wide * 0.07, count: 6, period: 4 });
-  const fires = [second, third, tower].map((p, i) => smoke(group, { at: [p.x, p.y - (i === 2 ? wide * 0.12 : 0), p.z], size: wide * [0.085, 0.055, 0.045][i], color: '#2b2622', rise: wide * [0.42, 0.3, 0.26][i], lean: wide * 0.1, period: 2.3 + i * 0.4, count: 5 }));
+/**
+ * A city from close by, as it stands on the board (caserio3d.js), with its flag.
+ * built: the letters of its buildings.
+ */
+export function townFigure(side, size, built = '') {
+  const group = new THREE.Group();
+  const bot = side === 'bot';
+  const plan = townPlan({ q: 5, r: 3, owner: side, pop: POP[size], buildings: [...built].map(letter => LETTERS[letter]).filter(Boolean) });
+  const town = new THREE.Mesh(townShape(plan, { flag: false }), LIT);
+  town.frustumCulled = false;
+  group.add(town);
+  solid(group, [piece(tube(1.0, 1.05, 0.06, 6), '#7da05a', [0, -0.03, 0])]);
+
+  // The top of the mast, which stands beside the well in a village of people.
+  const [x, y, z] = bot ? [HEART_AT.x, [0.5, 0.64, 1.0][size], HEART_AT.z] : [HEART_AT.x - (size ? 0 : 0.15), [0.57, 0.68, 1.01][size], HEART_AT.z - (size ? 0 : 0.05)];
+  const long = [0.22, 0.24, 0.3][size];
+  const own = flag(group, [x, y, z], long, FLAGS[side]);
+  const taken = flag(group, [x, y, z], long, FLAGS[bot ? 'human' : 'bot']);
+  const roof = i => { const at = plan.houses[i]; return [at.x, at.h + 0.07, at.z]; };
+  const hearth = smoke(group, { at: roof(0), size: 0.026, rise: 0.2, lean: 0.08, count: 6, period: 4 });
+  const fires = [0, 2, 3].map((house, i) => smoke(group, { at: roof(house), size: [0.085, 0.06, 0.05][i], color: '#2b2622', rise: [0.5, 0.36, 0.3][i], lean: 0.12, period: 2.3 + i * 0.4, count: 5 }));
+  const drop = [0.3, 0.3, 0.45][size];
 
   return {
     group,
-    frame: { at: [middle.x + 0.01 * wide, middle.y * 1.05 + (side === 'bot' ? 0.12 : 0.17) * wide, middle.z], half, fov: 22, yaw: CITY_YAW, pitch: 13, deep: 1.6 * wide },
-    ink: { black: 0.24, hatch: 0.34, light: 0.74, crease: 2.2 },
+    frame: { at: [0.02, [0.33, 0.41, 0.58][size], 0], half: [0.37, 0.43, 0.6][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
       const falls = mood === 'fallen';
@@ -260,16 +257,16 @@ function city(template, side) {
       const down = falls ? smooth(t / 0.7) : 0;
       const up = falls ? smooth((t - 0.8) / 0.7) : 0;
       own.pole.visible = down < 1;
-      own.pole.position.y = top - down * mast;
+      own.pole.position.y = y - down * drop;
       taken.pole.visible = up > 0;
-      taken.pole.position.y = top - (1 - up) * mast;
+      taken.pole.position.y = y - (1 - up) * drop;
       for (const cloth of [own, taken]) {
         cloth.pole.rotation.y = rad(CITY_YAW);
         cloth.wave(t * (mood === 'chosen' || under ? 1.7 : 1), mood === 'chosen' || under ? 1.5 : 0.8);
       }
-      hearth(t, !under && !falls);
-      fires.forEach((fire, i) => fire(t + i * 0.7, (under && !(i === 2 && side === 'bot')) || (falls && i === 0)));
-      group.position.x = under ? shudder(t, 0.6) * wide * 0.01 : 0;
+      hearth(t, !under && !falls && !bot);
+      fires.forEach((fire, i) => fire(t + i * 0.7, under || (falls && i === 0)));
+      group.position.x = under ? shudder(t, 0.6) * 0.014 : 0;
     },
   };
 }
@@ -280,19 +277,22 @@ const MODELS = {
   'unit-warrior': (lib, seed) => bust(lib.template('unit-warrior'), { machine: false, seed, zoom: 1.12 }),
   'unit-robot': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.12 }),
   'unit-car': (lib, seed) => vehicle(lib.template('unit-car'), { yaw: 38, zoom: 0.92, seed }),
+  'unit-tank': (lib, seed) => vehicle(lib.template('unit-car'), { yaw: 36, zoom: 0.86, lift: 0.02, seed, kit: 'tank' }),
+  'unit-mk2': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.42, lift: 0.24, kit: 'robot_mk2' }),
+  'unit-sentinel': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.52, lift: 0.2, kit: 'sentinel' }),
   'unit-seeder': (lib, seed) => vehicle(lib.template('unit-seeder'), { yaw: 32, zoom: 0.68, lift: 0.06, hovers: true, seed }),
   'unit-digger': (lib, seed) => figure(lib.createObject('unit-digger'), { machine: true, seed }),
   'unit-raider': (lib, seed) => figure(lib.createObject('unit-raider'), { machine: false, seed }),
-  'city-human': lib => city(lib.template('city-human'), 'human'),
-  'city-bot': lib => city(lib.template('city-bot'), 'bot'),
 };
 
 const BY_CODE = ['unit-digger', 'unit-raider'];
+// Whose model each one is.
+const MODEL_OF = { 'unit-tank': 'unit-car', 'unit-mk2': 'unit-robot', 'unit-sentinel': 'unit-robot' };
 
 export const BOARD_MODELS = Object.freeze(Object.keys(MODELS));
 
 /** The portrait of a model of the board, or null while the board has not loaded it. */
 export function boardFigure(id, lib, seed = 0) {
-  if (!lib || !(BY_CODE.includes(id) || lib.template(id))) return null;
+  if (!lib || !(BY_CODE.includes(id) || lib.template(MODEL_OF[id] || id))) return null;
   return MODELS[id](lib, seed);
 }

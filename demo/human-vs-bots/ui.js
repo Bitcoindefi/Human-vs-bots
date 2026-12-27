@@ -23,7 +23,7 @@ import {
   getAvailableTechs,
   turnsToResearch,
 } from './tech-tree.js';
-import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
 import { combatPreview, improveBlocker, movesLeftOf, SIEGE, siegeLeft, siegeMax, THIRDS } from './rules.js';
 import {
   IMPROVEMENT_IDS,
@@ -42,6 +42,11 @@ import {
   victoryToggles,
 } from './victory.js';
 import { buildBriefing, newlySighted } from './briefing.js';
+import { MARKS_MAX, placeName, signBlocker } from './obra.js';
+import { createMap, tallFor, viewOnMap } from './minimapa.js';
+import { renderWords } from './renglon.js';
+import { closePlace, initPlaceCard, placeBeside, placeOpen, renderPlaceCard } from './hallazgo.js';
+import { placeName as findName, placesSeen } from './lugares.js';
 import { createUxState, startGame as uxStartGame, updateOutcome } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
 import { barResources, nextMessage, ordersShown, PHONE_QUERY, placeSheet, placeToast, pushMessage, roomFor, shortToast, standing, winAlert } from './phone-hud.js';
@@ -64,8 +69,9 @@ import {
 import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { capital, cityName, eraWord, givesText, has, inLine, language, listText, onLanguage, sayPage, t, techName, thing } from './textos.js';
-import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
+import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, listText, onLanguage, sayAgain, sayPage, t, techName, thing } from './textos.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
+import { safeStorage, SETTINGS_KEYS } from './settings.js';
 import { atPeace, crowdOf, hasRival, isHurt, isWorld } from './mundo.js';
 import { aimHow, aimText, worldGoal, worldRecord } from './metas.js';
 import { drawCover, initCover, renderCover } from './portada.js';
@@ -128,6 +134,7 @@ import {
   canGiveOrders,
   centerIfOffscreen,
   conquerTargetsFor,
+  draftNow,
   foeSeenAt,
   hidePathTip,
   idleHumanUnits,
@@ -189,6 +196,7 @@ export const ui = {
   unitCard: document.getElementById('unitCard'),
   unitSheet: document.getElementById('unitSheet'),
   unitFace: document.getElementById('unitFace'),
+  btnUnitName: document.getElementById('btnUnitName'),
   unitCardTitle: document.getElementById('unitCardTitle'),
   unitCardState: document.getElementById('unitCardState'),
   unitCardSteps: document.getElementById('unitCardSteps'),
@@ -197,6 +205,7 @@ export const ui = {
   cityCard: document.getElementById('cityCard'),
   citySheet: document.getElementById('citySheet'),
   cityFace: document.getElementById('cityFace'),
+  btnCityName: document.getElementById('btnCityName'),
   cityCardTitle: document.getElementById('cityCardTitle'),
   cityCardState: document.getElementById('cityCardState'),
   cityCardMore: document.getElementById('cityCardMore'),
@@ -209,6 +218,34 @@ export const ui = {
   cityCardBuild: document.getElementById('cityCardBuild'),
   cityCardHint: document.getElementById('cityCardHint'),
   btnCityClose: document.getElementById('btnCityClose'),
+  // A place somebody left (hallazgo.js).
+  placeCard: document.getElementById('placeCard'),
+  placeSheet: document.getElementById('placeSheet'),
+  placeFace: document.getElementById('placeFace'),
+  placeTitle: document.getElementById('placeTitle'),
+  placeSays: document.getElementById('placeSays'),
+  placeHint: document.getElementById('placeHint'),
+  placeWays: document.getElementById('placeWays'),
+  btnPlaceClose: document.getElementById('btnPlaceClose'),
+  // One line in the player's own words (renglon.js).
+  wordCard: document.getElementById('wordCard'),
+  wordSheet: document.getElementById('wordSheet'),
+  wordTitle: document.getElementById('wordTitle'),
+  wordInput: document.getElementById('wordInput'),
+  wordNote: document.getElementById('wordNote'),
+  wordOk: document.getElementById('wordOk'),
+  wordOkText: document.getElementById('wordOkText'),
+  wordOff: document.getElementById('wordOff'),
+  wordLeave: document.getElementById('wordLeave'),
+  // The little map, in the corner and in the notebook (minimapa.js).
+  btnLittleMap: document.getElementById('btnLittleMap'),
+  littleMap: document.getElementById('littleMap'),
+  mapPage: document.getElementById('mapPage'),
+  bookMap: document.getElementById('bookMap'),
+  btnFlag: document.getElementById('btnFlag'),
+  btnCorner: document.getElementById('btnCorner'),
+  placesGroup: document.getElementById('placesGroup'),
+  placeList: document.getElementById('placeList'),
   // The end of the turn, and who has something to say.
   turnDock: document.getElementById('turnDock'),
   dockChips: document.getElementById('dockChips'),
@@ -458,11 +495,14 @@ export function clearNotices() {
   syncNews();
 }
 
+// What the player calls whoever has that face, while somebody with it is around.
+const calledNow = person => state.humans.find(unit => unit.alive && unit.person === person && unit.name)?.name || PEOPLE[person] || person;
+
 const liveNotice = () => [...ui.toasts.children].find(node => !node.dataset.gone) || null;
 
 // A city card, and any card on a phone, has the screen: news waits, and the
 // event log has it.
-const cardHasTheScreen = () => !ui.cityCard.hidden || (compactHud() && !ui.unitCard.hidden);
+const cardHasTheScreen = () => !ui.cityCard.hidden || (compactHud() && (!ui.unitCard.hidden || !ui.placeCard.hidden));
 
 function showQueuedNotice() {
   if (liveNotice() || cardHasTheScreen()) return;
@@ -516,16 +556,19 @@ function mountNotice(item) {
 function notice(text, cls = '', { kind = '', side = null, title = text, rank = 1, at = null, go = null, look = '', who = '', ground = '' } = {}) {
   // Nobody speaks over the cover: the event log keeps it.
   if (!ui.toasts || (state.setupOpen && !state.inMatch)) return;
+  // The card of the place is telling it.
+  if (kind === 'place' && placeOpen()) return;
   const now = performance.now();
   // One at a time: the small print of the page does not wait its turn.
   if (kind === 'system' && rank <= 1 && liveNotice()) return;
-  const teller = speaker({ kind, side, cls, me: state.person, text });
+  const about = state.humans.find(unit => unit.name && text.startsWith(unit.name))?.person || '';
+  const teller = speaker({ kind, side, cls, me: state.person, text, about });
   const person = who || teller.who;
   const item = {
     text: text.split(' | ')[0],
     title, kind, side, rank, at: now,
     who: person,
-    name: PEOPLE[person] || person,
+    name: calledNow(person),
     ground: ground || teller.ground,
     go: go || (at ? () => focusHex(at.q, at.r) : null),
     look: look || (at ? t('look') : ''),
@@ -730,6 +773,8 @@ export function initPhoneLayout() {
   dress(ui.btnTurn, { kind: 'sun', left: 0, total: 7, radius: 92 });
   initCover();
   initPause();
+  initMaps();
+  initPlaceCard();
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, soundOfPress);
   // Holding the button does in one go what two taps do (input.js confirmTap).
   ui.btnEnd.addEventListener('held', () => {
@@ -760,9 +805,16 @@ export function initPhoneLayout() {
     syncUi();
   };
   onLanguage(() => {
-    // The lines of a first turn have nothing old in them: they are said again.
-    if (state.inMatch && state.turn <= 1 && state.briefing?.length) state.briefing = introBriefing();
+    // What was said already is said again (textos.js howSaid).
+    chronicle.sayAgain();
+    for (const item of state.briefing || []) if (item.say) item.text = sayAgain(item.say) || item.text;
+    for (const group of [...aiFeed.human, ...aiFeed.bot]) {
+      for (const row of group.rows) for (const [part, how] of Object.entries(row.say)) if (how) row[part] = sayAgain(how) || row[part];
+    }
+    clearNotices();
     ui.barRes.dataset.sig = '';
+    ui.unitCardSteps.dataset.sig = '';
+    placesSignature = '';
     updateZoomLabel();
     renderLog();
     again();
@@ -1016,6 +1068,9 @@ export function nearestOwnCityName(q, r) {
       best = city;
     }
   }
+  // What the player calls that place comes before a city further off.
+  const own = placeName(state, q, r);
+  if (own && own.dist < dist) return own.text;
   return best && dist <= 6 ? nameOfCity(best) : '';
 }
 
@@ -1028,6 +1083,7 @@ export function noteBriefing(event) {
 }
 
 export function setBriefing(items) {
+  for (const item of items) item.say ??= howSaid(item.text);
   state.briefing = items;
   briefingNew = menuOpen() ? 0 : items.length;
   briefingSignature = '';
@@ -1168,7 +1224,7 @@ function showFocusPing(q, r) {
   pingHideTimer = setTimeout(() => { ui.focusPing.hidden = true; }, 1500);
 }
 
-function focusHex(q, r) {
+export function focusHex(q, r) {
   const r3 = activeRenderer;
   if (!r3) return;
   let ms = 0;
@@ -1403,6 +1459,7 @@ export function syncUi() {
   renderBudgetPanel();
   renderGoals();
   renderWorldPage();
+  renderMapPage();
   renderBriefing();
   renderResearchPanel();
   renderPause();
@@ -1480,6 +1537,8 @@ function renderHud() {
   renderStatus();
   renderUnitCard();
   renderCityCard();
+  renderPlaceCard();
+  renderWords();
   renderRival();
   // After the cards: whoever speaks at the bottom gives way to them.
   renderTurnDock();
@@ -1623,7 +1682,7 @@ function deedOf(action, subject) {
   switch (action.type) {
     case 'attack': {
       const foe = getUnitById(action.targetId);
-      return { deed: 'attack', who, what: !foe ? t('who.camp.hit') : foe.kind === 'human' || foe.kind === 'bot' ? PEOPLE[subjectOf(foe)] || thing(foe.unitType, { side: foe.kind, a: true }) : t('who.raiders') };
+      return { deed: 'attack', who, what: !foe ? t('who.camp.hit') : foe.kind === 'human' || foe.kind === 'bot' ? nameOf(foe) || thing(foe.unitType, { side: foe.kind, a: true }) : t('who.raiders') };
     }
     case 'conquer': return { deed: 'claim', who, ...placeNear(action.q, action.r) };
     case 'move': return { deed: 'move', who, ...placeNear(action.q, action.r) };
@@ -1641,15 +1700,19 @@ export function feedDecision(ctx, decision, { subject, description = null, appli
     group.hidden.count += 1;
     if (tagged.tag === 'auto') group.hidden.auto += 1;
   } else if (group.rows.length < FEED_ROWS_PER_TURN) {
+    const text = description || describeAction(decision.action, ctx.side);
+    const seen = seenDoing(deedOf(decision.action, subject));
     group.rows.push({
       tag: tagged.tag,
       note: tagged.note,
       subject,
-      text: description || describeAction(decision.action, ctx.side),
+      text,
       reason: decision.rationale || '',
       kind: feedKind(decision.action),
-      seen: seenDoing(deedOf(decision.action, subject)),
+      seen,
       failed: !!decision.action && !applied,
+      // How each part was said, for a change of language.
+      say: { note: howSaid(tagged.note), subject: howSaid(subject), text: howSaid(text), seen: howSaid(seen) },
     });
   }
   feedUnread[ctx.side] += 1;
@@ -2103,13 +2166,13 @@ function renderTurnDock() {
   siteShown = task?.site || null;
   const who = standing({
     canPlay,
-    cardOpen: !ui.cityCard.hidden || (!!selected && !unitAway),
+    cardOpen: !ui.cityCard.hidden || !ui.placeCard.hidden || (!!selected && !unitAway),
     away: unitAway && selected ? selected : null,
     task: task ? { unit: pioneer, ...task } : null,
     unit: waiting,
     idle: idle.length,
     cities: idleCities.map(city => ({ id: city.id, name: nameOfCity(city) })),
-    nameOf: unit => PEOPLE[subjectOf(unit)] || kindOf(unit),
+    nameOf: unit => nameOf(unit) || kindOf(unit),
     faceOf: unit => subjectOf(unit),
   });
   const signature = JSON.stringify([who, chips, phone]);
@@ -2154,7 +2217,7 @@ let unitAway = false;
 // The page of orders the card shows, when they do not fit in one.
 let ordersPage = 0;
 
-const ORDER_ICON = { goto: 'go', explore: 'explore', halt: 'cross', found: 'found', conquer: 'claim', besiege: 'siege', attack: 'attack', wait: 'rest', 'improve:farm': 'farm', 'improve:mine': 'mine', 'improve:road': 'road', more: 'more' };
+const ORDER_ICON = { visit: 'explore', 'draw:road': 'road', 'draw:fence': 'fence', 'improve:tower': 'tower', sign: 'sign', draft: 'craft', undraft: 'cross', goto: 'go', explore: 'explore', halt: 'cross', found: 'found', conquer: 'claim', besiege: 'siege', attack: 'attack', wait: 'rest', 'improve:farm': 'farm', 'improve:mine': 'mine', 'improve:road': 'road', more: 'more' };
 const ORDER_TONE = { besiege: 'harm', attack: 'harm' };
 
 function turnOrdersPage() {
@@ -2180,7 +2243,7 @@ function siegeNextTo(unit) {
 }
 
 function renderUnitCard() {
-  const unit = getSelectedHuman();
+  const unit = placeOpen() ? null : getSelectedHuman();
   if (!unit) {
     ui.unitCard.hidden = true;
     unitCardSignature = '';
@@ -2203,10 +2266,13 @@ function renderUnitCard() {
         label: thing(id),
         turns: IMPROVEMENTS[id].turns,
         reason: reason ? improveReasonText(id, reason) : null,
-        effect: givesText(IMPROVEMENTS[id].yields) || t('gives.road'),
+        effect: capital(workGives(id)),
       };
     })
     : [];
+  const signWhy = unit.unitType === 'worker' ? signBlocker(state, unit) : null;
+  if (signWhy) blockers.sign = signWhy;
+  const find = unit.acted ? null : placeBeside(unit);
   const task = isWorking(unit) ? { label: thing(unit.task.improvement), a: thing(unit.task.improvement, { a: true }), turnsLeft: unit.task.turnsLeft } : null;
   const order = orderOf(unit);
   hearRoute(unit, order);
@@ -2224,9 +2290,13 @@ function renderUnitCard() {
     siege,
     otherIdle: idleHumanUnits().filter(u => u.id !== unit.id).length,
     improvements,
+    find: find && { name: findName(find) },
+    stays: unit.stays || 0,
+    sign: unit.unitType === 'worker' ? { reason: signWhy && t(has(`words.no.${signWhy}`) ? `words.no.${signWhy}` : 'words.no.no', { n: MARKS_MAX }) } : undefined,
     task,
     explored,
   });
+  const draft = draftNow();
   // A card that was hidden stays invisible until the next frame places it,
   // so it never flashes in the corner.
   const opened = ui.unitCard.hidden || unitCardShown !== unit.id;
@@ -2245,31 +2315,44 @@ function renderUnitCard() {
   // The whole board is needed to pick a place, and the good one may be right
   // behind the card: it folds into a strip under the bar, with what to do and
   // the way out.
-  const strip = !!state.goTo;
+  const strip = !!state.goTo || !!draft;
   ui.unitSheet.classList.toggle('tira', strip);
+  ui.unitSheet.classList.toggle('trazo', !!draft);
+  ui.unitSheet.classList.toggle('larga', order?.kind === 'work');
   face(ui.unitFace, { subject, mood, px: strip ? STRIP_FACE_PX : facePx('unit'), live: true });
   ui.unitSheet.dataset.tone = { weak: 'hurt', hit: 'danger', work: 'work', chosen: 'chosen' }[mood] || 'calm';
-  const name = PEOPLE[subject] || model.title;
-  if (ui.unitCardTitle.textContent !== name) ui.unitCardTitle.textContent = name;
-  fitWords(ui.unitCardTitle);
+  const name = nameOf(unit) || PEOPLE[subject] || model.title;
+  const title = draft ? thing(draft.work) : name;
+  if (ui.unitCardTitle.textContent !== title) ui.unitCardTitle.textContent = title;
+  sayName(ui.btnUnitName, name, !strip && canGiveOrders());
   ui.unitCardState.textContent = unitLine({ trade: name === model.title ? '' : model.title, hp: unit.hp, hpMax: unit.hpMax, level: unit.level, dug: unit.fortified, person: PEOPLE[subject] ? subject : '', unitType: unit.unitType });
   // The steps left today, as counted cuts.
   const total = Math.max(1, Math.round(unit.mpMax / THIRDS));
   const left = Math.max(0, Math.round((movesLeftOf(unit) / THIRDS) * 10) / 10);
-  const says = task ? `${task.label}: ${turnsLabel(task.turnsLeft)}` : left ? t('steps', { n: left }) : t('steps.none');
+  const along = order?.kind === 'work' ? order : null;
+  const says = along ? t('work.steps', along) : task ? `${task.label}: ${turnsLabel(task.turnsLeft)}` : left ? t('steps', { n: left }) : t('steps.none');
   const stepSig = `${says}/${total}`;
   if (ui.unitCardSteps.dataset.sig !== stepSig) {
     ui.unitCardSteps.dataset.sig = stepSig;
-    ui.unitCardSteps.replaceChildren(icon(task ? 'craft' : 'steps', 22));
-    if (!task) ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.min(total, Math.ceil(left)), total, { tone: 'indigo', step: total > 3 ? 11 : 13, height: 21 }));
+    ui.unitCardSteps.replaceChildren(icon(along ? ORDER_ICON[`draw:${along.work}`] : task ? 'craft' : 'steps', 22));
+    // A drawn work, cut by cut: a long one, by tenths.
+    if (along) {
+      const cuts = Math.min(along.total, 10);
+      ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.floor((along.done / along.total) * cuts), cuts, { tone: 'ochre', step: 10, height: 21 }));
+    } else if (!task) ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.min(total, Math.ceil(left)), total, { tone: 'indigo', step: total > 3 ? 11 : 13, height: 21 }));
     ui.unitCardSteps.append(el('span', '', says));
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
-  const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = { text: strip ? t('hint.goto.short') : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? t('hint.first') : '', short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
+  const telling = !!(state.goTo || order || task || siege || find || unit.stays || state.captureMode || (unit.acted && canGiveOrders()));
+  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? t('hint.first') : '', short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
   renderUnitHint(unit);
 
-  const orders = strip
+  const orders = draft
+    ? [
+      { id: 'draft', label: t('order.do'), enabled: !!draft.plan, primary: true, reason: draft.plan ? '' : t('hint.draw.none'), key: 'Enter' },
+      { id: 'undraft', label: t('order.cancel'), enabled: true, reason: t('hint.later'), key: 'Esc' },
+    ]
+    : strip
     ? model.actions.filter(action => action.id === 'goto').map(action => ({ ...action, label: t('order.cancel'), reason: t('hint.later') }))
     : ordersShown(model.actions, ordersPage);
   const signature = JSON.stringify([orders, blockers]);
@@ -2287,7 +2370,7 @@ function renderUnitCard() {
     if (action.id === 'found') button.dataset.sfx = 'none';
     button.append(icon(ORDER_ICON[action.id] || 'more', 24));
     const words = el('span', action.label.length > 9 ? 'btn-label largo' : 'btn-label', action.label);
-    const why = action.enabled ? '' : shortWhy(action.id.replace('improve:', ''), blockers[action.id] || 'none');
+    const why = action.enabled || draft ? '' : shortWhy(action.id.replace('improve:', ''), blockers[action.id] || 'none');
     if (why) words.append(el('small', '', why));
     button.append(words);
     button.title = [action.reason, action.key ? t('order.key', { key: action.key }) : ''].filter(Boolean).join(' ');
@@ -2295,6 +2378,28 @@ function renderUnitCard() {
     dress(button, { kind: 'button', tone: ORDER_TONE[action.id] || (action.primary ? 'main' : 'plain'), seed: action.id });
     return button;
   }));
+}
+
+// The name on a card is a button: it takes another one there (renglon.js).
+function sayName(button, name, can) {
+  button.disabled = !can;
+  const says = can ? t('words.rename', { name }) : '';
+  if (button.title !== says) button.title = says;
+  if (can) button.setAttribute('aria-label', says);
+  else button.removeAttribute('aria-label');
+  fitWords(button.firstElementChild, can ? 24 : 0);
+}
+
+// What a drawn line takes, as it is drawn.
+function draftLine({ plan, touched }) {
+  if (!plan) return t(touched ? 'hint.draw.none' : 'hint.draw');
+  const some = t('hint.draw.some', { n: plan.todo.length, turns: t('turns', { n: plan.turns }) });
+  return touched ? some : `${t('hint.draw')} ${some}`;
+}
+
+/** The line changed: only the strip of whoever draws it. */
+export function renderDraft() {
+  renderUnitCard();
 }
 
 let unitHint = { text: '', short: '', telling: false };
@@ -2417,7 +2522,7 @@ function renderCityCard() {
   ui.citySheet.classList.toggle('ajena', !mine);
   face(ui.cityFace, { subject: subjectOf(city), mood: sieged ? 'hit' : 'calm', px: facePx(mine ? 'city' : 'rivalCity'), live: true });
   ui.cityCardTitle.textContent = nameOfCity(city);
-  fitWords(ui.cityCardTitle);
+  sayName(ui.btnCityName, nameOfCity(city), mine && canPlay && state.matchMode === 'human-vs-llm');
   ui.cityCardState.textContent = mine && sieged
     ? t('city.siege', { n: left })
     : mine ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
@@ -2603,6 +2708,133 @@ function renderCityResearch(city) {
   node.hidden = false;
 }
 
+// ---- The little map (minimapa.js) -------------------------------------------------
+// In the corner of the board on a computer, unless it is put away, and in the
+// notebook everywhere, with the list of the places on it for whoever goes by names.
+
+const cornerStore = safeStorage(() => globalThis.localStorage);
+let cornerOn = cornerStore.get(SETTINGS_KEYS.minimap) !== 'off';
+let maps = null; // { corner, book }
+let placesSignature = '';
+
+function initMaps() {
+  const go = ({ q, r }, { done }) => {
+    if (!state.mapByKey[key(q, r)]) return;
+    if (!done) activeRenderer?.camera.centerOnHex(q, r);
+    else {
+      if (compactHud() && menuOpen()) setDrawerOpen(false);
+      focusHex(q, r);
+    }
+  };
+  maps = { corner: createMap(ui.littleMap, { go }), book: createMap(ui.bookMap, { go }) };
+  // With the keyboard it opens the list: nobody points at a hex with Enter.
+  ui.btnLittleMap.addEventListener('click', event => {
+    if (event.detail !== 0) return;
+    ui.placesGroup.open = true;
+    setDrawerOpen(true);
+    ui.placesGroup.scrollIntoView({ block: 'nearest' });
+    ui.placeList.querySelector('button')?.focus();
+  });
+  ui.btnCorner.addEventListener('click', () => {
+    cornerOn = !cornerOn;
+    if (cornerOn) cornerStore.remove(SETTINGS_KEYS.minimap);
+    else cornerStore.set(SETTINGS_KEYS.minimap, 'off');
+    syncUi();
+  });
+  ui.placesGroup.addEventListener('toggle', () => syncUi());
+  ui.placeList.addEventListener('click', event => {
+    const button = event.target instanceof Element ? event.target.closest('[data-at]') : null;
+    if (!button) return;
+    const [q, r] = button.dataset.at.split(',').map(Number);
+    if (compactHud()) setDrawerOpen(false);
+    focusHex(q, r);
+  });
+}
+
+const CORNER_W = [150, 212]; // px, at least and at most
+const CORNER_SHARE = 0.155;
+
+function renderMapPage() {
+  const on = state.inMatch || state.matchOver;
+  ui.mapPage.hidden = !on;
+  ui.btnCorner.hidden = compactHud();
+  ui.btnCorner.setAttribute('aria-pressed', String(cornerOn));
+  ui.btnFlag.disabled = !canGiveOrders();
+  const corner = on && cornerOn && !compactHud();
+  if (ui.btnLittleMap.hidden === corner) {
+    ui.btnLittleMap.hidden = !corner;
+    hudBoxes = null;
+  }
+  if (corner) {
+    const w = Math.round(Math.max(CORNER_W[0], Math.min(CORNER_W[1], arenaWrap.clientWidth * CORNER_SHARE)));
+    const size = `${w}x${tallFor(state.mapCells, w)}`;
+    if (ui.littleMap.dataset.size !== size) {
+      ui.littleMap.dataset.size = size;
+      [ui.littleMap.style.width, ui.littleMap.style.height] = size.split('x').map(n => `${n}px`);
+    }
+  }
+  ui.hud.style.setProperty('--mapita', corner ? `${ui.btnLittleMap.offsetWidth}px` : '0px');
+  if (on && menuOpen()) {
+    const w = ui.bookMap.parentElement.clientWidth;
+    if (w) ui.bookMap.style.height = `${tallFor(state.mapCells, w)}px`;
+    if (ui.placesGroup.open) renderPlaces();
+  }
+}
+
+/** Both maps, from the frame the board has just drawn. */
+export function drawMaps(frame, { hexSize }) {
+  if (!maps || !(state.inMatch || state.matchOver)) return;
+  const stamp = `${frame.mapVersion}|${frame.ownerSignature}|${frame.fogSignature}|${frame.worksSignature}`;
+  const raised = activeRenderer?.kind === '3d';
+  const view = viewOnMap({ camera: state.camera, view: viewport, hexSize, ...(raised ? state.view3d : {}) });
+  if (!ui.btnLittleMap.hidden) maps.corner.draw(frame, view, stamp);
+  if (menuOpen()) maps.book.draw(frame, compactHud() ? null : view, stamp);
+}
+
+// Every place on the map that has a name, nearest to home first.
+function placesNow() {
+  const viewer = fogViewer();
+  const [home] = citiesOf(viewer === 'bot' ? 'bot' : 'human');
+  const seen = (q, r) => !viewer || state.fog[viewer].seen.has(key(q, r));
+  const out = [];
+  for (const city of state.cities) {
+    if (!knownCityAt(city.q, city.r)) continue;
+    const own = city.owner === 'human';
+    out.push({ q: city.q, r: city.r, sign: own ? 'found' : 'siege', text: t(own ? 'map.is.city' : 'map.is.rival', { name: nameOfCity(city), n: city.pop }) });
+  }
+  for (const unit of state.humans) if (unit.alive && !state.cityByPos[key(unit.q, unit.r)]) out.push({ q: unit.q, r: unit.r, sign: 'people', text: nameOf(unit) ? `${nameOf(unit)}, ${inLine(kindOf(unit))}` : kindOf(unit) });
+  for (const mark of state.signs || []) if (mark.side === 'human') out.push({ q: mark.q, r: mark.r, sign: mark.flag ? 'flag' : 'sign', text: mark.text || t('map.is.flag') });
+  for (const camp of Object.values(state.fog?.[viewer]?.camps || {})) out.push({ q: camp.q, r: camp.r, sign: 'attack', text: t('map.is.camp') });
+  for (const place of knownPlaces()) if (seen(place.q, place.r)) out.push({ q: place.q, r: place.r, sign: 'explore', text: place.text });
+  return out.map(place => ({ ...place, far: home ? hexDistance(home.q, home.r, place.q, place.r) : 0, way: home ? wayFrom(home, place) : '' }))
+    .sort((a, b) => a.far - b.far);
+}
+
+// The places that somebody found (lugares.js), with their names.
+const knownPlaces = () => placesSeen(state, fogViewer() === 'bot' ? 'bot' : 'human').map(place => ({ q: place.q, r: place.r, text: findName(place) }));
+
+function wayFrom(from, to) {
+  const [a, b] = [hexToPixelRaw(from.q, from.r, 1), hexToPixelRaw(to.q, to.r, 1)];
+  return t(`compass.${((Math.round(Math.atan2(a.y - b.y, b.x - a.x) / (Math.PI / 4)) % 8) + 8) % 8}`);
+}
+
+function renderPlaces() {
+  const list = placesNow();
+  const signature = JSON.stringify([list, language()]);
+  if (signature === placesSignature) return;
+  placesSignature = signature;
+  ui.placeList.replaceChildren(...list.map(place => {
+    const li = el('li');
+    const button = el('button', 'lugar');
+    button.type = 'button';
+    button.dataset.at = key(place.q, place.r);
+    button.append(icon(place.sign, 22), el('span', '', place.text), el('small', '', place.far ? t('map.at', { n: place.far, way: place.way }) : t('map.home')));
+    dress(button, { kind: 'button', smooth: true, seed: `place ${place.q},${place.r}` });
+    li.append(button);
+    return li;
+  }));
+}
+
 // ---- The cover opens and closes ----
 
 export function openSetup() {
@@ -2659,7 +2891,7 @@ function measureHud() {
     w,
     h,
     fixed: [
-      boxOf(ui.hudStatus), boxOf(ui.rivalPlate), sun, boxOf(ui.boardAlert),
+      boxOf(ui.hudStatus), boxOf(ui.rivalPlate), sun, boxOf(ui.boardAlert), boxOf(ui.btnLittleMap), boxOf(ui.wordCard),
       // The strips beside a notch (a phone held sideways).
       left && { x: 0, y: 0, w: left, h },
       right && { x: w - right, y: 0, w: right, h },
@@ -2671,11 +2903,13 @@ function measureHud() {
 
 function cardTarget(kind) {
   if (kind === 'unit') return ui.unitCard.hidden ? null : getSelectedHuman();
+  if (kind === 'place') return ui.placeCard.hidden ? null : placeOpen();
   if (ui.cityCard.hidden || state.cityCardId == null) return null;
   return getCityById(state.cityCardId);
 }
 
-const LIFT = { '2d': { unit: 0.7, city: 0.75 }, '3d': { unit: 1.3, city: 1.15 } };
+const LIFT = { '2d': { unit: 0.7, city: 0.75, place: 0.7 }, '3d': { unit: 1.3, city: 1.15, place: 1.1 } };
+const SHEET_OF = { unit: ['unitCard', 'unitSheet'], city: ['cityCard', 'citySheet'], place: ['placeCard', 'placeSheet'] };
 
 // The card, what it is tied to and what it keeps clear, in px of the board.
 function cardJob(kind, r) {
@@ -2708,20 +2942,20 @@ function cardJob(kind, r) {
     if (at && Number.isFinite(at.x)) mind.push({ x: at.x - scale * 0.6, y: at.y - scale * 1.1, w: scale * 1.2, h: scale * 1.5 });
   }
   // A city is wider than its hex: its name is on a tag.
-  const half = kind === 'unit' ? scale * 0.8 : Math.max(scale * 1.15, 58);
+  const half = kind === 'city' ? Math.max(scale * 1.15, 58) : scale * 0.8;
   const body = { x: foot.x - half, y: Math.min(top.y, foot.y - scale) - 4, w: half * 2, h: 0 };
   body.h = foot.y + scale * 0.55 - body.y;
-  const sheet = kind === 'unit' ? ui.unitSheet : ui.citySheet;
+  const [card, sheet] = SHEET_OF[kind].map(name => ui[name]);
   const { w, h } = sizeOf(sheet);
   return {
     kind,
-    node: kind === 'unit' ? ui.unitCard : ui.cityCard,
+    node: card,
     sheet,
     args: {
       w,
       h,
       // How far the figure stands out over the card.
-      rise: kind === 'unit' ? (phone ? 50 : 54) : cityAll || target.owner !== 'human' ? 0 : (phone ? 88 : 62),
+      rise: kind === 'place' ? (phone ? 26 : 34) : kind === 'unit' ? (phone ? 50 : 54) : cityAll || target.owner !== 'human' ? 0 : (phone ? 88 : 62),
       foot: { x: foot.x, y: foot.y },
       body,
       keep,
@@ -2744,7 +2978,7 @@ function standsInView(job) {
 }
 
 // Where news shows up on a desktop, when nobody was there to be measured.
-const NOTICE_CORNER = () => ({ x: 18, y: arenaWrap.clientHeight - 98, w: 420, h: 78 });
+const NOTICE_CORNER = () => ({ x: 18 + (ui.btnLittleMap.hidden ? 0 : ui.btnLittleMap.offsetWidth), y: arenaWrap.clientHeight - 98, w: 420, h: 78 });
 
 // Under the bar and the face of the rival, or in the free corner of a phone
 // held sideways.
@@ -2774,7 +3008,7 @@ export function positionCards() {
   // Several fights are told apart by their side of the screen.
   if (!ui.unitCard.hidden && Number(ui.unitCardHint.dataset.foes) > 1) renderUnitHint(getSelectedHuman());
   let away = false;
-  for (const kind of ['unit', 'city']) {
+  for (const kind of ['unit', 'city', 'place']) {
     const job = cardJob(kind, r);
     if (!job) continue;
     const seen = standsInView(job);
@@ -2782,7 +3016,7 @@ export function positionCards() {
     const strip = kind === 'unit' && ui.unitSheet.classList.contains('tira');
     applyPlace(job, strip ? stripSpot(job.args) : seen ? placeSheet(job.args) : null);
   }
-  if (ui.unitCard.hidden && ui.cityCard.hidden) {
+  if (ui.unitCard.hidden && ui.cityCard.hidden && ui.placeCard.hidden) {
     ui.dockChips.classList.remove('debajo');
     ui.toasts.classList.remove('debajo');
   }
@@ -2835,7 +3069,7 @@ function placeMessages() {
     style.transform = `translate(9px, ${arenaWrap.clientHeight - node.offsetHeight - up}px)`;
     return;
   }
-  const jobs = ['unit', 'city'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
+  const jobs = ['unit', 'city', 'place'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
   const cards = jobs.map(job => boxOf(job.node)).filter(Boolean).map((box, i) => ({ ...box, y: box.y - jobs[i].args.rise, h: box.h + jobs[i].args.rise }));
   const spot = placeToast({
     boxW: arenaWrap.clientWidth,

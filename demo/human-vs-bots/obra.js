@@ -274,7 +274,10 @@ export function planRoad(view, unit, to, work = 'road') {
   const side = unit.kind;
   const line = Array.isArray(to) ? to : lineBetween(view, unit, to, { work, side });
   if (!line?.length) return null;
-  const first = line.findIndex(hex => missing(view, hex, work, side));
+  const under = line.findIndex(hex => hex.q === unit.q && hex.r === unit.r);
+  // The one it is on now, and how much of it is left.
+  const busy = isWorking(unit) && unit.task.improvement === work && under >= 0 && missing(view, line[under], work, side);
+  const first = busy ? under : line.findIndex(hex => missing(view, hex, work, side));
   if (first < 0) return null;
   const start = line[first];
   const tree = routes(view, unit);
@@ -301,10 +304,13 @@ export function planRoad(view, unit, to, work = 'road') {
       left = Math.max(0, left - step);
     }
     if (!missing(view, line[i], work, side)) continue;
-    if (left <= 0) { turn += 1; left = full; }
+    if (busy && i === first) turn = 1 + unit.task.turnsLeft;
+    else {
+      if (left <= 0) { turn += 1; left = full; }
+      turn += IMPROVEMENTS[work].turns;
+    }
     todo.push(line[i]);
     built.add(view.mapByKey[key(line[i].q, line[i].r)]);
-    turn += IMPROVEMENTS[work].turns;
     left = full;
     done = turn - 1;
   }

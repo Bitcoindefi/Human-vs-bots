@@ -96,6 +96,12 @@ function createPress(renderer) {
       const figure = figureOf(subject, lib);
       if (!figure) return null;
       figures.set(subject, figure);
+      // A city changes its face with every building: the old ones go.
+      const towns = [...figures.keys()].filter(name => name.startsWith('city-') || name.startsWith('place-'));
+      if (towns.length > 10) {
+        figures.get(towns[0]).group.traverse(node => { if (node.isMesh) node.geometry.dispose(); });
+        figures.delete(towns[0]);
+      }
     }
     return figures.get(subject);
   }

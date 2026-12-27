@@ -169,3 +169,37 @@ test('wheel zooms; shift + wheel rotates in 3D and zooms in 2D', () => {
   const flat = createGestureRecognizer();
   assert.equal(flat.wheel({ x: 0, y: 0, deltaY: 100, shiftKey: true })[0].type, 'zoom');
 });
+
+test('while drawing, one finger draws and never pans; a tap is still a tap', () => {
+  for (const kind of [mouse, touch]) {
+    const g = threeD();
+    g.setDrawing(true);
+    g.down(kind(1, 100, 100));
+    assert.deepEqual(g.up(kind(1, 102, 100)), [{ type: 'tap', x: 102, y: 100 }]);
+    g.down(kind(1, 100, 100));
+    assert.deepEqual(g.move(kind(1, 120, 100)), [{ type: 'draw', phase: 'start', x: 100, y: 100 }, { type: 'draw', phase: 'move', x: 120, y: 100 }]);
+    assert.deepEqual(g.move(kind(1, 130, 104)), [{ type: 'draw', phase: 'move', x: 130, y: 104 }]);
+    assert.deepEqual(g.up(kind(1, 130, 104)), [{ type: 'draw', phase: 'end', x: 130, y: 104 }]);
+    g.setDrawing(false);
+    g.down(kind(1, 100, 100));
+    assert.deepEqual(types(g.move(kind(1, 120, 100))), ['start', 'pan']);
+    g.up(kind(1, 120, 100));
+  }
+});
+
+test('while drawing, a second finger lifts the pencil and moves the map; the right button still turns it', () => {
+  const g = threeD();
+  g.setDrawing(true);
+  g.down(touch(1, 100, 100));
+  g.move(touch(1, 130, 100));
+  assert.deepEqual(g.down(touch(2, 200, 100)), [{ type: 'draw', phase: 'lift', x: 130, y: 100 }, { type: 'start' }]);
+  g.move(touch(1, 130, 140));
+  const out = g.move(touch(2, 200, 140));
+  assert.ok(types(out).every(type => type !== 'draw'));
+  // The finger that stays goes on moving the map.
+  g.up(touch(2, 200, 140));
+  assert.deepEqual(types(g.move(touch(1, 150, 160))), ['pan']);
+  assert.deepEqual(types(g.up(touch(1, 150, 160))), ['end']);
+  g.down(mouse(3, 10, 10, { button: 2 }));
+  assert.deepEqual(types(g.move(mouse(3, 40, 10, { button: 2 }))), ['start', 'rotate', 'tilt']);
+});

@@ -58,6 +58,9 @@ ol, ul { list-style: none; }
 }
 .hud > * { pointer-events: auto; }
 .hud > .sr, .focus-ping, .site-flag, .view-note, .turn-banner { pointer-events: none; }
+/* Typing works inside a board nobody can select. */
+.arena-wrap input { user-select: text; -webkit-user-select: text; }
+.arena-wrap.drawing { cursor: crosshair; }
 body[data-stage="cover"] .hud { visibility: hidden; }
 
 .barra {
@@ -138,9 +141,44 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .unit-card .ficha.tira :is(.card-state, .card-steps) { display: none; }
 .unit-card .ficha.tira .card-actions { grid-area: 1 / 3; grid-template-columns: 1fr; min-width: 92px; }
 
+/* A drawn work counts what is done, and can only be left. */
+.unit-card .larga .card-steps { display: flex; }
+.unit-card .larga .card-actions:has(> :only-child) { grid-template-columns: 1fr; }
+.unit-card .ficha.larga { min-height: 214px; }
+
 /* Somebody at work takes no orders: no room is kept for them. */
 .unit-card .card-actions:empty { display: none; }
 .unit-card .ficha:has(.card-actions:empty) { min-height: 172px; }
+
+/* Drawing a work: the same strip with what it takes, Do it and the way out. */
+.unit-card .ficha.trazo { width: 520px; grid-template-columns: 74px 1fr auto; }
+.unit-card .ficha.trazo .card-actions { grid-template-columns: 124px 92px; min-width: 0; }
+
+/* A place: its picture, what one finds, and the two ways one under the other. */
+.place-card .ficha { width: 430px; padding: 15px 14px 13px; display: grid; grid-template-columns: 172px 1fr; grid-template-rows: minmax(130px, auto) auto; row-gap: 11px; }
+.place-card .cara { grid-area: 1 / 1; align-self: end; height: 0; left: -14px; bottom: 0; }
+.place-card .card-tx { grid-area: 1 / 2; min-width: 0; padding-right: 46px; }
+.place-card .card-state { margin-right: -34px; }
+.place-card .card-close { position: absolute; right: 7px; top: 7px; z-index: 2; }
+.place-card:focus { outline: none; }
+.tratos { grid-area: 2 / 1 / 3 / 3; display: grid; gap: 8px; }
+.trato { width: 100%; }
+
+/* The name on a card takes another one there. */
+.nombre { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; margin: -3px 0 -2px; text-align: left; }
+.tira .nombre { min-height: 0; margin: 0; }
+.nombre-ico { flex: none; }
+.nombre:disabled { cursor: default; }
+.nombre:disabled .nombre-ico { display: none; }
+
+/* One line of the player's own, at the top: the keyboard of a phone never covers it. */
+.renglon { position: absolute; left: 50%; top: calc(74px + var(--safe-t)); transform: translateX(-50%); z-index: 7; touch-action: manipulation; cursor: default; }
+.renglon .ficha { width: min(460px, calc(100vw - 18px)); padding: 15px 18px 14px; display: grid; gap: 9px; }
+.renglon .slot > input { min-height: 50px; }
+/* One thing at a time: what is written has the board for itself. */
+.hud:has(> .renglon:not([hidden])) .hud-card { visibility: hidden !important; }
+.renglon-bt { display: flex; gap: 9px; }
+.renglon-bt > button { flex: 1; }
 
 .city-card .ficha { width: 396px; padding: 13px 0 10px; display: grid; grid-template-columns: 226px 1fr; grid-template-rows: minmax(141px, auto); }
 .city-card .ficha > .cara { grid-area: 1 / 1; align-self: end; height: 0; left: 4px; }
@@ -175,6 +213,11 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .city-card .ajena { padding: 18px 0 14px; grid-template-columns: 206px 1fr; }
 .city-card .ajena > .cara { left: 18px; height: var(--face); width: var(--face); }
 
+/* ---- The little map, a sheet under the corner ---------------------------------- */
+.mapita { position: absolute; left: 0; bottom: 0; z-index: 3; padding: 7px 8px calc(5px + var(--safe-b)) calc(5px + var(--safe-l)); }
+.mapita canvas { display: block; touch-action: none; }
+body[data-notebook] .mapita { visibility: hidden; }
+
 /* ---- The bottom edge: who speaks, and the sun -------------------------------- */
 .turn-dock { position: absolute; right: calc(26px + var(--safe-r)); bottom: 0; z-index: 4; width: 250px; height: calc(108px + var(--safe-b)); padding-bottom: var(--safe-b); }
 .turn-btn { position: relative; width: 100%; height: 100%; display: block; }
@@ -188,7 +231,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 
 .aviso {
   position: absolute;
-  left: calc(18px + var(--safe-l));
+  left: calc(18px + var(--safe-l) + var(--mapita, 0px));
   bottom: calc(20px + var(--safe-b));
   min-height: 78px;
   max-width: 580px;
@@ -215,6 +258,12 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .drawer-lines { display: grid; gap: 3px; }
 .briefing-list { display: grid; gap: 7px; margin-top: 8px; }
 .briefing-list button { width: 100%; }
+.mapa-hoja { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.mapa-papel { padding: 5px; }
+.mapa-papel canvas { display: block; width: 100%; }
+.lugares { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.lugares button { width: 100%; }
+.mapa-hoja .btn-row > :only-child, .mapa-hoja .btn-row:has([hidden]) > button { grid-column: 1 / -1; }
 .mundo-hoja { display: grid; gap: 9px; }
 .mundo-idea { position: relative; min-height: 104px; padding-left: 116px; display: flex; align-items: center; }
 .mundo-idea .cara { position: absolute; left: 0; bottom: 0; height: 0; }
@@ -355,8 +404,20 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .unit-card .card-steps { margin-top: 5px; }
   .unit-card .dice .card-state { display: none; }
   .unit-card .dice .card-steps { display: flex; }
-  .unit-card .dice:has(.combat) .card-steps, .unit-card[data-status="working"] .card-steps { display: none; }
+  .unit-card .dice:has(.combat) .card-steps, .unit-card[data-status="working"] .ficha:not(.larga) .card-steps { display: none; }
+  .unit-card .ficha.larga { min-height: 150px; }
   .card-actions { grid-template-columns: repeat(4, 1fr); gap: 7px; }
+
+  /* Over the board there is only room for the words and the two buttons under them. */
+  .unit-card .ficha.trazo { width: min(372px, calc(100vw - 18px)); padding: 8px 9px 8px; grid-template-columns: 66px 1fr; row-gap: 6px; }
+  .unit-card .ficha.trazo .card-actions { grid-area: 2 / 1 / 3 / 3; grid-template-columns: 1.5fr 1fr; }
+  .place-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 9px 9px 8px; grid-template-columns: 98px 1fr; grid-template-rows: minmax(74px, auto) auto; row-gap: 7px; }
+  .place-card .cara { left: -9px; }
+  .place-card .card-tx { padding-right: 44px; }
+  .tratos { gap: 6px; }
+  .nombre-ico .ico { width: 18px; height: 18px; }
+  .renglon { left: calc(9px + var(--safe-l)); top: calc(58px + var(--safe-t)); transform: none; }
+  .renglon .ficha { width: min(372px, calc(100vw - 18px)); padding: 11px 12px 11px; gap: 7px; }
 
   .city-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 7px 0 8px; grid-template-columns: 162px 1fr; grid-template-rows: minmax(50px, auto); }
   .city-card .ficha > .cara { left: 3px; }
@@ -392,6 +453,8 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 
   .panel-drawer { top: calc(51px + var(--safe-t)); }
   .panel { padding: 18px 16px calc(24px + var(--safe-b)) calc(14px + var(--safe-l)); }
+  /* The notebook scrolls already: nothing scrolls inside it. */
+  .lugares { max-height: none; }
 
   .rivales { min-height: 84px; padding: 11px calc(14px + var(--safe-r)) 13px 18px; gap: 12px; }
   .rivales-caras { gap: 11px; }
