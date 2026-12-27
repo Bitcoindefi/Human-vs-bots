@@ -292,20 +292,24 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
 let handle = 0;
 let sleeping = 0;
 let lastPaint = -Infinity;
+let lastTurn = -Infinity;
 
 /** Between this side and retratos3d.js. painter: { step(now), waiting } while a 3D board is up. */
 export const desk = {
   painter: null,
   painted(now) { lastPaint = now; },
-  /** The portrait that has waited longest for a new drawing, or null. */
+  /** The portrait that has waited longest for a new drawing, or null: never two in the same frame. */
   next(now) {
+    if (Math.abs(now - lastTurn) < 6) return null;
     let best = null;
     for (const slot of slots) {
       if (slot.waiting(now) || !slot.look(now)) continue;
       const order = slot.order(now);
       if (order && (!best || order.late > best.late)) best = order;
     }
-    best?.slot.taken(best);
+    if (!best) return null;
+    lastTurn = now;
+    best.slot.taken(best);
     return best;
   },
 };
@@ -321,8 +325,8 @@ function turn() {
   handle = 0;
   const now = performance.now();
   measure(now);
-  // The board draws one in each of its frames; this fills the others.
-  if (desk.painter && now - lastPaint > 5) desk.painter.step(now);
+  // The board draws one in each of its frames; this fills the ones it skips.
+  if (desk.painter && now - lastPaint > 24) desk.painter.step(now);
   let busy = !!desk.painter?.waiting;
   for (const slot of slots) {
     if (!slot.look(now)) {
