@@ -33,6 +33,8 @@
 
 body { background: var(--calm); color: var(--ink); font: 500 17px/1.22 var(--text); font-variant-numeric: lining-nums; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 button, input, select { font: inherit; color: inherit; }
+/* The font shorthand puts the old style figures back (6 and 0 like small letters). */
+*, *::before, *::after { font-variant-numeric: lining-nums !important; }
 button, summary { background: none; border: 0; cursor: pointer; outline: 0; user-select: none; -webkit-user-select: none; }
 b, strong { font-weight: 700; }
 a { color: inherit; }

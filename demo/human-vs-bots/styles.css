@@ -124,8 +124,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   grid-template-columns: 170px 1fr;
   grid-template-rows: 1fr auto;
 }
-.unit-card .cara { grid-area: 1 / 1; align-self: end; height: 0; left: -20px; bottom: 2px; }
-.unit-card .card-tx { grid-area: 1 / 2; min-width: 0; padding-bottom: 9px; }
+.unit-card .cara { grid-area: 1 / 1; align-self: end; height: 0; left: -26px; bottom: 2px; }
+.unit-card .card-tx { grid-area: 1 / 2; min-width: 0; margin-left: 5px; padding-bottom: 9px; }
 .card-steps { display: flex; align-items: center; gap: 9px; }
 .unit-card .card-steps { margin-top: 8px; }
 .dice .card-steps { display: none; }
@@ -173,7 +173,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   bottom: calc(20px + var(--safe-b));
   min-height: 78px;
   max-width: 580px;
-  padding: 8px 14px 8px 124px;
+  padding: 8px 24px 8px 124px;
   display: flex;
   align-items: center;
   gap: 14px;

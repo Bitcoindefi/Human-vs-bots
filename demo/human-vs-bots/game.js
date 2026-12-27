@@ -16,7 +16,7 @@ import {
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
 import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spectatedSides } from './rival-labels.js';
-import { alarm, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
+import { alarm, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -1282,6 +1282,15 @@ export function routeTo(unit, goal) {
   return route;
 }
 
+// Why there is no way to a hex, in words.
+export function noWayText(unit, hex) {
+  const place = placeFor(unit, hex);
+  const mate = place && ownInTheWay(humanView(), unit, place);
+  if (!mate) return 'There is no way there';
+  const city = getCityAt(mate.q, mate.r);
+  return `Your ${unitName(mate)}${city ? ` in ${city.name}` : ''} shuts the only way: move it first`;
+}
+
 // The nearest land where this pioneer may found a city (ui.js marks it for the
 // first task of a match), or null.
 export function settleSite(unit) {
@@ -2010,8 +2019,8 @@ export function idleHumanCities() {
 function logIdleCities() {
   const idle = idleHumanCities();
   if (!idle.length) return;
-  // On a phone the bottom bar and the city's own tag say it.
-  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', phone: false });
+  // The city's own tag says it, and whoever waits at the bottom of the board.
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', toast: false });
 }
 
 function queueSuggestion(cityId) {
@@ -2685,9 +2694,8 @@ export async function startGame() {
     uxStart();
     hideBanner();
     fitCamera();
-    log(startNote, state.walletless ? 'warn' : 'ok', {
-      short: `${state.walletless ? 'Practice match' : 'Match'}: ${matchup}`,
-    });
+    // The first voice of a match is the first task: this one is for the log.
+    log(startNote, state.walletless ? 'warn' : 'ok', { toast: false });
     // The player's research starts on a default pick (changeable); AI-run
     // sides pick their own on their first turn (M7).
     if (playerPicksResearch('human')) ensureResearch('human');

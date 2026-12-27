@@ -57,6 +57,7 @@ import {
   LLM_MODELS,
   motion,
   movesText,
+  noWayText,
   onMapSettingChange,
   placeFor,
   playAction,
@@ -257,7 +258,7 @@ function goWithSelected(cell, spot = null) {
   const out = place ? sendUnit(unit, place, { spot: seen ? spot : null }) : { ok: false };
   if (!out.ok || (out.stop === 'arrived' && out.path.length === 1)) {
     // The order stays open: the next tap can be a better place.
-    log(out.ok ? 'It is already there' : 'There is no way there', 'warn', { kind: 'move', side: 'human' });
+    log(out.ok ? 'It is already there' : noWayText(unit, cell), 'warn', { kind: 'move', side: 'human' });
     return;
   }
   state.goTo = false;
@@ -561,7 +562,7 @@ function pathTipText(q, r) {
     case 'go': {
       const place = placeFor(sel, { q, r });
       const route = place && routeTo(sel, place);
-      if (!route) return 'No way there';
+      if (!route) return noWayText(sel, { q, r });
       // The flag on the board says how many turns; this says the rest.
       const what = !foe ? hexInfoText(q, r) : foe.unitType === 'camp' ? 'Raider camp: go next to it' : `${foeName(foe)}: go next to it`;
       return what || (route.turns === 1 ? stepsText(sel, route) : '');

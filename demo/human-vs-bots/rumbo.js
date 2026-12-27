@@ -14,7 +14,7 @@
  * here count turns the way rules.applyAction spends them.
  */
 
-import { cityAt, isOccupied, mpMaxOf, movesLeftOf, stepCost } from './rules.js';
+import { cityAt, isOccupied, mpMaxOf, movesLeftOf, stepCost, unitAt } from './rules.js';
 import { foundCityBlocker } from './empire.js';
 import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
 import { cellYield } from './terrain-work.js';
@@ -161,6 +161,22 @@ export function trace(view, unit, goal, { tree = routes(view, unit), keep = null
   let today = 0;
   while (today + 1 < path.length && tree.clocks.get(key(path[today + 1].q, path[today + 1].r)) <= tree.full) today += 1;
   return { path, today, turns: turnsOf(clock, tree.full) };
+}
+
+/**
+ * When there is no way to a goal, the first of the unit's own people who shuts
+ * it, or null: with them out of the way there would be one.
+ */
+export function ownInTheWay(view, unit, goal) {
+  const mine = unit.kind === 'human' ? 'humansByPos' : 'botsByPos';
+  const open = { ...view, [mine]: {} };
+  const way = trace(open, unit, goal);
+  if (!way) return null;
+  for (const hex of way.path.slice(1)) {
+    const mate = unitAt(view, hex.q, hex.r, unit.kind);
+    if (mate && mate.id !== unit.id) return mate;
+  }
+  return null;
 }
 
 /**

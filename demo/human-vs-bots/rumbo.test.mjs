@@ -7,7 +7,7 @@ import { computeVisible, fogView, mergeSeen, updateFog } from './fog.js';
 import { createSeededRng } from './rng.js';
 import { generate } from './mapgen.js';
 import { hexDistance, key } from './hex.js';
-import { alarm, arrived, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk, WATCH } from './rumbo.js';
+import { alarm, arrived, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk, WATCH } from './rumbo.js';
 
 function world(cells) {
   const mapByKey = {};
@@ -194,6 +194,21 @@ test('there is no route over water, to the unknown or past a wall of people', ()
   put(t, 'human', 'warrior', 2, 0);
   assert.equal(trace(fogView(t, 'human', everything(t)), v, { q: 4, r: 0 }), null);
   assert.equal(nextStep(fogView(t, 'human', everything(t)), v, newOrder(fogView(t, 'human', everything(t)), v, { goal: { q: 4, r: 0 } })).stop, 'blocked');
+});
+
+test('with no way there, the one of ours who shuts it is named, and only when it would help', () => {
+  // A spit of land with the car at its tip and a city on the neck.
+  const state = board(['ppppp']);
+  const car = put(state, 'human', 'car', 0, 0);
+  city(state, 'human', 1, 0);
+  const guard = put(state, 'human', 'warrior', 1, 0);
+  const view = () => fogView(state, 'human', everything(state));
+  assert.equal(trace(view(), car, { q: 4, r: 0 }), null);
+  assert.equal(ownInTheWay(view(), car, { q: 4, r: 0 })?.id, guard.id);
+  // A rival behind it shuts the way too: moving our own would not open it.
+  put(state, 'bot', 'robot', 2, 0);
+  assert.equal(ownInTheWay(view(), car, { q: 4, r: 0 }), null);
+  assert.equal(ownInTheWay(view(), car, { q: 9, r: 9 }), null, 'off the map');
 });
 
 test('a goal with somebody on it, or a rival city, is reached from the next hex', () => {
