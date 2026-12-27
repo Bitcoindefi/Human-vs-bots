@@ -862,6 +862,8 @@ const C = {
   'end.why.score': ['Turn {n} was the last: {who} led the score {a} to {b}.', 'El día {n} era el último: {who}, adelante por {a} a {b}.'],
   'end.why.score.tie': ['Turn {n} was the last: level at {a}, decided by cities, then learning, then people.', 'El día {n} era el último: iguales en {a}, y decidieron las ciudades, el saber y la gente, en ese orden.'],
   'end.why.score.draw': ['Turn {n} was the last, and everything was level ({a} to {b}).', 'El día {n} era el último, y estaba todo igual ({a} a {b}).'],
+  'end.world': ['You leave the island', 'Dejás la isla'],
+  'end.world.why': ['It goes on without you. This is what stays.', 'Sigue sin vos. Esto es lo que queda.'],
   'end.why.ended': ['You stopped it before anybody won. Whoever was ahead does not count it.', 'La cortaste antes de que ganara alguien. Ir adelante no cuenta.'],
   'end.col.cities': ['Cities', 'Ciudades'],
   'end.col.pop': ['People', 'Gente'],

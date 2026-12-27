@@ -558,8 +558,10 @@ export function showBanner(text, winner = null) {
   const won = full && state.victory.reason === 'ended' ? 'none' : winner || 'none';
   ui.endCard.dataset.winner = won;
   ui.endCard.dataset.reason = full ? state.victory.reason : '';
-  if (full) renderEndCard();
-  if (full) ui.resultPlate.textContent = resultText();
+  if (full) {
+    renderEndCard();
+    ui.resultPlate.textContent = resultText();
+  }
   // The machine's win comes on its own metal; anything else, on paper.
   dress(ui.endSheet, won === 'bot' ? { kind: 'plate', notch: 0.12 } : { kind: 'card', tone: won === 'human' ? 'chosen' : 'calm', seed: 'end', hatch: [14, 60] });
   // The notebook would lie over it.
@@ -622,6 +624,7 @@ function headline({ winner, reason }) {
 export function resultText() {
   const { victory } = state;
   if (!victory) return state.outcome;
+  if (isWorld(state)) return t('end.world');
   if (victory.reason !== 'ended') return headline(victory);
   if (!victory.ahead) return t('end.level');
   return state.matchMode === 'human-vs-llm' ? t(`end.ahead.${victory.ahead}`) : t('end.ahead', { who: sideLabel(victory.ahead) });
@@ -1235,7 +1238,7 @@ function endReasonText(victory) {
       return a !== b ? t('end.why.score', { n, who: inLine(who), a, b }) : t('end.why.score.tie', { n, a });
     }
     case 'ended':
-      return t('end.why.ended');
+      return t(isWorld(state) ? 'end.world.why' : 'end.why.ended');
     default:
       return '';
   }
@@ -1327,7 +1330,7 @@ function renderEndCard() {
   const thead = el('thead');
   thead.appendChild(head);
   const tbody = el('tbody');
-  for (const side of ['human', 'bot']) {
+  for (const side of hasRival(state) ? ['human', 'bot'] : ['human']) {
     const s = scores[side];
     const row = el('tr', side);
     if (victory.winner === side && victory.reason !== 'ended') row.classList.add('won');
