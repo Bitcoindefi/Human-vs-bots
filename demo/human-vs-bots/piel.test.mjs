@@ -220,6 +220,22 @@ test('the letters of people and of the machine can write every label', () => {
   }
 });
 
+test('the running text is Alegreya Sans, short enough to come at once', () => {
+  let bytes = 0;
+  for (const [weight, name] of [[500, 'Medium'], [700, 'Bold']]) {
+    assert.ok(css['piel.css'].includes(`font-weight: ${weight}; src: url(letra/AlegreyaSans-${name}.woff2) format("woff2"); font-display: swap;`), name);
+    const signs = signsOf(`./letra/AlegreyaSans-${name}.woff2`);
+    const said = new Set(Object.values(TEXTS).flat().join('') + html);
+    assert.deepEqual([...said].filter(c => c > ' ' && !signs.has(c)), [], name);
+    // What somebody writes on a sign, in the languages of the neighbourhood.
+    for (const c of '\u00d1\u00dc\u00e7\u00e3\u00e0\u00f6\u201c\u2019\u2026') assert.ok(signs.has(c), `${name}: ${c}`);
+    bytes += readFileSync(new URL(`./letra/AlegreyaSans-${name}.woff2`, import.meta.url)).length;
+  }
+  assert.ok(bytes < 32000, `${bytes} bytes`);
+  assert.match(read('./letra/OFL.txt'), /SIL OPEN FONT LICENSE Version 1\.1/);
+  assert.ok(html.includes('href="./letra/OFL.txt"'));
+});
+
 // ---- What the pieces say -------------------------------------------------------------------
 
 test('a unit, a city and a wait are told in words', () => {

@@ -176,6 +176,7 @@ source must be set to **GitHub Actions** under **Settings → Pages**.
 - 3D units and cities (`demo/assets/models/unit-*.glb`, `city-*.glb`): generated with Tripo AI (tripo3d.ai) on a paid API account; see the Tripo terms of service.
 - 3D trees, rocks, mesas and scrub: shaped in code for this game (`demo/human-vs-bots/props3d.js`).
 - three.js (MIT), vendored in `demo/vendor/three/`
+- Alegreya Sans (SIL OFL 1.1), the running text of the game: version 2.524 from [huertatipografica/Alegreya-Sans](https://github.com/huertatipografica/Alegreya-Sans), cut down to the signs the game writes by `demo/human-vs-bots/letra/recorte.py` (15 kB a weight). License beside it, `demo/human-vs-bots/letra/OFL.txt`. Gubia and Troquel, the two display letters, are drawn in code for this game (`letra/fragua.py`).
 
 License files in repo root:
 

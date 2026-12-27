@@ -4,6 +4,9 @@
    lists equal). No gradients, no blur, no soft shadows, no round corners. */
 @font-face { font-family: Gubia; src: url(letra/Gubia.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: Troquel; src: url(letra/Troquel.woff2) format("woff2"); font-display: swap; }
+/* letra/recorte.py cut these two; their license is letra/OFL.txt. */
+@font-face { font-family: "Alegreya Sans"; font-weight: 500; src: url(letra/AlegreyaSans-Medium.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; font-weight: 700; src: url(letra/AlegreyaSans-Bold.woff2) format("woff2"); font-display: swap; }
 
 :root {
   --ink: #1D1A15;
@@ -27,8 +30,8 @@
   --off: #93A0A7;
   --cut: Gubia, "Arial Narrow", Impact, sans-serif;
   --punched: Troquel, "Arial Narrow", Impact, sans-serif;
-  /* The running text. Alegreya Sans takes this place when it comes. */
-  --text: Candara, "Gill Sans", "Trebuchet MS", sans-serif;
+  /* The running text; the other names only stand in while it comes. */
+  --text: "Alegreya Sans", Candara, "Gill Sans", "Trebuchet MS", sans-serif;
 }
 
 body { background: var(--calm); color: var(--ink); font: 500 17px/1.22 var(--text); font-variant-numeric: lining-nums; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }

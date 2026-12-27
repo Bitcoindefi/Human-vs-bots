@@ -39,7 +39,7 @@ const TAG_READ = 13.5; // px on the screen, at least
 const TAG_FONT = Object.freeze({
   human: "12.5px Gubia, 'Trebuchet MS', sans-serif",
   bot: "12.5px Troquel, 'Trebuchet MS', sans-serif",
-  pop: "bold 11.5px Candara, 'Gill Sans', 'Trebuchet MS', sans-serif",
+  pop: "bold 11.5px 'Alegreya Sans', 'Trebuchet MS', sans-serif",
 });
 
 // Where the badge of a resource sits, from the hex centre in hex radii.
