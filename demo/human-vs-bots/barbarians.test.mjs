@@ -22,6 +22,7 @@ import {
   rebuildBarbarianIndex,
   spawnCadence,
   SPAWN_CADENCE,
+  spawnRaider,
   toGrid,
 } from './barbarians.js';
 import { cityEconomy, createHexCity } from './empire.js';
@@ -144,6 +145,20 @@ test('a raider steps toward the nearest city and never into one', () => {
   // A step can go sideways round a forest or a hill (same distance, cheaper
   // path), so only most steps need to get closer as the crow flies.
   assert.ok(closer * 2 >= checked, `${closer} of ${checked} steps got closer as the crow flies`);
+});
+
+test('a raider rides 2 hexes a turn, stops beside the city and plunders it the next', () => {
+  const mapCells = Array.from({ length: 8 }, (_, q) => ({ q, r: 0, terrain: 'plains', owner: 'neutral' }));
+  const mapByKey = Object.fromEntries(mapCells.map(cell => [key(cell.q, 0), cell]));
+  const home = createHexCity({ id: 1, owner: 'human', name: 'Haven', q: 6, r: 0 });
+  home.food = 5;
+  const state = { turn: 9, nextId: 50, mapCells, mapByKey, cities: [home], cityByPos: { '6,0': 1 }, humans: [], bots: [], humansByPos: {}, botsByPos: {}, barbarians: [], camps: [] };
+  const camp = { id: 9, q: 1, r: 0 };
+  const raider = spawnRaider(state, camp, 9);
+  const rides = [];
+  for (let i = 0; i < 3; i++) rides.push([playRaider(state, raider).action.type, raider.q]);
+  assert.deepEqual(rides, [['move', 3], ['move', 5], ['plunder', 5]]);
+  assert.deepEqual([home.owner, home.siege], ['human', undefined], 'raiders take what they find, never the city');
 });
 
 test('a raider next to a guarded city attacks the garrison; next to an empty one it plunders', () => {

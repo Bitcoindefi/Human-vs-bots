@@ -340,7 +340,8 @@ export function raiderAction(state, unit, costCache = new Map(), turn = state.tu
   return stepToward(state, unit, city, `city:${city.id}`, costCache);
 }
 
-// One step that lowers the travel cost to `goal` (ties: lower r, then q), or wait.
+// The move that lowers the travel cost to `goal` the most (ties: lower r, then
+// q), or wait. It never ends in a city: reachable gives a raider none.
 function stepToward(state, unit, goal, cacheKey, costCache) {
   if (!costCache.has(cacheKey)) costCache.set(cacheKey, costsTo(state, goal));
   const costs = costCache.get(cacheKey);
