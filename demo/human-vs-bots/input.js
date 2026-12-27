@@ -77,6 +77,7 @@ import {
   StellarGameService,
   unitName,
   usesLlmProvider,
+  whoIs,
 } from './game.js';
 import {
   activeRenderer,
@@ -155,7 +156,7 @@ export function selectUnit(unit, { center = false } = {}) {
   const cityThere = getCityAt(unit.q, unit.r);
   state.selectedCityId = cityThere ? cityThere.id : null;
   closeFeed();
-  log(`Selected human ${unitName(unit)}`);
+  log(`Selected ${whoIs(unit)}`);
   emitGameEvent('unit.selected', { side: 'human' });
   syncUi();
   if (center) centerIfOffscreen(unit.q, unit.r);
@@ -416,8 +417,8 @@ function waitSelected() {
   // M8: waiting with every move left is resting: +25% defence, and it heals.
   const rests = result.events?.some(ev => ev.type === 'waited' && ev.fortified);
   log(rests
-    ? `Human ${unitName(selected)} fortifies: +25% defence, heals at the end of the turn`
-    : `Human ${unitName(selected)} waits this turn`, '', { kind: 'move', side: 'human' });
+    ? `${whoIs(selected)} fortifies: +25% defence, heals at the end of the turn`
+    : `${whoIs(selected)} rests this turn`, '', { kind: 'move', side: 'human' });
   if (idleHumanUnits().length) selectNextUnit();
   else deselectAll();
 }
