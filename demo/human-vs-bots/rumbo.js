@@ -24,8 +24,9 @@ import { sightRadius } from './fog.js';
 export const WEAK = 0.35;
 /** A foe that comes into view this close stops the walk. */
 export const WATCH = 5;
-/** A foe out of sight for longer than this is news again. */
+/** Somebody out of sight for longer than this is news again; a city or a camp never is. */
 const FORGET_TURNS = 2;
+const STAYS = new Set(['city', 'camp']);
 /** A way around that costs this many turns more than expected is no way. */
 const DETOUR_TURNS = 2;
 
@@ -185,14 +186,17 @@ function foesIn(view, side) {
   return out;
 }
 
-/** A new order. Whoever is in view now is known: the player saw them and went on. */
-export function newOrder(view, unit, { kind = 'go', goal = null } = {}) {
+/**
+ * A new order. Whoever is in view now is known: the player saw them and went
+ * on. met: keys ('city:3') of the places the side came upon before.
+ */
+export function newOrder(view, unit, { kind = 'go', goal = null, met = [] } = {}) {
   const turn = view.turn ?? 0;
   return {
     kind,
     goal,
     hp: unit.hp,
-    foes: Object.fromEntries(foesIn(view, unit.kind).map(foe => [foe.key, turn])),
+    foes: Object.fromEntries([...[...met].map(id => [id, Infinity]), ...foesIn(view, unit.kind).map(foe => [foe.key, STAYS.has(foe.kind) ? Infinity : turn])]),
     left: null,
     path: null,
   };
@@ -208,7 +212,7 @@ export function look(view, unit, order, way = null) {
   const seen = new Set(foesIn(view, unit.kind).map(foe => foe.key));
   const foes = {};
   for (const [id, last] of Object.entries(order.foes || {})) {
-    if (seen.has(id)) foes[id] = turn;
+    if (seen.has(id)) foes[id] = Math.max(last, turn);
     else if (turn - last <= FORGET_TURNS) foes[id] = last;
   }
   return { ...order, hp: unit.hp, foes, ...(way ? { left: way.turns, path: way.path } : {}) };
@@ -223,10 +227,17 @@ export function alarm(view, unit, order) {
   let dist = Infinity;
   for (const foe of foesIn(view, unit.kind)) {
     if (order.foes && foe.key in order.foes) continue;
+    // What it was sent to is no surprise.
+    if (STAYS.has(foe.kind) && foe.q === order.goal?.q && foe.r === order.goal?.r) continue;
     const d = hexDistance(foe.q, foe.r, unit.q, unit.r);
     if (d <= WATCH && d < dist) { near = foe; dist = d; }
   }
   return near ? { stop: 'enemy', foe: near } : null;
+}
+
+/** The keys of the rival cities in this view: what a side has met for good. */
+export function citiesIn(view, side) {
+  return foesIn(view, side).filter(foe => foe.kind === 'city').map(foe => foe.key);
 }
 
 /** Whether the order is done: the unit is there, or next to a goal nobody can enter. */

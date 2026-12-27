@@ -439,6 +439,7 @@ export function createRenderer3D(deps) {
         foot.renderOrder = 2;
         group.add(foot);
         const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person });
+        measured(model.object);
         const plinth = u.modelId === 'unit-warrior' && model.source === 'glb' ? offPlinth(model) : 0;
         // Units read a bit larger than life so sides and types stay clear
         // at the fitted zoom.
@@ -1002,6 +1003,19 @@ export function createRenderer3D(deps) {
   // How much of the board a CSS pixel covers, one unit away from the eye.
   function pixelAtOne() {
     return (2 * Math.tan((FOV_DEG * Math.PI) / 360)) / Math.max(1, viewport.height);
+  }
+
+  // Three.js measures every copy of a rigged model on its first frame, point by
+  // point. They are all the same: one measure does for all of them.
+  const spheres = new WeakMap();
+  function measured(object) {
+    object.traverse(node => {
+      if (!node.isSkinnedMesh || node.boundingSphere) return;
+      if (!spheres.has(node.geometry)) {
+        node.computeBoundingSphere();
+        spheres.set(node.geometry, node.boundingSphere);
+      } else node.boundingSphere = spheres.get(node.geometry).clone();
+    });
   }
 
   // The warrior's file has it on a round plinth that bends with its feet. Its
@@ -1573,7 +1587,7 @@ export function createRenderer3D(deps) {
     const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0);
     const cutting = tracks.tick(now, pixelAtOne());
     const dusty = dust.tick(now);
-    const active = on && (moving || cutting || settling || dusty || fx.shakes.size > 0
+    const active = on && (moving || escort.going || cutting || settling || dusty || fx.shakes.size > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
     // While things move the shadows follow in every third frame, and only where
     // there is power to spare. Every tier draws them once more when the last one

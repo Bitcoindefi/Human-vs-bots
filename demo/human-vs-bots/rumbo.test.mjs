@@ -7,7 +7,7 @@ import { computeVisible, fogView, mergeSeen, updateFog } from './fog.js';
 import { createSeededRng } from './rng.js';
 import { generate } from './mapgen.js';
 import { hexDistance, key } from './hex.js';
-import { alarm, arrived, bestSite, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk, WATCH } from './rumbo.js';
+import { alarm, arrived, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk, WATCH } from './rumbo.js';
 
 function world(cells) {
   const mapByKey = {};
@@ -306,6 +306,22 @@ test('a foe that was gone for a while is news again', () => {
   order = look(view(), w, order);
   foe.alive = true;
   assert.equal(alarm(view(), w, order)?.stop, 'enemy');
+});
+
+test('a city is news once in a match, and never when it is where the unit was sent', () => {
+  const s = board(['pppppppppppp']);
+  const w = put(s, 'human', 'warrior', 0, 0);
+  const goal = { q: 11, r: 0 };
+  const before = newOrder(fogView(s, 'human', everything(s)), w, { goal });
+  const c = city(s, 'bot', 4, 0);
+  const view = fogView(s, 'human', everything(s));
+  assert.deepEqual(citiesIn(view, 'human'), [`city:${c.id}`]);
+  assert.equal(alarm(view, w, before).foe.name, c.name);
+  assert.equal(alarm(view, w, { ...before, goal: { q: 4, r: 0 } }), null);
+  assert.equal(alarm(view, w, newOrder(fogView({ ...s, cities: [], cityByPos: {} }, 'human', everything(s)), w, { goal, met: [`city:${c.id}`] })), null);
+  // However long it was out of sight.
+  s.turn += 30;
+  assert.equal(alarm(view, w, look({ ...view, cities: [], turn: s.turn }, w, newOrder(view, w, { goal }))), null);
 });
 
 test('arrived: on the hex, or beside a goal nobody can enter', () => {

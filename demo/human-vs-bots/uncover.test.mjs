@@ -82,7 +82,7 @@ test('while somebody walks the land opens around it, a few hexes per frame', () 
   // The rules already know all of the way, and the walker itself is over there.
   const after = frameOf(fogOf(all.filter(k => Number(k.split(',')[0]) < 11)), { fogSignature: 'b', units: [{ id: 7, q: 8, r: 5 }, { id: 8, q: 9, r: 5 }] });
   let known = shownIn(before);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 24; i++) {
     const f = e.follow(after, [at(1, 5)]);
     const now = shownIn(f);
     assert.ok(now - known <= PER_STEP, `${known} to ${now}`);
@@ -92,9 +92,16 @@ test('while somebody walks the land opens around it, a few hexes per frame', () 
   const near = known;
   // Standing still in the walk nothing else opens; further on, more does.
   assert.equal(shownIn(e.follow(after, [at(1, 5)])), near);
-  assert.ok(shownIn(e.follow(after, [at(5, 5)])) > near);
-  // And when it gets there, all of it.
-  assert.equal(e.follow(after, []), after);
+  for (let i = 0; i < 3; i++) known = shownIn(e.follow(after, [at(5, 5)]));
+  assert.ok(known > near);
+  // When it gets there the rest follows, still bit by bit, and ends as it is.
+  let left = 0;
+  while (e.follow(after, []) !== after) {
+    assert.ok(e.going);
+    left += 1;
+    assert.ok(left < 200);
+  }
+  assert.ok(left > 3 && !e.going);
   assert.equal(e.follow(after, [at(8, 5)]), after, 'nothing new to see');
 });
 

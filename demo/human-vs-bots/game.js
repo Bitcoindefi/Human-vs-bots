@@ -16,7 +16,7 @@ import {
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
 import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spectatedSides } from './rival-labels.js';
-import { alarm, bestSite, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
+import { alarm, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -113,6 +113,7 @@ import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
 import { followMotion, subjectOf } from './retratos.js';
+import { PEOPLE } from './voces.js';
 import { normalizeAudioSettings } from './audio-events.js';
 import {
   animates,
@@ -751,11 +752,9 @@ function createUnit(kind, unitType) {
   };
   // Pioneers and Workers are somebody: a face of their own for life.
   const who = subjectOf(unit);
-  if (PEOPLE.includes(who)) unit.person = who;
+  if (PEOPLE[who]) unit.person = who;
   return unit;
 }
-
-const PEOPLE = ['alba', 'bruno', 'ines', 'tomas'];
 
 // A free land hex next to the city, never inside a rival city, else the
 // city tile itself when empty (turn.js, shared with the simulator).
@@ -818,6 +817,11 @@ export function unitName(unit) {
   return unitDisplayName(unit.kind, unit.unitType);
 }
 
+// One of the player's own in the news: by name when it has one.
+export function whoIs(unit) {
+  return PEOPLE[unit.person] || unitName(unit);
+}
+
 // ---- Actions ---------------------------------------------------------------
 // Every move, attack, capture, founding and conquest, from a tap or from any
 // AI, goes through rules.applyAction (rules.js); the game reports the events
@@ -837,7 +841,7 @@ function reportEvents(events, source) {
         emitGameEvent('unit.moved', { side: ev.side });
         // An enemy move is news only when the viewer saw it start or end.
         // One that goes on by itself was already news when it set off.
-        if (source === 'player') log(`Human ${unitName(unit)} moved`, '', { kind, side: ev.side });
+        if (source === 'player') log(`${whoIs(unit)} moved`, '', { kind, side: ev.side });
         else if (source !== 'order' && ev.path.some(h => seenBy(viewer, ev.side, h.q, h.r))) {
           if (ev.side === BARBARIAN) log(`A raider moved to ${ev.to.q},${ev.to.r}`, '', { kind, side: null });
           else log(`${kindLabel(ev.side)} ${unitName(unit)} moved`, '', { kind, side: ev.side });
@@ -964,13 +968,14 @@ function reportSiege(ev, unit, viewer, kind) {
   if (viewer && ev.side !== viewer && !inSight(ev.q, ev.r)) return;
   const left = `${ev.left} of ${ev.max} left`;
   if (!mine) {
-    log(`${kindLabel(ev.side)} ${unitName(unit)} besieges ${city.name}: ${left}, -${ev.dmg} HP`, ev.side === 'human' ? 'ok' : '', { kind, side: ev.side });
+    const by = viewer === ev.side ? whoIs(unit) : `${sideLabel(ev.side)}: a ${unitName(unit)}`;
+    log(`${by} besieges ${city.name}: ${left}, -${ev.dmg} HP`, ev.side === 'human' ? 'ok' : '', { kind, side: ev.side });
     return;
   }
-  if (siegeTold.get(city.id) !== state.turn) log(`${city.name} is under siege`, 'warn', { kind, side: ev.side, rank: 2 });
+  if (siegeTold.get(city.id) !== state.turn) log(`${city.name} is under siege`, 'warn', { kind, side: ev.side, rank: 2, at: { q: ev.q, r: ev.r } });
   siegeTold.set(city.id, state.turn);
   noteBriefing({ kind: 'besieged', city: city.name, left: ev.left, max: ev.max, q: ev.q, r: ev.r });
-  log(`${kindLabel(ev.side)} ${unitName(unit)} strikes at ${city.name}: ${left}`, 'warn', { kind, side: ev.side, toast: false });
+  log(`A rival ${unitName(unit)} strikes at ${city.name}: ${left}`, 'warn', { kind, side: ev.side, toast: false });
 }
 
 // ---- Motion ----------------------------------------------------------------
@@ -1221,6 +1226,7 @@ export function playAction(action, side, source = 'ai') {
 
 const orders = new Map(); // unit id -> order (rumbo.newOrder)
 const rests = new Map(); // unit id -> where inside its hex it was sent
+const met = new Set(); // rival cities the human side came upon, for good
 let known = { fog: null, turn: 0, view: null };
 const kept = new Map(); // unit id -> { reach, tree, way } while nothing moved
 
@@ -1229,13 +1235,17 @@ function forgetOrders() {
   rests.clear();
   kept.clear();
   siegeTold.clear();
+  met.clear();
   known = { fog: null, turn: 0, view: null };
 }
 
 // What the human side knows, built again only when something changed: every
 // move, spawn and death goes through refreshFog.
 function humanView() {
-  if (!known.view || known.fog !== state.fog || known.turn !== state.turn) known = { fog: state.fog, turn: state.turn, view: aiView('human') };
+  if (!known.view || known.fog !== state.fog || known.turn !== state.turn) {
+    known = { fog: state.fog, turn: state.turn, view: aiView('human') };
+    for (const id of citiesIn(known.view, 'human')) met.add(id);
+  }
   return known.view;
 }
 
@@ -1309,7 +1319,7 @@ export function isUnderWay(unit) {
 
 export function haltUnit(unit) {
   const had = orders.delete(unit.id);
-  if (had) log(`Human ${unitName(unit)} stays here`, '', { kind: 'move', side: 'human' });
+  if (had) log(`${whoIs(unit)} stays here`, '', { kind: 'move', side: 'human' });
   return had;
 }
 
@@ -1326,7 +1336,7 @@ const REST_REACH = 0.28;
 // spot: { dx, dz } inside that hex. Returns { ok, stop, turns }: stop is null
 // while it still has some way to go, ok is false when it cannot go at all.
 export function sendUnit(unit, goal, { kind = 'go', spot = null } = {}) {
-  const order = newOrder(humanView(), unit, { kind, goal });
+  const order = newOrder(humanView(), unit, { kind, goal, met });
   if (kind === 'go') {
     const route = routeTo(unit, goal);
     if (!route) return { ok: false, stop: 'blocked', turns: null };
@@ -1404,7 +1414,7 @@ function walkOrder(unit, source, { patient = false } = {}) {
   const turns = stop ? 0 : order.left;
   if (stop) tellStop(unit, order, stop, foe, source);
   else if (source === 'player') {
-    log(order.kind === 'explore' ? `Human ${unitName(unit)} goes exploring` : `Human ${unitName(unit)} sets off: ${turns} ${turns === 1 ? 'turn' : 'turns'} to get there`, '', { kind: 'move', side: 'human' });
+    log(order.kind === 'explore' ? `${whoIs(unit)} goes exploring` : `${whoIs(unit)} sets off: ${turns} ${turns === 1 ? 'turn' : 'turns'} to get there`, '', { kind: 'move', side: 'human' });
   }
   return { ok: true, stop, turns, path };
 }
@@ -1421,11 +1431,11 @@ function foeWords(foe) {
 // A trip that ended. Getting there with the order just given needs no words;
 // getting there turns later, or stopping on the way, does.
 function tellStop(unit, order, stop, foe, source) {
-  const name = unitName(unit);
+  const name = whoIs(unit);
   if (stop === 'arrived') {
     const done = order.kind === 'explore' ? `${name} has nothing new left to see on foot` : `${name} got there`;
     if (source !== 'player' || order.kind === 'explore') {
-      log(done, 'ok', { kind: 'move', side: 'human', rank: 1 });
+      log(done, 'ok', { kind: 'move', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
       noteBriefing({ kind: 'arrived', text: done, id: unit.id, q: unit.q, r: unit.r });
     }
     return;
@@ -1436,7 +1446,7 @@ function tellStop(unit, order, stop, foe, source) {
     weak: 'it is badly hurt',
     blocked: 'the way is blocked',
   }[stop];
-  log(`${name} stopped: ${why}`, 'warn', { kind: stop === 'blocked' ? 'move' : 'combat', side: 'human', rank: 2 });
+  log(`${name} stopped: ${why}`, 'warn', { kind: stop === 'blocked' ? 'move' : 'combat', side: 'human', rank: 2, at: { q: unit.q, r: unit.r } });
   noteBriefing({ kind: 'halted', text: `${name} stopped: ${why}`, id: unit.id, q: unit.q, r: unit.r });
 }
 
