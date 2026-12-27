@@ -1269,6 +1269,9 @@ const O = {
   'find.tomorrow': ['{who} is done for today: tomorrow.', '{who} ya hizo lo suyo por hoy: mañana.'],
   'find.more': ['Go on', 'Seguir'],
   'find.close': ['Close', 'Cerrar'],
+  'hint.herd.hunt': ['Beside the {what} when the turn ends there is meat: +{n} food for {city}.', 'Si cierra el día al lado de los {what}, hay carne: +{n} de comida para {city}.'],
+  'hint.herd.tend': ['{n} more turn beside the {what} and they are yours.|{n} more turns beside the {what} and they are yours.', '{n} día más al lado de los {what} y son tuyos.|{n} días más al lado de los {what} y son tuyos.'],
+  'hint.herd.spare': ['Too few {what} left: nobody touches them.', 'Quedan muy pocos {what}: a esos se los deja en paz.'],
   'hint.stays': ['Busy there: {turns} more.', 'Está en eso: {turns} más.'],
   'cursor.place': ['{what}: look in', '{what}: asomarse'],
 
