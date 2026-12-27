@@ -25,7 +25,8 @@ import { inSentence, modelOptions, modeName, rivalId } from './rival-labels.js';
 import { tapIsStale } from './phone-hud.js';
 import { createGestureRecognizer } from './gestures.js';
 import { toggleFast, walkDuration } from './motion.js';
-import { cityName, givesText, t } from './textos.js';
+import { capital, cityName, givesText, t } from './textos.js';
+import { herdAt } from './fauna.js';
 import {
   addToQueue,
   aiName,
@@ -736,6 +737,8 @@ function hexInfoText(q, r) {
   if (!visible && fog?.camps?.[k]) return t('tip.camp.old');
   const find = knownPlaceAt(q, r);
   if (find) return findName(find);
+  const herd = visible ? herdAt(state, q, r) : null;
+  if (herd) return capital(t(`herd.${herd.kind}`));
   const cell = state.mapByKey[k];
   const def = cell?.resource ? RESOURCE_DEFS[cell.resource] : null;
   if (def) return t('tip.good', { what: t(`good.${cell.resource}`), gives: givesText(def.yields) });
