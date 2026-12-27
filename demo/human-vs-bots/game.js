@@ -184,8 +184,7 @@ export const UNIT_DEFS = Object.fromEntries(Object.entries(UNIT_LOOKS).map(([id,
 export const FAST_SCIENCE = new URLSearchParams(globalThis.location?.search || '').get('fastsci') === '1' ? 10 : 1;
 
 // The difficulty is a handicap on the bots' production and science (ciclo.js),
-// shown in the HUD and written into every proof. Measured with the same player on
-// both sides (docs/): see DIFFICULTY_HANDICAP.
+// shown in the HUD and written into every proof.
 export { DIFFICULTY_HANDICAP };
 
 export function handicapRecord() {
