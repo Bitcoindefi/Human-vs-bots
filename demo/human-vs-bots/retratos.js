@@ -254,7 +254,10 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
     },
     waiting: now => now < waitUntil,
     sheet(order) {
-      if (!drawSheet(ctx, side, order)) return;
+      if (!drawSheet(ctx, side, order, px)) {
+        drawn = NaN; // the file is on its way
+        return;
+      }
       if (order.mood === 'fallen') seal(order.age);
     },
     /** A new mood; `built` (0 to 1) is how far along a building is. */
