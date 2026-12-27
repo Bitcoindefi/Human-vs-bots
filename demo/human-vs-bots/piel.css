@@ -403,7 +403,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 @media (max-height: 780px) and (min-width: 761px) {
   .pause-card .sheet-body { padding-block: 13px 14px; gap: 9px; }
   .pause-card [data-skinned="button"] { min-height: 44px; }
-  .pause-match > button { min-height: 50px; }
+  .pause-match > [data-skinned="button"] { min-height: 52px; }
   .pause-match #btnPauseBack { min-height: 54px; font-size: 24px; }
   .pause-match { padding-bottom: 10px; }
   .ajustes { gap: 4px 14px; }

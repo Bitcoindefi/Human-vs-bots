@@ -247,10 +247,10 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .poster-menu .menor { grid-column: span 3; min-height: 48px; }
 .setup-outcome { padding: 4px 0; }
 /* Who goes, on the hill. */
-.quien { position: absolute; z-index: 3; left: max(18px, calc(50% - 633 * var(--u))); bottom: calc(18px + var(--safe-b)); display: grid; gap: 7px; }
+.quien { position: absolute; z-index: 3; left: max(18px, calc(50% - 633 * var(--u))); bottom: calc(16 * var(--u) + var(--safe-b)); display: grid; gap: 5px; }
 .quien-tx { display: flex; align-items: baseline; gap: 10px; max-width: calc(338 * var(--u)); }
 .quien-caras { display: flex; gap: 11px; }
-.quien-btn { position: relative; width: 66px; height: 72px; }
+.quien-btn { position: relative; width: max(54px, calc(66 * var(--u))); height: max(59px, calc(72 * var(--u))); }
 .quien-btn .cara { position: absolute; left: 3px; bottom: calc(var(--edge, 9px) - var(--sink, 0px) + 1px); height: 0; }
 .rivales { position: absolute; z-index: 3; right: 0; bottom: 0; min-height: 112px; padding: 14px calc(20px + var(--safe-r)) calc(14px + var(--safe-b)) 26px; display: flex; align-items: center; gap: 14px; }
 .rivales-tx { width: 170px; display: flex; flex-direction: column; gap: 5px; }
