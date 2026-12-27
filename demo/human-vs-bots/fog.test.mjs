@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { getLegalUnitActions, serializeGameStateForAI } from './ai-opponent.js';
-import { computeVisible, fogSignature, fogStatus, fogView, mergeSeen, rememberWorks, sightRadius } from './fog.js';
+import { computeVisible, fogSignature, fogStatus, fogView, mergeSeen, rememberWorks, seeAlong, sightRadius } from './fog.js';
 import { hexDistance, key } from './hex.js';
 
 // A 15 x 9 plains board (axial rectangle) with optional hills.
@@ -39,29 +39,29 @@ function gameState({ humans = [], bots = [], cities = [], hills = [] } = {}) {
   };
 }
 
-test('visibility follows the hex radius: 2 for a warrior, 3 for a car or on a hill', () => {
+test('visibility follows the hex radius: 3 for a warrior, 4 for a car or on a hill', () => {
   const state = gameState({ humans: [unit(1, 'human', 'warrior', 5, 4)] });
   const visible = computeVisible(state, 'human');
   for (const cell of state.mapCells) {
-    assert.equal(visible.has(key(cell.q, cell.r)), hexDistance(5, 4, cell.q, cell.r) <= 2, `${cell.q},${cell.r}`);
+    assert.equal(visible.has(key(cell.q, cell.r)), hexDistance(5, 4, cell.q, cell.r) <= 3, `${cell.q},${cell.r}`);
   }
-  assert.equal(visible.size, 19);
+  assert.equal(visible.size, 37);
 
   const car = unit(2, 'human', 'car', 5, 4);
-  assert.equal(sightRadius(car, state.mapByKey), 3);
-  assert.equal(computeVisible({ ...state, humans: [car] }, 'human').size, 37);
+  assert.equal(sightRadius(car, state.mapByKey), 4);
+  assert.equal(computeVisible({ ...state, humans: [car] }, 'human').size, 61);
 
   const hilly = gameState({ humans: [unit(1, 'human', 'warrior', 5, 4)], hills: ['5,4'] });
-  assert.equal(sightRadius(hilly.humans[0], hilly.mapByKey), 3);
+  assert.equal(sightRadius(hilly.humans[0], hilly.mapByKey), 4);
   const carOnHill = unit(3, 'human', 'car', 5, 4);
-  assert.equal(sightRadius(carOnHill, hilly.mapByKey), 4);
+  assert.equal(sightRadius(carOnHill, hilly.mapByKey), 5);
 });
 
-test('cities see 2 hexes; dead units see nothing; the other side sees separately', () => {
+test('cities see 3 hexes; dead units see nothing; the other side sees separately', () => {
   const dead = { ...unit(1, 'human', 'warrior', 2, 2), alive: false };
   const state = gameState({ humans: [dead], cities: [{ id: 9, owner: 'human', q: 8, r: 4, pop: 1 }] });
   const visible = computeVisible(state, 'human');
-  assert.equal(visible.size, 19);
+  assert.equal(visible.size, 37);
   assert.ok(visible.has('8,4') && !visible.has('2,2'));
   assert.equal(computeVisible(state, 'bot').size, 0);
 });
@@ -69,7 +69,7 @@ test('cities see 2 hexes; dead units see nothing; the other side sees separately
 test('the edge of the map clips the circle', () => {
   const state = gameState({ humans: [unit(1, 'human', 'warrior', 0, 0)] });
   const visible = computeVisible(state, 'human');
-  assert.ok(visible.size < 19);
+  assert.ok(visible.size < 37);
   for (const k of visible) assert.ok(state.mapByKey[k]);
 });
 
@@ -102,7 +102,7 @@ test('fogView omits an enemy 4 hexes away, and so does serializeGameStateForAI',
   assert.deepEqual(view.bots.map(u => u.id), [3]);
   assert.deepEqual(Object.values(view.botsByPos), [3]);
   assert.deepEqual(view.cities, []);
-  assert.ok(view.mapCells.every(cell => hexDistance(3, 4, cell.q, cell.r) <= 2));
+  assert.ok(view.mapCells.every(cell => hexDistance(3, 4, cell.q, cell.r) <= 3));
   assert.equal(view.mapByKey['7,4'], undefined);
 
   const legalActions = getLegalUnitActions({ gameState: view, unit: warrior, teamKind: 'human' });
@@ -151,13 +151,28 @@ test('legal actions under fogView are identical for adjacent targets', () => {
 
 test('a research sight bonus widens units and cities of that side only; a tank sees like a car', () => {
   const state = gameState({ humans: [unit(1, 'human', 'warrior', 5, 4)], bots: [unit(2, 'bot', 'robot', 9, 4)] });
-  assert.equal(computeVisible(state, 'human').size, 19);
+  assert.equal(computeVisible(state, 'human').size, 37);
   const boosted = { ...state, sightBonus: { human: 1, bot: 0 } };
-  assert.equal(computeVisible(boosted, 'human').size, 37);
+  assert.equal(computeVisible(boosted, 'human').size, 61);
   assert.equal(computeVisible(boosted, 'bot').size, computeVisible(state, 'bot').size);
   const withCity = { ...boosted, humans: [], cities: [{ id: 9, owner: 'human', q: 5, r: 4 }] };
-  assert.equal(computeVisible(withCity, 'human').size, 37);
-  assert.equal(sightRadius(unit(3, 'human', 'tank', 5, 4), state.mapByKey), 3);
+  assert.equal(computeVisible(withCity, 'human').size, 61);
+  assert.equal(sightRadius(unit(3, 'human', 'tank', 5, 4), state.mapByKey), 4);
+});
+
+test('seeAlong gives what a unit sees from each hex it walks, hills and research included', () => {
+  const state = gameState({ hills: ['5,4'] });
+  const warrior = unit(1, 'human', 'warrior', 7, 4);
+  const at = path => seeAlong(state, 'human', warrior, path);
+  assert.equal(at([]).size, 0);
+  assert.equal(at([{ q: 7, r: 4 }]).size, 37);
+  const walk = at([{ q: 3, r: 4 }, { q: 4, r: 4 }, { q: 5, r: 4 }, { q: 6, r: 4 }, { q: 7, r: 4 }]);
+  assert.ok(walk.has('0,4') && walk.has('10,4'));
+  // The hill on the way sees 4 hexes; the unit's own place now does not count.
+  assert.ok(hexDistance(5, 4, 5, 0) === 4 && walk.has('5,0'));
+  const wide = seeAlong({ ...state, sightBonus: { human: 1, bot: 0 } }, 'human', warrior, [{ q: 7, r: 4 }]);
+  assert.ok(wide.size > 37);
+  assert.equal(seeAlong({ ...state, sightBonus: { human: 1, bot: 0 } }, 'bot', warrior, [{ q: 7, r: 4 }]).size, 37);
 });
 
 test('works are remembered as last seen: a rival road built in the fog stays hidden until looked at', () => {
