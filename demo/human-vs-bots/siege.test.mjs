@@ -245,6 +245,9 @@ test('cheapestPath has no limit of moves, goes round units and cities, and says 
   const town = city(s, 'bot', 6, 1);
   const round = cheapestPath(s, warrior, { q: 9, r: 1 }).map(h => key(h.q, h.r));
   assert.ok(!round.includes('4,1') && !round.includes('6,1'), round.join(' '));
+  // Its own people are no detour: it walks past them.
+  put(s, 'human', 'worker', 2, 1);
+  assert.ok(cheapestPath(s, warrior, { q: 3, r: 1 }).some(h => h.q === 2 && h.r === 1));
   assert.equal(cheapestPath(s, warrior, { q: 5, r: 3 }), null, 'across the water');
   assert.equal(cheapestPath(s, warrior, { q: 50, r: 3 }), null, 'off the map');
   // The goal itself may be a rival city, for a soldier, or be taken now.

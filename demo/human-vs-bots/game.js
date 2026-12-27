@@ -1413,10 +1413,11 @@ function walkOrder(unit, source, { patient = false } = {}) {
       break;
     }
     for (const ev of result.events) {
-      if (ev.type === 'moved') cost += ev.cost;
-      else news.push(ev);
+      if (ev.type !== 'moved') { news.push(ev); continue; }
+      cost += ev.cost;
+      // More than one hex when it walks past its own people.
+      path.push(...ev.path.slice(1));
     }
-    path.push({ q: unit.q, r: unit.r });
     refreshFog(result.events);
   }
   if (path.length > 1) {

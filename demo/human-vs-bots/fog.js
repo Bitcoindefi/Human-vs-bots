@@ -228,6 +228,7 @@ export function fogView(state, side, fog = null) {
     turn: state.turn,
     matchMode: state.matchMode,
     viewer: side,
+    ...(state.mode ? { mode: state.mode, world: state.world ?? null } : {}),
     mapCells,
     mapByKey,
     humans,

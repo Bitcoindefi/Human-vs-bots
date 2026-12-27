@@ -44,7 +44,7 @@ function city(state, owner, q, r, pop = 3) {
 
 const everything = state => ({ visible: new Set(Object.keys(state.mapByKey)), seen: new Set(Object.keys(state.mapByKey)) });
 
-// Plays an order to its end the way game.js does: hex by hex through
+// Plays an order to its end the way game.js does: step by step through
 // applyAction, a new turn whenever the unit can walk no further today.
 // Returns { turns, stop, walked }.
 function play(state, unit, order, { view = () => fogView(state, 'human', everything(state)), after = () => {}, onTurn = () => {}, limit = 200 } = {}) {
@@ -64,7 +64,7 @@ function play(state, unit, order, { view = () => fogView(state, 'human', everyth
     }
     const result = applyAction(state, next.action, 'human');
     assert.ok(result.ok, `the step the order asks for is legal (${result.reason})`);
-    walked.push({ q: unit.q, r: unit.r });
+    walked.push(...result.events.find(ev => ev.type === 'moved').path.slice(1));
     after(result.events);
   }
   return { turns, stop: 'never', walked };
@@ -78,14 +78,18 @@ function randomWorld(seed, rng) {
   const land = state.mapCells.filter(cell => cell.terrain !== 'water');
   // Some roads and a few people in the way.
   for (let i = 0; i < 25; i++) pick(rng, land).road = true;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 24; i++) {
     const cell = pick(rng, land);
-    if (!state.humansByPos[key(cell.q, cell.r)] && !state.botsByPos[key(cell.q, cell.r)]) put(state, rng() < 0.5 ? 'human' : 'bot', 'warrior', cell.q, cell.r);
+    if (!state.humansByPos[key(cell.q, cell.r)] && !state.botsByPos[key(cell.q, cell.r)]) put(state, i % 6 ? 'human' : 'bot', 'warrior', cell.q, cell.r);
   }
   return { state, land };
 }
 
+// Somebody of the unit's own on the way changes nothing but where it stops.
+const crowd = (state, way) => way.path.filter(h => state.humansByPos[key(h.q, h.r)] != null).length > 1;
+
 test('200 random orders take exactly the turns they announce', () => {
+  let crossed = 0;
   const rng = createSeededRng('rumbo:200');
   const longest = { turns: 0, hexes: 0 };
   let orders = 0;
@@ -115,7 +119,11 @@ test('200 random orders take exactly the turns they announce', () => {
         assert.equal(done.stop, 'arrived', `order ${orders}, seed ${seed}`);
         assert.equal(done.turns, way.turns, `order ${orders}: ${type} from ${from.q},${from.r} to ${to.q},${to.r}, seed ${seed}`);
         assert.equal(today ?? way.path.length - 1, way.today, `order ${orders}: hexes walked the first turn`);
-        assert.deepEqual(done.walked, way.path, `order ${orders}: the way walked is the way shown`);
+        // Past somebody the rules take the cheapest way, which may be the twin of
+        // the one shown: as long, and it ends at the same place.
+        if (crowd(state, way)) crossed += 1;
+        else assert.deepEqual(done.walked, way.path, `order ${orders}: the way walked is the way shown`);
+        assert.equal(done.walked.length, way.path.length, `order ${orders}: as long as shown`);
         longest.turns = Math.max(longest.turns, done.turns);
         longest.hexes = Math.max(longest.hexes, done.walked.length - 1);
       }
@@ -125,6 +133,7 @@ test('200 random orders take exactly the turns they announce', () => {
     }
   }
   assert.ok(longest.turns >= 8, `some orders are long (${longest.turns} turns, ${longest.hexes} hexes)`);
+  assert.ok(crossed >= 20, `some walk past their own people (${crossed})`);
 });
 
 // How many hexes the unit has done when the first turn ends.
@@ -182,7 +191,7 @@ test('a hex next door is this turn; the hex it stands on is no trip at all', () 
   assert.equal(turnsToWalk(trace(view, w, { q: 0, r: 0 })), 0);
 });
 
-test('there is no route over water, to the unknown or past a wall of people', () => {
+test('there is no route over water, to the unknown or past a wall of rivals', () => {
   const s = board(['ppwpp']);
   const w = put(s, 'human', 'warrior', 0, 0);
   const all = fogView(s, 'human', everything(s));
@@ -191,23 +200,57 @@ test('there is no route over water, to the unknown or past a wall of people', ()
   assert.equal(trace(all, w, { q: 9, r: 9 }), null);
   const t = board(['ppppp']);
   const v = put(t, 'human', 'warrior', 0, 0);
-  put(t, 'human', 'warrior', 2, 0);
+  put(t, 'bot', 'robot', 2, 0);
   assert.equal(trace(fogView(t, 'human', everything(t)), v, { q: 4, r: 0 }), null);
   assert.equal(nextStep(fogView(t, 'human', everything(t)), v, newOrder(fogView(t, 'human', everything(t)), v, { goal: { q: 4, r: 0 } })).stop, 'blocked');
 });
 
+test('past its own people in one go: the step ends where nobody stands', () => {
+  const state = board(['pppppppp']);
+  const w = put(state, 'human', 'warrior', 0, 0);
+  city(state, 'human', 1, 0);
+  put(state, 'human', 'warrior', 1, 0);
+  put(state, 'human', 'worker', 2, 0);
+  const view = () => fogView(state, 'human', everything(state));
+  const way = trace(view(), w, { q: 5, r: 0 });
+  assert.deepEqual([way.path.length, way.today, way.turns], [6, 3, 2]);
+  assert.deepEqual(nextStep(view(), w, newOrder(view(), w, { goal: { q: 5, r: 0 } })).action, { type: 'move', unitId: w.id, q: 3, r: 0 });
+  // With two thirds too few to get off them it waits for the next turn, here.
+  w.movesLeft = 6;
+  assert.deepEqual([trace(view(), w, { q: 3, r: 0 }).today, trace(view(), w, { q: 3, r: 0 }).turns], [0, 2]);
+  assert.ok(nextStep(view(), w, newOrder(view(), w, { goal: { q: 3, r: 0 } })).wait);
+});
+
+test('a longer wait on this side can be the sooner way across', () => {
+  // The worker stands on the bridge. Today the warrior has moves for the near
+  // bank and no more; it crosses first thing tomorrow, not from the bridge.
+  const s = board(['pppfp']);
+  const w = put(s, 'human', 'warrior', 0, 0, { mpMax: 9, movesLeft: 9 });
+  put(s, 'human', 'worker', 2, 0);
+  const view = fogView(s, 'human', everything(s));
+  const way = trace(view, w, { q: 3, r: 0 });
+  assert.deepEqual([way.today, way.turns], [1, 2]);
+  const done = play(s, w, newOrder(view, w, { goal: { q: 4, r: 0 } }));
+  assert.equal(done.stop, 'arrived');
+  assert.deepEqual(done.walked.map(h => h.q), [0, 1, 2, 3, 4]);
+});
+
 test('with no way there, the one of ours who shuts it is named, and only when it would help', () => {
-  // A spit of land with the car at its tip and a city on the neck.
+  // A neck of land with more of ours on it than a turn of walking.
   const state = board(['ppppp']);
-  const car = put(state, 'human', 'car', 0, 0);
+  const car = put(state, 'human', 'warrior', 0, 0);
   city(state, 'human', 1, 0);
   const guard = put(state, 'human', 'warrior', 1, 0);
+  put(state, 'human', 'warrior', 2, 0);
+  put(state, 'human', 'warrior', 3, 0);
   const view = () => fogView(state, 'human', everything(state));
   assert.equal(trace(view(), car, { q: 4, r: 0 }), null);
   assert.equal(ownInTheWay(view(), car, { q: 4, r: 0 })?.id, guard.id);
-  // A rival behind it shuts the way too: moving our own would not open it.
-  put(state, 'bot', 'robot', 2, 0);
-  assert.equal(ownInTheWay(view(), car, { q: 4, r: 0 }), null);
+  // A rival behind them shuts the way too: moving our own would not open it.
+  put(state, 'bot', 'robot', 4, 0);
+  state.mapByKey['5,0'] = { q: 5, r: 0, terrain: 'plains', owner: 'neutral' };
+  state.mapCells.push(state.mapByKey['5,0']);
+  assert.equal(ownInTheWay(view(), car, { q: 5, r: 0 }), null);
   assert.equal(ownInTheWay(view(), car, { q: 9, r: 9 }), null, 'off the map');
 });
 
@@ -306,7 +349,9 @@ test('brake: the way gets blocked, or the only way left is a long detour', () =>
   const step = nextStep(view(), w, order);
   order = look(view(), w, order, step.way);
   assert.ok(step.action);
-  put(s, 'human', 'warrior', 3, 0);
+  put(s, 'bot', 'robot', 3, 0);
+  // Known already, so that it is the way that stops it.
+  order = { ...order, foes: newOrder(view(), w, { goal: order.goal }).foes };
   assert.equal(nextStep(view(), w, order).stop, 'blocked');
 
   const ring = ['ppppp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'pwwwp', 'ppppp'];
@@ -315,7 +360,8 @@ test('brake: the way gets blocked, or the only way left is a long detour', () =>
   const see = () => fogView(t, 'human', everything(t));
   let far = newOrder(see(), v, { goal: { q: 4, r: 0 } });
   far = look(see(), v, far, nextStep(see(), v, far).way);
-  put(t, 'human', 'warrior', 2, 0);
+  put(t, 'bot', 'robot', 2, 0);
+  far = { ...far, foes: newOrder(see(), v, { goal: far.goal }).foes };
   assert.ok(trace(see(), v, { q: 4, r: 0 }).turns > 5, 'there is a way round');
   assert.equal(nextStep(see(), v, far).stop, 'blocked');
 });
