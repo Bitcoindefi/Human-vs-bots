@@ -47,7 +47,8 @@ import {
   setUp,
   UNIT_STATS,
 } from './ciclo.js';
-import { bookText, bookTrouble, exportMatch, forgetMatch, importMatch, keepBook, openBook, playBook, resumeMatch, savedMatch, saveMatch, sealNow } from './libro.js';
+import { photoOf } from './foto.js';
+import { bookText, bookTrouble, exportMatch, forgetMatch, importMatch, keepBook, openBook, playBook, resumeMatch, savedMatch, saveMatch, savePhoto, sealNow } from './libro.js';
 import { BARBARIAN, CAMP_ATTACK, CAMP_REWARD, movesLeftOf, queueContext, reachable, SIEGE, THIRDS } from './rules.js';
 import { chooseCityBuild, cityRests } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
@@ -499,10 +500,10 @@ function choices(seed) {
 
 // What only the page needs on a fresh board: where each hex is (the camera
 // decides what is on screen) and who everybody is.
-function dressBoard() {
+function dressBoard({ faces = true } = {}) {
   for (const cell of state.mapCells) Object.assign(cell, hexToPixel(cell.q, cell.r));
   for (const unit of [...state.humans, ...state.bots]) dressUnit(unit);
-  faceThePlayer();
+  if (faces) faceThePlayer();
   state.mapVersion += 1;
 }
 
@@ -1969,9 +1970,11 @@ function openTurn() {
   const left = turnsLeft(state.turn, matchTurnLimit());
   if (left === 5 || left === 1) log(t(`news.left${left}`), 'warn', { kind: 'turn', rank: 2 });
   syncUi();
-  if (state.matchMode !== 'human-vs-llm') return;
-  finishBriefingRound();
-  showTurnBanner(t('news.banner', { n: state.turn }), 'human');
+  if (state.matchMode === 'human-vs-llm') {
+    finishBriefingRound();
+    showTurnBanner(t('news.banner', { n: state.turn }), 'human');
+  }
+  keepPhoto();
 }
 
 // The board goes to the machine: no card of ours stays over it. walkMs: how long
@@ -2381,6 +2384,22 @@ function keepMatch() {
   keepFailed = !kept;
 }
 
+// The board as the turn begins, so that going on does not have to play every turn
+// again (foto.js), with what the page would tell of them.
+function keepPhoto() {
+  savePhoto({
+    seal: match.book.seals.at(-1),
+    board: photoOf(state),
+    page: { proofs: state.proofs, log: chronicle.list(), briefing: state.briefing },
+  });
+}
+
+function takePhotoNotes({ proofs, log: lines, briefing } = {}) {
+  if (Array.isArray(proofs)) state.proofs = proofs;
+  if (Array.isArray(lines)) for (const line of [...lines].reverse()) chronicle.add(line);
+  if (Array.isArray(briefing)) setBriefing(briefing);
+}
+
 function pageNotes() {
   return {
     trips: [...orders].map(([id, order]) => ({
@@ -2438,7 +2457,7 @@ const TOLD_TURNS = 8;
 
 // Puts a file of libro.js on the board, played from its first turn. Returns what
 // is wrong with it, or null. Whatever it is, the page is left in one piece.
-function openMatchFile(file) {
+function openMatchFile(file, photo = null) {
   if (startInFlight || roundInFlight) return 'busy';
   const { start } = file;
   state.inMatch = false;
@@ -2463,20 +2482,23 @@ function openMatchFile(file) {
   replaying = true;
   deaf = true;
   let played;
+  let laid = false;
   try {
     played = playBook(file, {
       state,
       tell: hear,
-      begin: opened => {
+      photo,
+      begin: (opened, byPhoto) => {
         match = opened;
-        dressBoard();
+        laid = byPhoto;
+        dressBoard({ faces: !laid });
         state.inMatch = true;
+        if (laid) takePhotoNotes(photo.page);
       },
       before: (turn, left) => {
         if (deaf && left < TOLD_TURNS) {
           deaf = false;
-          // The camps it knew by then are no news.
-          for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
+          knowCamps();
         }
         // The last night, for the briefing.
         if (left === (closing ? 0 : 1)) beginBriefingRound();
@@ -2492,6 +2514,7 @@ function openMatchFile(file) {
     return played.trouble;
   }
   match.book.clock = () => Date.now() / 1000;
+  knowCamps();
   takeNotes(file.page);
   showChoices();
   sitDown();
@@ -2511,11 +2534,16 @@ function openMatchFile(file) {
     return null;
   }
   if (!match.book.turns.length && state.matchMode === 'human-vs-llm') setBriefing(introBriefing());
-  else finishBriefingRound();
+  else if (!laid || closing) finishBriefingRound();
   syncUi();
   keepSoon();
   if (!state.cameraTouched) fitCamera();
   return null;
+}
+
+// The camps somebody saw before are no news.
+function knowCamps() {
+  for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
 
 // The options of the cover say what is being played.

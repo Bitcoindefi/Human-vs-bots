@@ -45,6 +45,7 @@
  */
 
 import { beginMatch, endByHand, giveOrder, heuristicAnswer, newMatch, round } from './ciclo.js';
+import { layPhoto } from './foto.js';
 import { MAP_SIZES } from './mapgen.js';
 import { canonicalJson, fnv1a, RULES_VERSION, stateHash } from './proof.js';
 import { createSeededRng } from './rng.js';
@@ -52,6 +53,9 @@ import { firstSeal, nextSeal } from './sello.js';
 import { safeStorage } from './settings.js';
 
 export const BOOK_KEY = 'hvb-match-v1';
+// The photo of the board at the start of the turn (foto.js), apart: it is written
+// once a turn and not with every order.
+export const PHOTO_KEY = 'hvb-match-photo-v1';
 export const GAME = 'human-vs-bots';
 export const BOOK_VERSION = 1;
 // A long match is some 40 kB; nobody plays one this big.
@@ -223,21 +227,29 @@ export function readBook(text) {
 
 /**
  * Plays a file again from its first turn. strict: the built-in AI thinks it all
- * over, and what it decides has to be what the file says. state, tell: as in ciclo.newMatch.
- * begin(match): called once, before the first order. before(turn, left): called
+ * over, and what it decides has to be what the file says. photo: { seal, board }
+ * (foto.js): when it is of this match and of its last whole turn, only the turn
+ * under way is played. state, tell: as in ciclo.newMatch.
+ * begin(match, laid): called once, before the first order; laid says whether a
+ * photo saved playing the turns. before(turn, left): called
  * as each turn is about to be played; left counts the whole ones still to play,
  * that one included (0: the turn under way). Returns { trouble, turn } when it does not play out the way it
  * says, or { match, book, waiting }: the match as it was left, with its book
  * ready to go on. waiting: null, or a round that was under way and needs a
  * language model for its next decision, as { moves, step }.
  */
-export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, before = () => {}, strict = false } = {}) {
+export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, before = () => {}, strict = false, photo = null } = {}) {
   const lines = file.turns;
   const { person, walletless } = file.start;
   let match = null;
   const wrong = () => ({ trouble: 'touched', turn: match?.state.turn ?? 0 });
   try {
-    match = newMatch(file.start, { state, tell });
+    // Nobody has to hear how the island is made.
+    match = newMatch(file.start, { state });
+    const seals = photo && !strict ? laySeals(match, file, photo) : null;
+    // A photo that was of something else leaves the island as new.
+    if (seals === false) match = newMatch(file.start, { state });
+    match.tell = tell;
     let at = 0;
     const book = openBook(match, {
       person,
@@ -249,8 +261,12 @@ export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, 
     });
     // The start in the file is the start it was played with, with nothing more.
     if (canonicalJson(book.start) !== canonicalJson(file.start)) return wrong();
-    begin(match);
-    beginMatch(match);
+    if (seals) {
+      at = lines.length;
+      Object.assign(book, { turns: [...lines], seals, mark: lines.at(-1).split(';')[1] });
+    }
+    begin(match, !!seals);
+    if (!seals) beginMatch(match);
     let waiting = null;
     for (; at < lines.length; at++) {
       before(at + 1, lines.length - at);
@@ -272,6 +288,23 @@ export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, 
   } catch {
     // Whatever a file says, it never takes the page down.
     return wrong();
+  }
+}
+
+// Puts the board of a photo in place of playing the turns. Returns the seals of
+// those turns, null when the photo is of another match or turn, or false when it
+// said it was of this one and it is not.
+function laySeals(match, { start, turns: lines }, photo) {
+  if (!lines.length) return null;
+  const seals = [firstSeal(start)];
+  for (const line of lines) seals.push(nextSeal(seals.at(-1), line));
+  if (photo.seal !== seals.at(-1)) return null;
+  try {
+    layPhoto(match, photo.board);
+    match.dice = createSeededRng(null, lineDice(lines.at(-1)));
+    return stateHash(match.state) === lines.at(-1).split(';')[1] ? seals : false;
+  } catch {
+    return false;
   }
 }
 
@@ -328,7 +361,7 @@ function feed(match, text, { strict = false, whole = false } = {}) {
 const store = safeStorage(() => globalThis.localStorage);
 let trouble = null;
 let read = { text: null, result: null };
-// The page: { open(file), text() } (game.js).
+// The page: { open(file, photo), text() } (game.js).
 let desk = null;
 
 /**
@@ -337,6 +370,19 @@ let desk = null;
  */
 export function keepBook(page) {
   desk = page;
+}
+
+/** Keeps the photo of the turn that begins: { seal, board, page }. It can be lost: the orders are not. */
+export function savePhoto(photo) {
+  if (!store.set(PHOTO_KEY, JSON.stringify(photo))) store.remove(PHOTO_KEY);
+}
+
+function savedPhoto() {
+  try {
+    return JSON.parse(store.get(PHOTO_KEY)) || null;
+  } catch {
+    return null;
+  }
 }
 
 /** Writes the match under way. False when the browser would not take it. */
@@ -362,13 +408,14 @@ export function savedMatch() {
 export function resumeMatch() {
   const file = look();
   if (!file || !desk) return false;
-  trouble = file.end ? 'over' : desk.open(file);
+  trouble = file.end ? 'over' : desk.open(file, savedPhoto());
   return !trouble;
 }
 
 export function forgetMatch() {
   trouble = null;
   store.remove(BOOK_KEY);
+  store.remove(PHOTO_KEY);
 }
 
 export function exportMatch() {

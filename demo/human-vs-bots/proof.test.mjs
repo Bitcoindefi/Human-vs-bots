@@ -243,7 +243,7 @@ test('M9: snapshots carry both scores, the turn limit and the result; the hash c
 });
 
 test('M9: victory.js, briefing.js and turn.js never read Math.random or Date.now', () => {
-  for (const file of ['victory.js', 'briefing.js', 'turn.js', 'ciclo.js', 'sello.js']) {
+  for (const file of ['victory.js', 'briefing.js', 'turn.js', 'ciclo.js', 'sello.js', 'foto.js']) {
     const src = readFileSync(new URL(file, here), 'utf8');
     assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
     assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);
