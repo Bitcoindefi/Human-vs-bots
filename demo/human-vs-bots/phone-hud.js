@@ -248,10 +248,11 @@ export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], b
   }
   if (clean) return clean.spot;
   if (spare) return spare;
-  // Nowhere beside it: the corner of the board that covers least.
+  // Nowhere beside it: the edge of the board, or of a control, that covers least.
+  const edges = [maxY, minY, ...blocked.flatMap(b => [b.y + b.h + 6 + rise, b.y - h - 6])].filter(y => y >= minY && y <= maxY);
   let best = null;
   for (const x of [minX, maxX]) {
-    for (const y of [maxY, minY]) {
+    for (const y of edges) {
       const cost = blocked.filter(box => hits({ x, y, w, h }, box, 4)).length * 4 + (hits({ x, y, w, h }, body) ? 2 : 0);
       if (!best || cost < best.cost) best = { x: Math.round(x), y: Math.round(y), cost };
     }

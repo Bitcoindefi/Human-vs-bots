@@ -330,6 +330,10 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .unit-card .btn-label small { display: none; }
   .unit-card .btn-label { font-size: 15px; line-height: 1; }
   .unit-card .btn-label.largo { font-size: 14px; letter-spacing: -.03em; }
+  .unit-card .tira .card-title { font-size: 22px; }
+  .unit-card .tira .card-hint { margin-top: 2px; font-size: 15.5px; line-height: 1.06; }
+  .unit-card .tira .taco { min-height: 50px; flex-direction: row; font-size: 17px; }
+  .unit-card .tira .taco .ico { display: none; }
   .city-card .card-title { font-size: 27px; }
   .city-card .card-state { margin-top: 2px; font-size: 15.5px; }
   .now-label { font-size: 18px; }

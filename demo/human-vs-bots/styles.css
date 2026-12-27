@@ -292,6 +292,13 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .unit-card .dice:has(.combat) .card-steps { display: none; }
   .card-actions { grid-template-columns: repeat(4, 1fr); gap: 7px; }
 
+  /* Picking a place: a strip with what to do and the way out. */
+  .unit-card .tira { min-height: 66px; padding: 8px 10px 9px; grid-template-columns: 74px 1fr 92px; grid-template-rows: auto; align-items: center; column-gap: 8px; }
+  .unit-card .tira .cara { left: -8px; bottom: -8px; }
+  .unit-card .tira .card-tx { padding: 0; }
+  .unit-card .tira :is(.card-state, .card-steps) { display: none; }
+  .unit-card .tira .card-actions { grid-area: 1 / 3; grid-template-columns: 1fr; }
+
   .city-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 7px 0 8px; grid-template-columns: 162px 1fr; grid-template-rows: minmax(50px, auto); }
   .city-card .ficha > .cara { left: 3px; }
   .city-card .ajena { padding: 12px 0 10px; grid-template-columns: 118px 1fr; }

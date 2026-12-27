@@ -347,6 +347,7 @@ function face(slot, { subject, mood = 'calm', px, live = false, progress } = {})
 }
 
 const FACE_PX = { unit: [192, 164], city: [220, 146], rivalCity: [172, 96], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };
+const STRIP_FACE_PX = 92;
 const facePx = where => FACE_PX[where][compactHud() ? 1 : 0];
 
 // The event log is a chronicle (chronicle.js): entries grouped by turn,
@@ -2161,7 +2162,11 @@ function renderUnitCard() {
 
   const subject = subjectOf(unit);
   const mood = moodOf({ ...unit, selected: !unit.acted, siege: null });
-  face(ui.unitFace, { subject, mood, px: facePx('unit'), live: true });
+  // On a phone the whole board is needed to pick a place: the card folds into
+  // a strip under the bar, with what to do and the way out.
+  const strip = compactHud() && !!state.goTo;
+  ui.unitSheet.classList.toggle('tira', strip);
+  face(ui.unitFace, { subject, mood, px: strip ? STRIP_FACE_PX : facePx('unit'), live: true });
   ui.unitSheet.dataset.tone = { weak: 'hurt', hit: 'danger', work: 'work', chosen: 'chosen' }[mood] || 'calm';
   const name = PEOPLE[subject] || model.title;
   if (ui.unitCardTitle.textContent !== name) ui.unitCardTitle.textContent = name;
@@ -2183,7 +2188,9 @@ function renderUnitCard() {
   unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
   renderUnitHint(unit);
 
-  const orders = ordersShown(model.actions, ordersPage);
+  const orders = strip
+    ? model.actions.filter(action => action.id === 'goto').map(action => ({ ...action, label: 'Cancel', reason: 'Leave it for later' }))
+    : ordersShown(model.actions, ordersPage);
   const signature = JSON.stringify([orders, blockers]);
   if (signature === unitCardSignature) return;
   unitCardSignature = signature;
@@ -2801,6 +2808,9 @@ function standsInView(job) {
 // Where news shows up on a desktop, when nobody was there to be measured.
 const NOTICE_CORNER = () => ({ x: 18, y: arenaWrap.clientHeight - 98, w: 420, h: 78 });
 
+// Under the bar and the face of the rival.
+const STRIP_SPOT = { x: 9, y: 94, side: 'strip', point: { side: null } };
+
 function applyPlace(job, spot) {
   const { node, sheet, args } = job;
   if (!spot) {
@@ -2830,7 +2840,8 @@ export function positionCards() {
     if (!job) continue;
     const seen = standsInView(job);
     if (kind === 'unit') away = !seen;
-    applyPlace(job, seen ? placeSheet(job.args) : null);
+    const strip = kind === 'unit' && ui.unitSheet.classList.contains('tira');
+    applyPlace(job, strip ? STRIP_SPOT : seen ? placeSheet(job.args) : null);
   }
   if (ui.unitCard.hidden && ui.cityCard.hidden) {
     ui.dockChips.classList.remove('debajo');
