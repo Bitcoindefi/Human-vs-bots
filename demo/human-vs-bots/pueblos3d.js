@@ -17,6 +17,8 @@ import { livingMaterial, sky } from './vida3d.js';
 const TALL = Object.freeze({ human: [0.42, 0.56, 0.88], bot: [0.55, 0.62, 0.95] });
 const WIDE = Object.freeze([0.5, 0.74, 0.86]);
 const SINK_MS = 320;
+const SMOKES = 6; // puffs over the hearths of a city
+const SOOTS = 12; // and over its walls in a siege
 
 /**
  * deps: { scene, dust(x, y, z, size), pulse(q, r, tone, size) }: how the board
@@ -53,14 +55,17 @@ export function createTownLayer({ scene, dust, pulse }) {
     return mesh;
   }
 
-  // All the puffs of a kind over one city, in one mesh.
-  function puffs(parent, count, look) {
+  // The smoke of every hearth is one mesh, and so is the soot of every siege.
+  function puffs(count, look) {
     const mesh = new THREE.InstancedMesh(puffGeometry, look, count);
     mesh.frustumCulled = false;
-    mesh.visible = false;
-    parent.add(mesh);
+    mesh.count = 0;
+    mesh.userData.layer = 'cities';
+    scene.add(mesh);
     return mesh;
   }
+  const smoke = puffs(SMOKES * 24, smokeMaterial);
+  const soot = puffs(SOOTS * 8, sootMaterial);
 
   function drop(mesh) {
     mesh.removeFromParent();
@@ -78,8 +83,6 @@ export function createTownLayer({ scene, dust, pulse }) {
       geometry.dispose();
       stash.delete(oldest);
     }
-    entry.smoke.dispose();
-    entry.soot.dispose();
     entries.delete(id);
   }
 
@@ -90,7 +93,7 @@ export function createTownLayer({ scene, dust, pulse }) {
     const town = solidOf(stash.get(name) || townShape(plan));
     stash.delete(name);
     group.add(town);
-    const entry = { name, group, town, old: null, fresh: null, plan, start: 0, anchor: null, model: { height: 0.5 }, smoke: puffs(group, 6, smokeMaterial), soot: puffs(group, 12, sootMaterial) };
+    const entry = { name, group, town, old: null, fresh: null, plan, start: 0, anchor: null, model: { height: 0.5 } };
     scene.add(group);
     entries.set(city.id, entry);
     return entry;
@@ -173,40 +176,39 @@ export function createTownLayer({ scene, dust, pulse }) {
   const spot = new THREE.Object3D();
 
   // Thin over the roof, wide on top and gone.
-  function blow(entry, city, now, on) {
-    const quiet = on && !city.siege && entry.plan.side === 'human';
-    entry.smoke.visible = quiet;
-    if (!quiet) return;
+  function blow(entry, city, now) {
+    if (city.siege || entry.plan.side !== 'human' || smoke.count + SMOKES > smoke.instanceMatrix.count) return;
     const hearths = hearthsOf(entry.plan);
-    for (let i = 0; i < 6; i++) {
+    const { x, y, z } = entry.anchor;
+    for (let i = 0; i < SMOKES; i++) {
       const from = hearths[i % hearths.length];
-      const t = (now / 3000 + i / 6 + city.id * 0.13) % 1;
-      spot.position.set(from.x + Math.sin(t * 5 + city.id + i) * 0.03 + t * 0.09, from.y + t * 0.5, from.z);
+      const t = (now / 3000 + i / SMOKES + city.id * 0.13) % 1;
+      spot.position.set(x + from.x + Math.sin(t * 5 + city.id + i) * 0.03 + t * 0.09, y + from.y + t * 0.5, z + from.z);
       spot.rotation.set(i, t * 2, 0);
       spot.scale.setScalar(0.018 + 0.05 * Math.sin(Math.PI * Math.min(1, t * 0.94 + 0.03)));
       spot.updateMatrix();
-      entry.smoke.setMatrixAt(i, spot.matrix);
+      smoke.setMatrixAt(smoke.count, spot.matrix);
+      smoke.count += 1;
     }
-    entry.smoke.instanceMatrix.needsUpdate = true;
   }
 
   // Two columns of soot, one behind each end of the wall. The less the city holds
   // the more it burns.
   function burn(entry, city, now, on) {
     const { siege } = city;
-    entry.soot.visible = !!siege;
-    if (!siege) return;
+    if (!siege || soot.count + SOOTS > soot.instanceMatrix.count) return;
     const hurt = 0.7 + 0.5 * (1 - siege.left / Math.max(1, siege.max));
-    for (let i = 0; i < 12; i++) {
+    const { x, y, z } = entry.anchor;
+    for (let i = 0; i < SOOTS; i++) {
       const side = i % 2 ? 1 : -1;
-      const t = on ? (now / 3400 + i / 12 + city.id * 0.17) % 1 : (i / 12) * 0.9 + 0.05;
-      spot.position.set(side * 0.4 + t * t * 0.55 + Math.sin(t * 6 + i) * 0.04, 0.12 + t * 1.3, side * 0.3);
+      const t = on ? (now / 3400 + i / SOOTS + city.id * 0.17) % 1 : (i / SOOTS) * 0.9 + 0.05;
+      spot.position.set(x + side * 0.4 + t * t * 0.55 + Math.sin(t * 6 + i) * 0.04, y + 0.12 + t * 1.3, z + side * 0.3);
       spot.rotation.set(i, t * 2, 0);
       spot.scale.setScalar(hurt * (0.03 + 0.17 * Math.sin(Math.PI * Math.min(1, t * 0.93 + 0.04))));
       spot.updateMatrix();
-      entry.soot.setMatrixAt(i, spot.matrix);
+      soot.setMatrixAt(soot.count, spot.matrix);
+      soot.count += 1;
     }
-    entry.soot.instanceMatrix.needsUpdate = true;
   }
 
   // The Beacon sweeps the island after dark.
@@ -239,6 +241,7 @@ export function createTownLayer({ scene, dust, pulse }) {
       let made = false;
       let waiting = false;
       growing = false;
+      smoke.count = soot.count = 0;
       for (const city of frame.cities) {
         seen.add(city.id);
         const roads = ctx.roadsAt(city.q, city.r);
@@ -265,16 +268,24 @@ export function createTownLayer({ scene, dust, pulse }) {
         entry.group.position.set(at.x, at.y, at.z);
         entry.group.scale.setScalar(ctx.on ? ctx.scaleOf(city.id) : 1);
         if (entry.old || entry.fresh) growing = settle(entry, ctx.now, ctx.on ? ctx.mode : 'off') || growing;
-        blow(entry, city, ctx.now, ctx.on);
+        if (ctx.on && (!ctx.onScreen || ctx.onScreen(at.x, at.z))) blow(entry, city, ctx.now);
         burn(entry, city, ctx.now, ctx.on);
         sweep(entry, ctx.now, ctx.on);
       }
       for (const id of [...entries.keys()]) if (!seen.has(id)) remove(id);
       growing ||= waiting;
+      for (const mesh of [smoke, soot]) {
+        mesh.visible = mesh.count > 0;
+        mesh.instanceMatrix.needsUpdate = mesh.count > 0;
+      }
     },
     dispose() {
       for (const id of [...entries.keys()]) remove(id);
       for (const geometry of stash.values()) geometry.dispose();
+      for (const mesh of [smoke, soot]) {
+        scene.remove(mesh);
+        mesh.dispose();
+      }
       for (const thing of [material, puffGeometry, smokeMaterial, sootMaterial, beamGeometry, beamMaterial]) thing.dispose();
     },
   };

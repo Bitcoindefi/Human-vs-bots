@@ -3,7 +3,7 @@
 // a scaffold while it is built.
 
 import * as THREE from 'three';
-import { ball, box, cone, CUT, gable, piece, pivot, rad, ring, smoke, solid, TAU, tube } from './hecho.js';
+import { ball, box, cone, CUT, gable, piece, pivot, rad, smoke, solid, TAU, tube } from './hecho.js';
 import { chance, smooth, swing, wave } from './gestos.js';
 
 const WALL = '#d8cbae';

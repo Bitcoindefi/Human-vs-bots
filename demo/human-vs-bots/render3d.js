@@ -56,7 +56,6 @@ import {
   stepHop,
   strideSwing,
   timingFor,
-  TURN_RATE,
   turnToward,
   walkDuration,
   WORK_DOWN,
@@ -83,7 +82,6 @@ import { paint as paintPortraits } from './retratos3d.js';
 import { cityName, t as say } from './textos.js';
 import {
   cellPosition3d,
-  cityAnchor,
   createLayout,
   GROUND_Y,
   hexAtPoint,
@@ -970,7 +968,7 @@ export function createRenderer3D(deps) {
   }
 
   function reconcileCities(frame, known, on) {
-    towns.update(frame, { cellAt, roadsAt: (q, r) => known.factsOf(q, r)?.roads || [], now, on, mode: motionMode, scaleOf: id => spawnScale(`c${id}`) });
+    towns.update(frame, { cellAt, roadsAt: (q, r) => known.factsOf(q, r)?.roads || [], now, on, mode: motionMode, scaleOf: id => spawnScale(`c${id}`), onScreen });
   }
 
   // The marks on the ground (huellas.js), worked out again when something about
