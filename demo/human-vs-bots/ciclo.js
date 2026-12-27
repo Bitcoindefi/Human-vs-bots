@@ -530,7 +530,8 @@ export function runCities(match, side, { pick = true } = {}) {
       match.tell('built', { side, city, item });
       if (item.kind === 'unit') spawnFrom(match, city, item);
       else if (item.kind === 'project' && item.id === 'beacon') {
-        state.beacons = startBeacon(state.beacons, side, city.id);
+        // In a world nobody waits for it to win: it is lit, and that is that.
+        state.beacons = startBeacon(state.beacons, side, city.id, isWorld(state) ? 0 : undefined);
         city.lastBuiltId = null;
         match.tell('lit', { side, city });
       }

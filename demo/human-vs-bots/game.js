@@ -669,7 +669,8 @@ const HEARD = {
     if (match?.hands[side] === 'person') log(t('news.waiting', { city: cityName(city.name), what: thing(item.id, { side, a: true }) }), 'warn', { kind: 'city', side });
   },
   lit: ({ side, city }) => {
-    log(ours(side)
+    if (isWorld(state)) log(t('news.beacon.lit.world', { city: cityName(city.name) }), side === 'human' ? 'ok' : '', { toast: side !== 'human', kind: 'beacon', side });
+    else log(ours(side)
       ? t('news.beacon.lit', { city: cityName(city.name), n: BEACON_TURNS })
       : t('news.beacon.lit.other', { city: cityName(city.name), who: sideLabel(side), n: BEACON_TURNS }), side === 'human' ? 'ok' : 'warn', { kind: 'beacon', side });
     if (inSight(city.q, city.r)) pushFx({ type: 'pulse', q: city.q, r: city.r, tone: 'gold', size: 1.7 });
