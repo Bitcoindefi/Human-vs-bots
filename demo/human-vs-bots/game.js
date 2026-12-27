@@ -1336,7 +1336,9 @@ export function routeTo(unit, goal) {
   const keep = orders.get(unit.id)?.path || null;
   if (memo.way && memo.way.q === goal.q && memo.way.r === goal.r && memo.way.keep === keep) return memo.way.route;
   memo.tree ||= routes(humanView(), unit);
-  const route = trace(humanView(), unit, goal, { tree: memo.tree, keep });
+  const way = trace(humanView(), unit, goal, { tree: memo.tree, keep });
+  // Whoever is still busy somewhere sets out when that is over.
+  const route = way?.turns && unit.stays ? { ...way, turns: way.turns + unit.stays } : way;
   memo.way = { q: goal.q, r: goal.r, keep, route };
   return route;
 }

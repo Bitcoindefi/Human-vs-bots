@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fakePage } from './fake-page.mjs';
 
 fakePage({ search: 'motion=off&view=2d&seed=7&size=small', values: { seedInput: '7' } });
-const { drawnOn, endPlayerTurn, haltUnit, isUnderWay, lineLeft, orderOf, playAction, resetArena, sendWork, startGame, state, workPlan } = await import('./game.js');
+const { drawnOn, endPlayerTurn, haltUnit, isUnderWay, lineLeft, orderOf, playAction, resetArena, routeTo, sendWork, startGame, state, workPlan } = await import('./game.js');
 const { chronicle, syncUi, ui } = await import('./ui.js');
 const { openPlace, closePlace, placeOpen, takeWay } = await import('./hallazgo.js');
 const { selectUnit } = await import('./input.js');
@@ -16,6 +16,7 @@ const { refreshFog, spawnUnit } = await import('./ciclo.js');
 const { key, neighbors } = await import('./hex.js');
 const { bookTrouble, resumeMatch } = await import('./libro.js');
 const { drawTo } = await import('./obra.js');
+const { turnsToWalk } = await import('./rumbo.js');
 const { setLanguage } = await import('./textos.js');
 const page = globalThis.HumanVsBotsDebug;
 
@@ -131,6 +132,8 @@ test('the card of a place: two ways, what came of the one taken, and what went o
   // The one who stayed says so.
   selectUnit(visitor);
   assert.match(ui.unitCardHint.textContent, /^Busy at .*: 1 turn more/);
+  const next = neighbors(visitor.q, visitor.r).find(({ q, r }) => land(state.mapByKey[key(q, r)]) && !state.humansByPos[key(q, r)]);
+  assert.equal(turnsToWalk(routeTo(visitor, next)), 2, 'one turn to finish and one to walk');
   await endPlayerTurn();
   openPlace(state.places.find(one => one.id === place.id));
   assert.match(ui.placeHint.textContent, /That was turn \d+\. She speaks well of us\./);
