@@ -26,6 +26,7 @@ const dom = {
   goOn: by('btnContinue'),
   where: by('continueWhere'),
   world: by('btnWorld'),
+  worldName: by('worldName'),
   worldLine: by('worldLine'),
   worldRival: by('worldRival'),
   options: by('btnMoreOptions'),
@@ -114,6 +115,28 @@ function pickRival(id) {
 
 // ---- The buttons -----------------------------------------------------------------------
 
+// A new match takes the place of the saved one and nothing brings that back:
+// once it is past its first turn the button asks, and only the next press means
+// it. A double click is one press.
+const ASK_MS = 6000;
+let asked = '';
+let askedAt = 0;
+let askClock = 0;
+
+function certain(mode) {
+  const saved = savedMatch();
+  if (saved && saved.turn > 1 && (asked !== mode || performance.now() - askedAt < 400)) {
+    if (asked !== mode) askedAt = performance.now();
+    asked = mode;
+    clearTimeout(askClock);
+    askClock = setTimeout(() => { asked = ''; renderCover(); }, ASK_MS);
+    renderCover();
+    return false;
+  }
+  clearTimeout(askClock);
+  asked = '';
+  return true;
+}
 
 // Where and when the match was left: 'Haven, turn 14, yesterday', or 'World,
 // turn 43, 12 done, yesterday'.
@@ -139,9 +162,12 @@ export function initCover() {
   state.person = PEOPLE[kept] ? kept : PEOPLE[state.person] ? state.person : 'alba';
   // Before input.js, which starts whatever the page says: the big button is
   // always a match.
-  ui.btnStart.addEventListener('click', () => { state.mode = 'match'; }, { capture: true });
+  ui.btnStart.addEventListener('click', event => {
+    if (certain('match')) state.mode = 'match';
+    else event.stopImmediatePropagation();
+  }, { capture: true });
   dom.goOn.addEventListener('click', goOn);
-  dom.world.addEventListener('click', () => startGame({ mode: 'world', person: me() }));
+  dom.world.addEventListener('click', () => { if (certain('world')) startGame({ mode: 'world', person: me() }); });
   dom.worldRival.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest('[data-value]') : null;
     if (!button || state.inMatch) return;
@@ -219,8 +245,9 @@ export function drawCover({ again = false } = {}) {
 const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
 function renderPlay(saved) {
-  const label = startInFlight ? t('cover.making') : t(state.matchOver ? 'cover.again' : 'cover.play');
-  const small = saved && !startInFlight ? t('cover.replace') : '';
+  const asks = asked === 'match' && saved;
+  const label = startInFlight ? t('cover.making') : t(asks ? 'cover.sure' : state.matchOver ? 'cover.again' : 'cover.play');
+  const small = saved && !startInFlight ? t(asks ? 'cover.sure.why' : 'cover.replace', { n: saved.turn }) : '';
   const says = `${label}/${small}`;
   if (ui.btnStart.dataset.says === says) return;
   ui.btnStart.dataset.says = says;
@@ -232,14 +259,16 @@ function renderPlay(saved) {
   ui.btnStart.classList.toggle('largo', label.length > 6);
 }
 
-function renderSheet() {
+function renderSheet(saved) {
   const size = normalizeMapSize(ui.mapSizeSelect.value);
   const limit = turnLimitFor(size);
   const ways = victoryListText(readVictoryToggles());
   write(dom.ways, t(ways ? 'more.note' : 'more.note.score', { limit, ways }));
   const calm = state.worldRival === 'calm';
   for (const button of dom.worldRival.children) button.setAttribute('aria-pressed', String((button.dataset.value === 'calm') === calm));
-  write(dom.worldLine, t(calm ? 'cover.world.line.calm' : 'cover.world.line'));
+  const asks = asked === 'world' && saved;
+  write(dom.worldName, t(asks ? 'cover.sure' : 'cover.world'));
+  write(dom.worldLine, asks ? t('cover.sure.why', { n: saved.turn }) : t(calm ? 'cover.world.line.calm' : 'cover.world.line'));
 }
 
 let spoken = '';
@@ -256,6 +285,7 @@ export function renderCover() {
     dom.goOn.disabled = false;
     // The big faces give their place back to the board.
     if (!open) {
+      asked = '';
       dropFace(dom.human);
       dropFace(dom.bot);
       coverSignature = '';
@@ -277,7 +307,7 @@ export function renderCover() {
   }
   ui.setupCard.classList.toggle('sigue', !!saved);
   renderPlay(saved);
-  renderSheet();
+  renderSheet(saved);
   const rival = RIVALS[rivalId(state.selectedAI)];
   write(dom.rivalName, rival.name);
   write(dom.rivalLine, rival.line);

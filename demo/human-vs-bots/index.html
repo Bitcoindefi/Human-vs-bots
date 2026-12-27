@@ -103,7 +103,7 @@
                         <p class="setup-outcome" id="setupOutcome" hidden></p>
                         <button id="btnStart" class="jugar" type="button" data-sfx="none" data-skin="button" data-tone="main" data-seed="play"></button>
                         <button id="btnContinue" class="seguir" type="button" data-sfx="none" data-skin="button" data-smooth data-seed="continue" hidden><span data-ico="sun" data-size="34"></span><span class="dos"><span data-t="cover.continue"></span><small id="continueWhere"></small></span></button>
-                        <button id="btnWorld" class="mundo" type="button" data-sfx="none" data-skin="button" data-smooth data-seed="world"><span data-ico="island" data-size="34"></span><span class="dos"><span data-t="cover.world"></span><small id="worldLine"></small></span></button>
+                        <button id="btnWorld" class="mundo" type="button" data-sfx="none" data-skin="button" data-smooth data-seed="world"><span data-ico="island" data-size="34"></span><span class="dos"><span id="worldName" data-t="cover.world"></span><small id="worldLine"></small></span></button>
                         <button id="btnMoreOptions" class="menor" type="button" aria-expanded="false" aria-controls="setupMore" data-skin="button" data-seed="the match"><span data-ico="notebook" data-size="22"></span><span data-t="more.open"></span></button>
                         <button id="btnSettings" class="menor" type="button" data-skin="button" data-seed="settings"><span data-ico="gouge" data-size="22"></span><span data-t="cover.settings"></span></button>
                         <button id="btnMachine" class="chapa-btn sala" type="button" data-skin="switch"><span data-t="cover.machine"></span></button>
@@ -399,7 +399,7 @@
                         <div><h2 id="worldWho"></h2><p id="worldSays"></p><p class="mundo-cuanto" id="worldHow"></p></div>
                     </div>
                     <button id="worldLook" type="button" data-skin="button" data-smooth data-seed="look at the idea"><span data-t="look"></span></button>
-                    <p class="mundo-nota" data-t="aim.now.why"></p>
+                    <p class="mundo-nota" id="worldNote" data-t="aim.now.why"></p>
                     <h2 data-t="aim.record"></h2>
                     <ol class="mundo-hecho" id="worldRecord"></ol>
                 </section>

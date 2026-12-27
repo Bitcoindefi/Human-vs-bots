@@ -658,18 +658,18 @@ const HEARD = {
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
   grew: ({ side, city }) => {
     if (side === 'human') noteBriefing({ kind: 'grew', city: city.name, pop: city.pop, q: city.q, r: city.r });
-    if (cityNewsVisible(city)) log(t('news.grew', { city: cityName(city.name), n: city.pop }), side === 'human' ? 'ok' : '', { kind: 'city', side });
+    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { kind: 'city', side });
     emitGameEvent('city.grew', { side });
   },
   built: ({ side, city, item }) => {
     if (side === 'human') noteBriefing({ kind: 'built', city: city.name, item: item.id, q: city.q, r: city.r });
     if (item.kind === 'unit') return;
-    if (item.kind !== 'project' && cityNewsVisible(city)) log(t('news.built', { city: cityName(city.name), what: thing(item.id, { side, a: true }) }), side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
+    if (item.kind !== 'project' && cityNewsVisible(city)) log(t(ours(side) ? 'news.built' : 'news.built.other', { city: cityName(city.name), what: thing(item.id, { side, a: true }), who: doer(side) }), side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
     emitGameEvent('production.building', { side });
   },
   trained: ({ side, city, item, unit }) => {
     if (inSight(unit.q, unit.r)) pushFx({ type: 'spawn', unitId: unit.id });
-    if (cityNewsVisible(city)) log(t('news.trained', { city: cityName(city.name), what: thing(item.unitType, { side, a: true }) }), side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
+    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.trained' : 'news.trained.other', { city: cityName(city.name), what: thing(item.unitType, { side, a: true }), who: doer(side) }), side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
     emitGameEvent('production.unit', { side });
   },
   crowded: ({ side, city, item }) => {

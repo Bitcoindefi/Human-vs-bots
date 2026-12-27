@@ -169,6 +169,32 @@ test('World: no rival and no end, and it is taken up again as a world', async ()
   stopMatch();
 });
 
+test('a new match asks before it takes the place of the saved one, and a double click is one press', async () => {
+  await startGame();
+  await turns(2);
+  reload();
+  state.setupOpen = true;
+  const press = async (id, after = 0) => {
+    if (after) await new Promise(resolve => setTimeout(resolve, after));
+    node(id).click();
+    await settled();
+    return [state.inMatch, savedMatch().turn];
+  };
+  assert.deepEqual(await press('btnStart'), [false, 3]);
+  assert.deepEqual(await press('btnStart'), [false, 3]);
+  // The other button has not been asked yet.
+  assert.deepEqual(await press('btnWorld', 450), [false, 3]);
+  assert.match(node('worldName').textContent, /Sure/);
+  assert.match(node('worldLine').textContent, /turn 3/);
+  assert.deepEqual(await press('btnWorld', 450), [true, 1]);
+  assert.equal(state.mode, 'world');
+  // Nothing is lost by leaving a match on its first turn.
+  reload();
+  assert.deepEqual(await press('btnStart'), [true, 1]);
+  assert.equal(state.mode, 'match');
+  state.inMatch = false;
+});
+
 test('a language model is not asked again for what it said', async () => {
   state.mode = 'match';
   node('aiProviderSelect').value = 'mcp';

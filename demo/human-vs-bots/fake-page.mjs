@@ -75,12 +75,17 @@ class FakeNode {
     else this.removeAttribute(name);
     return on;
   }
-  addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
+  // Whoever captures hears it first.
+  addEventListener(type, listener, options) { (this.listeners[type] ||= [])[options?.capture ? 'unshift' : 'push'](listener); }
   removeEventListener() {}
   hasPointerCapture() { return false; }
   releasePointerCapture() {}
   dispatchEvent(event) {
-    for (const listener of this.listeners[event.type] || []) listener({ target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing, detail: 1, ...event });
+    let heard = false;
+    const stopImmediatePropagation = () => { heard = true; };
+    for (const listener of this.listeners[event.type] || []) {
+      if (!heard) listener({ target: this, currentTarget: this, preventDefault: nothing, stopPropagation: nothing, stopImmediatePropagation, detail: 1, ...event });
+    }
     return true;
   }
   click() { this.dispatchEvent({ type: 'click' }); }

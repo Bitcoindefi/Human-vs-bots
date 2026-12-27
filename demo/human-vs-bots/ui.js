@@ -240,6 +240,7 @@ export const ui = {
   worldWho: document.getElementById('worldWho'),
   worldSays: document.getElementById('worldSays'),
   worldHow: document.getElementById('worldHow'),
+  worldNote: document.getElementById('worldNote'),
   worldLook: document.getElementById('worldLook'),
   worldRecord: document.getElementById('worldRecord'),
   logGoals: document.getElementById('logGoals'),
@@ -956,6 +957,7 @@ function renderWorldPage() {
   const how = goal ? aimHow(goal) : '';
   ui.worldHow.textContent = how;
   ui.worldHow.hidden = !how;
+  ui.worldNote.hidden = !goal;
   ui.worldLook.hidden = goal?.q == null;
   const lines = record.length
     ? [...record].reverse().map(entry => t('aim.record.line', { turn: entry.turn, what: aimText(entry) }))
