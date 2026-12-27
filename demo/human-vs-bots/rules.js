@@ -50,7 +50,7 @@ import {
   transferCityTerritory,
   unitDisplayName,
 } from './empire.js';
-import { atPeace, crowdOf, isCalm, isWorld } from './mundo.js';
+import { atPeace, crowdOf, isCalm, isWorld, landOf } from './mundo.js';
 import { findTech, getAvailableTechs, selectResearch } from './tech-tree.js';
 
 export { MOVE_COST, moveCost, stepCost } from './terrain-work.js';
@@ -393,13 +393,21 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
 
 // ---- Empire decisions (M7) ------------------------------------------------
 
+// Whether a pioneer still has somewhere to walk to, as far as the side knows:
+// land it has not seen may be good.
+function landToSettle(state, side) {
+  const seen = state.fog?.[side]?.seen;
+  return landOf(state, side).some(({ q, r }) => (seen && !seen.has(key(q, r))) || !foundCityBlocker(state.mapByKey, state.cities, q, r, side));
+}
+
 // What canQueueItem needs to know beyond the city: whether the side has its
-// Beacon under way and, in a world, how many more people it has room for.
+// Beacon under way and, in a world, how many more people it has room for and
+// whether there is land left for a city.
 export function queueContext(state, side) {
   const taken = beaconTaken(state.beacons || {}, state.cities || [], side);
   if (!isWorld(state)) return { beaconTaken: taken };
   const { room, pioneerRoom, full } = crowdOf(state, side);
-  return { beaconTaken: taken, room, pioneerRoom, full };
+  return { beaconTaken: taken, room, pioneerRoom, full, land: landToSettle(state, side) };
 }
 
 // What a city may start building: one produce action per production item

@@ -275,8 +275,8 @@ export function advanceCity(city, mapByKey, { empireCityCount = 1, prodMultiplie
 // ctx.beaconTaken: the side already has a Beacon transmitting or queued.
 // ctx.room, ctx.pioneerRoom: how many more people the side has room for (a
 // world, mundo.js crowdOf), and ctx.full, whether it is the island that is full;
-// a match has no limit.
-export function canQueueItem(city, itemId, { beaconTaken = false, room = Infinity, pioneerRoom = Infinity, full = false } = {}) {
+// ctx.land: false when no place is left for another city. A match has no limit.
+export function canQueueItem(city, itemId, { beaconTaken = false, room = Infinity, pioneerRoom = Infinity, full = false, land = true } = {}) {
   const option = city.queue.options.find(candidate => candidate.id === itemId);
   if (!option) return { ok: false, reason: 'unknown-item' };
   if (option.kind === 'project') {
@@ -286,6 +286,7 @@ export function canQueueItem(city, itemId, { beaconTaken = false, room = Infinit
   if (option.unitType === 'settler' && city.pop < SETTLER_MIN_POP) {
     return { ok: false, reason: 'settler-needs-pop-2' };
   }
+  if (option.unitType === 'settler' && !land) return { ok: false, reason: 'no-land' };
   if (option.unitType === 'settler' && pioneerRoom <= 0) return { ok: false, reason: 'pioneers-out' };
   if (option.kind === 'unit' && option.unitType !== 'settler' && room <= 0) return { ok: false, reason: full ? 'island-full' : 'no-room' };
   if (option.kind === 'building') {

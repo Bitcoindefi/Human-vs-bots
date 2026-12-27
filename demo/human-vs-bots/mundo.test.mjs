@@ -12,6 +12,7 @@ import { evaluateVictory, victoryToggles } from './victory.js';
 import { canQueueItem, productionOptionsFor } from './empire.js';
 import { fogView } from './fog.js';
 import { hexDistance, key, neighbors } from './hex.js';
+import { t } from './textos.js';
 import { spawnUnit } from './ciclo.js';
 import { stateHash } from './proof.js';
 
@@ -93,6 +94,20 @@ test('whoever is being trained counts, and a full house trains nobody but a pion
   state.humans.find(unit => unit.unitType === 'settler').alive = false;
   assert.ok(train('settler').ok, 'a full house can still found the city that makes room');
   assert.equal(peopleCap(state), 4);
+});
+
+test('with no place left for another city no pioneer is trained; land nobody has seen may be one', () => {
+  const { state } = world(3);
+  const [capital] = state.cities;
+  capital.pop = 2;
+  for (const unit of state.humans) if (unit.unitType === 'settler') unit.alive = false;
+  const land = state.mapCells.filter(cell => cell.terrain !== 'water');
+  state.cities.push(...land.map((cell, i) => ({ ...capital, id: 1000 + i, q: cell.q, r: cell.r, queue: { options: [], items: [], progress: 0 } })));
+  const settler = () => canQueueItem(capital, 'settler', queueContext(state, 'human'));
+  assert.ok(settler().ok, 'most of the island is still to be seen');
+  for (const cell of land) state.fog.human.seen.add(key(cell.q, cell.r));
+  assert.equal(settler().reason, 'no-land');
+  assert.ok(t('short.no-land') && t('why.queue.no-land'));
 });
 
 // A calm neighbour with a robot of its own next to a warrior of the player's.

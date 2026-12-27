@@ -1204,9 +1204,11 @@ const B = {
   // Room for people (mundo.js crowdOf).
   'short.no-room': ['no room for one more', 'no entra nadie más'],
   'short.island-full': ['the island is full', 'la isla está llena'],
+  'short.no-land': ['no land left for a city', 'no queda dónde'],
   'short.pioneers-out': ['one is still looking', 'ya hay una buscando'],
   'why.queue.no-room': ['Full house. Found a city and there is room for two more; every three new neighbours make room for one.', 'Estamos completos. Con otra ciudad entran dos más, y cada tres vecinos nuevos, uno.'],
   'why.queue.island-full': ['The island is full: one of us for every four hexes of land is plenty.', 'La isla está llena: con uno de los nuestros cada cuatro casillas alcanza.'],
+  'why.queue.no-land': ['There is no place left on the island for another city.', 'En la isla no queda lugar para otra ciudad.'],
   'why.queue.pioneers-out': ['There is a pioneer out for every city we have. Let one of them settle first.', 'Ya anda una pionera por cada ciudad. Primero, que funde alguna.'],
   'crowd.says': ['{people} out of the {cap} there is room for', '{people} de los {cap} que entran'],
 
