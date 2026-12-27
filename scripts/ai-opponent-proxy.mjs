@@ -12,6 +12,7 @@ export const PROMPT = [
   'City action: {"type":"produce","cityId":N,"itemId":"..."} queues a unit, building or project in that city. Research action: {"type":"research","techId":"..."} picks the technology to study; progress is kept when you switch.',
   'gameState.myCities, myResearch, availableTechs and era describe your own empire only; you never see the rival\'s queues or research.',
   'Win by Conquest (take every rival city), Dominion (60% of the land inside your borders for 3 turns) or Science (research Deep Signal and keep a Beacon transmitting for 5 turns).',
+  'When gameState.world is true there is nothing to win and no last turn: you are the calm neighbour of somebody who lives on the same island. Settle, work the land and keep your distance; legalActions never offers a siege, and offers a blow against the other side only for a few turns after it hit you.',
   'Neutral raiders (gameState.barbarians) and their camps (gameState.camps) attack both sides; attack actions list them like any enemy, and clearing a camp gives your nearest city 15 production. A camp marked remembered: true is out of sight: it is where you last saw it, and its HP is unknown.',
   'Combat: the defender gains from hills, forests, its city, Ramparts and fortifying (a soldier that waits with all its moves), the attacker takes counter-damage unless its blow destroys the defender, infantry beats mounted, mounted beats armor and armor beats infantry.',
   'You may add a short "reason" string (max 120 characters) next to the action fields; it is shown to the players.',

@@ -779,6 +779,14 @@ test('the provider prompt tells a model how a siege works, and never that walkin
   assert.ok(!/captures it/.test(PROVIDER_PROMPT));
 });
 
+test('in a world a model is told it is a neighbour, and nothing changes in a match', () => {
+  const state = makeFixture();
+  const read = mode => serializeGameStateForAI({ gameState: { ...state, mode }, unit: state.bots[0], teamKind: 'bot', legalActions: [] });
+  assert.equal(read('world').world, true);
+  assert.ok(!('world' in read('match')));
+  assert.ok(PROVIDER_PROMPT.includes('calm neighbour'));
+});
+
 test('the provider prompt describes contract v2: subjects, produce, research and reason', () => {
   for (const word of ['produce', 'research', 'reason', 'legalActions', 'subject', 'JSON only']) {
     assert.ok(PROVIDER_PROMPT.includes(word), word);
