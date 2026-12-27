@@ -103,7 +103,7 @@ function draw(studio, figure, mood, seconds, progress) {
       if (a && b && c) fill(cells, a, b, c);
     }
   });
-  return { covered: cells.reduce((sum, on) => sum + on, 0) / cells.length, moved };
+  return { covered: cells.reduce((sum, on) => sum + on, 0) / cells.length, moved, topped: cells.subarray(0, SIDE).some(Boolean) };
 }
 
 function fill(cells, a, b, c) {
@@ -140,6 +140,20 @@ for (const subject of SUBJECTS) {
     }
   });
 }
+
+test('nobody loses the top of the hat, the flag or the roof', () => {
+  const studio = createStudio();
+  const cut = [];
+  for (const subject of SUBJECTS) {
+    const figure = figureOf(subject, board);
+    for (const mood of ['calm', 'chosen', 'weak', 'think']) {
+      for (const seconds of [0, 0.5, 1.3, 2.9]) {
+        if (draw(studio, figure, mood, seconds).topped) cut.push(`${subject} ${mood} ${seconds}`);
+      }
+    }
+  }
+  assert.deepEqual(cut, []);
+});
 
 test('people never hold still: every drawing of a calm second differs from the last', () => {
   const studio = createStudio();

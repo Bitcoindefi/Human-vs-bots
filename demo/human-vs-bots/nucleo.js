@@ -8,7 +8,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { headBox } from './gorros.js';
 import { box, piece, pivot, rad, relight, smoke, solid, sparks, tube } from './hecho.js';
-import { bump, flicker, glance, shudder, smooth, sweep, swing, wave } from './gestos.js';
+import { bump, chance, flicker, glance, shudder, smooth, sweep, swing, wave } from './gestos.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
@@ -147,13 +147,15 @@ function vehicle(template, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed 
   const middle = bounds.getCenter(new THREE.Vector3());
   const reach = 0.5 * Math.hypot(size.x, size.y, size.z);
   const spark = sparks(group, [middle.x, middle.y + size.y * 0.3, middle.z + size.z * 0.4], reach * 1.5);
-  const puff = smoke(group, { at: [middle.x, middle.y + size.y * 0.25, middle.z - size.z * 0.1], size: reach * 0.16, color: '#2b2622', rise: reach * 0.9, lean: reach * 0.4, period: 2.2 });
+  const puff = smoke(group, { at: [middle.x, middle.y + size.y * 0.25, middle.z - size.z * 0.1], size: reach * 0.13, color: '#2b2622', rise: reach * (hovers ? 0.3 : 0.5), lean: reach * 0.35, period: 2.2 });
   return {
     group,
     frame: { at: [middle.x, middle.y + lift * reach, middle.z], half: reach * 0.88 * zoom, fov: 22, yaw, pitch: 18 },
     pose(mood, t) {
       const down = mood === 'fallen' ? smooth(t / 0.5) : 0;
-      const idling = mood === 'fallen' ? 0 : hovers ? wave(t, 2.6) * 0.05 : Math.round(wave(t, 0.33)) * 0.008;
+      // A car breathes too: slow on its springs, and now and then the engine revs.
+      const revs = chance(Math.floor(t / 1.6), seed) > 0.68 ? Math.round(wave(t, 0.33)) * 0.007 : 0;
+      const idling = mood === 'fallen' ? 0 : hovers ? wave(t, 2.6) * 0.05 : wave(t, 3) * 0.008 + revs;
       const jolt = mood === 'hit' ? shudder(t) : 0;
       const looks = mood === 'chosen' ? rad(yaw * 0.6) * smooth(t / 0.3) : mood === 'calm' || mood === 'think' ? (hovers ? sweep(t, seed) * rad(7.5) : glance(t, seed) * 0.07) : 0;
       body.position.set(jolt * reach * 0.12, (idling - down * (hovers ? 0.35 : 0.1)) * reach, 0);
