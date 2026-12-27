@@ -256,6 +256,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .result-plate { font: 42px/.95 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
 .end-kicker { font: 21px/1 var(--cut); text-transform: uppercase; }
 [data-winner="bot"] .ficha { color: var(--glow); }
+[data-winner="bot"] .cara { background: #0D1012; box-shadow: 0 0 0 2px var(--rivet), 0 0 0 5px #05080A; }
 [data-winner="bot"] .result-plate { font-family: var(--punched); color: var(--watching); }
 [data-winner="bot"] .end-kicker { font-family: var(--punched); }
 .end-scores { font-size: 16px; }

@@ -255,6 +255,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .end-card .cara { position: absolute; right: 18px; top: 0; height: 190px; width: 190px; transform: translateY(-54px); }
 .end-card[data-mode="full"] .end-kicker, .end-card[data-mode="full"] .result-plate { padding-right: 200px; }
 .end-card[data-mode="plain"] :is(.end-kicker, .end-reason, .end-body, .end-actions, .cara) { display: none; }
+/* The machine's face is bolted inside its plate. */
+.end-card[data-winner="bot"] .cara { top: 26px; right: 26px; width: var(--face); height: var(--face); transform: none; }
 .end-body { display: grid; grid-template-columns: 1fr 250px; gap: 18px; align-items: start; }
 .end-scores { width: 100%; border-collapse: collapse; }
 .end-timeline svg { width: 100%; height: auto; display: block; }
@@ -345,6 +347,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .end-card .ficha { padding: 16px 16px 18px; gap: 10px; }
   .end-card .cara { width: 120px; height: 120px; right: 8px; transform: translateY(-34px); }
   .end-card[data-mode="full"] .end-kicker, .end-card[data-mode="full"] .result-plate { padding-right: 118px; }
+  .end-card[data-winner="bot"] .cara { top: 20px; right: 18px; }
   .end-body { grid-template-columns: 1fr; }
   .end-scores .opt { display: none; }
 }

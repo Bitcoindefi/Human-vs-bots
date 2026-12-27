@@ -572,7 +572,7 @@ export function showBanner(text, winner = null) {
   endCardOpen = true;
   // The face waits for the board to be free: it is decoration.
   face(ui.endFace, full
-    ? { subject: won === 'bot' ? rivalId(state.selectedAI) : 'alba', mood: won === 'human' ? 'cheer' : won === 'bot' ? 'chosen' : 'calm', px: compactHud() ? 120 : 190 }
+    ? { subject: won === 'bot' ? rivalId(state.selectedAI) : 'alba', mood: won === 'human' ? 'cheer' : won === 'bot' ? 'chosen' : 'calm', px: won === 'bot' ? (compactHud() ? 92 : 150) : compactHud() ? 120 : 190 }
     : { subject: null, px: 0 });
 }
 
@@ -2185,7 +2185,7 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
+  unitHint = { text: strip ? 'Tap the place to go.' : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
   renderUnitHint(unit);
 
   const orders = strip
@@ -2338,7 +2338,7 @@ function renderCityCard() {
   ui.cityCardTitle.textContent = city.name;
   fitWords(ui.cityCardTitle);
   ui.cityCardState.textContent = mine && sieged
-    ? `Under siege: it stands ${left} more ${plural(left, 'blow')}.`
+    ? `Besieged. It falls in ${left} ${plural(left, 'blow')}.`
     : mine ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
     : `${cityLine({ pop: city.pop })} ${city.capital ? 'Their first city.' : 'Theirs.'}`;
 
@@ -2808,8 +2808,9 @@ function standsInView(job) {
 // Where news shows up on a desktop, when nobody was there to be measured.
 const NOTICE_CORNER = () => ({ x: 18, y: arenaWrap.clientHeight - 98, w: 420, h: 78 });
 
-// Under the bar and the face of the rival.
-const STRIP_SPOT = { x: 9, y: 94, side: 'strip', point: { side: null } };
+// Under the bar and the face of the rival, or in the free corner of a phone
+// held sideways.
+const stripSpot = ({ h, boxW, boxH }) => ({ x: 9, y: boxW > boxH ? boxH - h - 9 : 94, side: 'strip', point: { side: null } });
 
 function applyPlace(job, spot) {
   const { node, sheet, args } = job;
@@ -2841,7 +2842,7 @@ export function positionCards() {
     const seen = standsInView(job);
     if (kind === 'unit') away = !seen;
     const strip = kind === 'unit' && ui.unitSheet.classList.contains('tira');
-    applyPlace(job, strip ? STRIP_SPOT : seen ? placeSheet(job.args) : null);
+    applyPlace(job, strip ? stripSpot(job.args) : seen ? placeSheet(job.args) : null);
   }
   if (ui.unitCard.hidden && ui.cityCard.hidden) {
     ui.dockChips.classList.remove('debajo');
