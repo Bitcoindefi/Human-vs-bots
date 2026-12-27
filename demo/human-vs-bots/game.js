@@ -565,7 +565,7 @@ function forgetEverything() {
 // hexes to know where something is.
 function nearText(q, r) {
   const city = nearestOwnCityName(q, r);
-  return city ? t('near', { city: cityName(city) }) : '';
+  return city ? t('near', { city }) : '';
 }
 
 // The first time the board's viewer sees a raider camp, the log says where.
