@@ -19,11 +19,11 @@ import { DASH_SHARE, DASHES } from './borders.js';
 import { createLand } from './land2d.js';
 import { drawPeaks, drawPieces } from './props2d.js';
 import { createTiles } from './tiles2d.js';
+import { CITY, createPieces, PIECE } from './fichas2d.js';
 import { chipPath, FLAG_FONT, flagShape, PIGMENT, siegeShape, tracksOf } from './huellas.js';
 import { clampRest, EDGE_DIRS } from './scene-layout.js';
+import { cityName, t as say } from './textos.js';
 
-const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
-const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
 
 // A small stable number per hex, so fields and stones vary but never flicker.
 function hexHash(q, r) {
@@ -32,12 +32,8 @@ function hexHash(q, r) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function sideColorOf(owner) {
-  return owner === 'human' ? '#60a5fa' : '#f87171';
-}
-
-// The discs under the units and the tags of the cities, in the inks of piel.js.
-const TOKEN = Object.freeze({ human: '#2b5fb0', bot: '#c2412a' });
+// The tags of the cities, in the inks of piel.js.
+const INDIGO = '#2b4c7e';
 const METAL = Object.freeze({ plate: '#15191c', glow: '#c9d3d8', rivet: '#99a6ad', watching: '#ff5a36' });
 const TAG_READ = 13.5; // px on the screen, at least
 const TAG_FONT = Object.freeze({
@@ -46,8 +42,6 @@ const TAG_FONT = Object.freeze({
   pop: "bold 11.5px Candara, 'Gill Sans', 'Trebuchet MS', sans-serif",
 });
 
-// M8: neutral raiders wear amber with a dark rim, apart from both sides.
-const RAIDER_COLOR = '#f59e0b';
 // Where the badge of a resource sits, from the hex centre in hex radii.
 const BADGE = { dx: 0.43, dz: 0.4, r: 0.21 };
 const RESOURCE_COLORS = { iron: '#c9d1d9', horses: '#d29554', gems: '#c084fc', spices: '#f59e0b' };
@@ -58,6 +52,7 @@ export function createRenderer2D(deps) {
   const { canvas, hexSize } = deps;
   const ctx = canvas.getContext('2d');
   const viewport = { width: 1, height: 1, dpr: 1 };
+  const pieces = createPieces({ ctx, invalidate: deps.invalidate });
   const ground = createGroundPicture();
   const land = createLand();
   let groundVersion = -1;
@@ -696,108 +691,11 @@ export function createRenderer2D(deps) {
     return { x: left, y: top - (height - 18) / 2, w: width, h: height };
   }
 
-  function drawCity(city, assets) {
-    const pos = hexToPixel(city.q, city.r);
-    const size = 50;
-    // The city art follows its owner's era (Frontier .. Orbital).
-    const sprite = assets.cityEras?.[city.era || 0] || assets.city;
-    if (sprite) {
-      ctx.imageSmoothingEnabled = true;
-      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-      // The art has blue roofs: a city of the rival is stained like its units.
-      const picture = (city.owner === 'bot' && figureOf(sprite, true)?.canvas) || sprite;
-      ctx.drawImage(picture, pos.x - size / 2, pos.y - size / 2, size, size);
-    } else {
-      ctx.fillStyle = sideColorOf(city.owner);
-      ctx.fillRect(pos.x - 14, pos.y - 14, 28, 28);
-    }
-  }
-
-  // The fort sprite stained to rough timber (drawn once, then cached).
-  let campSpriteCache = null;
-  function campSprite(fort) {
-    if (!fort) return null;
-    if (campSpriteCache?.source === fort) return campSpriteCache.canvas;
-    const c = document.createElement('canvas');
-    c.width = fort.width * 4;
-    c.height = fort.height * 4;
-    const g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.drawImage(fort, 0, 0, c.width, c.height);
-    g.globalCompositeOperation = 'source-atop';
-    g.fillStyle = 'rgba(146, 78, 30, 0.6)';
-    g.fillRect(0, 0, c.width, c.height);
-    campSpriteCache = { source: fort, canvas: c };
-    return c;
-  }
-
-  // M8: a raider camp: the Unciv fort sprite on a scorched patch, a fire
-  // with its glow at the front, a rust pennant, and its HP when hurt. A camp
-  // remembered from the fog is drawn faded, without fire.
-  function drawCamp(camp, assets) {
+  // A camp and how hurt it is; one remembered from the fog is drawn faded, without fire.
+  function drawCamp(camp) {
     const pos = hexToPixel(camp.q, camp.r);
-    const s = hexSize;
-    ctx.save();
-    if (camp.remembered) ctx.globalAlpha = 0.55;
-    ctx.fillStyle = 'rgba(40, 20, 8, 0.45)';
-    ctx.beginPath();
-    ctx.ellipse(pos.x, pos.y + s * 0.12, s * 0.62, s * 0.42, 0, 0, Math.PI * 2);
-    ctx.fill();
-    const sprite = campSprite(assets.fort);
-    const size = s * 1.45;
-    if (sprite) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(sprite, pos.x - size / 2, pos.y - size / 2 - s * 0.05, size, size);
-    } else {
-      ctx.fillStyle = '#7c4a24';
-      for (let i = -3; i <= 3; i++) ctx.fillRect(pos.x + i * s * 0.12 - 2, pos.y - s * 0.3, 4, s * 0.5);
-    }
-    // Pennant on a pole.
-    const px = pos.x + s * 0.34;
-    const py = pos.y - s * 0.52;
-    ctx.strokeStyle = '#2b1d14';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(px, py + s * 0.5);
-    ctx.lineTo(px, py);
-    ctx.stroke();
-    ctx.fillStyle = '#b4410f';
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px + s * 0.32, py + s * 0.09);
-    ctx.lineTo(px, py + s * 0.19);
-    ctx.closePath();
-    ctx.fill();
-    if (!camp.remembered) {
-      // The fire: a warm glow and a two-tone flame.
-      const fx = pos.x - s * 0.3;
-      const fy = pos.y + s * 0.34;
-      const glow = ctx.createRadialGradient(fx, fy, 1, fx, fy, s * 0.38);
-      glow.addColorStop(0, 'rgba(255, 170, 60, 0.75)');
-      glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(fx, fy, s * 0.38, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(fx - s * 0.09, fy + s * 0.05);
-      ctx.quadraticCurveTo(fx - s * 0.1, fy - s * 0.12, fx, fy - s * 0.22);
-      ctx.quadraticCurveTo(fx + s * 0.1, fy - s * 0.1, fx + s * 0.09, fy + s * 0.05);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#fde68a';
-      ctx.beginPath();
-      ctx.moveTo(fx - s * 0.04, fy + s * 0.04);
-      ctx.quadraticCurveTo(fx - s * 0.04, fy - s * 0.05, fx, fy - s * 0.11);
-      ctx.quadraticCurveTo(fx + s * 0.05, fy - s * 0.04, fx + s * 0.04, fy + s * 0.04);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-    if (!camp.remembered && camp.hpPct < 1) {
-      drawLife(pos.x, pos.y + s * 0.62, camp.hpPct);
-    }
+    pieces.drawCamp(camp, pos, hexSize);
+    if (!camp.remembered && camp.hpPct < 1) drawLife(pos.x, pos.y + hexSize * 0.62, camp.hpPct);
   }
 
   // Name plate, idle tag and pop badge: drawn after every unit so a unit on
@@ -810,7 +708,7 @@ export function createRenderer2D(deps) {
     const mine = city.owner === 'human';
     // The same tag as on the 3D board: paper for people, metal for the machine,
     // the people that live there on its own block.
-    const label = (city.capital ? `${city.name} *` : city.name).toUpperCase();
+    const label = `${cityName(city.name)}${city.capital ? ' *' : ''}`.toUpperCase();
     const pop = String(city.pop);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
@@ -821,7 +719,7 @@ export function createRenderer2D(deps) {
     // Over the roofs: any higher and it would hide the units on the row behind.
     // From here on everything is measured from the foot of the tag, which does
     // not shrink with the map past what can be read.
-    const foot = pos.y - 23;
+    const foot = pos.y - 25;
     const k = Math.max(1, TAG_READ / (12.5 * deps.getCamera().zoom));
     const top = -16;
     const left = -width / 2;
@@ -832,7 +730,7 @@ export function createRenderer2D(deps) {
     ctx.fillRect(left - 1.8, top - 1.8, width + 3.6, 19.6);
     ctx.fillStyle = mine ? PIGMENT.paper : METAL.plate;
     ctx.fillRect(left, top, width, 16);
-    ctx.fillStyle = mine ? TOKEN.human : METAL.watching;
+    ctx.fillStyle = mine ? INDIGO : METAL.watching;
     ctx.fillRect(left, top, block, 16);
     if (city.idle) {
       // An ochre block: nothing in production.
@@ -863,167 +761,12 @@ export function createRenderer2D(deps) {
     ctx.fillRect(x - 14.5, y + 1.5, 29 * pct, 3);
   }
 
-  // The unit pictures keep their figure in one half of the frame: cut it out,
-  // and stain the rival's own pixels (never the square around them).
-  const figures = new Map();
-  function figureOf(image, rival) {
-    const id = `${image.src}|${rival}`;
-    if (figures.has(id)) return figures.get(id);
-    const c = document.createElement('canvas');
-    c.width = image.width;
-    c.height = image.height;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(image, 0, 0);
-    const { data } = g.getImageData(0, 0, c.width, c.height);
-    const box = { left: c.width, top: c.height, right: 0, bottom: 0 };
-    for (let i = 3, n = 0; i < data.length; i += 4, n++) {
-      if (data[i] < 40) continue;
-      const x = n % c.width;
-      const y = (n - x) / c.width;
-      box.left = Math.min(box.left, x);
-      box.right = Math.max(box.right, x + 1);
-      box.top = Math.min(box.top, y);
-      box.bottom = Math.max(box.bottom, y + 1);
-    }
-    if (rival) {
-      g.globalCompositeOperation = 'source-atop';
-      g.fillStyle = 'rgba(190, 40, 40, 0.35)';
-      g.fillRect(0, 0, c.width, c.height);
-    }
-    const out = box.right > box.left ? { canvas: c, x: box.left, y: box.top, w: box.right - box.left, h: box.bottom - box.top } : null;
-    figures.set(id, out);
-    return out;
-  }
-
-  function drawUnit(unit, assets) {
+  function drawUnit(unit) {
     const pos = standsAt(unit);
-    const raider = unit.kind === 'barbarian';
-    const image = raider ? null : assets.units[unit.unitType];
-    ctx.fillStyle = raider ? RAIDER_COLOR : TOKEN[unit.kind];
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = PIGMENT.ink;
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-    ctx.lineWidth = 1;
-    if (image) {
-      ctx.imageSmoothingEnabled = true;
-      if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-      const figure = figureOf(image, unit.kind === 'bot' && unit.unitType !== 'settler');
-      if (figure) {
-        const k = Math.min(26 / figure.w, 27 / figure.h);
-        ctx.drawImage(figure.canvas, figure.x, figure.y, figure.w, figure.h, pos.x - (figure.w * k) / 2, pos.y + 1 - (figure.h * k) / 2, figure.w * k, figure.h * k);
-      }
-      // Stronger units (tier 2 and 3) carry one or two gold pips.
-      for (let i = 1; i < (unit.tier || 1); i++) {
-        ctx.fillStyle = '#fbbf24';
-        ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(pos.x + 14 - (i - 1) * 7, pos.y - 14, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.lineWidth = 1;
-    } else if (raider) {
-      drawRaiderGlyph(pos);
-    } else {
-      ctx.fillStyle = '#e5e7eb';
-      ctx.font = '12px system-ui';
-      ctx.textAlign = 'center';
-      ctx.fillText(UNIT_LETTERS[unit.unitType] || '?', pos.x, pos.y + 4);
-    }
+    pieces.drawUnit(unit, pos);
     // Whole and nobody chose it: nothing to say, as on the 3D board.
-    if (unit.hpPct < 1 || unit.selected) drawLife(pos.x, pos.y - 24, unit.hpPct);
+    if (unit.hpPct < 1 || unit.selected) drawLife(pos.x, pos.y - 32, unit.hpPct);
     if (unit.working) drawWorkPlate(unit, pos);
-    // M8: a resting soldier carries a small bronze shield; a promoted one
-    // a chevron per level past the first.
-    if (unit.fortified) {
-      const sx = pos.x - 15;
-      const sy = pos.y + 9;
-      ctx.fillStyle = '#c08a4a';
-      ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(sx - 5, sy - 5);
-      ctx.lineTo(sx + 5, sy - 5);
-      ctx.lineTo(sx + 5, sy);
-      ctx.quadraticCurveTo(sx + 4, sy + 5, sx, sy + 7);
-      ctx.quadraticCurveTo(sx - 4, sy + 5, sx - 5, sy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.lineWidth = 1;
-    }
-    for (let i = 1; i < Math.min(4, unit.level || 1); i++) {
-      const cx = pos.x + 14;
-      const cy = pos.y + 13 - (i - 1) * 4;
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(cx - 4, cy + 2);
-      ctx.lineTo(cx, cy - 1.5);
-      ctx.lineTo(cx + 4, cy + 2);
-      ctx.stroke();
-      ctx.lineWidth = 1;
-    }
-  }
-
-  // M8: a raider on its amber disc: a hooded figure with an axe, an original
-  // vector glyph (no side colour, so it never reads as either side).
-  function drawRaiderGlyph(pos) {
-    const { x, y } = pos;
-    ctx.save();
-    // The axe behind the shoulder.
-    ctx.strokeStyle = '#5b3a1e';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x + 3, y + 11);
-    ctx.lineTo(x + 9, y - 9);
-    ctx.stroke();
-    ctx.fillStyle = '#e5e7eb';
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x + 8, y - 10);
-    ctx.quadraticCurveTo(x + 16, y - 10, x + 14, y - 2);
-    ctx.lineTo(x + 7, y - 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Cloak and hood.
-    ctx.fillStyle = '#3b1a0a';
-    ctx.beginPath();
-    ctx.moveTo(x - 9, y + 12);
-    ctx.quadraticCurveTo(x - 8, y, x - 5, y - 2);
-    ctx.lineTo(x + 5, y - 2);
-    ctx.quadraticCurveTo(x + 8, y, x + 9, y + 12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(x - 6, y - 1);
-    ctx.quadraticCurveTo(x - 7, y - 12, x, y - 13);
-    ctx.quadraticCurveTo(x + 7, y - 12, x + 6, y - 1);
-    ctx.closePath();
-    ctx.fill();
-    // The face in the hood's shadow, two ember eyes.
-    ctx.fillStyle = '#7c2d12';
-    ctx.beginPath();
-    ctx.ellipse(x, y - 6, 3.6, 3.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fdba74';
-    ctx.fillRect(x - 2.4, y - 7, 1.6, 1.4);
-    ctx.fillRect(x + 0.8, y - 7, 1.6, 1.4);
-    // A fur trim on the shoulders.
-    ctx.strokeStyle = '#c8a46e';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x - 6, y);
-    ctx.quadraticCurveTo(x, y + 2.5, x + 6, y);
-    ctx.stroke();
-    ctx.restore();
   }
 
   // Under a busy worker: what it builds, turns left and a progress bar,
@@ -1032,12 +775,12 @@ export function createRenderer2D(deps) {
     const { improvement, turnsLeft, turns } = unit.working;
     ctx.save();
     ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = unit.kind === 'human' ? 'rgba(147, 197, 253, 0.9)' : 'rgba(252, 165, 165, 0.9)';
+    ctx.strokeStyle = PIGMENT.ink;
     ctx.lineWidth = 1.6;
     hexPath(ctx, pos.x, pos.y, 0.86);
     ctx.stroke();
     ctx.setLineDash([]);
-    const text = `${WORK_LABEL[improvement] || 'WORK'} ${turnsLeft}`;
+    const text = say(`work.${improvement}`, { n: turnsLeft });
     ctx.font = "9.5px Gubia, 'Trebuchet MS', sans-serif";
     const w = Math.max(38, ctx.measureText(text).width + 10);
     const x = pos.x - w / 2;
@@ -1106,10 +849,10 @@ export function createRenderer2D(deps) {
       ctx.setTransform(...cameraTransform(cam, viewport));
       const more = drawTerrainLayer(frame, cam);
       const flag = drawTracks(frame, cam);
-      for (const city of frame.cities) drawCity(city, assets);
+      for (const city of frame.cities) pieces.drawCity(city, hexToPixel(city.q, city.r));
       for (const city of frame.cities) if (city.siege) drawSoot(city);
-      for (const camp of frame.camps || []) drawCamp(camp, assets);
-      for (const unit of frame.units) drawUnit(unit, assets);
+      for (const camp of frame.camps || []) drawCamp(camp);
+      for (const unit of frame.units) drawUnit(unit);
       tags.length = 0;
       for (const city of frame.cities) drawCityOverlay(city);
       drawFlag(flag, cam);
@@ -1158,10 +901,10 @@ export function createRenderer2D(deps) {
       const badge = hexSize * BADGE.r;
       return [
         ...tags,
-        ...around(frame.units, -17, -22, 34, 39),
+        ...around(frame.units, PIECE.left, PIECE.top, PIECE.w, PIECE.h),
         ...around(frame.units.filter(u => u.working), -19, 19, 38, 13),
         ...routeAt.map(({ x, y }) => ({ x: x - 5, y: y - 5, w: 10, h: 10 })),
-        ...around(frame.cities, -25, -25, 50, 50),
+        ...around(frame.cities, CITY.left, CITY.top, CITY.w, CITY.h),
         ...around(frame.camps, -hexSize * 0.7, -hexSize * 0.7, hexSize * 1.4, hexSize * 1.4),
         ...around(frame.resources, hexSize * BADGE.dx - badge, hexSize * BADGE.dz - badge, badge * 2, badge * 2),
       ].map(({ x, y, w, h }) => {

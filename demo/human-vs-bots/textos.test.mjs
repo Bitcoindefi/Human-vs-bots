@@ -1,7 +1,7 @@
 // The words of the game: both languages say everything, with the same holes,
 // and nothing the player reads is written anywhere else.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { CITY_NAMES, productionOptionsFor } from './empire.js';
@@ -101,4 +101,104 @@ test('the stamp over the fallen can write its word in both languages', () => {
     }
   }
   assert.equal(sealWord(false), 'FALLEN');
+});
+
+// ---- Nothing said outside textos.js -------------------------------------------------
+
+const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
+
+// Every string of a module: no comments, and what a template computes left out.
+function strings(code) {
+  const out = [];
+  let i = 0;
+  const skipString = quote => {
+    let text = '';
+    for (i += 1; i < code.length && code[i] !== quote; i += 1) {
+      if (code[i] === '\\') i += 1;
+      else if (quote === '`' && code[i] === '$' && code[i + 1] === '{') {
+        i += 2;
+        inside('}');
+        text += '\u0000';
+        continue;
+      }
+      text += code[i];
+    }
+    i += 1;
+    out.push(text);
+  };
+  // Reads code up to the bracket that closes it.
+  function inside(end) {
+    let depth = 0;
+    let last = '';
+    while (i < code.length) {
+      const c = code[i];
+      if (c === '/' && code[i + 1] === '/') while (i < code.length && code[i] !== '\n') i += 1;
+      else if (c === '/' && code[i + 1] === '*') i = code.indexOf('*/', i) + 2;
+      else if (c === '/' && /[=(,:!&|?{}\n;]|^$/.test(last)) {
+        // A regular expression.
+        let set = false;
+        for (i += 1; i < code.length && (code[i] !== '/' || set); i += 1) {
+          if (code[i] === '\\') i += 1;
+          else if (code[i] === '[') set = true;
+          else if (code[i] === ']') set = false;
+        }
+        i += 1;
+        last = 'x';
+      } else if (c === "'" || c === '"' || c === '`') {
+        skipString(c);
+        last = 'x';
+      } else {
+        if (c === end && depth === 0) return;
+        if (c === '{') depth += 1;
+        if (c === '}') depth -= 1;
+        if (c.trim()) last = c;
+        i += 1;
+      }
+    }
+  }
+  inside('');
+  return out;
+}
+
+const KEYS = /^(Enter|Escape|Space|Esc|Arrow\w+|Page\w+|Troquel|Gubia|Backspace|Tab)$/;
+// Words for a person: a capital and then small letters, or several words that
+// end like a sentence.
+const said = text => {
+  const plain = text.replaceAll('\u0000', '0').trim();
+  if (KEYS.test(plain) || /[<>{}=;]|^\S*[/#.]\S*$|\b(px|var|url|calc|translate|scaleX)\b/.test(plain)) return false;
+  return /^[A-Z\u00bf\u00a1][a-z\u00e0-\u00ff']+([ .,:!?]|$)/.test(plain) || /[a-z]{2,} [a-z]{2,}.*[.!?]$/i.test(plain) || /^ ?(by|near|of|turns?) /.test(plain);
+};
+
+// What a page module may write in English: for the console, or what is data.
+const DATA = new Set(['BeforeUnload', 'Content']);
+const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js'];
+
+test('no module of the page writes a line of its own', () => {
+  assert.deepEqual(strings("a('Hello there'); // 'no'\nb(`Turn ${n > 1 ? 'x y' : `z`} left`); /it's/.test(c)"), ['Hello there', 'x y', 'z', 'Turn \u0000 left']);
+  assert.ok(said('Hello there') && said('Close') && said('it was hit.') && !said('card-title') && !said('Enter') && !said('ai-feed list'));
+  for (const file of MODULES) {
+    const code = read(file).replace(/\b(warn|error)\([^;]*;/g, '').replace(/new Error\([^)]*\)/g, '');
+    assert.deepEqual(strings(code).filter(text => said(text) && !DATA.has(text)), [], file);
+  }
+});
+
+test('the page has no words of its own: every one is a data-t', () => {
+  const html = read('index.html').replace(/<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, '');
+  const body = html.slice(html.indexOf('<body'));
+  const names = /^(Human|vs|Bots|\d+%?|LLM|auto|heuristic|MPL-2\.0|3D: three\.js \(MIT\)|Tripo AI|C[A-Z0-9]{55}|[().,\s]*)$/;
+  const loose = [...body.matchAll(/>([^<]+)</g)].map(m => m[1].trim()).filter(text => !names.test(text));
+  assert.deepEqual(loose, []);
+  for (const attribute of ['title', 'aria-label', 'placeholder', 'alt']) assert.doesNotMatch(body, new RegExp(`\\s${attribute}="`), attribute);
+  const keys = [...body.matchAll(/data-t(?:-title|-label|-hint)?="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(keys.length > 100);
+  assert.deepEqual(keys.filter(key => !TEXTS[key]), []);
+});
+
+test('every line a module asks for exists', () => {
+  const missing = [];
+  for (const file of readdirSync(new URL('./', import.meta.url)).filter(name => name.endsWith('.js') && name !== 'textos.js')) {
+    for (const [, key] of read(file).matchAll(/\b(?:t|say)\((?:[^()'`]*\? )?'([a-z][\w.-]*(?: \w+)*)'/g)) if (key.includes('.') && !TEXTS[key]) missing.push(`${key} in ${file}`);
+    for (const [, one, other] of read(file).matchAll(/\bt\([^()]*\? '([\w.-]+)' : '([\w.-]+)'/g)) for (const key of [one, other]) if (key.includes('.') && !TEXTS[key]) missing.push(`${key} in ${file}`);
+  }
+  assert.deepEqual(missing, []);
 });

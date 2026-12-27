@@ -87,8 +87,6 @@ function edge(hexes, per) {
   return out;
 }
 
-const steps = n => t('turns', { n });
-
 // Everything to draw for a frame.
 // spotOf(hex): where a unit stands in a hex, { x, z }. foot: where the chosen unit
 // is drawn right now, and around: how far off its ring lies. walk: { path, line,
@@ -114,7 +112,7 @@ export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null,
       const line = walkLine(trail.path, { from: spotOf(chosen), to: spotOf(goal), pull });
       marks.push(...route(trail.path, line, { from: walk ? 0.1 : CLEAR, today: trail.today, order: 3, per }));
       const end = line.points[line.points.length - 1];
-      if (trail.turns > 0) flag = { x: end.x, z: end.z, text: steps(trail.turns) };
+      if (trail.turns > 0) flag = { x: end.x, z: end.z, text: t('turns', { n: trail.turns }) };
     }
   }
   if (city) {

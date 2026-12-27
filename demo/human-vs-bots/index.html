@@ -109,14 +109,13 @@
                         <button id="btnMachine" class="chapa-btn sala" type="button" data-skin="switch"><span data-t="cover.machine"></span></button>
                     </div>
                     <div class="quien" id="whoPick" role="group" data-t-label="cover.who">
-                        <p class="quien-tx"><strong data-t="cover.who"></strong></p>
+                        <p class="quien-tx" aria-live="polite"><strong data-t="cover.who"></strong><span id="whoPickLine"></span></p>
                         <div class="quien-caras" id="whoPickFaces"></div>
                     </div>
                     <div class="rivales" id="rivalPick" data-skin="plate" data-bleed="right bottom" role="group" data-t-label="cover.rival">
                         <div class="rivales-tx" aria-live="polite"><strong id="rivalPickName"></strong><span id="rivalPickLine"></span></div>
                         <div class="rivales-caras" id="rivalPickFaces"></div>
                     </div>
-                    <p class="poster-says" id="posterSays" aria-live="polite"></p>
                 </div>
                 <div class="setup-more" id="setupMore" role="dialog" aria-labelledby="moreTitle" hidden>
                     <div class="ficha setup-sheet" data-skin="card" data-seed="options" data-hatch="12,44"><div class="sheet-body">

@@ -360,7 +360,7 @@ export function poster(w, h, { u = 1, tall = false, floor = 0 } = {}) {
     let grass = '';
     for (let i = 0; i < 150; i += 1) {
       const x = -10 + r() * mid(420);
-      const y = h - (108 - r() * 110) * u;
+      const y = h - (84 - r() * 86) * u;
       grass += gouge(x, y, x + (16 + r() * 30) * u, y - (8 + r() * 12) * u, 3 * u);
     }
     svg += fill(grass, ink('ink'));

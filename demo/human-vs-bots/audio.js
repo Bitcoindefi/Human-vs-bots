@@ -1,7 +1,8 @@
 // Browser audio adapter. Nothing is created or fetched before unlock(),
 // which the host calls inside the first user gesture. Music and the ambient
 // loop stream through media elements routed into Web Audio gain nodes (iOS
-// ignores HTMLMediaElement.volume); one-shot sounds are decoded buffers.
+// ignores HTMLMediaElement.volume); one-shot sounds are decoded buffers, and
+// the touches of the page are worked out here (toques.js), with no files.
 // Every failure is one console.warn and silence, never an exception.
 
 import {
@@ -13,7 +14,9 @@ import {
   normalizeAudioSettings,
   SFX,
   soundForEvent,
+  touchForEvent,
 } from './audio-events.js';
+import { samplesOf, TOUCH_IDS } from './toques.js';
 
 const MAX_VOICES = 6;
 const DUCK_LEVEL = 0.3;
@@ -26,6 +29,7 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
   let master = null;
   let musicBus = null;
   let sfxBus = null;
+  let touchBus = null;
   let duckGain = null;
   let ambientGain = null;
   let musicEl = null;
@@ -38,6 +42,7 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
   const voices = [];
   const warned = new Set();
   const gate = createSoundGate();
+  const touchGate = createSoundGate({ cap: 6 });
   const log = [];
 
   function warnOnce(key, ...args) {
@@ -59,6 +64,7 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     setGain(master, current.muted ? 0 : 1);
     setGain(musicBus, current.music);
     setGain(sfxBus, current.sfx);
+    setGain(touchBus, current.touch);
   }
 
   function mediaLoop(id, destination) {
@@ -108,6 +114,30 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
       while (queue.length) await loadBuffer(queue.shift());
     };
     for (let i = 0; i < 4; i++) worker();
+  }
+
+  // Before the first press is over: they are short, and it takes a moment.
+  function makeTouches() {
+    for (const id of TOUCH_IDS) {
+      try {
+        const samples = samplesOf(id, ctx.sampleRate);
+        const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+        buffer.getChannelData(0).set(samples);
+        buffers.set(id, buffer);
+      } catch (error) {
+        warnOnce(`touch-${id}`, `Sound ${id} could not be made; it stays silent.`, error?.message || error);
+      }
+    }
+  }
+
+  function playTouch(request) {
+    const buffer = buffers.get(request.id);
+    if (!buffer) return false;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(touchBus);
+    source.start();
+    return true;
   }
 
   function onVisibility() {
@@ -165,16 +195,19 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     musicBus = ctx.createGain();
     duckGain = ctx.createGain();
     sfxBus = ctx.createGain();
+    touchBus = ctx.createGain();
     ambientGain = ctx.createGain();
     ambientGain.gain.value = AMBIENT_RELATIVE_VOLUME;
     musicBus.connect(duckGain);
     duckGain.connect(master);
     sfxBus.connect(master);
+    touchBus.connect(master);
     ambientGain.connect(musicBus);
     master.connect(ctx.destination);
     master.gain.value = current.muted ? 0 : 1;
     musicBus.gain.value = current.music;
     sfxBus.gain.value = current.sfx;
+    touchBus.gain.value = current.touch;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     kickSilent();
     document.addEventListener('visibilitychange', onVisibility);
@@ -182,6 +215,7 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     musicEl = mediaLoop(MUSIC_ID, musicBus);
     playMedia(musicEl, MUSIC_ID);
     if (ambientWanted) startAmbient();
+    makeTouches();
     loadAllSfx();
   }
 
@@ -235,18 +269,23 @@ export function createAudioEngine({ baseUrl = '../assets/audio/', settings = DEF
     return true;
   }
 
+  function note(id, at, played) {
+    log.push({ id, at, played });
+    if (log.length > LOG_LIMIT) log.shift();
+  }
+
   // context: { mode, aiPhase }
   function handleEvent(type, payload = {}, context = {}) {
     if (type === 'match.started') startAmbient();
     if (type === 'match.finished' || type === 'match.reset') stopAmbient();
     if (!unlocked || !ctx) return;
+    const at = now();
+    const touch = touchForEvent(type, payload);
+    if (touch && !current.muted && current.touch > 0 && touchGate.allow(touch, at)) note(touch.id, at, playTouch(touch));
     const request = soundForEvent(type, payload, context);
     if (!request) return;
-    const at = now();
     if (!gate.allow(request, at)) return;
-    const played = startVoice(request);
-    log.push({ id: request.id, at, played });
-    if (log.length > LOG_LIMIT) log.shift();
+    note(request.id, at, startVoice(request));
     if (request.id === 'victory' || request.id === 'defeat') duckMusic();
   }
 
