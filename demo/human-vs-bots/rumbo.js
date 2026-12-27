@@ -89,16 +89,16 @@ function closed(view, unit, q, r) {
   return !!city && city.owner !== unit.kind;
 }
 
-// The way back from a hex to the unit. Hex grids are full of ties: the hexes of
+// The way back from a hex to the unit. Hex grids are full of ties: the steps of
 // `keep` win (the route the player was shown is the one that is walked), then
 // the ones closest to the straight line, so it never zigzags for nothing.
 function wayTo(view, tree, goal, keep) {
   const from = hexToPixelRaw(tree.q, tree.r, 1);
   const to = hexToPixelRaw(goal.q, goal.r, 1);
   const len = Math.hypot(to.x - from.x, to.y - from.y) || 1;
-  const shown = new Set((keep || []).map(hex => key(hex.q, hex.r)));
-  const drift = (q, r) => {
-    if (shown.has(key(q, r))) return -1;
+  const before = new Map((keep || []).slice(1).map((hex, i) => [key(hex.q, hex.r), key(keep[i].q, keep[i].r)]));
+  const drift = (q, r, next) => {
+    if (before.get(next) === key(q, r)) return -1;
     const p = hexToPixelRaw(q, r, 1);
     return Math.abs((p.x - from.x) * (to.y - from.y) - (p.y - from.y) * (to.x - from.x)) / len;
   };
@@ -112,10 +112,10 @@ function wayTo(view, tree, goal, keep) {
     for (const [dq, dr] of HEX_DIRS) {
       const q = at.q + dq;
       const r = at.r + dr;
-      const before = tree.clocks.get(key(q, r));
-      if (before === undefined || before >= clock) continue;
-      if (clockAfter(before, stepCost(view.mapByKey[key(q, r)], cell), tree.full) !== clock) continue;
-      const off = drift(q, r);
+      const was = tree.clocks.get(key(q, r));
+      if (was === undefined || was >= clock) continue;
+      if (clockAfter(was, stepCost(view.mapByKey[key(q, r)], cell), tree.full) !== clock) continue;
+      const off = drift(q, r, key(at.q, at.r));
       if (off < best - 1e-9) { best = off; pick = { q, r }; }
     }
     if (!pick) return null;
@@ -160,6 +160,15 @@ export function trace(view, unit, goal, { tree = routes(view, unit), keep = null
   let today = 0;
   while (today + 1 < path.length && tree.clocks.get(key(path[today + 1].q, path[today + 1].r)) <= tree.full) today += 1;
   return { path, today, turns: turnsOf(clock, tree.full) };
+}
+
+/**
+ * The turns a route still has to be walked, for the player: a turn in which the
+ * unit can walk no more does not count, so the number goes down once today's
+ * part is done.
+ */
+export function turnsToWalk(route) {
+  return route.today || !route.turns ? route.turns : route.turns - 1;
 }
 
 // ---- Orders ------------------------------------------------------------------

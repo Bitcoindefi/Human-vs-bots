@@ -7,7 +7,7 @@ import { computeVisible, fogView, mergeSeen, updateFog } from './fog.js';
 import { createSeededRng } from './rng.js';
 import { generate } from './mapgen.js';
 import { hexDistance, key } from './hex.js';
-import { alarm, arrived, bestSite, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, WATCH } from './rumbo.js';
+import { alarm, arrived, bestSite, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk, WATCH } from './rumbo.js';
 
 function world(cells) {
   const mapByKey = {};
@@ -178,6 +178,8 @@ test('a hex next door is this turn; the hex it stands on is no trip at all', () 
   w.movesLeft = 0;
   w.acted = true;
   assert.deepEqual({ ...trace(view, w, { q: 1, r: 0 }), path: null }, { path: null, today: 0, turns: 2 });
+  assert.equal(turnsToWalk(trace(view, w, { q: 1, r: 0 })), 1, 'one turn of walking, the next one');
+  assert.equal(turnsToWalk(trace(view, w, { q: 0, r: 0 })), 0);
 });
 
 test('there is no route over water, to the unknown or past a wall of people', () => {

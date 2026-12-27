@@ -29,6 +29,7 @@ import { saveFallbackFlag, saveRenderer } from './settings.js';
 import { createUncover } from './uncover.js';
 import { shownYields } from './yields.js';
 import { createYieldMarks } from './yield-marks.js';
+import { turnsToWalk } from './rumbo.js';
 import {
   barbarianTargetAt,
   canUnitAttack,
@@ -417,13 +418,13 @@ export function computeHighlights() {
 
 // The route the board draws for the selected unit: to the hex the mouse is on
 // while the player chooses, else the trip it is on. null, or { unitId, path,
-// today, turns } as rumbo.trace gives it.
+// today, turns } as rumbo.trace gives it, turns being the ones still to walk.
 function currentTrail() {
   const unit = getSelectedHuman();
   if (!unit || !canGiveOrders() || state.captureMode) return null;
   const aim = aimedHex(unit);
   const route = aim ? routeTo(unit, aim) : orderOf(unit)?.route;
-  return route?.turns ? { unitId: unit.id, path: route.path, today: route.today, turns: route.turns } : null;
+  return route?.turns ? { unitId: unit.id, path: route.path, today: route.today, turns: turnsToWalk(route) } : null;
 }
 
 export function buildFrame() {

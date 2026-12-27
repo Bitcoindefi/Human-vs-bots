@@ -266,6 +266,8 @@ function goWithSelected(cell, spot = null) {
     return;
   }
   state.goTo = false;
+  // The board shows the trip now, not where the mouse was left.
+  hovered = null;
   if (!seen) log('Nobody has seen that place yet: it goes as far as you know the land', '', { kind: 'move', side: 'human', toast: true });
   buzz();
   checkVictory();
@@ -277,6 +279,7 @@ function exploreWithSelected() {
   if (!unit || unit.acted || !canGiveOrders()) return;
   state.goTo = false;
   state.captureMode = false;
+  hovered = null;
   sendUnit(unit, null, { kind: 'explore' });
   buzz();
   checkVictory();
@@ -486,8 +489,8 @@ function isMapSurface(event) {
   return event.target === arenaWrap || (event.target instanceof Element && !!event.target.closest('canvas'));
 }
 
-// Desktop hover: how long the selected unit takes to the hex under the mouse,
-// or what the tap would do there; the board draws the route. Touch has no hover.
+// Desktop hover: what the tap would do on the hex under the mouse, and what is
+// there. The board draws the route and its turns. Touch has no hover.
 export const pathTip = document.getElementById('pathTip');
 
 export function hidePathTip() {
@@ -564,10 +567,9 @@ function pathTipText(q, r) {
       const place = placeFor(sel, { q, r });
       const route = place && routeTo(sel, place);
       if (!route) return 'No way there';
-      const what = foe ? (foe.unitType === 'camp' ? 'Raider camp: next to it' : `${foeName(foe)}: next to it`) : '';
-      const when = route.turns > 1 ? `${route.turns} turns` : route.turns ? stepsText(sel, route) : 'Here';
-      const info = foe ? '' : hexInfoText(q, r);
-      return [what || info, when].filter(Boolean).join(', ');
+      // The flag on the board says how many turns; this says the rest.
+      const what = !foe ? hexInfoText(q, r) : foe.unitType === 'camp' ? 'Raider camp: go next to it' : `${foeName(foe)}: go next to it`;
+      return what || (route.turns === 1 ? stepsText(sel, route) : '');
     }
     default: return hexInfoText(q, r);
   }

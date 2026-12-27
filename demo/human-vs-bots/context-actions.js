@@ -18,8 +18,8 @@ const turnsText = n => `${n} ${plural(n, 'turn', 'turns')}`;
 // conquerTargets: adjacent tiles this unit could conquer
 // captureMode: the conquer picker is on
 // goTo: the Go to picker is on
-// order: the standing order it is on, { kind: 'go' | 'explore', turns }, turns
-// counting this one (rumbo.js)
+// order: the standing order it is on, { kind: 'go' | 'explore', turns }, the
+// turns it still has to walk (game.js orderOf)
 // siege: the empty rival city next to a soldier, { name, left, max, blow,
 // reason }, reason null when it can be besieged now
 // otherIdle: other units that can still act this turn

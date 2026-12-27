@@ -16,7 +16,7 @@ import {
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
 import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spectatedSides } from './rival-labels.js';
-import { alarm, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace } from './rumbo.js';
+import { alarm, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -112,6 +112,7 @@ import {
 import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
+import { followMotion, subjectOf } from './retratos.js';
 import { normalizeAudioSettings } from './audio-events.js';
 import {
   animates,
@@ -519,6 +520,11 @@ export function humanCapital() {
 const gameEventLog = [];
 const gameEventListeners = [];
 
+// listener(type, payload): the sounds, the hub and the faces on the cards.
+export function onGameEvent(listener) {
+  gameEventListeners.push(listener);
+}
+
 export function emitGameEvent(type, payload = {}) {
   gameEventLog.push({ type, payload, turn: state.turn, phase: state.phase });
   if (gameEventLog.length > 300) gameEventLog.shift();
@@ -726,9 +732,7 @@ export function getUnitById(id) {
 // DIFFICULTY_HANDICAP).
 function createUnit(kind, unitType) {
   const def = UNIT_DEFS[unitType];
-  const person = kind === 'human' ? personFor(unitType) : null;
-  return {
-    ...(person ? { person } : {}),
+  const unit = {
     id: state.nextId++,
     kind,
     unitType,
@@ -745,18 +749,13 @@ function createUnit(kind, unitType) {
     selected: false,
     alive: true,
   };
+  // Pioneers and Workers are somebody: a face of their own for life.
+  const who = subjectOf(unit);
+  if (PEOPLE.includes(who)) unit.person = who;
+  return unit;
 }
 
-// The people of the two trades, each with a face of its own (retratos.js):
-// they take turns, so a face comes back only for the third one alive.
-const PEOPLE = { settler: ['alba', 'tomas'], worker: ['ines', 'bruno'] };
-
-function personFor(unitType) {
-  const names = PEOPLE[unitType];
-  if (!names) return null;
-  const count = name => state.humans.filter(u => u.alive && u.person === name).length;
-  return names.reduce((best, name) => (count(name) < count(best) ? name : best));
-}
+const PEOPLE = ['alba', 'bruno', 'ines', 'tomas'];
 
 // A free land hex next to the city, never inside a rival city, else the
 // city tile itself when empty (turn.js, shared with the simulator).
@@ -856,7 +855,7 @@ function reportEvents(events, source) {
             : `${combatantName(unit)} hits ${combatantName(target)} for ${ev.dmg}`;
           log(line, '', { kind, side: unit.kind === BARBARIAN ? null : unit.kind });
         }
-        emitGameEvent('unit.attacked', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
+        emitGameEvent('unit.attacked', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind, unitId: ev.unitId, targetId: ev.targetId, counter: ev.counter || 0 });
         break;
       }
       case 'besieged':
@@ -959,7 +958,7 @@ const siegeTold = new Map(); // city id -> the turn it was last said
 function reportSiege(ev, unit, viewer, kind) {
   const city = getCityById(ev.cityId);
   const mine = city?.owner === 'human' && ev.side !== 'human';
-  emitGameEvent('unit.attacked', { side: ev.side });
+  emitGameEvent('unit.attacked', { side: ev.side, unitId: ev.unitId, cityId: ev.cityId });
   if (viewer && ev.side !== viewer && !inSight(ev.q, ev.r)) return;
   const left = `${ev.left} of ${ev.max} left`;
   if (!mine) {
@@ -1286,13 +1285,14 @@ export function placeFor(unit, hex) {
   return pick;
 }
 
-// The trip a unit is on, for its card and the board:
-// { kind, goal, route, turns } or null.
+// The trip a unit is on, for its card and the board: { kind, goal, route,
+// turns } or null. turns: the ones it still has to walk, today's among them
+// only while it can still walk today.
 export function orderOf(unit) {
   const order = unit ? orders.get(unit.id) : null;
   if (!order?.goal) return null;
   const route = routeTo(unit, order.goal);
-  return { kind: order.kind, goal: order.goal, route, turns: route?.turns ?? null };
+  return { kind: order.kind, goal: order.goal, route, turns: route ? turnsToWalk(route) : null };
 }
 
 export function isUnderWay(unit) {
@@ -1395,7 +1395,7 @@ function walkOrder(unit, source, { patient = false } = {}) {
   const turns = stop ? 0 : order.left;
   if (stop) tellStop(unit, order, stop, foe, source);
   else if (source === 'player') {
-    log(order.kind === 'explore' ? `Human ${unitName(unit)} goes exploring` : `Human ${unitName(unit)} is on its way: ${turns} ${turns === 1 ? 'turn' : 'turns'} to go`, '', { kind: 'move', side: 'human' });
+    log(order.kind === 'explore' ? `Human ${unitName(unit)} goes exploring` : `Human ${unitName(unit)} sets off: ${turns} ${turns === 1 ? 'turn' : 'turns'} to get there`, '', { kind: 'move', side: 'human' });
   }
   return { ok: true, stop, turns, path };
 }
@@ -2707,6 +2707,7 @@ export const store = safeStorage(() => globalThis.localStorage);
   motion = resolveMotion({ url: urlMotion, stored: store.get(SETTINGS_KEYS.motion), reducedMotion, automated: !!navigator.webdriver });
   document.body.dataset.motion = motion;
   updateMotionButton();
+  followMotion(() => motion);
 }
 
 // ---- Sound ---------------------------------------------------------------
