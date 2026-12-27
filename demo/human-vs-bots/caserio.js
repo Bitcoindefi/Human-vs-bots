@@ -26,6 +26,9 @@ export function townSize(city) {
   return pop >= TOWN_AT[2] ? 2 : pop >= TOWN_AT[1] ? 1 : 0;
 }
 
+/** What a city has just become with whoever was born or moved in: 1, 2, or 0 when it is still the same. */
+export const grewInto = city => (townSize(city) > townSize({ pop: city.pop - 1 }) ? townSize(city) : 0);
+
 /** Where the buildings go: the corner of the hex, in degrees (90 is south). */
 export const LOTS = Object.freeze({ granary: 150, library: 210, datahall: 270, beacon: 330, workshop: 30, market: 90 });
 const LOT_AT = 0.63;

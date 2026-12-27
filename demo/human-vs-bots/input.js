@@ -4,6 +4,8 @@
 
 import { conquerTileBlocker, isCivilian } from './empire.js';
 import { drawTo, markAt, signBlocker } from './obra.js';
+import { closePlace, openPlace, placeBeside, placeOpen, takeWayAt } from './hallazgo.js';
+import { isOpen, placeName as findName } from './lugares.js';
 import { askMark, askName, askSign, closeWords, initWords, pickFlag, wordsOpen } from './renglon.js';
 import { hexDistance, key } from './hex.js';
 import {
@@ -22,7 +24,7 @@ import { nextIdleUnit, tapMeaning } from './context-actions.js';
 import { inSentence, modelOptions, modeName, rivalId } from './rival-labels.js';
 import { tapIsStale } from './phone-hud.js';
 import { createGestureRecognizer } from './gestures.js';
-import { toggleFast } from './motion.js';
+import { toggleFast, walkDuration } from './motion.js';
 import { cityName, givesText, t } from './textos.js';
 import {
   addToQueue,
@@ -56,6 +58,7 @@ import {
   isUnderWay,
   justHanded,
   knownCityAt,
+  knownPlaceAt,
   lineLeft,
   LLM_MODELS,
   modText,
@@ -136,6 +139,7 @@ import {
 // Selecting a city opens its card over the map (and drops any unit
 // selection, whose card would sit in the same place).
 export function selectCity(city) {
+  if (city) closePlace();
   state.selectedCityId = city ? city.id : null;
   state.cityCardId = city ? city.id : null;
   if (city) {
@@ -156,6 +160,7 @@ function closeCityCard() {
 
 export function selectUnit(unit, { center = false } = {}) {
   dropCursor();
+  closePlace();
   state.humans.forEach(u => { u.selected = false; });
   unit.selected = true;
   state.selectedUnitId = unit.id;
@@ -201,6 +206,7 @@ function meaningOf(q, r) {
     city: city ? (city.owner === 'human' ? 'own' : 'rival') : null,
     // A hex nobody has seen does not give away what it is.
     water: cell?.terrain === 'water' && hexSeen(q, r),
+    place: me ? isOpen(knownPlaceAt(q, r)) : !!knownPlaceAt(q, r),
   });
 }
 
@@ -230,6 +236,7 @@ function handlePlayerCellClick(cell, spot = null) {
   switch (meaningOf(q, r)) {
     case 'select': selectUnit(getCellUnit(q, r, 'human')); return;
     case 'city': selectCity(knownCityAt(q, r)); return;
+    case 'place': openPlace(knownPlaceAt(q, r), unit); return;
     case 'go': goWithSelected(cell, spot); return;
     case 'besiege': besiegeWithSelected(knownCityAt(q, r)); return;
     case 'release':
@@ -290,6 +297,13 @@ function goWithSelected(cell, spot = null) {
   if (!seen) log(t('why.unseen'), '', { kind: 'move', side: 'human', toast: true });
   buzz();
   syncUi();
+  // It was sent to a place and it is there already: once it has walked, its card.
+  const find = !out.stop || out.stop === 'arrived' ? knownPlaceAt(cell.q, cell.r) : null;
+  if (find && placeBeside(unit)?.id === find.id) {
+    setTimeout(() => {
+      if (getSelectedHuman()?.id === unit.id && !unit.acted && canGiveOrders() && !placeOpen()) openPlace(find, unit);
+    }, Math.min(1400, walkDuration(out.path, motion)));
+  }
 }
 
 function exploreWithSelected() {
@@ -439,6 +453,13 @@ function rubDraft() {
   if (line.length < 2) return;
   setLine(line.slice(0, -1));
   syncUi();
+}
+
+// The place beside the selected unit (hallazgo.js).
+function visitWithSelected({ focus = false } = {}) {
+  const unit = getSelectedHuman();
+  const place = unit && canGiveOrders() ? placeBeside(unit) : null;
+  if (place) openPlace(place, unit, { focus });
 }
 
 // ---- Signs and flags (renglon.js) ----
@@ -699,7 +720,7 @@ function hover(hex) {
 // The place the mouse is pointing at for the selected unit, or null when a tap
 // there would not send it anywhere.
 export function aimedHex(unit) {
-  if (state.draft || !hovered || !state.mapByKey[key(hovered.q, hovered.r)] || meaningOf(hovered.q, hovered.r) !== 'go') return null;
+  if (state.draft || placeOpen() || !hovered || !state.mapByKey[key(hovered.q, hovered.r)] || meaningOf(hovered.q, hovered.r) !== 'go') return null;
   return placeFor(unit, hovered);
 }
 
@@ -713,6 +734,8 @@ function hexInfoText(q, r) {
   const camp = visible ? getCampAt(q, r) : null;
   if (camp) return t(getRaiderAt(q, r) ? 'tip.camp.guarded' : 'tip.camp', { hp: Math.max(0, Math.round(camp.hp)), max: camp.hpMax, n: CAMP_REWARD });
   if (!visible && fog?.camps?.[k]) return t('tip.camp.old');
+  const find = knownPlaceAt(q, r);
+  if (find) return findName(find);
   const cell = state.mapByKey[k];
   const def = cell?.resource ? RESOURCE_DEFS[cell.resource] : null;
   if (def) return t('tip.good', { what: t(`good.${cell.resource}`), gives: givesText(def.yields) });
@@ -743,7 +766,7 @@ export function foeSeenAt(q, r) {
 }
 
 function pathTipText(q, r) {
-  if (state.draft || planting) return '';
+  if (state.draft || planting || placeOpen()) return '';
   const sel = getSelectedHuman();
   if (!sel || !canGiveOrders() || state.captureMode) return state.inMatch ? hexInfoText(q, r) : '';
   const foe = foeSeenAt(q, r);
@@ -896,6 +919,7 @@ function cursorText(q, r) {
     case 'attack':
     case 'besiege': return tip;
     case 'claim': return t('cursor.claim', { what: ground });
+    case 'place': return t('cursor.place', { what: findName(knownPlaceAt(q, r)) });
     case 'select': return t('cursor.pick', { who: whoIs(mate, { hit: true }) });
     case 'city': return cityName(city.name);
     case 'go': {
@@ -936,6 +960,7 @@ const PAN_KEYS = {
 
 function deselectAll() {
   dropCursor();
+  closePlace();
   state.humans.forEach(u => { u.selected = false; });
   state.selectedUnitId = null;
   state.captureMode = false;
@@ -973,6 +998,7 @@ function runUnitAction(id) {
     case 'next': selectNextUnit(); break;
     case 'close': deselectAll(); break;
     case 'sign': signWithSelected(); break;
+    case 'visit': visitWithSelected(); break;
     case 'draft': confirmDraft(); break;
     case 'undraft': dropDraft(); syncUi(); break;
     default:
@@ -1109,6 +1135,7 @@ export function initInput() {
         // selection, then the goals details and the briefing.
         if (aiPacing()) skipAnimation();
         else if (wordsOpen()) closeWords();
+        else if (placeOpen()) closePlace();
         else if (draftNow()) {
           dropDraft();
           syncUi();
@@ -1178,6 +1205,14 @@ export function initInput() {
           dropCursor();
           askMark(at.q, at.r);
         } else pickFlag();
+        return;
+      case 'q':
+      case 'Q':
+        if (!event.repeat) visitWithSelected({ focus: true });
+        return;
+      case '1':
+      case '2':
+        if (!event.repeat && placeOpen()) takeWayAt(Number(event.key) - 1);
         return;
       case 'Backspace':
         if (draftNow()) rubDraft();

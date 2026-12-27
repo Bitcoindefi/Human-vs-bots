@@ -114,6 +114,14 @@ a { color: inherit; }
 .unit-card .ficha.tira .card-hint { margin-top: 2px; font-size: 15.5px; line-height: 1.06; }
 .unit-card .ficha.tira .taco { min-height: 50px; flex-direction: row; font-size: 17px; }
 .unit-card .ficha.tira .taco .ico { display: none; }
+.place-card .card-title { font-size: 27px; line-height: .95; white-space: normal; }
+.place-card .contado .card-state { font-size: 18px; }
+[data-skinned="button"].trato { min-height: 74px; padding: calc(8px + var(--sink, 0px)) 14px calc(8px + var(--edge, 6px) - var(--sink, 0px)); flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; }
+.trato-que { font: 21px/1 var(--cut); }
+[data-skinned] small.trato-tx { font-size: 15.5px; line-height: 1.14; }
+.trato-tx span { display: block; }
+.trato-deja { font-weight: 700; }
+.trato-fin { width: 100%; }
 .nombre { background: none; color: inherit; }
 .nombre-ico { color: var(--pencil); }
 .nombre:not(:disabled):hover .nombre-ico { color: var(--indigo); }
@@ -416,6 +424,13 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .unit-card .ficha.trazo .taco { min-height: 50px; flex-direction: row; font-size: 19px; }
   .unit-card .ficha.trazo .btn-label { font-size: 19px; }
   .unit-card .ficha.trazo .card-title { font-size: 24px; }
+  .place-card .card-title { font-size: 23px; }
+  .place-card .card-state { font-size: 16px; }
+  [data-skinned="button"].trato { min-height: 60px; padding: calc(6px + var(--sink, 0px)) 10px calc(5px + var(--edge, 6px) - var(--sink, 0px)); gap: 2px; }
+  .trato-que { font-size: 17px; }
+  [data-skinned] small.trato-tx { font-size: 15px; line-height: 1.08; }
+  .trato-tx span { display: inline; }
+  .trato-fin { font-size: 18px; }
   .renglon-tt { font-size: 23px; }
   .renglon-nota { font-size: 15.5px; }
   .cartel span, .banderin span { font-size: 15px; }

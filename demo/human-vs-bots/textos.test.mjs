@@ -175,7 +175,7 @@ const said = text => {
 // and their neighbours.
 const DATA = new Set(['Heuristic fallback ready', 'Type advantage', 'Defender counter', 'Defender type advantage', 'Arrow']);
 const isData = text => DATA.has(text) || /^Claude /.test(text);
-const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js', 'game.js', 'input.js', 'render.js', 'briefing.js', 'metas.js', 'mundo.js', 'ciclo.js', 'libro.js', 'chronicle.js', 'retratos.js', 'rumbo.js', 'settings.js', 'audio.js'];
+const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js', 'game.js', 'input.js', 'render.js', 'briefing.js', 'metas.js', 'lugares.js', 'encargos.js', 'mundo.js', 'ciclo.js', 'libro.js', 'chronicle.js', 'retratos.js', 'rumbo.js', 'settings.js', 'audio.js'];
 
 test('no module of the page writes a line of its own', () => {
   assert.deepEqual(strings("a('Hello there'); // 'no'\nb(`Turn ${n > 1 ? 'x y' : `z`} left`); /it's/.test(c)"), ['Hello there', 'x y', 'z', 'Turn \u0000 left']);

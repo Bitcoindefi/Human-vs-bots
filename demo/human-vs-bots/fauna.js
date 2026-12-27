@@ -33,7 +33,7 @@
  */
 
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { cityName, inLine, t } from './textos.js';
+import { capital, cityName, t } from './textos.js';
 
 /**
  * lands: how much each ground is to its taste. shore: how much more beside the
@@ -374,7 +374,7 @@ function partWays(state, taken, turn, news) {
 // ---- The words --------------------------------------------------------------------------
 
 /** 'Guanacos'. */
-export const herdName = ({ kind }) => t(`herd.${kind}`);
+export const herdName = ({ kind }) => capital(t(`herd.${kind}`));
 
 /** What one says of a herd: whose it is, how few are left, or what they are like. */
 export const herdLine = (herd, city = null) => (city ? t('herd.tame', { city: cityName(city.name) }) : herd.size <= SPARED ? t('herd.few') : t(`herd.${herd.kind}.says`));
@@ -383,13 +383,4 @@ export const herdLine = (herd, city = null) => (city ? t('herd.tame', { city: ci
 export function deedLine(deed) {
   if (!deed) return '';
   return deed.deed === 'spare' ? t('herd.few') : t(`herd.deed.${deed.deed}`, { n: deed.deed === 'hunt' ? deed.food : deed.left, city: cityName(deed.city.name) });
-}
-
-/** A piece of news in words. who: whoever did it, as the page calls them. '' when nobody needs to hear of it. */
-export function herdNews(ev, who = '') {
-  const herd = inLine(t(`herd.${ev.kind}`));
-  const words = { who, herd, one: t(`herd.${ev.kind}.one`), n: ev.food ?? 0, city: cityName(ev.cityName) };
-  if (ev.type === 'herd_hunted') return ev.food ? t(ev.left <= SPARED ? 'news.herd.hunted.two' : 'news.herd.hunted', words) : '';
-  if (ev.type === 'herd_tended') return t('news.herd.tended', words);
-  return ev.type === 'herd_tamed' ? t('news.herd.tamed', words) : '';
 }

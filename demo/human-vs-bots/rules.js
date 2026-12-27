@@ -430,8 +430,8 @@ function besiegedHome(state, unit) {
 export function improveBlocker(state, unit, id, side = unit?.kind) {
   if (!state.rules?.improvements?.[id]) return 'unknown-improvement';
   if (unit?.unitType !== 'worker') return 'not-a-worker';
-  // A road goes past a place; nobody ploughs one.
-  if (id !== 'road' && placeAt(state, unit.q, unit.r)) return 'place-here';
+  // Nobody ploughs or digs up a place; a road or a fence goes past it.
+  if (['farm', 'mine'].includes(id) && placeAt(state, unit.q, unit.r)) return 'place-here';
   return improvementBlocker(cellAt(state, unit.q, unit.r), id, {
     side,
     researched: state.research?.[side]?.researched,

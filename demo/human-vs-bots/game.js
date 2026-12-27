@@ -57,7 +57,7 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
-import { createTeller } from './cuentos.js';
+import { grewInto } from './caserio.js';
 import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
@@ -566,7 +566,8 @@ function initializeArena() {
 function forgetEverything() {
   campsSighted.clear();
   placesSighted.clear();
-  around.reset();
+  herdsSighted.clear();
+  deedsTold.clear();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -619,6 +620,33 @@ function tellPlace(ev) {
   if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
   placesSighted.add(place.id);
   log(rumourLine(ev), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
+}
+
+// The first herd of each kind, with what one can do about it, and what the
+// player's own people did beside one (fauna.js). What the others do is theirs.
+const herdsSighted = new Set();
+const deedsTold = new Set();
+const herdName = kind => t(`herd.${kind}`);
+function noteHerdSightings() {
+  if (!state.inMatch) return;
+  for (const herd of state.herds || []) {
+    if (herdsSighted.has(herd.kind) || !inSight(herd.q, herd.r)) continue;
+    herdsSighted.add(herd.kind);
+    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r } });
+  }
+}
+
+function tellHerd(ev) {
+  const lost = ev.type === 'herd_hunted' && ev.from === 'human' && ev.side !== 'human';
+  const deed = ev.type.slice('herd_'.length);
+  if (!ours('human') || (!lost && (ev.side !== 'human' || !['hunted', 'tended', 'tamed'].includes(deed)))) return;
+  const unit = getUnitById(ev.unitId);
+  const vars = { what: herdName(ev.kind), who: unit ? whoIs(unit, { hit: deed === 'tended' }) : '', city: cityName(ev.cityName), food: ev.food, left: ev.left, care: ev.care, need: ev.need };
+  // Once it is known how it goes, it is only for the notebook; what stays or is
+  // lost is always worth saying.
+  const loud = lost || deed === 'tamed' || !deedsTold.has(deed);
+  deedsTold.add(deed);
+  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r } });
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
@@ -693,15 +721,12 @@ export function whoIs(unit, { hit = false } = {}) {
 // What a rival raises is worth a warning; a neighbour's walls are its own business.
 const toneOf = side => (side === 'human' ? 'ok' : isWorld(state) ? '' : 'warn');
 
-// The herds, and a village that becomes a town (cuentos.js).
-const around = createTeller({ state, log, inSight, nearText, cityNear: nearestOwnCityName, whoIs, unitById: getUnitById, pushFx, ours: side => ours(side) });
-
 const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
   fog: () => {
     noteCampSightings();
     notePlaceSightings();
-    around.look();
+    noteHerdSightings();
   },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
@@ -709,7 +734,7 @@ const HEARD = {
     // With four cities somebody grows every turn: the notebook has them together.
     if (side === 'human') noteBriefing({ kind: 'grew', city: city.name, pop: city.pop, q: city.q, r: city.r });
     if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { toast: ours(side) && citiesOf(side).length < 4, kind: 'city', side });
-    around.grew({ side, city });
+    if (ours(side) && grewInto(city)) log(t(`news.town.${grewInto(city)}`, { city: cityName(city.name) }), 'ok', { kind: 'city', side, rank: 1, at: { q: city.q, r: city.r } });
     emitGameEvent('city.grew', { side });
   },
   built: ({ side, city, item }) => {
@@ -750,8 +775,8 @@ const HEARD = {
   },
   raider: ({ events, unit }) => queueActionFx(events, BARBARIAN, { q: unit.q, r: unit.r }),
   beacons: ({ cancelled, winners }) => reportBeacons(cancelled, winners),
+  fauna: ({ news }) => news.forEach(tellHerd),
   places: ({ news }) => news.forEach(tellPlace),
-  fauna: news => around.fauna(news),
   world: ({ news }) => news.forEach(tellWorld),
   turn: () => closeOnPage(),
   over: ({ result }) => {
@@ -2544,6 +2569,7 @@ export async function startGame({ mode, person } = {}) {
     keepSoon();
   } finally {
     startInFlight = false;
+    keepChoices();
     syncUi();
     // Again now that the match panels are up: the opening view makes room
     // for them.
@@ -2737,8 +2763,9 @@ function openMatchFile(file, photo = null) {
   return null;
 }
 
-// The camps and the places somebody saw before are no news.
+// The camps, the places and the herds somebody saw before are no news.
 function knowCamps() {
+  if (state.turn > 1) for (const herd of state.herds || []) herdsSighted.add(herd.kind);
   for (const place of placesSeen(state, fogViewer() || 'human')) placesSighted.add(place.id);
   for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
@@ -2756,6 +2783,56 @@ function showChoices() {
     [ui.aiEndpointInput, state.aiOpponent.endpoint],
     [ui.aiModelInput, state.aiOpponent.model],
   ]) if (select) select.value = value;
+}
+
+// ---- The options of the cover, kept for next time ---------------------------------
+// Who is against, how hard, how big an island, how it can be won, who lives next
+// door in a world and who plays. Not the seed, which is a new island every time,
+// nor a language model: that one may cost money, and is picked each time.
+
+const CHOICES_KEY = 'hvb-choices-v1';
+const picks = () => ({
+  watch: state.matchMode === 'llm-vs-llm',
+  rival: state.selectedAI,
+  self: state.selectedHumanModel,
+  difficulty: state.selectedDifficulty,
+  size: normalizeMapSize(ui.mapSizeSelect.value),
+  victories: readVictoryToggles(),
+  neighbour: state.worldRival,
+});
+
+let pickedBefore = '';
+function keepChoices() {
+  const text = JSON.stringify(picks());
+  if (text === pickedBefore) return;
+  pickedBefore = text;
+  store.set(CHOICES_KEY, text);
+}
+
+// What was kept goes back on the controls, whatever of it still makes sense.
+// Returns whether there was anything.
+function takeChoices() {
+  let kept = null;
+  try {
+    kept = JSON.parse(store.get(CHOICES_KEY));
+  } catch { /* nothing worth reading */ }
+  if (!kept || typeof kept !== 'object') return false;
+  state.matchMode = kept.watch === true ? 'llm-vs-llm' : 'human-vs-llm';
+  state.selectedAI = rivalId(kept.rival, state.selectedAI);
+  state.selectedHumanModel = rivalId(kept.self, state.selectedHumanModel);
+  if (Object.hasOwn(DIFFICULTY_HANDICAP, kept.difficulty)) state.selectedDifficulty = kept.difficulty;
+  state.worldRival = kept.neighbour === 'calm' ? 'calm' : 'none';
+  for (const [select, value] of [
+    [ui.modeSelect, state.matchMode],
+    [ui.aiSelect, state.selectedAI],
+    [ui.llmHumanSelect, state.selectedHumanModel],
+    [ui.difficultySelect, state.selectedDifficulty],
+    [ui.mapSizeSelect, normalizeMapSize(kept.size)],
+  ]) select.value = value;
+  for (const button of ui.victoryToggles.querySelectorAll('[data-victory]')) {
+    if (typeof kept.victories?.[button.dataset.victory] === 'boolean') button.setAttribute('aria-pressed', String(kept.victories[button.dataset.victory]));
+  }
+  return true;
 }
 
 keepBook({
@@ -2978,9 +3055,10 @@ measureViewport();
 // ?seed=42&size=large prefill the setup card (handy for sharing a map).
 {
   const params = new URLSearchParams(location.search);
+  const known = takeChoices();
   if (params.has('seed')) ui.seedInput.value = params.get('seed').slice(0, 24);
   if (params.has('size')) ui.mapSizeSelect.value = normalizeMapSize(params.get('size'));
-  else {
+  else if (!known) {
     // M9: phones start on the small map (60 turns).
     let phone = false;
     try { phone = window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 540px)').matches; } catch { phone = false; }
@@ -2991,6 +3069,9 @@ measureViewport();
 initPhoneLayout();
 resetArena();
 updateSoundControls();
+// Whatever was picked is written down as the page goes away, and as a match starts.
+window.addEventListener('pagehide', keepChoices);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepChoices(); });
 
 probeWebGL();
 const initialView = chooseInitialRenderer({

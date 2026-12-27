@@ -673,6 +673,7 @@ const C = {
   'help.orders': ['Go to lets you move the map first and pick the place afterwards. Explore walks to what nobody has seen yet, turn after turn.', 'Ir hasta te deja mover el mapa primero y elegir el lugar después. Explorar va hacia lo que nadie vio, día tras día.'],
   'help.works': ['A Worker lays roads and fences the way you draw them: press Road or Fence, drag over the map (two fingers still move it) and press Do it. A farm or a mine feeds the city that works its hex. A watchtower sees five hexes around, six on a hill, with nobody up there. No raider crosses a fence, and your people do; a hex takes a farm, a mine, a tower or a fence, and a road besides.', 'El obrero hace los caminos y los cercos como los dibujás: apretá Camino o Cerco, arrastrá sobre el mapa (con dos dedos lo seguís moviendo) y apretá Hacerlo. La chacra y la mina le rinden a la ciudad que trabaja esa casilla. La torre ve cinco casillas a la redonda, seis en una loma, sin nadie arriba. Ningún saqueador cruza un cerco, y los tuyos sí. En cada casilla entra una chacra, una mina, una torre o un cerco, y además un camino.'],
   'help.names': ['Tap the name on a card to change it, be it a city or somebody. A Worker puts up signs with your words, and flags of yours go anywhere you have seen: the news calls the places by those names. The map is in the corner and in this notebook: touch it to go there.', 'Tocá el nombre en una ficha para cambiarlo, sea ciudad o persona. El obrero clava carteles con tus palabras, y los banderines van donde quieras, si ya lo viste: las noticias llaman a los lugares por esos nombres. El mapa está en la esquina y en este cuaderno: lo tocás y vas ahí.'],
+  'help.places': ['The island has places that somebody left. Send anybody next to one and its card says two ways of dealing with it, what each costs and what it leaves. You choose once, and the news remembers.', 'En la isla hay lugares que alguien dejó. Mandá a cualquiera al lado y la ficha dice dos maneras de resolverlo, lo que cuesta cada una y lo que deja. Se decide una sola vez, y queda.'],
   'help.siege': ['Taking a city is a siege. First beat whoever defends it. Then every blow from a soldier next to it costs that soldier 12 of its life, ends its turn and takes 1 off what the city holds out: 6, plus 4 with Ramparts, plus 1 for every two people. At 0 the soldier walks in and the city is yours. Leave it alone for one whole turn and it is as strong as before. Pioneers and Workers cannot besiege.', 'Tomar una ciudad es sitiarla. Primero hay que sacar a quien la defiende. Después, cada golpe de un soldado que esté al lado le cuesta 12 de vida, le termina el día y le saca 1 al aguante de la ciudad: 6, más 4 si tiene muralla, más 1 cada dos personas. En 0 el soldado entra y la ciudad es tuya. Si la dejás en paz un día entero, vuelve a estar como nueva. Pioneros y obreros no sitian.'],
   'help.city': ['Tap one of your cities to pick what it builds. The sun in the corner ends the turn: it has a long ray for each one that can still do something.', 'Tocá una ciudad tuya para elegir qué hace. El sol de la esquina cierra el día: tiene un rayo largo por cada uno que todavía puede hacer algo.'],
   'help.science': ['Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.', 'Tus ciudades juntan saber todos los días. En El saber elegís qué se estudia: cada cosa abre unidades y edificios nuevos, y las eras son Frontera, Fragua, Circuito y Órbita. Con la Señal profunda podés levantar el Faro: si llama 5 días seguidos, ganás por Ciencia.'],
@@ -681,7 +682,7 @@ const C = {
   'help.end': ['A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. The strip at the top of this notebook shows who is ahead on each.', 'Una partida termina por Conquista, Dominio o Ciencia, o cuando se acaban los días (60 en un mapa chico, 75 en el mediano, 90 en el grande): ahí gana quien tenga más puntaje, que es gente + 2 por saber + 3 por ciudad + 10 por día de Faro. Arriba, en este cuaderno, se ve quién va adelante en cada cosa.'],
   'help.world': ['In World nobody wins and there is no last turn. The island is all yours or, if you like, shared with a calm neighbour who never starts a fight. Raiders still ride. There is room for 2 people, for 2 more with every city and for 1 more with every three who live in them, up to one for every four hexes of island; pioneers do not count. Now and then one of your people has an idea: it is not a duty, and what gets done stays written in this notebook.', 'En Mundo nadie gana y no hay último día. La isla es toda tuya o, si querés, compartida con un vecino tranquilo que no empieza ninguna pelea. Los saqueadores siguen dando vueltas. Entran 2 personas, 2 más por cada ciudad y 1 más cada tres vecinos, hasta uno cada cuatro casillas de isla; las pioneras no cuentan. Cada tanto alguien de tu gente tiene una idea: no es una obligación, y lo que se hace queda escrito en este cuaderno.'],
   'help.rival': ['The rival runs its whole empire: research, what each city builds and every unit. What it decided, and why, is on its page of this notebook, each line tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or built-in (the free AI). When two AIs play, each side has a tab, and Auto-play runs rounds until you pause.', 'El rival maneja todo lo suyo: qué estudia, qué hace cada ciudad y adonde va cada uno. Lo que decidió, y por qué, está en su página de este cuaderno. Cada renglón dice LLM (lo eligió el modelo), auto (lo resolvió la IA de la casa: se acabó el presupuesto, el proveedor tardó o falló, contestó algo imposible, o la unidad ya había preguntado 3 veces) o de la casa (la IA gratis). Si juegan dos IA, cada una tiene su pestaña, y Que jueguen pasa las vueltas solas hasta que frenes.'],
-  'help.keys': ['Keys: G go to, X explore, B found a city, C claim land, I farm or mine, R road, L fence, T watchtower and K sign with a Worker, J plants a flag, H rest, Space or N the next unit, P the next city, Enter or E ends the turn, Esc puts things down and then opens the pause. With somebody picked, the arrows point at a hex and Enter gives the order there. WASD pans, and so do the arrows with nobody picked, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.', 'Teclas: G ir hasta, X explorar, B fundar, C plantar bandera, I chacra o mina, R camino, L cerco, T torre y K cartel con un obrero, J clava un banderín, H acampar, barra espaciadora o N el que sigue, P la ciudad que sigue, Enter o E cierra el día, Esc suelta lo elegido y después abre la pausa. Con alguien elegido, las flechas apuntan una casilla y Enter da la orden ahí. WASD mueve el mapa, y sin nadie elegido también las flechas, + y - acercan, F muestra todo lo que conocés, V cambia entre 2D y 3D, M calla el sonido. En 3D: Mayúsculas + flechas o [ y ] giran e inclinan, Mayúsculas + N pone el norte arriba.'],
+  'help.keys': ['Keys: G go to, X explore, B found a city, C claim land, I farm or mine, R road, L fence, T watchtower and K sign with a Worker, Q looks in at a place, J plants a flag, H rest, Space or N the next unit, P the next city, Enter or E ends the turn, Esc puts things down and then opens the pause. With somebody picked, the arrows point at a hex and Enter gives the order there. WASD pans, and so do the arrows with nobody picked, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.', 'Teclas: G ir hasta, X explorar, B fundar, C plantar bandera, I chacra o mina, R camino, L cerco, T torre y K cartel con un obrero, Q se asoma a un lugar, J clava un banderín, H acampar, barra espaciadora o N el que sigue, P la ciudad que sigue, Enter o E cierra el día, Esc suelta lo elegido y después abre la pausa. Con alguien elegido, las flechas apuntan una casilla y Enter da la orden ahí. WASD mueve el mapa, y sin nadie elegido también las flechas, + y - acercan, F muestra todo lo que conocés, V cambia entre 2D y 3D, M calla el sonido. En 3D: Mayúsculas + flechas o [ y ] giran e inclinan, Mayúsculas + N pone el norte arriba.'],
   'credits.art': ['Art: Unciv', 'Dibujos: Unciv'],
   'credits.sound': ['Sound: original, made for this game', 'Sonido: original, hecho para este juego'],
   'credits.models': ['3D models: units and cities made with', 'Modelos 3D: unidades y ciudades hechas con'],
@@ -1257,6 +1258,20 @@ const O = {
   'news.stop.taken': ['{foe} is standing on the last hex', '{foe} está justo en la casilla que falta'],
   'why.draw.none': ['There is nothing to build along there', 'Por ahí no hay nada que hacer'],
 
+  // The card of a place (hallazgo.js).
+  'order.visit': ['Look in', 'Asomarse'],
+  'order.visit.why': ['{what} is right here.', '{what} está acá nomás.'],
+  'find.costs': ['Costs {what}', 'Cuesta {what}'],
+  'find.gives': ['Leaves {what}', 'Deja {what}'],
+  'find.not': ['Not now: {why}', 'Ahora no: {why}'],
+  'find.send': ['Send {who}, {turns}', 'Mandar a {who}, {turns}'],
+  'find.nobody': ['Somebody has to go and see.', 'Alguien tiene que ir a ver.'],
+  'find.tomorrow': ['{who} is done for today: tomorrow.', '{who} ya hizo lo suyo por hoy: mañana.'],
+  'find.more': ['Go on', 'Seguir'],
+  'find.close': ['Close', 'Cerrar'],
+  'hint.stays': ['Busy there: {turns} more.', 'Está en eso: {turns} más.'],
+  'cursor.place': ['{what}: look in', '{what}: asomarse'],
+
   // The player's own words: one form for all of them.
   'words.name': ['What is it called?', '¿Cómo se llama?'],
   'words.sign': ['What does the sign say?', '¿Qué dice el cartel?'],
@@ -1517,7 +1532,7 @@ const D = {
   'place.sleeper.postman.open': ['Open the letter', 'Abrir la carta'],
   'place.sleeper.postman.open.done': ['A map with a cross on it, and an apology.', 'Un mapa con una cruz, y un pedido de disculpas.'],
 
-  // What each way costs and gives.
+  // What each way costs and gives. The page says 'Costs' and 'Leaves' before them.
   'deal.free': ['only the turn', 'sólo el día'],
   'deal.life': ['{n} life', '{n} de vida'],
   'deal.prod': ['{n} production of {city}', '{n} de oficio de {city}'],
@@ -1527,19 +1542,19 @@ const D = {
   'deal.work': ['+{prod} production a turn for {city}, {n} turns', '+{prod} de oficio por día para {city}, {n} días'],
   'deal.people': ['one more person in {city}', 'una persona más en {city}'],
   'deal.good': ['something good to work near {city}', 'algo bueno para trabajar cerca de {city}'],
-  'deal.heal': ['heals whoever goes', 'cura al que va'],
-  'deal.level': ['whoever goes gains a level', 'el que va sube un nivel'],
-  'deal.show': ['shows the land, {k} hexes around', 'muestra la tierra, {k} casillas a la redonda'],
-  'deal.watch': ['from then on we see {k} hexes around it', 'desde ahí vemos siempre, {k} casillas a la redonda'],
-  'deal.point.place': ['puts another place on the map', 'pone otro lugar en el mapa'],
-  'deal.point.rival': ['shows where the others live', 'muestra dónde viven los otros'],
-  'deal.joins.car': ['somebody on wheels joins us', 'se suma alguien con ruedas'],
-  'deal.joins.robot': ['a robot joins us', 'se suma un robot'],
-  'deal.joins.worker': ['a worker joins us', 'se suma un obrero'],
-  'deal.pass': ['opens the way to an islet', 'abre el paso a una islita'],
-  'deal.wakes': ['a raider comes after us', 'nos sale un saqueador'],
-  'deal.later.friend': ['she will remember it well', 'se va a acordar, para bien'],
-  'deal.later.cross': ['she will remember that too', 'se va a acordar, para mal'],
+  'deal.heal': ['a cure for whoever goes', 'salud para el que va'],
+  'deal.level': ['one more level for whoever goes', 'un nivel más para el que va'],
+  'deal.show': ['a map of the land, {k} hexes around', 'un mapa de {k} casillas a la redonda'],
+  'deal.watch': ['eyes there for good, {k} hexes around', 'ojos ahí para siempre, {k} casillas a la redonda'],
+  'deal.point.place': ['another place on the map', 'otro lugar en el mapa'],
+  'deal.point.rival': ['on the map, where the others live', 'en el mapa, dónde viven los otros'],
+  'deal.joins.car': ['somebody on wheels who joins us', 'alguien con ruedas que se suma'],
+  'deal.joins.robot': ['a robot that joins us', 'un robot que se suma'],
+  'deal.joins.worker': ['a worker who joins us', 'un obrero que se suma'],
+  'deal.pass': ['the way open to an islet', 'el paso abierto a una islita'],
+  'deal.wakes': ['a raider on our heels', 'un saqueador que nos sigue'],
+  'deal.later.friend': ['a good memory of us', 'un buen recuerdo de nosotros'],
+  'deal.later.cross': ['a bad memory of us', 'un mal recuerdo de nosotros'],
   'deal.why.weak': ['too little life for that', 'le queda poca vida para eso'],
   'deal.why.no-city': ['there is no city to back it', 'no hay ciudad que lo pague'],
   'deal.why.no-prod': ['{city} has not made enough yet', 'en {city} todavía no juntaron tanto'],
@@ -1547,7 +1562,7 @@ const D = {
   'deal.why.no-place': ['somebody was here first', 'alguien pasó antes'],
 
   // In the news (game.js).
-  'news.place.seen': ['{what}{near}', '{what}{near}'],
+  'news.place.seen': ['There is something{near}: {what}', 'Hay algo{near}: {what}'],
   'news.place.other': ['{who} got there first: {what}', '{who} llegó antes: {what}'],
   'news.place.gone': ['Somebody was here before us: {what}', 'Alguien pasó antes que nosotros: {what}'],
   'short.place-here': ['something is here', 'ahí hay algo'],
@@ -1556,16 +1571,22 @@ const D = {
   // Word of a new one, in a world: why nobody had seen it before.
   'place.new.ruin.0': ['The rain took half a hill away{near}, and there were walls underneath.', 'La lluvia se llevó media loma{near} y abajo había paredes.'],
   'place.new.ruin.1': ['Somebody tripped over a cornice{near}. The rest of the house is further down.', 'Alguien tropezó con una cornisa{near}. El resto de la casa está más abajo.'],
+  'place.new.ruin.2': ['The goats dug up a doorstep{near}. Behind it there is the rest.', 'Las cabras desenterraron un umbral{near}. Atrás está todo lo demás.'],
   'place.new.workshop.0': ['A door bangs at night{near}. Nobody knew there was a door there.', 'De noche golpea una puerta{near}. Nadie sabía que ahí hubiera una puerta.'],
   'place.new.workshop.1': ['A tree came down{near}, and there was a shed behind it.', 'Se cayó un árbol{near} y atrás había un galpón.'],
+  'place.new.workshop.2': ['Somebody was hammering{near} all afternoon. When we got there, nobody.', 'Toda la tarde se escuchó un martillo{near}. Cuando fuimos, nadie.'],
   'place.new.hermit.0': ['There is smoke{near}. A thin one, of somebody cooking for one.', 'Hay humo{near}. Finito, de alguien que cocina para uno.'],
   'place.new.hermit.1': ['There is washing on a line{near}. It belongs to nobody we know.', 'Hay ropa tendida{near}. No es de nadie que conozcamos.'],
+  'place.new.hermit.2': ['Somebody has swept the path{near}. Nobody lives there, or did not.', 'Alguien barrió el sendero{near}. Ahí no vive nadie, o no vivía.'],
   'place.new.tower.0': ['A light blinks at night{near}. We counted to seven, and so did it.', 'De noche titila una luz{near}. Contamos hasta siete, y ella también.'],
   'place.new.tower.1': ['Something sticks out above the trees{near}. It was not there yesterday, or nobody looked.', 'Asoma una punta arriba de los árboles{near}. Ayer no estaba, o no miramos.'],
+  'place.new.tower.2': ['The wind has a new note{near}. Something tall is holding it.', 'El viento suena distinto{near}. Algo alto lo está atajando.'],
   'place.new.bridge.0': ['The current has brought planks to the old crossing{near}. It looks like an invitation.', 'El agua trajo tablas al paso viejo{near}. Parece una invitación.'],
   'place.new.bridge.1': ['The old pier still stands{near}. The rest is a matter of wanting to.', 'El pilote del paso viejo sigue firme{near}. Lo demás es cuestión de ganas.'],
+  'place.new.bridge.2': ['There is a rope tied to our side{near}. Nobody knows who tied it.', 'Hay una soga atada de este lado{near}. Nadie sabe quién la ató.'],
   'place.new.sleeper.0': ['The dogs are barking at a heap{near}. The heap does not answer.', 'Los perros le ladran a un bulto{near}. El bulto no contesta.'],
   'place.new.sleeper.1': ['Somebody saw a metal foot in the weeds{near}. It is still, for now.', 'Alguien vio un pie de metal entre los yuyos{near}. Quieto, por ahora.'],
+  'place.new.sleeper.2': ['There is a scarecrow{near} that the birds do not fear. It hums.', 'Hay un espantapájaros{near} que no asusta a nadie. Y zumba.'],
 
   // On a phone.
   'place.new.ruin.brief': ['There are old walls{near}', 'Hay paredes viejas{near}'],
@@ -1722,31 +1743,33 @@ const D = {
   'aim.twohundred': ['Two hundred turns', 'Doscientos días'],
   'aim.twohundred.done': ['Two hundred turns. Nobody asks any more when we are going back.', 'Doscientos días. Ya nadie pregunta cuándo nos volvemos.'],
   'favour.carrier': ['It goes with {who}.', 'Va a cargo de {who}.'],
+
+  // Before a file takes the place of the saved match (pausa.js).
+  'room.import.saved': ['There is a match saved, on turn {n}, and this one would take its place. Press Import again to go on.', 'Hay una partida guardada, en el día {n}, y esta le saca el lugar. Para seguir, apretá Importar otra vez.'],
+
+  // The herds (fauna.js), in the news.
+  'herd.guanaco': ['guanacos', 'guanacos'],
+  'herd.capybara': ['capybaras', 'carpinchos'],
+  'herd.rhea': ['rheas', 'ñandúes'],
+  'news.herd.seen': ['{what}{near}. A soldier beside them hunts. A pioneer or a worker, with patience, wins them over', '{what}{near}. Con un soldado al lado, se caza. Con una pionera o un obrero, y paciencia, se amansan'],
+  'news.herd.hunted': ['{who} came back with meat: +{food} food for {city}. There are {left} left', '{who} volvió con carne: +{food} de comida para {city}. Quedan {left}'],
+  'news.herd.tended': ['The {what} let {who} come closer: {care} of {need}', 'Los {what} dejan que se arrime {who}: {care} de {need}'],
+  'news.herd.tamed': ['The {what} are staying in {city}. Nobody had to ask twice', 'Los {what} se quedan en {city}. No hubo que pedirlo dos veces'],
+  'news.herd.lost': ['Somebody hunted the {what} of {city}', 'Alguien cazó los {what} de {city}'],
 };
 
 // ---- Block E: the herds, and how a city grows (part 3b) --------------------------------
 
 const E = {
-  'herd.guanaco': ['Guanacos', 'Guanacos'],
-  'herd.guanaco.one': ['a guanaco', 'un guanaco'],
+  // What one says of a herd; their names and their news are in block D.
   'herd.guanaco.says': ['They look down on you, in every sense.', 'Te miran desde arriba, en todo sentido.'],
-  'herd.capybara': ['Capybaras', 'Carpinchos'],
-  'herd.capybara.one': ['a capybara', 'un carpincho'],
   'herd.capybara.says': ['Nothing worries them. It is catching.', 'Nada los preocupa. Es contagioso.'],
-  'herd.rhea': ['Rheas', 'Ñandúes'],
-  'herd.rhea.one': ['a rhea', 'un ñandú'],
   'herd.rhea.says': ['They run first and ask later.', 'Primero corren y después preguntan.'],
   'herd.few': ['There are two left. Nobody bothers them.', 'Quedan dos. Nadie los molesta.'],
   'herd.tame': ['They live in {city}.', 'Viven en {city}.'],
   // What the unit beside them does to them if its day ends there.
   'herd.deed.hunt': ['If the day ends here, there is meat: +{n} food for {city}.', 'Si termina el día acá, hay carne: +{n} de comida para {city}.'],
   'herd.deed.tend': ['If the day ends here, they get used to people. {n} more day and they move to {city}.|If the day ends here, they get used to people. {n} more days and they move to {city}.', 'Si termina el día acá, se acostumbran a la gente. Falta {n} día y se mudan a {city}.|Si termina el día acá, se acostumbran a la gente. Faltan {n} días y se mudan a {city}.'],
-  'news.herd.seen': ['{herd} {near}. {says}', '{herd} {near}. {says}'],
-  'news.herd.hunted': ['{who} came back with {one}. {city} eats: +{n}.', '{who} volvió con {one}. En {city} se come: +{n}.'],
-  'news.herd.hunted.two': ['{who} came back with {one}. {city} eats: +{n}. There are two left, and those stay.', '{who} volvió con {one}. En {city} se come: +{n}. Quedan dos, y ésos se quedan.'],
-  'news.herd.tended': ['{who} sat down among the {herd}. They looked, and went on eating.', '{who} se sentó entre los {herd}. Miraron, y siguieron comiendo.'],
-  'news.herd.tamed': ['The {herd} moved to {city}. Nobody asked them to.', 'Los {herd} se mudaron a {city}. Nadie se lo pidió.'],
-  'news.herd.robbed': ['Somebody hunted the {herd} of {city}. The rest are gone.', 'Alguien cazó a los {herd} de {city}. Los demás se fueron.'],
   'town.0': ['Village', 'Aldea'],
   'town.1': ['Town', 'Pueblo'],
   'town.2': ['City', 'Ciudad'],

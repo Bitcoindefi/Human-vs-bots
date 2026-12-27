@@ -59,6 +59,8 @@ export const HERMIT_BACK = 12;
 /** In a world: open places at most, and turns until one that is spent is only grass. */
 export const PLACE_MOST = Object.freeze({ small: 5, standard: 8, large: 11 });
 export const PLACE_FADES = 40;
+// How many ways there are of hearing about a new one, by kind (place.new.*).
+const RUMOURS = 3;
 
 // ---- The tales --------------------------------------------------------------------
 // Two ways each, and one of them always costs nothing but the turn. n: plus the
@@ -280,12 +282,12 @@ export function plantPlaces(state) {
   for (const kind of deck) {
     if (state.places.length >= count) break;
     let options = [];
-    // A small island is soon full, and seen: closer together then, and in the
-    // last case in plain sight.
+    // A small island is soon full: closer together then, on the other half and,
+    // when there is no fog left to hide in, in plain sight.
     for (const tight of [{ gap: PLACE_GAP + 1, avoid }, { avoid }, { gap: 2, avoid }, { gap: 2 }]) {
       const all = freeLand(state, tight);
-      options = all.filter(hex => nearer(hex, side));
-      if (!options.length && tight.gap === 2) options = all;
+      const own = all.filter(hex => nearer(hex, side));
+      options = own.length || tight.gap === PLACE_GAP + 1 ? own : all;
       if (options.length) break;
     }
     const hex = pickHex(state, kind, options, rng);
@@ -379,8 +381,9 @@ export function placeArrives(state) {
   const land = landOf(state, 'human');
   const seen = state.fog.human.seen;
   const look = land.filter(hex => !seen.has(key(hex.q, hex.r))).length > land.length / 10;
-  const last = [...state.places].reverse().find(place => place.since > 0)?.kind;
-  const kinds = shuffled(PLACE_KINDS.filter(kind => kind !== 'bridge' && kind !== last), rng);
+  // The kind nobody has seen turn up for the longest time.
+  const arrived = state.world.arrived || [];
+  const kinds = shuffled(PLACE_KINDS.filter(kind => kind !== 'bridge'), rng).sort((a, b) => arrived.lastIndexOf(a) - arrived.lastIndexOf(b));
   const { bridge } = state.mapInfo?.crossing || {};
   // The way to the islet is never lost for good.
   if (bridge && !state.mapByKey[key(bridge.q, bridge.r)].road && !placeAt(state, bridge.q, bridge.r)) kinds.unshift('bridge');
@@ -392,7 +395,8 @@ export function placeArrives(state) {
     state.places.push(place);
     // Word gets round: it is on the map before anybody goes.
     state.fog.human = { ...state.fog.human, places: { ...state.fog.human.places, [place.id]: 'known' } };
-    return { type: 'place', why: 'new', n: place.id % 2, placeId: place.id, kind, tale, q: place.q, r: place.r, home: cityNear(state, 'human', place.q, place.r)?.name ?? null };
+    state.world.arrived = [...arrived, kind];
+    return { type: 'place', why: 'new', n: arrived.filter(other => other === kind).length % RUMOURS, placeId: place.id, kind, tale, q: place.q, r: place.r, home: cityNear(state, 'human', place.q, place.r)?.name ?? null };
   }
   return null;
 }
@@ -493,7 +497,7 @@ export function optionCost({ cost, city }) {
   return list.length ? listText(list) : t('deal.free');
 }
 
-/** What it gives: '+14 production for Haven, and a raider comes after you'. */
+/** What it gives, one thing after another: '+14 production for Haven. a raider on our heels'. */
 export function optionGives({ gives, later, city }) {
   const list = [];
   const home = givesText(gives);

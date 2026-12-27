@@ -7,7 +7,6 @@ import test from 'node:test';
 import { PLACE_KINDS, TALE_IDS } from './lugares.js';
 import { herdsFor, hourOf, landscapeOf, placesFor, RUMOUR, rumoursFor } from './paisaje.js';
 import { herdMood, herdSubject, placeMood, placeSubject, subjectOf } from './retratos.js';
-import { createTeller } from './cuentos.js';
 import { hexDistance, key } from './hex.js';
 
 const vendor = new URL('../vendor/three/', import.meta.url).href;
@@ -132,28 +131,8 @@ test('the names of the portraits, and how each one is doing', () => {
   assert.deepEqual(KIT_IDS.map(unitType => subjectOf({ id: 1, kind: unitType === 'tank' ? 'human' : 'bot', unitType })), ['unit-tank', 'unit-mk2', 'unit-sentinel']);
 });
 
-test('the page hears of a herd once, of what its people do to one, and of a village that grew', () => {
-  const said = [];
-  const state = { inMatch: true, herds: [{ id: 1, kind: 'capybara', q: 0, r: 0, size: 4 }, { id: 2, kind: 'capybara', q: 2, r: 0, size: 4 }] };
-  const teller = createTeller({ state, log: text => said.push(text), inSight: q => q === 0, nearText: () => 'near Haven', cityNear: () => 'Haven', whoIs: () => 'Alba', unitById: () => ({}), pushFx() {}, ours: side => side === 'human' });
-  teller.look();
-  teller.look();
-  assert.equal(said.length, 1);
-  assert.match(said[0], /^Capybaras near Haven/);
-  const ev = { herdId: 1, kind: 'capybara', q: 0, r: 0, unitId: 4, cityId: 9, cityName: 'Haven' };
-  teller.fauna({ news: [{ ...ev, type: 'herd_hunted', side: 'bot', food: 3, left: 3, from: null }, { ...ev, type: 'herd_fled', side: 'bot' }, { ...ev, type: 'herd_tended', side: 'human', care: 2 }] });
-  assert.equal(said.length, 1, 'none of that is ours to tell');
-  teller.fauna({ news: [{ ...ev, type: 'herd_hunted', side: 'human', food: 3, left: 2, from: null }, { ...ev, type: 'herd_hunted', side: 'bot', food: 3, left: 3, from: 'human' }] });
-  assert.match(said[1], /Alba .* two left/);
-  assert.match(said[2], /Somebody hunted the capybaras of Haven/i);
-  teller.grew({ side: 'human', city: { name: 'Haven', pop: 5 } });
-  assert.equal(said.length, 3);
-  teller.grew({ side: 'human', city: { name: 'Haven', pop: 4 } });
-  assert.match(said[3], /Haven is a town/);
-});
-
 test('the new files are plain ASCII', () => {
-  for (const file of ['fauna.js', 'fauna3d.js', 'bichos.js', 'manadas.js', 'caserio.js', 'caserio3d.js', 'pueblos3d.js', 'parajes.js', 'parajes3d.js', 'durmiente.js', 'pertrechos.js', 'paisaje.js', 'luz3d.js', 'vida3d.js', 'cuentos.js']) {
+  for (const file of ['fauna.js', 'fauna3d.js', 'bichos.js', 'manadas.js', 'caserio.js', 'caserio3d.js', 'pueblos3d.js', 'parajes.js', 'parajes3d.js', 'durmiente.js', 'pertrechos.js', 'paisaje.js', 'luz3d.js', 'vida3d.js']) {
     assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /^[\x00-\x7f]*$/, file);
   }
 });

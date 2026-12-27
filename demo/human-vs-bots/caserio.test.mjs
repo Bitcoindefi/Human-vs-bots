@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import test from 'node:test';
 
-import { LOTS, MOST_HOUSES, SQUARE, TOWN_AT, townPlan, townSize, WALL_AT } from './caserio.js';
+import { grewInto, LOTS, MOST_HOUSES, SQUARE, TOWN_AT, townPlan, townSize, WALL_AT } from './caserio.js';
 import { borderRadius, productionOptionsFor } from './empire.js';
 
 const vendor = new URL('../vendor/three/', import.meta.url).href;
@@ -20,6 +20,7 @@ const EVERYTHING = Object.keys(LOTS).concat('walls');
 test('a village, a town and a city, by who lives there', () => {
   assert.deepEqual([1, 3, 4, 8, 9, 40].map(pop => townSize({ pop })), [0, 0, 1, 1, 2, 2]);
   assert.equal(townSize({}), 0);
+  assert.deepEqual([3, 4, 5, 8, 9, 10].map(pop => grewInto({ pop })), [0, 1, 0, 0, 2, 0]);
   // It is a town the day it takes more land.
   assert.equal(borderRadius({ pop: TOWN_AT[1] - 1 }) < borderRadius({ pop: TOWN_AT[1] }), true);
 });

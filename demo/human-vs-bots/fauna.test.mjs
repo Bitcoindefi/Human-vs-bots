@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { deedLine, HERD_KINDS, HERDS, herdAt, herdDeed, herdNews, newHerds, scareReach, SPARED, stepFauna, TAME } from './fauna.js';
+import { deedLine, HERD_KINDS, HERDS, herdAt, herdDeed, herdLine, herdName, newHerds, scareReach, SPARED, stepFauna, TAME } from './fauna.js';
 import { hexDistance, key } from './hex.js';
 import { createMatch, playRound } from './turn.js';
 import { spawnUnit } from './ciclo.js';
@@ -97,7 +97,6 @@ test('a soldier who ends the day beside a herd hunts: its city eats and the rest
   const [hunted] = news.filter(ev => ev.type === 'herd_hunted');
   assert.deepEqual([hunted.unitId, hunted.left, hunted.cityId], [soldier.id, 4, city.id]);
   assert.equal(city.food - food, HERDS.rhea.food);
-  assert.match(herdNews(hunted, 'Your warrior'), /Your warrior .*rhea/);
   assert.ok(hexDistance(state.herds[0].q, state.herds[0].r, beside.q, beside.r) > 1, 'they are off');
   assert.notEqual(key(state.herds[0].q, state.herds[0].r), key(herd.q, herd.r));
 });
@@ -106,6 +105,8 @@ test('nobody hunts the last two', () => {
   const { state, city, beside } = meadow({ size: SPARED });
   const soldier = spawnUnit(state, 'human', 'warrior', beside.q, beside.r);
   assert.equal(herdDeed(state, soldier).deed, 'spare');
+  assert.match(herdLine(state.herds[0]), /two left/);
+  assert.equal(herdName(state.herds[0]), 'Rheas');
   const food = city.food;
   assert.ok(!stepFauna(state).some(ev => ev.type === 'herd_hunted'));
   assert.deepEqual([state.herds[0].size, city.food], [SPARED, food]);

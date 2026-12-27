@@ -62,10 +62,13 @@ const metBy = (state, kind, tale = null) => peopleMet(state).filter(place => pla
 
 const pick = (list, rng) => (list.length ? list[Math.floor(rng() * list.length)] : null);
 
-// A free hex of land at some distance of a spot, for something to be there.
+// A free hex of land at some distance of a spot, with nobody of yours by it, for
+// something to be there.
 function spotFor(state, from, rng, { least = 3, most = 8, fits = () => true } = {}) {
+  const people = peopleOf(state);
   const land = landOf(state, SIDE).filter(hex => near(hex, from) >= least && near(hex, from) <= most
-    && !state.cities.some(city => near(city, hex) === 0) && !state.places.some(place => near(place, hex) === 0) && fits(hex));
+    && !state.cities.some(city => near(city, hex) === 0) && !state.places.some(place => near(place, hex) === 0)
+    && !people.some(unit => near(unit, hex) <= 1) && fits(hex));
   return pick(land, rng);
 }
 

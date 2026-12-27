@@ -82,6 +82,20 @@
                     </div>
                 </div>
 
+                <!-- A place somebody left on the island, and its two ways (hallazgo.js). -->
+                <div class="hud-card place-card" id="placeCard" hidden tabindex="-1" role="group" aria-labelledby="placeTitle">
+                    <div class="ficha" id="placeSheet" data-skin="card" data-tone="calm" data-seed="place" data-hatch="12,44">
+                        <span class="cara" id="placeFace" aria-hidden="true"></span>
+                        <div class="card-tx" role="status">
+                            <strong class="card-title" id="placeTitle"></strong>
+                            <p class="card-state" id="placeSays"></p>
+                            <p class="card-hint" id="placeHint"></p>
+                        </div>
+                        <button id="btnPlaceClose" class="card-close" type="button" data-t-title="find.close" data-skin="button" data-smooth data-seed="close place"><span data-ico="cross" data-size="18"></span><span class="sr" data-t="find.close"></span></button>
+                        <div class="tratos" id="placeWays"></div>
+                    </div>
+                </div>
+
                 <!-- One line of the player's own: a name, a sign, a flag (renglon.js). -->
                 <form class="renglon" id="wordCard" hidden autocomplete="off" role="group" aria-labelledby="wordTitle">
                     <div class="ficha" id="wordSheet" data-skin="card" data-tone="calm" data-seed="words" data-hatch="10,40">
@@ -508,6 +522,7 @@
                         <p class="key-hint" data-t="help.go"></p>
                         <p class="key-hint" data-t="help.orders"></p>
                         <p class="key-hint" data-t="help.works"></p>
+                        <p class="key-hint" data-t="help.places"></p>
                         <p class="key-hint" data-t="help.names"></p>
                         <p class="key-hint" data-t="help.siege"></p>
                         <p class="key-hint" data-t="help.city"></p>

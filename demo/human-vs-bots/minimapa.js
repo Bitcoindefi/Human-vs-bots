@@ -105,7 +105,8 @@ export function landOf(frame) {
 export function marksOf(frame) {
   const out = [];
   for (const [k, code] of frame.works || []) if (code.includes('t')) { const [q, r] = k.split(',').map(Number); out.push({ kind: 'tower', q, r }); }
-  for (const place of frame.places || []) out.push({ kind: 'place', q: place.q, r: place.r, done: place.state === 'done' });
+  // The ones nobody has come upon yet are only birds in the sky (paisaje.js).
+  for (const place of frame.places || []) if (place.stage !== 'hidden') out.push({ kind: 'place', q: place.q, r: place.r, done: place.stage !== 'open' });
   for (const camp of frame.camps || []) out.push({ kind: 'camp', q: camp.q, r: camp.r });
   for (const mark of frame.signs || []) out.push({ kind: mark.flag ? 'flag' : 'sign', q: mark.q, r: mark.r });
   for (const city of frame.cities) out.push({ kind: 'city', q: city.q, r: city.r, side: city.owner, pop: city.pop });

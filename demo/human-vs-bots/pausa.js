@@ -14,6 +14,7 @@ import { compactHud, dropFace, enter, face, me, openSetup, syncUi, ui } from './
 import { PEOPLE } from './voces.js';
 import { canGiveOrders, draftNow, setDrawerOpen } from './input.js';
 import { wordsOpen } from './renglon.js';
+import { placeOpen } from './hallazgo.js';
 
 const by = id => document.getElementById(id);
 const dom = {
@@ -72,6 +73,7 @@ export function openPause(opener = null) {
 export function openRoom(opener = null) {
   setDrawerOpen(false);
   dom.says.textContent = '';
+  waiting = null;
   show(dom.room, opener);
 }
 
@@ -175,12 +177,25 @@ async function whileSomebodyWorks(line, job) {
   }
 }
 
+// A file that would take the place of the saved match waits here: the player is
+// asked, and Import pressed again means it (libro.js importMatch).
+let waiting = null;
+
 async function openFile(file) {
   if (!file || state.inMatch) return;
-  const text = await file.text().catch(() => '');
-  let read = { ok: false, trouble: 'broken' };
+  await openText(await file.text().catch(() => ''));
+}
+
+async function openText(text, { over = false } = {}) {
+  let read = over ? null : importMatch(text);
+  waiting = read?.trouble === 'saved' ? text : null;
+  if (waiting) {
+    dom.says.textContent = t('room.import.saved', { n: read.saved.turn });
+    syncUi();
+    return;
+  }
   const going = await whileSomebodyWorks(t('room.import.work'), () => {
-    read = importMatch(text);
+    read = importMatch(text, { over: true });
     return read.ok && resumeMatch();
   });
   if (going) {
@@ -254,7 +269,10 @@ export function initPause() {
     renderPause();
   });
   dom.exportMatch.addEventListener('click', saveFile);
-  dom.importMatch.addEventListener('click', () => dom.file.click());
+  dom.importMatch.addEventListener('click', () => {
+    if (waiting) openText(waiting, { over: true });
+    else dom.file.click();
+  });
   dom.file.addEventListener('change', () => {
     openFile(dom.file.files[0]);
     dom.file.value = '';
@@ -281,7 +299,7 @@ export function initPause() {
     const free = canGiveOrders() || (state.inMatch && state.matchMode === 'llm-vs-llm' && !roundInFlight);
     if (event.key !== 'Escape' || event.repeat || !free) return;
     if (event.target instanceof Element && event.target.closest('input, select, textarea')) return;
-    const busy = state.selectedUnitId != null || state.cityCardId != null || state.goTo || state.captureMode || !!draftNow() || !!wordsOpen() || ui.panelDrawer.classList.contains('open');
+    const busy = state.selectedUnitId != null || state.cityCardId != null || state.goTo || state.captureMode || !!draftNow() || !!wordsOpen() || !!placeOpen() || ui.panelDrawer.classList.contains('open');
     if (busy) return;
     event.stopPropagation();
     openPause();
