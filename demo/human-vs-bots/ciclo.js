@@ -15,8 +15,9 @@
  *      jobs, cities and research, research again if something was learned, and
  *      then its units, one decision at a time.
  *   4. The raiders.
- *   5. The turn closes: rest heals, moves come back, the turn counts, and the
- *      dominion streaks and the Beacons advance.
+ *   5. The turn closes: rest heals, moves come back, the turn counts, the
+ *      dominion streaks and the Beacons advance, and what is alive on the island
+ *      by itself takes its step (lugares.js).
  * Whether somebody won is asked after every action, never only at the end.
  *
  * round() is a generator. It stops where somebody outside has to do something:
@@ -42,6 +43,7 @@
  *   'camps' { events }, 'raider' { action, events, unit }
  *   'fauna' { news }            what the wild herds did (fauna.js), as the turn closes
  *   'beacons' { cancelled, winners }, 'turn', 'over' { result }
+ *   'places' { news }           what lugares.stepPlaces says: a hermit is back
  *   'world' { news }            what metas.closeWorldTurn says, in a world
  */
 
@@ -60,28 +62,20 @@ import {
 import { newHerds, stepFauna } from './fauna.js';
 import { fogView, seeAlong, updateFog } from './fog.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { plantPlaces, stepPlaces } from './lugares.js';
 import { generate } from './mapgen.js';
 import { closeWorldTurn } from './metas.js';
 import { isWorld, newWorld } from './mundo.js';
 import { createSeededRng } from './rng.js';
-import { addCity, applyAction, getLegalCityActions, getLegalResearchActions, healUnits, isOccupied, legalActionsFor, movePoints, refreshMoves } from './rules.js';
+import { addCity, applyAction, getLegalCityActions, getLegalResearchActions, healUnits, isOccupied, legalActionsFor, refreshMoves, spawnHex, spawnUnit } from './rules.js';
 import { advanceResearch, chooseBotResearch, createResearchState, eraIndex, getAvailableTechs, selectResearch, sightBonus, STYLE_PERSONALITY } from './tech-tree.js';
 import { IMPROVEMENTS, isWorking, tickWork } from './terrain-work.js';
+import { applyCraft, CRAFTS } from './obra.js';
 import { evaluateVictory, landShares, nextDominion, scoreBoard, scoreLeader, turnLimitFor, victoryToggles } from './victory.js';
 
-export const SIDES = Object.freeze(['human', 'bot']);
+export { createUnit, spawnHex, spawnUnit, UNIT_STATS } from './rules.js';
 
-/** Base numbers of every unit: the same for both sides, every rival and every difficulty. */
-export const UNIT_STATS = Object.freeze({
-  warrior: { hp: 95, atk: 16 },
-  car: { hp: 130, atk: 23 },
-  tank: { hp: 170, atk: 31 },
-  robot: { hp: 120, atk: 20 },
-  robot_mk2: { hp: 135, atk: 24 },
-  sentinel: { hp: 165, atk: 30 },
-  settler: { hp: 40, atk: 0 },
-  worker: { hp: 40, atk: 0 },
-});
+export const SIDES = Object.freeze(['human', 'bot']);
 
 const START_UNITS = Object.freeze({ human: ['warrior', 'warrior', 'car'], bot: ['robot', 'robot', 'robot'] });
 
@@ -140,53 +134,6 @@ export function choicesFor({
   };
 }
 
-/** A living unit of `side` with all its moves, not yet anywhere. */
-export function createUnit(state, side, unitType) {
-  const { hp, atk } = UNIT_STATS[unitType];
-  return {
-    id: state.nextId++,
-    kind: side,
-    unitType,
-    q: 0,
-    r: 0,
-    hp,
-    hpMax: hp,
-    atk,
-    // Movement points in thirds (rules.js): 3 per hex of open ground.
-    mpMax: movePoints(unitType),
-    movesLeft: movePoints(unitType),
-    acted: false,
-    alive: true,
-  };
-}
-
-/** Puts a new unit on a hex. */
-export function spawnUnit(state, side, unitType, q, r) {
-  const unit = createUnit(state, side, unitType);
-  unit.q = q;
-  unit.r = r;
-  rosterOf(state, side).push(unit);
-  (side === 'human' ? state.humansByPos : state.botsByPos)[key(q, r)] = unit.id;
-  return unit;
-}
-
-/**
- * A free land hex next to the city (never inside a rival city), else the city
- * itself when nobody stands in it, else null.
- */
-export function spawnHex(state, city) {
-  for (const [dq, dr] of HEX_DIRS) {
-    const q = city.q + dq;
-    const r = city.r + dr;
-    const cell = state.mapByKey[key(q, r)];
-    if (!cell || cell.terrain === 'water' || isOccupied(state, q, r)) continue;
-    const other = state.cities.find(c => c.q === q && c.r === r);
-    if (other && other.owner !== city.owner) continue;
-    return { q, r };
-  }
-  return isOccupied(state, city.q, city.r) ? null : { q: city.q, r: city.r };
-}
-
 /**
  * Where the first settler stands: 2 hexes from its capital, on the side with
  * the most room to found (centre: the island's, which breaks ties), so one step
@@ -224,7 +171,7 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
   Object.assign(state, {
     seed: map.usedSeed,
     mapSize: map.size,
-    mapInfo: { cols: map.cols, rows: map.rows, capitals: map.capitals, centre },
+    mapInfo: { cols: map.cols, rows: map.rows, capitals: map.capitals, crossing: map.crossing, centre },
     mode: picked.mode,
     world: isWorld(picked) ? newWorld(picked) : null,
     turn: 1,
@@ -244,7 +191,10 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
     barbariansByPos: {},
     camps: [],
     campsByPos: {},
+    // Signs and flags with the player's words (obra.js).
+    signs: [],
     barbarianInfo: { planted: false },
+    places: [],
     nextId: 1,
     fog: null,
     dominion: { human: 0, bot: 0 },
@@ -283,6 +233,8 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
       if (at) spawnUnit(state, side, unitType, at.q, at.r);
     }
   }
+  // Once everybody is there: the places go where nobody is looking.
+  plantPlaces(state);
   state.herds = newHerds(state);
   lookAround(match);
   return match;
@@ -304,27 +256,29 @@ export function beginMatch(match) {
 
 // ---- What each side sees ----------------------------------------------------------
 
-// What changes what both sides see or remember: cities, camps and works. For the
-// rest, only whoever walked or fell sees something else.
-const EVERYBODY_LOOKS = new Set(['founded', 'captured', 'razed', 'camp_founded', 'camp_cleared', 'improved']);
+// What changes what both sides see or remember: cities, camps, works and places.
+// For the rest, only whoever walked or fell sees something else.
+const EVERYBODY_LOOKS = new Set(['founded', 'captured', 'razed', 'camp_founded', 'camp_cleared', 'improved', 'conquered', 'visited']);
 
 /**
  * What each side sees now, added to what it has seen. events: the ones of the
  * action just applied, when that is all that happened: whoever walked remembers
- * what it saw on the way, not only from where it stopped.
+ * what it saw on the way, not only from where it stopped, and whoever saw to a
+ * place, what it was shown there.
  */
 export function refreshFog(state, events = null) {
   const next = {};
   const all = !events || events.some(ev => EVERYBODY_LOOKS.has(ev.type));
   for (const side of SIDES) {
     const was = state.fog?.[side];
-    const own = (events || []).filter(ev => ev.side === side && (ev.type === 'moved' || ev.type === 'destroyed'));
+    const own = (events || []).filter(ev => ev.side === side && (ev.type === 'moved' || ev.type === 'destroyed' || ev.type === 'visited'));
     if (was && !all && !own.length) {
       next[side] = was;
       continue;
     }
     let along = null;
     for (const ev of own) {
+      if (ev.shows?.length) along = new Set([...(along || []), ...ev.shows]);
       const unit = ev.type === 'moved' && rosterOf(state, side).find(u => u.id === ev.unitId);
       if (!unit) continue;
       along ||= new Set();
@@ -335,6 +289,10 @@ export function refreshFog(state, events = null) {
     next[side] = updateFog(state, side, was, along, walker);
   }
   state.fog = next;
+  // Somebody came upon it.
+  for (const place of state.places || []) {
+    if (place.state === 'hidden' && SIDES.some(side => next[side].places[place.id])) place.state = 'known';
+  }
 }
 
 function lookAround(match, events = null) {
@@ -358,8 +316,9 @@ function unqueue(state, action, side) {
   return { ok: true, events: [{ type: 'unqueued', side, cityId: city.id, cityName: city.name, itemId: item.id, label: item.label }] };
 }
 
-/** Applies one action of any side: rules.applyAction, and taking an item out of a queue. */
+/** Applies one action of any side: rules.applyAction, taking an item out of a queue, and the player's own signs and names. */
 export function applyOrder(state, action, side) {
+  if (CRAFTS.includes(action?.type)) return applyCraft(state, action, side);
   return action?.type === 'unqueue' ? unqueue(state, action, side) : applyAction(state, action, side);
 }
 
@@ -735,6 +694,11 @@ function closeTurn(match) {
   if (step.winners.length && !state.scienceWinner) state.scienceWinner = step.winners.length > 1 ? 'draw' : step.winners[0];
   state.dice = match.dice.save();
   match.tell('beacons', { cancelled: step.cancelled, winners: step.winners });
+  const places = stepPlaces(state);
+  if (places.length) {
+    lookAround(match);
+    match.tell('places', { news: places });
+  }
   const news = closeWorldTurn(state);
   if (news.length) match.tell('world', { news });
   match.book?.turn();

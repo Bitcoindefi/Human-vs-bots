@@ -65,12 +65,15 @@ test('matches of every size, rival and difficulty played again give the same boa
 test('one changed order gives another seal, and a file that says otherwise is found out', () => {
   const { book } = record(77, { turns: 12 });
   const file = fileOf(book);
-  const at = file.turns.findIndex((line, i) => i > 2 && /^m|\sm/.test(line));
-  const [move] = /(?<=^|\s)m\d+:-?\d+,-?\d+/.exec(file.turns[at]);
-  const { unitId, q, r } = actionFor(move);
+  // The first step of the person after a few turns that could have been another one.
+  const steps = file.turns.flatMap((line, i) => (i > 2 ? [...line.matchAll(/(?<=^|\s)m\d+:-?\d+,-?\d+/g)].map(([move]) => ({ at: i, move })) : []));
   const orders = line => line.split(';')[0].split(' ').filter(word => word[0] !== '>');
   let other = null;
-  for (const [dq, dr] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [-1, 1]]) {
+  let at = 0;
+  for (const [step, [dq, dr]] of steps.flatMap(one => [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [-1, 1]].map(way => [one, way]))) {
+    const { move } = step;
+    at = step.at;
+    const { unitId, q, r } = actionFor(move);
     const changed = copy(file);
     changed.turns[at] = changed.turns[at].replace(move, wordFor({ type: 'move', unitId, q: q + dq, r: r + dr }));
     assert.equal(playBook(changed).trouble, 'touched', 'the marks and the seal are the ones of the real match');
@@ -110,15 +113,15 @@ test('what the built-in AI decided cannot be changed either', () => {
 });
 
 test('a match cut anywhere goes on to the same end', () => {
-  const whole = record(91, { turns: 14 });
+  const whole = record(92, { turns: 14 });
   // In the middle of the person's turn: half of its orders given.
-  const half = record(91, { turns: 9 });
+  const half = record(92, { turns: 9 });
   playPerson(half.match);
   const all = [...half.book.now];
   assert.ok(all.length > 3);
   const cut = copy(fileOf(half.book));
   cut.now = all.slice(0, 2).join(' ');
-  const match = createMatch(91, 'small', { handicap: null });
+  const match = createMatch(92, 'small', { handicap: null });
   let now = 1.8e9;
   const part = openBook(match, { clock: () => (now += 61) });
   for (let t = 0; t < 9; t++) playRound(match);
@@ -128,7 +131,7 @@ test('a match cut anywhere goes on to the same end', () => {
   assert.equal(stateHash(back.match.state), stateHash(match.state));
   assert.deepEqual(back.book.now, all.slice(0, 2));
   // The machine's turn had begun when the page was closed: it is played again.
-  const closing = record(91, { turns: 9 });
+  const closing = record(92, { turns: 9 });
   playPerson(closing.match);
   const moves = round(closing.match);
   let step = moves.next();

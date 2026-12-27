@@ -1,3 +1,4 @@
+import { isOpen, placeOptions } from './lugares.js';
 import { isWorld } from './mundo.js';
 import { siegeLeft, siegeMax } from './rules.js';
 
@@ -138,14 +139,15 @@ const ACTION_SPECS = {
   found_city: { id: 'unitId', fields: [] },
   wait: { id: 'unitId', fields: [] },
   improve: { id: 'unitId', fields: ['improvement'] },
+  visit: { id: 'unitId', fields: ['placeId', 'choice'] },
   produce: { id: 'cityId', fields: ['itemId'] },
   research: { id: null, fields: ['techId'] },
 };
-const TEXT_FIELDS = new Set(['improvement', 'itemId', 'techId']);
+const TEXT_FIELDS = new Set(['improvement', 'choice', 'itemId', 'techId']);
 
 // The action types a decision subject may answer with.
 export const SUBJECT_ACTION_TYPES = Object.freeze({
-  unit: Object.freeze(['move', 'conquer', 'attack', 'found_city', 'wait', 'improve']),
+  unit: Object.freeze(['move', 'conquer', 'attack', 'found_city', 'wait', 'improve', 'visit']),
   city: Object.freeze(['produce']),
   research: Object.freeze(['research']),
 });
@@ -222,7 +224,7 @@ export const PROVIDER_PROMPT = [
   'Each request asks for one decision: gameState.subject says what it is for (a unit, a city\'s production, or research; a unit decision also has gameState.activeUnit).',
   'Choose exactly one action from the supplied legalActions array and copy its fields exactly.',
   'Return JSON only, with no markdown or prose.',
-  'Unit actions: move, attack, conquer, wait, found_city (a settler founds a city on its tile), improve (a worker builds a road, farm or mine on its tile over several turns); moving a soldier onto an empty enemy city lays siege to it: it stops on the next hex and makes one attempt, which takes 1 off the city\'s siegeLeft, costs the soldier 12 HP and ends its turn; at 0 the soldier walks in and the city is yours, and a whole turn without an attempt puts siegeLeft back to siegeMax, so bring several soldiers at once; a city with an enemy unit inside cannot be besieged until that unit is beaten, so a soldier of yours inside your own city keeps it safe; a unit with moves left is asked again after it moves.',
+  'Unit actions: move, attack, conquer, wait, found_city (a settler founds a city on its tile), improve (a worker builds a road, farm or mine on its tile over several turns); moving a soldier onto an empty enemy city lays siege to it: it stops on the next hex and makes one attempt, which takes 1 off the city\'s siegeLeft, costs the soldier 12 HP and ends its turn; at 0 the soldier walks in and the city is yours, and a whole turn without an attempt puts siegeLeft back to siegeMax, so bring several soldiers at once; a city with an enemy unit inside cannot be besieged until that unit is beaten, so a soldier of yours inside your own city keeps it safe; visit (a unit on a place of gameState.places, or on the hex next to it, sees to it in one of its two ways: choice; the place says what each way costs and gives, it ends the turn of the unit, and nobody can do it again); a unit with moves left is asked again after it moves.',
   'City action: {"type":"produce","cityId":N,"itemId":"..."} queues a unit, building or project in that city. Research action: {"type":"research","techId":"..."} picks the technology to study; progress is kept when you switch.',
   'gameState.myCities, myResearch, availableTechs and era describe your own empire only; you never see the rival\'s queues or research.',
   'Win by Conquest (take every rival city), Dominion (60% of the land inside your borders for 3 turns) or Science (research Deep Signal and keep a Beacon transmitting for 5 turns).',
@@ -485,6 +487,17 @@ export function serializeGameStateForAI({ gameState, unit, teamKind, legalAction
     serialized.camps = gameState.camps.map(camp => (camp.remembered
       ? { id: camp.id, q: camp.q, r: camp.r, remembered: true }
       : { id: camp.id, q: camp.q, r: camp.r, hp: camp.hp, hpMax: camp.hpMax }));
+  }
+  // The places the side knows and has not seen dealt with, and their two ways.
+  if (Array.isArray(gameState.places)) {
+    serialized.places = gameState.places.filter(isOpen).map(place => ({
+      id: place.id,
+      kind: place.kind,
+      tale: place.tale,
+      q: place.q,
+      r: place.r,
+      options: placeOptions(gameState, unit || { kind: teamKind }, place).map(({ choice, cost, gives, ok }) => ({ choice, cost, gives, ...(ok ? {} : { blocked: true }) })),
+    }));
   }
   if (extra && typeof extra === 'object') Object.assign(serialized, ownEmpire(extra, teamKind));
   return serialized;

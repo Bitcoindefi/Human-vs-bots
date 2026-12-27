@@ -37,7 +37,10 @@
  * Orders, one word each:
  *   m12:3,4 move   a12:33 attack   c12:3,4 claim   f12 found a city
  *   i12:farm improve   w12 wait   p5:warrior build in city 5
+ *   v12:33,bell see to place 33 in that way (lugares.js)
  *   u5:0 take the first thing out of the queue of city 5   r:smeltery study
+ *   s12:_50aso put a sign up   b:3,4,_50aso plant a flag   d:3,4 take it down
+ *   n5:_50aso rename (obra.js spell: what the player writes, letter by letter)
  *   .  the person is done and the others play   x  the match was ended by hand
  *   >m12:3,4 what the machine decided (">-": nothing). A language model is not
  *   asked twice: what it said is all there is. The built-in AI would decide the
@@ -48,6 +51,7 @@
 import { beginMatch, endByHand, giveOrder, heuristicAnswer, newMatch, round } from './ciclo.js';
 import { layPhoto } from './foto.js';
 import { MAP_SIZES } from './mapgen.js';
+import { spell, unspell } from './obra.js';
 import { canonicalJson, fnv1a, RULES_VERSION, stateHash } from './proof.js';
 import { createSeededRng } from './rng.js';
 import { firstSeal, nextSeal } from './sello.js';
@@ -71,16 +75,22 @@ const WORDS = {
   found_city: ['f', 'unitId', []],
   wait: ['w', 'unitId', []],
   improve: ['i', 'unitId', 'improvement'],
+  visit: ['v', 'unitId', ['placeId'], 'choice'],
   produce: ['p', 'cityId', 'itemId'],
   unqueue: ['u', 'cityId', ['index']],
   research: ['r', null, 'techId'],
+  // The last field is a text of the player's.
+  sign: ['s', 'unitId', [], 'text'],
+  flag: ['b', null, ['q', 'r'], 'text'],
+  unmark: ['d', null, ['q', 'r']],
+  rename: ['n', 'id', [], 'name'],
 };
 const TYPES = new Map(Object.entries(WORDS).map(([type, [letter]]) => [letter, type]));
 
 /** An action as one word. */
 export function wordFor(action) {
-  const [letter, who, rest] = WORDS[action.type];
-  const tail = Array.isArray(rest) ? rest.map(field => action[field]).join(',') : action[rest];
+  const [letter, who, rest, text] = WORDS[action.type];
+  const tail = Array.isArray(rest) ? [...rest.map(field => action[field]), ...(text ? [spell(action[text] ?? '')] : [])].join(',') : action[rest];
   return `${letter}${who ? action[who] : ''}${tail === '' ? '' : `:${tail}`}`;
 }
 
@@ -89,7 +99,7 @@ export function actionFor(word) {
   const match = /^([a-z])(\d*)(?::([a-z0-9_,-]+))?$/.exec(word);
   const type = match && TYPES.get(match[1]);
   if (!type) return null;
-  const [, who, rest] = WORDS[type];
+  const [, who, rest, text] = WORDS[type];
   const action = { type };
   if (!who !== !match[2]) return null;
   if (who) action[who] = Number(match[2]);
@@ -98,7 +108,14 @@ export function actionFor(word) {
     action[rest] = match[3];
     return action;
   }
-  const values = match[3] ? match[3].split(',').map(Number) : [];
+  const parts = match[3] ? match[3].split(',') : [];
+  if (text) {
+    // Nothing after the colon is an empty text.
+    const said = unspell(parts.length > rest.length ? parts.pop() : '');
+    if (said === null) return null;
+    action[text] = said;
+  }
+  const values = parts.map(Number);
   if (values.length !== rest.length || !values.every(Number.isInteger)) return null;
   rest.forEach((field, i) => { action[field] = values[i]; });
   return action;

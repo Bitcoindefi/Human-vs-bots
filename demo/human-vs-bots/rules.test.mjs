@@ -340,7 +340,7 @@ test('a worker gets improve actions only where the rules allow, and they apply',
   const state = workBoard(['phfd']);
   const worker = put(state, 'human', 'worker', 0, 0);
   const actionsAt = () => legalActionsFor(state, worker, 'human').filter(a => a.type === 'improve').map(a => a.improvement);
-  assert.deepEqual(actionsAt(), ['farm', 'road']);
+  assert.deepEqual(actionsAt(), ['farm', 'road', 'tower', 'fence']);
   assert.equal(improveBlocker(state, worker, 'mine'), 'wrong-terrain');
   const result = applyAction(state, { type: 'improve', unitId: worker.id, improvement: 'farm' }, 'human');
   assert.equal(result.ok, true);

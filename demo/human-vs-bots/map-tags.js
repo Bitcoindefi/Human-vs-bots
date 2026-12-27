@@ -1,4 +1,6 @@
-// Where a city's name tag goes in the 3D view. Pure: node tests cover it.
+// What stands over the board with words on it: where a city's name tag goes in the
+// 3D view (pure: node tests cover it), and the signs and flags of the player
+// (createMarks), the same for both views.
 // Boxes are { x, y, w, h } in CSS px of the view.
 
 function shared(a, b) {
@@ -24,4 +26,52 @@ export function pickTagSpot({ w, h, spots, units = [], current = null }) {
     if (!best || score < best.score) best = { name, score };
   }
   return best ? best.name : null;
+}
+
+// Under this many px per hex radius the words of a sign say nothing: only its post.
+const FAR = 26;
+// Where the post goes in its hex, in hex radii, so whoever stands there is still
+// seen: a sign in front, by the road; a flag behind and to the left, and taller.
+const POST = { cartel: { x: 0, y: 0.8 }, banderin: { x: -0.52, y: -0.05 } };
+
+/**
+ * The player's signs and flags over the board. host: the node they go in. update(list,
+ * anchor): list is [{ q, r, text, flag }], anchor(q, r) gives the middle of a hex in
+ * px of the board as the renderers do. What they say is only ever written as text.
+ */
+export function createMarks(host) {
+  const nodes = new Map(); // 'q,r' -> { el, words, look, at }
+  function make(mark) {
+    const el = document.createElement('div');
+    const span = document.createElement('span');
+    // A flag has its ink around it, so its words go in a second cut.
+    const words = mark.flag ? document.createElement('b') : span;
+    if (mark.flag) span.append(words);
+    el.append(span);
+    host.append(el);
+    return { el, words, look: '', at: '' };
+  }
+  return {
+    update(list, anchor) {
+      const left = new Set(nodes.keys());
+      for (const mark of list) {
+        const id = `${mark.q},${mark.r}${mark.flag ? 'f' : ''}`;
+        const at = anchor(mark.q, mark.r, 0);
+        if (!at?.visible || !Number.isFinite(at.x)) continue;
+        left.delete(id);
+        if (!nodes.has(id)) nodes.set(id, make(mark));
+        const node = nodes.get(id);
+        const kind = mark.flag ? 'banderin' : 'cartel';
+        const look = `${kind}${mark.text ? '' : ' mudo'}${at.scale < FAR ? ' lejos' : ''}`;
+        if (node.look !== look) node.el.className = node.look = look;
+        if (node.words.textContent !== mark.text) node.words.textContent = mark.text;
+        const to = `translate(${Math.round(at.x + at.scale * POST[kind].x)}px, ${Math.round(at.y + at.scale * POST[kind].y)}px)`;
+        if (node.at !== to) node.el.style.transform = node.at = to;
+      }
+      for (const id of left) {
+        nodes.get(id).el.remove();
+        nodes.delete(id);
+      }
+    },
+  };
 }

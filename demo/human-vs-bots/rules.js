@@ -27,9 +27,14 @@
 // counters, flanking, counter-damage, XP and promotions, city, Ramparts,
 // fortify and camp bonuses); a military unit that waits with all its moves
 // fortifies. Older states without rules.combat fight exactly as before.
+//
+// 0.12: whoever is on or next to a place of the island (lugares.js) can see to
+// it (visit), in one of its two ways. It costs what it says and the rest of the
+// turn, and it is done for both sides.
 
 import { CITY_BUILDINGS } from '../engine/city-model.js';
 import { applyCombatResult, calculateCombatPreview, formatCombatPreview } from '../engine/combat-model.js';
+import { createBarbarianUnit } from '../engine/barbarian-model.js';
 import { costQueue, HEX_DIRS, hexDistance, key } from './hex.js';
 import { improvementBlocker, IMPROVEMENT_IDS, startTask, stepCost } from './terrain-work.js';
 import {
@@ -51,6 +56,7 @@ import {
   unitDisplayName,
 } from './empire.js';
 import { atPeace, crowdOf, isCalm, isWorld, landOf } from './mundo.js';
+import { atPlace, buildOver, cityNear, goodSpot, isOpen, JOINS, placeAt, placeById, placeOptions, plantBeyond, settlePlace, shownBy, standBy } from './lugares.js';
 import { findTech, getAvailableTechs, selectResearch } from './tech-tree.js';
 
 export { MOVE_COST, moveCost, stepCost } from './terrain-work.js';
@@ -99,9 +105,15 @@ export function movesLeftOf(unit) {
   return Number.isFinite(unit.movesLeft) ? unit.movesLeft : mpMaxOf(unit);
 }
 
-// Gives a unit its full moves for a new turn.
+// Gives a unit its full moves for a new turn. One that has to stay where it is
+// (unit.stays, turns: a visit can ask for them) has none.
 export function refreshMoves(unit) {
   unit.mpMax = mpMaxOf(unit);
+  if (unit.stays > 0) {
+    unit.stays -= 1;
+    endTurn(unit);
+    return unit;
+  }
   unit.movesLeft = unit.mpMax;
   unit.acted = false;
   return unit;
@@ -190,6 +202,98 @@ export function cityAt(state, q, r) {
   return (state.cities || []).find(city => city.q === q && city.r === r) || null;
 }
 
+// ---- Who comes into the world -------------------------------------------------
+
+/** Base numbers of every unit: the same for both sides, every rival and every difficulty. */
+export const UNIT_STATS = Object.freeze({
+  warrior: { hp: 95, atk: 16 },
+  car: { hp: 130, atk: 23 },
+  tank: { hp: 170, atk: 31 },
+  robot: { hp: 120, atk: 20 },
+  robot_mk2: { hp: 135, atk: 24 },
+  sentinel: { hp: 165, atk: 30 },
+  settler: { hp: 40, atk: 0 },
+  worker: { hp: 40, atk: 0 },
+});
+
+/** A living unit of `side` with all its moves, not yet anywhere. */
+export function createUnit(state, side, unitType) {
+  const { hp, atk } = UNIT_STATS[unitType];
+  return {
+    id: state.nextId++,
+    kind: side,
+    unitType,
+    q: 0,
+    r: 0,
+    hp,
+    hpMax: hp,
+    atk,
+    // Movement points in thirds: 3 per hex of open ground.
+    mpMax: movePoints(unitType),
+    movesLeft: movePoints(unitType),
+    acted: false,
+    alive: true,
+  };
+}
+
+/** Puts a new unit on a hex. */
+export function spawnUnit(state, side, unitType, q, r) {
+  const unit = createUnit(state, side, unitType);
+  unit.q = q;
+  unit.r = r;
+  rosterOf(state, side).push(unit);
+  byPosOf(state, side)[key(q, r)] = unit.id;
+  return unit;
+}
+
+/**
+ * A free land hex next to the city (never inside a rival city), else the city
+ * itself when nobody stands in it, else null.
+ */
+export function spawnHex(state, city) {
+  for (const [dq, dr] of HEX_DIRS) {
+    const q = city.q + dq;
+    const r = city.r + dr;
+    const cell = state.mapByKey[key(q, r)];
+    if (!cell || cell.terrain === 'water' || isOccupied(state, q, r)) continue;
+    const other = state.cities.find(c => c.q === q && c.r === r);
+    if (other && other.owner !== city.owner) continue;
+    return { q, r };
+  }
+  return isOccupied(state, city.q, city.r) ? null : { q: city.q, r: city.r };
+}
+
+/**
+ * A raider on a hex, of a camp or on its own. The engine's raider (hp 70,
+ * strength 22, defence 10) keeps its hp and defence; its strength is already on
+ * combat-model's scale, so its attack here is 22 / STRENGTH_SCALE.
+ */
+export function addRaider(state, at, { campId = null, turn = state.turn ?? 0 } = {}) {
+  const made = createBarbarianUnit({ id: campId, x: at.q, y: at.r }, state.nextId++, turn);
+  const mp = movePoints('raider');
+  const unit = {
+    id: made.id,
+    kind: BARBARIAN,
+    unitType: 'raider',
+    q: made.x,
+    r: made.y,
+    hp: made.hp,
+    hpMax: made.hp,
+    atk: Math.round(made.atk / STRENGTH_SCALE),
+    def: made.def,
+    campId: made.campId,
+    spawnedTurn: made.spawnedTurn,
+    mpMax: mp,
+    movesLeft: mp,
+    acted: false,
+    alive: true,
+  };
+  if (!state.barbarians) state.barbarians = [];
+  state.barbarians.push(unit);
+  byPosOf(state, BARBARIAN)[key(unit.q, unit.r)] = unit.id;
+  return unit;
+}
+
 // ---- Movement --------------------------------------------------------------
 
 // Somebody of `side` stands on (q, r): its own people walk past, and cannot
@@ -264,7 +368,7 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null, until
       const k = key(q, r);
       const cell = cellAt(state, q, r);
       if (!cell) continue;
-      const step = stepCost(here, cell);
+      const step = stepCost(here, cell, side);
       if (!Number.isFinite(step)) continue;
       const mate = k !== goal && matesAt(state, side, q, r);
       if (k !== goal && !mate && occupied(state, q, r)) continue;
@@ -326,6 +430,8 @@ function besiegedHome(state, unit) {
 export function improveBlocker(state, unit, id, side = unit?.kind) {
   if (!state.rules?.improvements?.[id]) return 'unknown-improvement';
   if (unit?.unitType !== 'worker') return 'not-a-worker';
+  // A road goes past a place; nobody ploughs one.
+  if (id !== 'road' && placeAt(state, unit.q, unit.r)) return 'place-here';
   return improvementBlocker(cellAt(state, unit.q, unit.r), id, {
     side,
     researched: state.research?.[side]?.researched,
@@ -384,6 +490,14 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
   } else if (unit.unitType === 'worker') {
     for (const id of IMPROVEMENT_IDS) {
       if (!improveBlocker(state, unit, id, side)) actions.push({ type: 'improve', unitId: unit.id, improvement: id });
+    }
+  }
+
+  // The calm neighbour of a world leaves things where they are.
+  for (const place of calm ? [] : state.places || []) {
+    if (!isOpen(place) || !atPlace(unit, place)) continue;
+    for (const option of placeOptions(state, unit, place)) {
+      if (option.ok) actions.push({ type: 'visit', unitId: unit.id, placeId: place.id, choice: option.choice });
     }
   }
 
@@ -603,24 +717,12 @@ export function modifierLabels(preview) {
   return (preview?.modifiers || []).map(mod => mod.label);
 }
 
-// The nearest city of `side` to (q, r) (ties: lower id), or null.
-function nearestOwnCity(state, side, q, r) {
-  let pick = null;
-  let best = Infinity;
-  for (const city of state.cities || []) {
-    if (city.owner !== side) continue;
-    const d = hexDistance(city.q, city.r, q, r);
-    if (d < best || (d === best && city.id < pick.id)) { pick = city; best = d; }
-  }
-  return pick;
-}
-
 function clearCamp(state, camp, side, events) {
   camp.hp = 0;
   camp.cleared = true;
   state.camps = (state.camps || []).filter(other => other.id !== camp.id);
   if (state.campsByPos && state.campsByPos[key(camp.q, camp.r)] === camp.id) delete state.campsByPos[key(camp.q, camp.r)];
-  const city = side === BARBARIAN ? null : nearestOwnCity(state, side, camp.q, camp.r);
+  const city = side === BARBARIAN ? null : cityNear(state, side, camp.q, camp.r);
   if (city) city.prodBonus = (city.prodBonus || 0) + CAMP_REWARD;
   if (side === 'human' && isWorld(state)) state.world = { ...state.world, cleared: (state.world?.cleared || 0) + 1 };
   events.push({ type: 'camp_cleared', side, campId: camp.id, q: camp.q, r: camp.r, cityId: city?.id ?? null, cityName: city?.name ?? null, reward: city ? CAMP_REWARD : 0 });
@@ -630,6 +732,13 @@ function clearCamp(state, camp, side, events) {
 // raiders do to it is no quarrel with its neighbour.
 function noteBlow(state, victim, by) {
   if (by !== BARBARIAN && isCalm(state, victim)) state.world = { ...state.world, hurt: state.turn ?? 0 };
+}
+
+// A level more hits harder and holds longer.
+function toughen(unit) {
+  const def = defenseOf(unit);
+  unit.atk = Math.max((unit.atk || 0) + 1, Math.round((unit.atk || 0) * 1.08));
+  unit.def = Math.max(def + 1, Math.round(def * 1.06));
 }
 
 function resolveAttack(state, unit, target, side, events) {
@@ -654,11 +763,7 @@ function resolveAttack(state, unit, target, side, events) {
     modifiers: modifierLabels(preview),
     text,
   });
-  if (result.attackerPromoted) {
-    const def = defenseOf(unit);
-    unit.atk = Math.max((unit.atk || 0) + 1, Math.round((unit.atk || 0) * 1.08));
-    unit.def = Math.max(def + 1, Math.round(def * 1.06));
-  }
+  if (result.attackerPromoted) toughen(unit);
   if (d.hp <= 0) {
     if (camp) clearCamp(state, camp, side, events);
     else {
@@ -754,6 +859,7 @@ export function addCity(state, owner, q, r, { capital = false, foundedTurn = sta
   });
   state.cities.push(city);
   state.cityByPos[key(q, r)] = city.id;
+  buildOver(state, q, r);
   // A city replaces a farm or mine under it, and its streets count as road.
   const cell = state.mapByKey[key(q, r)];
   if (state.rules?.improvements && cell) {
@@ -819,6 +925,82 @@ function besiege(state, unit, reach, dest, side, events) {
     captureCityWith(state, unit, city, events);
   }
   endTurn(unit);
+}
+
+// ---- Places --------------------------------------------------------------------
+
+// A little science for whoever was shown something and had seen it all.
+const NOTHING_NEW = 6;
+
+// Sees to a place in one of its ways (an option of lugares.placeOptions, open).
+// The event says what came of it: { type: 'visited', unitId, side, placeId, kind,
+// tale, choice, q, r, cityId, cityName, cost, gives, later, shows: [hex keys],
+// joined: the id of who came along, woke: [ids of raiders], good: { q, r,
+// resource }, beyond: the id of the place behind a bridge }.
+function visit(state, unit, place, option, side, events) {
+  const { cost } = option;
+  const gives = { ...option.gives };
+  const city = (state.cities || []).find(candidate => candidate.id === option.cityId) || null;
+  if (unit.task) {
+    events.push({ type: 'work_stopped', unitId: unit.id, side, q: unit.q, r: unit.r, improvement: unit.task.improvement, reason: 'moved' });
+    unit.task = null;
+  }
+  if (cost.life) unit.hp -= cost.life;
+  if (cost.food) city.food -= cost.food;
+  if (cost.prod) {
+    // What a camp left there goes first, then the build under way.
+    const spare = Math.min(city.prodBonus || 0, cost.prod);
+    city.prodBonus = (city.prodBonus || 0) - spare;
+    city.queue = { ...city.queue, progress: city.queue.progress - (cost.prod - spare) };
+  }
+  settlePlace(state, place, option, side);
+  if (side === 'human' && isWorld(state)) state.world = { ...state.world, visits: (state.world?.visits || 0) + 1 };
+  const shows = shownBy(state, side, place, gives);
+  if (gives.point && !shows.length) gives.sci = (gives.sci || 0) + NOTHING_NEW;
+  if (gives.prod) city.prodBonus = (city.prodBonus || 0) + gives.prod;
+  if (gives.food) city.food = (city.food || 0) + gives.food;
+  if (gives.people) city.pop += gives.people;
+  if (gives.sci) {
+    const research = state.research[side];
+    state.research = { ...state.research, [side]: { ...research, progress: (research.progress || 0) + gives.sci } };
+  }
+  if (gives.heal) unit.hp = unit.hpMax;
+  if (gives.level) {
+    unit.level = (unit.level || 1) + gives.level;
+    toughen(unit);
+  }
+  const event = {
+    type: 'visited', unitId: unit.id, side, placeId: place.id, kind: place.kind, tale: place.tale, choice: option.choice, q: place.q, r: place.r,
+    cityId: city?.id ?? null, cityName: city?.name ?? null, cost: { ...cost }, gives, later: option.later, shows, joined: null, woke: [], good: null, beyond: null,
+  };
+  if (gives.good) {
+    const spot = goodSpot(state, city);
+    if (spot) {
+      spot.cell.resource = spot.resource;
+      event.good = { q: spot.cell.q, r: spot.cell.r, resource: spot.resource };
+    } else city.food = (city.food || 0) + NOTHING_NEW * 2;
+  }
+  if (gives.pass) {
+    cellAt(state, place.q, place.r).road = true;
+    event.beyond = plantBeyond(state)?.id ?? null;
+  }
+  const taken = (q, r) => isOccupied(state, q, r);
+  if (gives.joins) {
+    const at = standBy(state, place, taken) || (city && spawnHex(state, city));
+    if (at) {
+      const friend = spawnUnit(state, side, JOINS[gives.joins][side], at.q, at.r);
+      endTurn(friend);
+      event.joined = friend.id;
+    }
+  }
+  for (let i = 0; i < (gives.wakes || 0); i++) {
+    const at = standBy(state, place, taken);
+    if (at) event.woke.push(addRaider(state, at).id);
+  }
+  unit.fortified = false;
+  if (cost.turns) unit.stays = cost.turns;
+  endTurn(unit);
+  events.push(event);
 }
 
 function fail(reason) {
@@ -920,6 +1102,18 @@ export function applyAction(state, action, side) {
     const task = startTask(unit, action.improvement);
     endTurn(unit);
     events.push({ type: 'work_started', unitId: unit.id, side, q: unit.q, r: unit.r, improvement: action.improvement, turns: task.turnsLeft });
+    return { ok: true, events };
+  }
+
+  if (action.type === 'visit') {
+    const place = placeById(state, action.placeId);
+    if (!isOpen(place)) return fail('no-place');
+    if (!atPlace(unit, place)) return fail('not-adjacent');
+    if (isCalm(state, side)) return fail('calm');
+    const option = placeOptions(state, unit, place).find(candidate => candidate.choice === action.choice);
+    if (!option) return fail('no-choice');
+    if (!option.ok) return fail(option.why);
+    visit(state, unit, place, option, side, events);
     return { ok: true, events };
   }
 

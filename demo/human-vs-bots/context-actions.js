@@ -5,10 +5,16 @@
 
 import { t } from './textos.js';
 
-export const UNIT_ACTION_IDS = Object.freeze(['goto', 'explore', 'halt', 'found', 'improve', 'conquer', 'besiege', 'wait', 'next', 'close']);
+export const UNIT_ACTION_IDS = Object.freeze(['goto', 'explore', 'halt', 'found', 'improve', 'draw', 'sign', 'conquer', 'besiege', 'wait', 'next', 'close']);
 
 const turnsText = n => t('turns', { n });
 const say = id => t(`order.${id}`);
+
+// What a Worker does: what works the land, what is drawn over the board (obra.js),
+// and the key of each one, in the order the card shows them.
+const DIGS = Object.freeze(['farm', 'mine']);
+const DRAWN = Object.freeze(['road', 'fence']);
+const WORK_KEYS = Object.freeze([['road', 'R'], ['farm', 'I'], ['mine', 'I'], ['fence', 'L'], ['tower', 'T']]);
 
 // The card over the selected unit.
 // unit: { name, kind, unitType, acted, hpPct }
@@ -17,9 +23,10 @@ const say = id => t(`order.${id}`);
 // conquerTargets: adjacent tiles this unit could conquer
 // captureMode: the conquer picker is on
 // goTo: the Go to picker is on
-// order: the standing order it is on, { kind: 'go' | 'explore', turns, waiting },
-// the turns it still has to walk, and whether its own people hold it up
-// (game.js orderOf)
+// order: the standing order it is on, { kind: 'go' | 'explore' | 'work', turns,
+// waiting }, the turns it still has to walk, and whether its own people hold it up
+// (game.js orderOf); a drawn work also has { work, done, total }
+// sign (workers): undefined, or { reason }, null when one can be put up here
 // siege: the empty rival city next to a soldier, { name, left, max, blow,
 // reason }, reason null when it can be besieged now
 // otherIdle: other units that can still act this turn
@@ -31,7 +38,7 @@ const say = id => t(`order.${id}`);
 //
 // The orders come in the order the card shows them: where to go first, then
 // what the unit is for, then rest.
-export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false }) {
+export function unitCardModel({ unit, canPlay, foundReason = null, conquerTargets = 0, captureMode = false, goTo = false, order = null, siege = null, otherIdle = 0, improvements = [], task = null, explored = false, sign = undefined }) {
   if (!unit) return null;
   const settler = unit.unitType === 'settler';
   const worker = unit.unitType === 'worker';
@@ -46,6 +53,8 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
     hint = t('hint.wait');
   } else if (goTo) {
     hint = t('hint.goto');
+  } else if (order?.kind === 'work') {
+    hint = t('hint.work', { what: t(`thing.${order.work}`), done: order.done, total: order.total, turns: turnsText(Math.max(1, order.turns || 1)) });
   } else if (task && unit.acted) {
     hint = t('hint.working', { what: task.a || task.label, turns: turnsText(task.turnsLeft) });
   } else if (task) {
@@ -63,16 +72,19 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
   } else if (siege) {
     hint = siege.reason || t('hint.siege', { city: siege.name, n: siege.left, blow: siege.blow });
   } else if (worker) {
-    const best = buildable.find(item => item.id !== 'road') || buildable[0];
+    const best = buildable.find(item => DIGS.includes(item.id)) || buildable[0];
     hint = best
       ? t('hint.worker', { what: best.label, gives: best.effect })
-      : t('hint.worker.no', { why: improvements.find(item => item.id !== 'road')?.reason || t('hint.nothing') });
+      : t('hint.worker.no', { why: improvements.find(item => DIGS.includes(item.id))?.reason || t('hint.nothing') });
   } else if (settler) {
     hint = foundReason ? t('hint.settler.no', { why: foundReason }) : t('hint.settler');
   } else {
     hint = t('hint.fighter');
   }
 
+  const halt = () => actions.push({ id: 'halt', label: say('halt'), enabled: true, reason: t(`order.halt.${order.kind}`), key: 'X' });
+  // Somebody at work takes no orders, but a drawn work can be left at any time.
+  if (canPlay && task && unit.acted && order?.kind === 'work') halt();
   if (canPlay && !(task && unit.acted)) {
     actions.push({
       id: 'goto',
@@ -82,32 +94,34 @@ export function unitCardModel({ unit, canPlay, foundReason = null, conquerTarget
       reason: t(goTo ? 'order.goto.on' : 'order.goto.why'),
       key: 'G',
     });
-    if (order) {
-      actions.push({ id: 'halt', label: say('halt'), enabled: true, reason: t(order.kind === 'explore' ? 'order.halt.explore' : 'order.halt.go'), key: 'X' });
-    } else if (!unit.acted && !task) {
+    if (order) halt();
+    else if (!unit.acted && !task && !worker) {
       actions.push({ id: 'explore', label: say('explore'), enabled: !explored, reason: t(explored ? 'order.explore.done' : 'order.explore.why'), key: 'X' });
     }
   }
   if (canPlay && !unit.acted && !task) {
     if (settler) why = foundReason || '';
-    else if (worker && !buildable.length) why = improvements.find(item => item.id !== 'road')?.reason || t('hint.nothing');
+    else if (worker && !buildable.length) why = improvements.find(item => DIGS.includes(item.id))?.reason || t('hint.nothing');
     else if (siege) why = siege.reason || '';
     if (worker) {
-      // Road first, then the farm or mine this terrain takes. Only one of
-      // farm and mine ever fits a hex, so both use the key I.
-      const list = ['road', 'farm', 'mine'];
-      const shown = [...improvements].sort((a, b) => list.indexOf(a.id) - list.indexOf(b.id));
+      // Road first, then the farm or mine this terrain takes (only one of them
+      // ever fits a hex, so both use the key I), and then what looks after the
+      // land. A road and a fence are drawn on the board, so they always can.
+      const shown = [...improvements].sort((a, b) => WORK_KEYS.findIndex(([id]) => id === a.id) - WORK_KEYS.findIndex(([id]) => id === b.id));
       for (const item of shown) {
+        const drawn = DRAWN.includes(item.id);
         actions.push({
-          id: `improve:${item.id}`,
+          id: `${drawn ? 'draw' : 'improve'}:${item.id}`,
           label: item.label,
           detail: turnsText(item.turns),
-          enabled: !item.reason,
-          primary: !item.reason && item.id !== 'road' && !order,
-          reason: item.reason || item.effect,
-          key: item.id === 'road' ? 'R' : 'I',
+          enabled: drawn || !item.reason,
+          primary: !item.reason && DIGS.includes(item.id) && !order,
+          reason: drawn ? t(`order.draw.${item.id}`) : item.reason || item.effect,
+          key: WORK_KEYS.find(([id]) => id === item.id)?.[1] || '',
         });
       }
+      if (sign) actions.push({ id: 'sign', label: t('thing.sign'), enabled: !sign.reason, reason: sign.reason || t('order.sign'), key: 'K' });
+      if (!order) actions.push({ id: 'explore', label: say('explore'), enabled: !explored, reason: t(explored ? 'order.explore.done' : 'order.explore.why'), key: 'X' });
     } else if (settler) {
       actions.push({ id: 'found', label: say('found'), enabled: !foundReason, primary: !foundReason, reason: foundReason || '', key: 'B' });
     } else if (siege && !captureMode) {

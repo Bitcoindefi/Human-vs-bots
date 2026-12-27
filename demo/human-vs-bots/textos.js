@@ -671,6 +671,8 @@ const C = {
   'help.name': ['How to play', 'Cómo se juega'],
   'help.go': ['Tap one of your people and then tap where to go, near or far. A route is drawn with the turns it takes, and whoever is on a route walks on by itself every time you end the turn. On foot they cover 3 hexes of open ground a turn, on wheels 6; woods and hills cost double, and a road a third. They stop and say so when a rival comes into view, when they are hit, or when the way is shut. Tap the same one again, tap the water or press Esc to put it down.', 'Tocá a alguien y después tocá adonde va, cerca o lejos. Se dibuja el camino con los días que lleva, y quien está en camino sigue solo cada vez que cerrás el día. A pie hacen 3 casillas de llano por día; con ruedas, 6. El monte y la loma cuestan el doble, y un camino, la tercera parte. Frenan y avisan si aparece un rival, si les pegan o si no hay paso. Para soltar a alguien, tocalo de nuevo, tocá el agua o apretá Esc.'],
   'help.orders': ['Go to lets you move the map first and pick the place afterwards. Explore walks to what nobody has seen yet, turn after turn.', 'Ir hasta te deja mover el mapa primero y elegir el lugar después. Explorar va hacia lo que nadie vio, día tras día.'],
+  'help.works': ['A Worker lays roads and fences the way you draw them: press Road or Fence, drag over the map (two fingers still move it) and press Do it. A farm or a mine feeds the city that works its hex. A watchtower sees five hexes around, six on a hill, with nobody up there. No raider crosses a fence, and your people do; a hex takes a farm, a mine, a tower or a fence, and a road besides.', 'El obrero hace los caminos y los cercos como los dibujás: apretá Camino o Cerco, arrastrá sobre el mapa (con dos dedos lo seguís moviendo) y apretá Hacerlo. La chacra y la mina le rinden a la ciudad que trabaja esa casilla. La torre ve cinco casillas a la redonda, seis en una loma, sin nadie arriba. Ningún saqueador cruza un cerco, y los tuyos sí. En cada casilla entra una chacra, una mina, una torre o un cerco, y además un camino.'],
+  'help.names': ['Tap the name on a card to change it, be it a city or somebody. A Worker puts up signs with your words, and flags of yours go anywhere you have seen: the news calls the places by those names. The map is in the corner and in this notebook: touch it to go there.', 'Tocá el nombre en una ficha para cambiarlo, sea ciudad o persona. El obrero clava carteles con tus palabras, y los banderines van donde quieras, si ya lo viste: las noticias llaman a los lugares por esos nombres. El mapa está en la esquina y en este cuaderno: lo tocás y vas ahí.'],
   'help.siege': ['Taking a city is a siege. First beat whoever defends it. Then every blow from a soldier next to it costs that soldier 12 of its life, ends its turn and takes 1 off what the city holds out: 6, plus 4 with Ramparts, plus 1 for every two people. At 0 the soldier walks in and the city is yours. Leave it alone for one whole turn and it is as strong as before. Pioneers and Workers cannot besiege.', 'Tomar una ciudad es sitiarla. Primero hay que sacar a quien la defiende. Después, cada golpe de un soldado que esté al lado le cuesta 12 de vida, le termina el día y le saca 1 al aguante de la ciudad: 6, más 4 si tiene muralla, más 1 cada dos personas. En 0 el soldado entra y la ciudad es tuya. Si la dejás en paz un día entero, vuelve a estar como nueva. Pioneros y obreros no sitian.'],
   'help.city': ['Tap one of your cities to pick what it builds. The sun in the corner ends the turn: it has a long ray for each one that can still do something.', 'Tocá una ciudad tuya para elegir qué hace. El sol de la esquina cierra el día: tiene un rayo largo por cada uno que todavía puede hacer algo.'],
   'help.science': ['Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.', 'Tus ciudades juntan saber todos los días. En El saber elegís qué se estudia: cada cosa abre unidades y edificios nuevos, y las eras son Frontera, Fragua, Circuito y Órbita. Con la Señal profunda podés levantar el Faro: si llama 5 días seguidos, ganás por Ciencia.'],
@@ -679,7 +681,7 @@ const C = {
   'help.end': ['A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. The strip at the top of this notebook shows who is ahead on each.', 'Una partida termina por Conquista, Dominio o Ciencia, o cuando se acaban los días (60 en un mapa chico, 75 en el mediano, 90 en el grande): ahí gana quien tenga más puntaje, que es gente + 2 por saber + 3 por ciudad + 10 por día de Faro. Arriba, en este cuaderno, se ve quién va adelante en cada cosa.'],
   'help.world': ['In World nobody wins and there is no last turn. The island is all yours or, if you like, shared with a calm neighbour who never starts a fight. Raiders still ride. There is room for 2 people, for 2 more with every city and for 1 more with every three who live in them, up to one for every four hexes of island; pioneers do not count. Now and then one of your people has an idea: it is not a duty, and what gets done stays written in this notebook.', 'En Mundo nadie gana y no hay último día. La isla es toda tuya o, si querés, compartida con un vecino tranquilo que no empieza ninguna pelea. Los saqueadores siguen dando vueltas. Entran 2 personas, 2 más por cada ciudad y 1 más cada tres vecinos, hasta uno cada cuatro casillas de isla; las pioneras no cuentan. Cada tanto alguien de tu gente tiene una idea: no es una obligación, y lo que se hace queda escrito en este cuaderno.'],
   'help.rival': ['The rival runs its whole empire: research, what each city builds and every unit. What it decided, and why, is on its page of this notebook, each line tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or built-in (the free AI). When two AIs play, each side has a tab, and Auto-play runs rounds until you pause.', 'El rival maneja todo lo suyo: qué estudia, qué hace cada ciudad y adonde va cada uno. Lo que decidió, y por qué, está en su página de este cuaderno. Cada renglón dice LLM (lo eligió el modelo), auto (lo resolvió la IA de la casa: se acabó el presupuesto, el proveedor tardó o falló, contestó algo imposible, o la unidad ya había preguntado 3 veces) o de la casa (la IA gratis). Si juegan dos IA, cada una tiene su pestaña, y Que jueguen pasa las vueltas solas hasta que frenes.'],
-  'help.keys': ['Keys: G go to, X explore, B found a city, C claim land, I farm or mine and R road with a Worker, H rest, Space or N the next unit, P the next city, Enter or E ends the turn, Esc puts things down and then opens the pause. With somebody picked, the arrows point at a hex and Enter gives the order there. WASD pans, and so do the arrows with nobody picked, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.', 'Teclas: G ir hasta, X explorar, B fundar, C plantar bandera, I chacra o mina y R camino con un obrero, H acampar, barra espaciadora o N el que sigue, P la ciudad que sigue, Enter o E cierra el día, Esc suelta lo elegido y después abre la pausa. Con alguien elegido, las flechas apuntan una casilla y Enter da la orden ahí. WASD mueve el mapa, y sin nadie elegido también las flechas, + y - acercan, F muestra todo lo que conocés, V cambia entre 2D y 3D, M calla el sonido. En 3D: Mayúsculas + flechas o [ y ] giran e inclinan, Mayúsculas + N pone el norte arriba.'],
+  'help.keys': ['Keys: G go to, X explore, B found a city, C claim land, I farm or mine, R road, L fence, T watchtower and K sign with a Worker, J plants a flag, H rest, Space or N the next unit, P the next city, Enter or E ends the turn, Esc puts things down and then opens the pause. With somebody picked, the arrows point at a hex and Enter gives the order there. WASD pans, and so do the arrows with nobody picked, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.', 'Teclas: G ir hasta, X explorar, B fundar, C plantar bandera, I chacra o mina, R camino, L cerco, T torre y K cartel con un obrero, J clava un banderín, H acampar, barra espaciadora o N el que sigue, P la ciudad que sigue, Enter o E cierra el día, Esc suelta lo elegido y después abre la pausa. Con alguien elegido, las flechas apuntan una casilla y Enter da la orden ahí. WASD mueve el mapa, y sin nadie elegido también las flechas, + y - acercan, F muestra todo lo que conocés, V cambia entre 2D y 3D, M calla el sonido. En 3D: Mayúsculas + flechas o [ y ] giran e inclinan, Mayúsculas + N pone el norte arriba.'],
   'credits.art': ['Art: Unciv', 'Dibujos: Unciv'],
   'credits.sound': ['Sound: original, made for this game', 'Sonido: original, hecho para este juego'],
   'credits.models': ['3D models: units and cities made with', 'Modelos 3D: unidades y ciudades hechas con'],
@@ -1223,9 +1225,508 @@ const B = {
   'plate.angry': ['You hit it, and it hits back.', 'Le pegaste, y devuelve.'],
 };
 
-export const TEXTS = Object.freeze({ ...C, ...A, ...B });
+// ---- Block O: works drawn by hand, names, flags and the little map (part 3c) --------
+
+const O = {
+  'thing.tower': ['Watchtower', 'Torre'],
+  'thing.tower.a': ['a watchtower', 'una torre'],
+  'thing.fence': ['Fence', 'Cerco'],
+  'thing.fence.a': ['a fence', 'un cerco'],
+  'thing.sign': ['Sign', 'Cartel'],
+  'thing.sign.a': ['a sign', 'un cartel'],
+  'gives.tower': ['it sees five hexes around, with nobody up there', 've cinco casillas a la redonda, sin nadie arriba'],
+  'gives.fence': ['raiders do not cross it', 'los saqueadores no lo cruzan'],
+
+  // The Worker's orders.
+  'order.draw.road': ['Draw it over the map and the Worker lays it, hex after hex.', 'Lo dibujás sobre el mapa y el obrero lo va haciendo, casilla por casilla.'],
+  'order.draw.fence': ['Draw it over the map. Raiders have to go round; your people cross.', 'Lo dibujás sobre el mapa. Los saqueadores tienen que dar la vuelta; los tuyos pasan.'],
+  'order.sign': ['Your words on a post. From then on the news calls this place that way.', 'Tus palabras en un poste. Desde ahí, las noticias llaman así a este lugar.'],
+  'order.halt.work': ['Leave the work here. What you drew is kept.', 'Cortar la obra acá. Lo que dibujaste queda.'],
+  'order.do': ['Do it', 'Hacerlo'],
+  'short.too-many': ['too many already', 'ya hay demasiados'],
+  'hint.draw': ['Drag over the map.', 'Arrastrá sobre el mapa.'],
+  'hint.draw.some': ['{n} hex, {turns}.|{n} hexes, {turns}.', '{n} casilla, {turns}.|{n} casillas, {turns}.'],
+  'hint.draw.none': ['Nothing left to do there.', 'Ahí no queda nada que hacer.'],
+  'hint.work': ['{what}, {done} of {total}. {turns} to go, and it carries on by itself.', '{what}, {done} de {total}. Faltan {turns}, y sigue solo.'],
+  'work.steps': ['{done} of {total}', '{done} de {total}'],
+  'cursor.draw': ['{what}. {n} hex, {turns}|{what}. {n} hexes, {turns}', '{what}. {n} casilla, {turns}|{what}. {n} casillas, {turns}'],
+  'news.road.go': ['{who} starts on the road: {turns}', '{who} empieza el camino: {turns}'],
+  'news.fence.go': ['{who} starts on the fence: {turns}', '{who} empieza el cerco: {turns}'],
+  'news.road.done': ['{who} finished the road{near}', '{who} terminó el camino{near}'],
+  'news.fence.done': ['{who} finished the fence{near}', '{who} terminó el cerco{near}'],
+  'news.stop.taken': ['{foe} is standing on the last hex', '{foe} está justo en la casilla que falta'],
+  'why.draw.none': ['There is nothing to build along there', 'Por ahí no hay nada que hacer'],
+
+  // The player's own words: one form for all of them.
+  'words.name': ['What is it called?', '¿Cómo se llama?'],
+  'words.sign': ['What does the sign say?', '¿Qué dice el cartel?'],
+  'words.flag': ['A flag of yours', 'Un banderín tuyo'],
+  'words.left': ['{n} letter left|{n} letters left', 'queda {n} letra|quedan {n} letras'],
+  'words.name.back': ['Leave it blank and it is {name} again.', 'En blanco, vuelve a llamarse {name}.'],
+  'words.sign.note': ['{who} puts it up right here, and that is the day gone.', 'Lo clava {who} acá mismo, y se le va el día.'],
+  'words.sign.edit': ['Paint it again, or take it down.', 'Pintalo de nuevo, o sacalo.'],
+  'words.flag.note': ['With words or without. It costs nothing.', 'Con palabras o sin nada. No cuesta.'],
+  'words.ok': ['Done', 'Listo'],
+  'words.put': ['Put it up', 'Clavar'],
+  'words.off': ['Take it down', 'Sacarlo'],
+  'words.leave': ['Leave it', 'Dejar'],
+  'words.rename': ['Give {name} another name', 'Ponerle otro nombre a {name}'],
+  'words.no.taken': ['There is a city called that already.', 'Ya hay una ciudad que se llama así.'],
+  'words.no.empty': ['A sign has to say something.', 'Un cartel tiene que decir algo.'],
+  'words.no.too-many': ['{n} are plenty. Take one down first.', 'Con {n} alcanza. Sacá alguno primero.'],
+  'words.no.unseen': ['Nobody has seen that place yet.', 'Eso no lo vio nadie todavía.'],
+  'words.no.already-acted': ['It is done for today: tomorrow.', 'Por hoy ya hizo lo suyo: mañana.'],
+  'words.no.city-tile': ['This place has a name already: the city.', 'Este lugar ya tiene nombre: el de la ciudad.'],
+  'words.no.no': ['Not that one.', 'Así no se puede.'],
+  'news.named.city': ['{was} is called {name} now', '{was} ahora se llama {name}'],
+  'news.named.unit': ['{was} goes by {name} now', 'A {was} ahora le dicen {name}'],
+  'news.signed': ['{who} put up a sign: {text}', '{who} clavó un cartel: {text}'],
+
+  // The little map.
+  'map.little': ['Map of the island. It opens the list of places.', 'Mapa de la isla. Abre la lista de lugares.'],
+  'map.paper': ['The island, as far as you know it. Touch it to go there.', 'La isla, hasta donde la conocés. Tocala y vas ahí.'],
+  'map.name': ['The map', 'El mapa'],
+  'map.flag': ['Plant a flag', 'Clavar banderín'],
+  'map.flag.why': ['A mark of yours on the map (J)', 'Una marca tuya en el mapa (J)'],
+  'map.flag.pick': ['Tap where it goes.', 'Tocá dónde va.'],
+  'map.corner': ['Map in the corner', 'Mapa en la esquina'],
+  'map.corner.why': ['Keep the little map over the board', 'Dejar el mapa chico sobre el tablero'],
+  'map.places': ['Go to a place', 'Ir a un lugar'],
+  'map.at': ['{n} to the {way}', '{n} al {way}'],
+  'map.home': ['home', 'casa'],
+  'map.is.city': ['{name}, {n} person|{name}, {n} people', '{name}, {n} persona|{name}, {n} personas'],
+  'map.is.rival': ['{name}, theirs', '{name}, ajena'],
+  'map.is.flag': ['A flag with nothing on it', 'Un banderín sin nada escrito'],
+  'map.is.camp': ['Raider camp', 'Campamento de saqueadores'],
+};
+
+// ---- Block D: the places of the island (part 3a) --------------------------------------
+
+const D = {
+  // What there is: its name for whoever has not read the sign.
+  'place.ruin': ['A ruin', 'Una ruina'],
+  'place.workshop': ['An empty workshop', 'Un taller abandonado'],
+  'place.hermit': ['A hermit', 'Una ermitaña'],
+  'place.tower': ['A signal tower', 'Una torre de señal'],
+  'place.bridge': ['A fallen bridge', 'Un puente caído'],
+  'place.sleeper': ['A sleeping robot', 'Un robot dormido'],
+
+  // The tales: what one finds, the two ways, and what came of each.
+  'place.ruin.school': ['The old school', 'La escuela vieja'],
+  'place.ruin.school.says': ['The last sum is still on the blackboard. It is wrong.', 'Quedó la última cuenta en el pizarrón. Está mal hecha.'],
+  'place.ruin.school.copy': ['Copy the blackboard', 'Copiar el pizarrón'],
+  'place.ruin.school.copy.done': ['We copied the board and put the sum right. It had been bothering us.', 'Copiamos el pizarrón y corregimos la cuenta. No se podía dejar así.'],
+  'place.ruin.school.bell': ['Take down the bell', 'Bajar la campana'],
+  'place.ruin.school.bell.done': ['The bell is in {city}. It rang on the way down, and we were not the only ones to hear.', 'La campana ya está en {city}. Sonó al caer, y no la escuchamos sólo nosotros.'],
+  'place.ruin.cellar': ['The cellar', 'El sótano'],
+  'place.ruin.cellar.says': ['There are stairs going down. The ones in the middle have resigned.', 'Hay una escalera para abajo. Los escalones del medio renunciaron.'],
+  'place.ruin.cellar.down': ['Go down anyway', 'Bajar igual'],
+  'place.ruin.cellar.down.done': ['Tools, still in their boxes, all for {city}. Going down was quick. Too quick.', 'Herramientas sin estrenar para {city}. Bajar fue rápido. Demasiado rápido.'],
+  'place.ruin.cellar.cool': ['Use it as a larder', 'Usarlo de fresquera'],
+  'place.ruin.cellar.cool.done': ['It is the larder of {city} now. The cheese has a room of its own.', 'Ahora es la fresquera de {city}. El queso tiene cuarto propio.'],
+  'place.ruin.names': ['The wall of names', 'La pared de los nombres'],
+  'place.ruin.names.says': ['A wall covered in names. There is room left at the bottom.', 'Una pared llena de nombres. Abajo queda lugar.'],
+  'place.ruin.names.carve': ['Carve one more', 'Escribir uno más'],
+  'place.ruin.names.carve.done': ['One name more. Whoever carved it walks differently since.', 'Un nombre más. El que lo escribió camina distinto desde entonces.'],
+  'place.ruin.names.stones': ['Take the stones', 'Llevarse las piedras'],
+  'place.ruin.names.stones.done': ['The stones went to {city}. We laid them with the names facing in.', 'Las piedras fueron a {city}. Las pusimos con los nombres para adentro.'],
+  'place.ruin.statue': ['The statue', 'La estatua'],
+  'place.ruin.statue.says': ['It has no head, and it points somewhere with great confidence.', 'No tiene cabeza y señala con mucha seguridad.'],
+  'place.ruin.statue.follow': ['See where it points', 'Ver adónde señala'],
+  'place.ruin.statue.follow.done': ['It was pointing at something after all. It is on the map.', 'Señalaba algo de verdad. Ya está en el mapa.'],
+  'place.ruin.statue.sell': ['Take it away in parts', 'Llevarla por partes'],
+  'place.ruin.statue.sell.done': ['Good stone for {city}. The arm still points, from the storeroom.', 'Buena piedra para {city}. El brazo sigue señalando, desde el depósito.'],
+  'place.ruin.well': ['The wishing well', 'El aljibe'],
+  'place.ruin.well.says': ['Clear water. At the bottom, coins from people who still hoped.', 'Agua clara. En el fondo, monedas de gente que todavía esperaba algo.'],
+  'place.ruin.well.drink': ['Fill the bottles', 'Llenar las botellas'],
+  'place.ruin.well.drink.done': ['Cold water, the good kind. {city} got a barrel of it.', 'Agua fría, de la buena. A {city} le llegó un barril.'],
+  'place.ruin.well.coin': ['Throw in a coin', 'Tirar una moneda'],
+  'place.ruin.well.coin.done': ['The next morning a family turned up in {city}. A coincidence, they say.', 'A la mañana llegó una familia a {city}. Dicen que fue casualidad.'],
+  'place.workshop.forge': ['The cold forge', 'La fragua fría'],
+  'place.workshop.forge.says': ['The tools hang by size. The fire is missing, and so is whoever hung them.', 'Las herramientas cuelgan por tamaño. Falta el fuego, y el que las colgó.'],
+  'place.workshop.forge.light': ['Light the forge', 'Prender la fragua'],
+  'place.workshop.forge.light.done': ['The forge is going. It works for {city} while the coal lasts.', 'La fragua anda. Trabaja para {city} mientras dure el carbón.'],
+  'place.workshop.forge.tools': ['Take the tools', 'Llevar las herramientas'],
+  'place.workshop.forge.tools.done': ['The tools are in {city}. We hung them any old how, and it hurts to look.', 'Las herramientas ya están en {city}. Las colgamos así nomás, y da pena verlas.'],
+  'place.workshop.monday': ['Back on Monday', 'Vuelvo el lunes'],
+  'place.workshop.monday.says': ['Something on wheels, half built, and a note: back on Monday. It does not say which.', 'Algo con ruedas a medio armar y una nota: vuelvo el lunes. No dice cuál.'],
+  'place.workshop.monday.finish': ['Finish it', 'Terminarlo'],
+  'place.workshop.monday.finish.done': ['It started on the third try. We left a note too.', 'Arrancó al tercer intento. También dejamos una nota.'],
+  'place.workshop.monday.parts': ['Strip it for parts', 'Desarmarlo'],
+  'place.workshop.monday.parts.done': ['{city} has the parts, all labelled. One screw left over, as usual.', '{city} tiene las piezas, con etiqueta. Sobró un tornillo, como siempre.'],
+  'place.workshop.seeds': ['The seed shed', 'El galpón de semillas'],
+  'place.workshop.seeds.says': ['A hundred drawers with labels, written by somebody who trusted no one.', 'Cien cajones con etiqueta, escritas por alguien que no confiaba en nadie.'],
+  'place.workshop.seeds.plant': ['Sow them', 'Sembrarlas'],
+  'place.workshop.seeds.plant.done': ['We sowed them near {city}. What came up was not on the label.', 'Las sembramos cerca de {city}. Salió algo que la etiqueta no decía.'],
+  'place.workshop.seeds.eat': ['Eat them', 'Comerlas'],
+  'place.workshop.seeds.eat.done': ['{city} ate well for three nights. The harvest was a little salty.', 'En {city} se comió bien tres noches. La cosecha estaba un poco salada.'],
+  'place.workshop.clocks': ['The clockmaker\'s', 'La relojería'],
+  'place.workshop.clocks.says': ['Forty clocks, and no two of them agree.', 'Cuarenta relojes y ninguno de acuerdo.'],
+  'place.workshop.clocks.wind': ['Set them right', 'Ponerlos en hora'],
+  'place.workshop.clocks.wind.done': ['They all say the same now. Whether it is the right time is under discussion.', 'Ahora dicen todos lo mismo. Si es la hora verdadera, se discute.'],
+  'place.workshop.clocks.melt': ['Melt them down', 'Fundirlos'],
+  'place.workshop.clocks.melt.done': ['One good ingot for {city}. It was done at three, or at ten to eight.', 'Un buen lingote para {city}. Quedó listo a las tres, o a las ocho menos diez.'],
+  'place.workshop.press': ['The printing house', 'La imprenta'],
+  'place.workshop.press.says': ['There is a page still set in type. It is backwards, or a very hard language.', 'Quedó una página armada. Está al revés, o es un idioma dificilísimo.'],
+  'place.workshop.press.print': ['Print it', 'Imprimirla'],
+  'place.workshop.press.print.done': ['It was the eight times table. There is one on every wall in {city}.', 'Era la tabla del ocho. Hay una en cada pared de {city}.'],
+  'place.workshop.press.lead': ['Take the lead', 'Llevarse el plomo'],
+  'place.workshop.press.lead.done': ['Lead weighs a lot and gives one confidence. The letters have nothing left to say.', 'El plomo pesa y da confianza. Las letras se quedaron sin nada que decir.'],
+  'place.hermit.soup': ['The hermit with the soup', 'La ermitaña de la sopa'],
+  'place.hermit.soup.says': ['There is soup for one and a half. She asks whether anybody brought bread.', 'Hay sopa para uno y medio. Pregunta si alguien trajo pan.'],
+  'place.hermit.soup.share': ['Send for bread', 'Mandar a buscar pan'],
+  'place.hermit.soup.share.done': ['We had soup and she told us three useful things. The fourth was about hens.', 'Hubo sopa y contó tres cosas útiles. La cuarta era de gallinas.'],
+  'place.hermit.soup.eat': ['Eat the soup', 'Tomarse la sopa'],
+  'place.hermit.soup.eat.done': ['Very good soup. She stayed there, looking at the pot.', 'Muy buena la sopa. Ella se quedó mirando la olla.'],
+  'place.hermit.maps': ['The hermit with the maps', 'La ermitaña de los mapas'],
+  'place.hermit.maps.says': ['She trades maps for news. Nobody has told her any in eleven years.', 'Cambia mapas por noticias. Hace once años que no le cuentan ninguna.'],
+  'place.hermit.maps.truth': ['Tell her the truth', 'Contarle la verdad'],
+  'place.hermit.maps.truth.done': ['She heard half of it and asked us to stop. The map is a good one.', 'Escuchó la mitad y pidió que paráramos. El mapa es bueno.'],
+  'place.hermit.maps.lie': ['Make up a good one', 'Inventarle una buena'],
+  'place.hermit.maps.lie.done': ['She loved the one about the king and the octopus, and gave us the big map. She will find out.', 'Le encantó la del rey y el pulpo, y dio el mapa grande. Ya se va a enterar.'],
+  'place.hermit.radio': ['The hermit with the radio', 'La ermitaña de la radio'],
+  'place.hermit.radio.says': ['She talks to a radio that is off. They answer on Thursdays, she says.', 'Le habla a una radio apagada. Dice que contestan los jueves.'],
+  'place.hermit.radio.wait': ['Wait for Thursday', 'Esperar al jueves'],
+  'place.hermit.radio.wait.done': ['They answered. They know a lot about machines, and they send their regards.', 'Contestaron. Saben mucho de máquinas, y mandan saludos.'],
+  'place.hermit.radio.fix': ['Change the battery', 'Cambiarle la pila'],
+  'place.hermit.radio.fix.done': ['Now it talks all day, and says who lives where. She liked it better before.', 'Ahora habla todo el día y cuenta quién vive dónde. A ella le gustaba más antes.'],
+  'place.hermit.chess': ['The hermit with the chessboard', 'La ermitaña del ajedrez'],
+  'place.hermit.chess.says': ['She plays against herself, and she is losing.', 'Juega sola, y va perdiendo.'],
+  'place.hermit.chess.play': ['Play her a game', 'Jugarle una partida'],
+  'place.hermit.chess.play.done': ['Lost in nine moves. One learns a lot from the third one on.', 'Perdimos en nueve jugadas. De la tercera en adelante se aprende mucho.'],
+  'place.hermit.chess.cheat': ['Play for the shed', 'Apostar el galpón'],
+  'place.hermit.chess.cheat.done': ['We won, with a knight up the sleeve, and the shed is in {city}. She counted the pieces twice.', 'Ganamos con un caballo en la manga, y el galpón está en {city}. Contó las piezas dos veces.'],
+  'place.hermit.goats': ['The hermit with the goats', 'La ermitaña de las cabras'],
+  'place.hermit.goats.says': ['She has nine goats and every one is called Martha.', 'Tiene nueve cabras y todas se llaman Marta.'],
+  'place.hermit.goats.count': ['Help her count them', 'Ayudarla a contarlas'],
+  'place.hermit.goats.count.done': ['There were eight. The ninth was a rock. {city} got cheese for the trouble.', 'Eran ocho. La novena era una piedra. A {city} le mandó queso por la molestia.'],
+  'place.hermit.goats.buy': ['Take a Martha home', 'Llevarse una Marta'],
+  'place.hermit.goats.buy.done': ['Martha is in {city}. She has eaten the welcome sign.', 'Marta ya está en {city}. Se comió el cartel de bienvenida.'],
+  'place.hermit.chairs': ['The hermit, further out', 'La ermitaña, más lejos'],
+  'place.hermit.chairs.says': ['She moved because we came round so much. She has put out two chairs.', 'Se mudó porque la visitábamos mucho. Puso dos sillas.'],
+  'place.hermit.chairs.gift': ['Take her present', 'Aceptarle el regalo'],
+  'place.hermit.chairs.gift.done': ['A box of nails for {city}, every one of them straight. She must be fond of us.', 'Una caja de clavos para {city}, todos derechos. Se ve que nos quiere.'],
+  'place.hermit.chairs.advice': ['Ask for advice', 'Pedirle un consejo'],
+  'place.hermit.chairs.advice.done': ['Not to be in such a hurry, she said. It took her all afternoon to say it.', 'Que no vayamos tan apurados, dijo. Tardó toda la tarde en decirlo.'],
+  'place.hermit.feast': ['The hermit made too much', 'La ermitaña hizo de más'],
+  'place.hermit.feast.says': ['This time there is soup for everybody. Nobody asks what is in it.', 'Esta vez hay sopa para todos. Nadie pregunta de qué.'],
+  'place.hermit.feast.sit': ['Sit down and eat', 'Sentarse a comer'],
+  'place.hermit.feast.sit.done': ['Two bowls and a story about bears. One leaves ready to fight one.', 'Dos platos y una historia de osos. Se sale con ganas de pelearle a uno.'],
+  'place.hermit.feast.take': ['Take a pot home', 'Llevar una olla'],
+  'place.hermit.feast.take.done': ['The pot got to {city} still warm. The lid did not get there at all.', 'La olla llegó a {city} todavía tibia. La tapa no llegó.'],
+  'place.hermit.spyglass': ['The hermit and the spyglass', 'La ermitaña y el largavista'],
+  'place.hermit.spyglass.says': ['She has a spyglass. For the birds, she says.', 'Se compró un largavista. Dice que es por los pájaros.'],
+  'place.hermit.spyglass.ask': ['Ask her to keep watch', 'Pedirle que avise'],
+  'place.hermit.spyglass.ask.done': ['She will tell us everything she sees. Birds included.', 'Nos va a avisar de todo lo que vea. De los pájaros, también.'],
+  'place.hermit.spyglass.look': ['Have a look', 'Mirar un rato'],
+  'place.hermit.spyglass.look.done': ['One can see for miles. Even what one would rather not.', 'Se ve lejísimos. Hasta lo que uno preferiría no ver.'],
+  'place.hermit.offended': ['The hermit, offended', 'La ermitaña, ofendida'],
+  'place.hermit.offended.says': ['She remembers us. The bad part, mostly.', 'Se acuerda de nosotros. De la parte mala, más que nada.'],
+  'place.hermit.offended.sorry': ['Say sorry, with flour', 'Pedir perdón, con harina'],
+  'place.hermit.offended.sorry.done': ['She took the flour and then the apology. In that order.', 'Aceptó la harina y después las disculpas. En ese orden.'],
+  'place.hermit.offended.deny': ['It was somebody else', 'Decir que fue otro'],
+  'place.hermit.offended.deny.done': ['She said nothing, and gave us eggs for {city}. Then she told the raiders where we were.', 'No dijo nada y nos dio huevos para {city}. Después les avisó a los saqueadores.'],
+  'place.hermit.sign': ['The hermit put up a sign', 'La ermitaña puso un cartel'],
+  'place.hermit.sign.says': ['The sign says: no soup here. One can smell the soup.', 'El cartel dice: acá no hay sopa. Se huele la sopa.'],
+  'place.hermit.sign.roof': ['Mend her roof', 'Arreglarle el techo'],
+  'place.hermit.sign.roof.done': ['No more leaks. The sign says now: soup, sometimes.', 'Quedó sin goteras. Ahora el cartel dice: sopa, a veces.'],
+  'place.hermit.sign.peek': ['Lift the lid', 'Levantar la tapa'],
+  'place.hermit.sign.peek.done': ['It was soup, and some went to {city}. The sign has two more lines, about us.', 'Era sopa, y algo llegó a {city}. El cartel tiene dos renglones más, sobre nosotros.'],
+  'place.tower.signal': ['The signal tower', 'La torre de señal'],
+  'place.tower.signal.says': ['The stairs are whole. All it needs is a reason to climb them.', 'La escalera está entera. Falta un motivo para subirla.'],
+  'place.tower.signal.light': ['Leave it lit', 'Dejarla prendida'],
+  'place.tower.signal.light.done': ['The tower is lit. Whatever goes on around it, we will know.', 'La torre quedó prendida. De lo que pase cerca, nos vamos a enterar.'],
+  'place.tower.signal.climb': ['Climb and look', 'Subir y mirar'],
+  'place.tower.signal.climb.done': ['From the top one sees half the island and most of its trouble.', 'Desde arriba se ve media isla y casi todos sus problemas.'],
+  'place.tower.nest': ['The tower with the nest', 'La torre del nido'],
+  'place.tower.nest.says': ['There is a nest at the top. The bird looks at us as if it paid the rent.', 'Arriba hay un nido. El pájaro mira como si pagara el alquiler.'],
+  'place.tower.nest.quiet': ['Climb up quietly', 'Subir sin hacer ruido'],
+  'place.tower.nest.quiet.done': ['We saw a good way off, and {city} has two eggs the bird could spare.', 'Se vio bastante lejos, y {city} tiene dos huevos que al pájaro le sobraban.'],
+  'place.tower.nest.move': ['Move the nest', 'Mudar el nido'],
+  'place.tower.nest.move.done': ['The nest is in a tree and the tower is lit. The bird appealed, with its beak.', 'El nido está en un árbol y la torre, prendida. El pájaro apeló, a picotazos.'],
+  'place.tower.mast': ['The mast', 'La antena'],
+  'place.tower.mast.says': ['It hums. Nobody remembers plugging it in.', 'Zumba. Nadie se acuerda de haberla enchufado.'],
+  'place.tower.mast.listen': ['Stay and listen', 'Quedarse a escuchar'],
+  'place.tower.mast.listen.done': ['Under the hum there was a voice, giving directions. They are on the map.', 'Debajo del zumbido había una voz que daba direcciones. Están en el mapa.'],
+  'place.tower.mast.copper': ['Take the copper', 'Llevarse el cobre'],
+  'place.tower.mast.copper.done': ['A roll of copper for {city}. It no longer hums, and now we miss it.', 'Un rollo de cobre para {city}. Ya no zumba, y ahora se extraña.'],
+  'place.tower.leaning': ['The leaning tower', 'La torre torcida'],
+  'place.tower.leaning.says': ['It leans a little. The steps lean the other way.', 'Se inclina un poco. Los escalones, para el otro lado.'],
+  'place.tower.leaning.prop': ['Prop it up', 'Ponerle un puntal'],
+  'place.tower.leaning.prop.done': ['It is firm and it is lit. Straight, it will never be.', 'Quedó firme y prendida. Derecha no va a estar nunca.'],
+  'place.tower.leaning.push': ['Push it', 'Empujarla'],
+  'place.tower.leaning.push.done': ['It fell the other way. Plenty of stone for {city}, and visitors because of the noise.', 'Cayó para el otro lado. Piedra de sobra para {city}, y visitas por el ruido.'],
+  'place.tower.lamp': ['The lamplighter\'s tower', 'La torre del farolero'],
+  'place.tower.lamp.says': ['He left the ladder up. He must have meant to come back.', 'Dejó la escalera puesta. Se ve que pensaba volver.'],
+  'place.tower.lamp.clean': ['Clean it and light it', 'Limpiarla y prenderla'],
+  'place.tower.lamp.clean.done': ['Two days of scrubbing. It shines a long way, and it squeaks.', 'Dos días de trapo. Alumbra lejísimos, y chilla.'],
+  'place.tower.lamp.lens': ['Take the lens', 'Llevarse el lente'],
+  'place.tower.lamp.lens.done': ['The lens is a marvel. Two papers have caught fire already, for science.', 'El lente es una maravilla. Ya se quemaron dos papeles, en nombre del saber.'],
+  'place.bridge.planks': ['The fallen bridge', 'El puente caído'],
+  'place.bridge.planks.says': ['Five planks are missing. The others are best not looked at.', 'Faltan cinco tablas. A las otras, mejor no mirarlas.'],
+  'place.bridge.planks.mend': ['Lay the planks', 'Poner las tablas'],
+  'place.bridge.planks.mend.done': ['One can cross. There is an islet on the other side, and something on it.', 'Ya se puede cruzar. Del otro lado hay una islita, y en la islita hay algo.'],
+  'place.bridge.planks.wood': ['Take the wood', 'Llevarse la madera'],
+  'place.bridge.planks.wood.done': ['Good wood for {city}. The other side will go on being the other side.', 'Buena madera para {city}. El otro lado va a seguir siendo el otro lado.'],
+  'place.bridge.forbidden': ['Do not cross', 'Prohibido cruzar'],
+  'place.bridge.forbidden.says': ['There is a sign: do not cross. The bridge was the first to obey.', 'Hay un cartel: prohibido cruzar. El puente fue el primero en hacer caso.'],
+  'place.bridge.forbidden.build': ['Build it again', 'Hacerlo de nuevo'],
+  'place.bridge.forbidden.build.done': ['Three days and a lot of rope. On the other side there was another sign.', 'Tres días y mucha soga. Del otro lado había otro cartel.'],
+  'place.bridge.forbidden.take': ['Take the sign', 'Llevarse el cartel'],
+  'place.bridge.forbidden.take.done': ['The sign is in the square of {city}. Nobody crosses the square.', 'El cartel quedó en la plaza de {city}. Nadie cruza la plaza.'],
+  'place.bridge.rope': ['The rope bridge', 'El puente de soga'],
+  'place.bridge.rope.says': ['The rope is still there. The rest of the bridge went with the current.', 'Quedó la soga. El resto del puente se fue con la corriente.'],
+  'place.bridge.rope.stretch': ['String it up again', 'Tenderlo otra vez'],
+  'place.bridge.rope.stretch.done': ['It sways, but it gets there. Better not to whistle on the way.', 'Se mueve, pero llega. Conviene no silbar en el medio.'],
+  'place.bridge.rope.fish': ['Fish with the rope', 'Pescar con la soga'],
+  'place.bridge.rope.fish.done': ['Eleven fish and a boot. {city} had everything but the boot for supper.', 'Once pescados y una bota. En {city} cenaron todo menos la bota.'],
+  'place.bridge.toll': ['The toll booth', 'La casilla del peaje'],
+  'place.bridge.toll.says': ['The barrier works perfectly. The bridge does not.', 'La barrera anda perfecto. El puente, no.'],
+  'place.bridge.toll.raise': ['Raise it by hand', 'Levantarlo a pulso'],
+  'place.bridge.toll.raise.done': ['It is up, and so is every back in the party. We crossed and, out of habit, paid.', 'Quedó en pie, no como las espaldas. Cruzamos y, por costumbre, pagamos.'],
+  'place.bridge.toll.coins': ['Empty the till', 'Vaciar la caja'],
+  'place.bridge.toll.coins.done': ['Coins from a country that is gone. {city} takes them anyway.', 'Monedas de un país que ya no está. En {city} las aceptan igual.'],
+  'place.sleeper.flower': ['The robot with the flower', 'El robot de la flor'],
+  'place.sleeper.flower.says': ['It fell asleep with a flower in its hand. The flower is fresh.', 'Se quedó dormido con una flor en la mano. La flor es de hoy.'],
+  'place.sleeper.flower.wake': ['Wake it gently', 'Despertarlo despacio'],
+  'place.sleeper.flower.wake.done': ['It opened its eyes, looked at the flower and asked what year it was. It is coming with us.', 'Abrió los ojos, miró la flor y preguntó en qué año estamos. Viene con nosotros.'],
+  'place.sleeper.flower.battery': ['Take its battery', 'Sacarle la batería'],
+  'place.sleeper.flower.battery.done': ['The battery is in {city}. It had a spare one, and it does not wake up well.', 'La batería ya está en {city}. Tenía otra de repuesto, y muy mal despertar.'],
+  'place.sleeper.waterer': ['The robot in the pumpkins', 'El robot de los zapallos'],
+  'place.sleeper.waterer.says': ['It went out while watering. The plant carried on, and holds it up now.', 'Se apagó regando. La planta siguió sola, y ahora lo sostiene.'],
+  'place.sleeper.waterer.untangle': ['Untangle it', 'Desenredarlo'],
+  'place.sleeper.waterer.untangle.done': ['It said thank you and asked what else needed watering. It works with us now.', 'Dio las gracias y preguntó qué más había para regar. Ahora trabaja con nosotros.'],
+  'place.sleeper.waterer.pick': ['Pick the pumpkins', 'Cosechar los zapallos'],
+  'place.sleeper.waterer.pick.done': ['Pumpkins for {city}. The robot stayed there, sitting, as if it were counting them.', 'Zapallos para {city}. El robot quedó ahí sentado, como si los contara.'],
+  'place.sleeper.counter': ['The robot that counts', 'El robot que cuenta'],
+  'place.sleeper.counter.says': ['It counts under its breath. It is at forty-one million and something.', 'Cuenta en voz baja. Va por cuarenta y un millones y pico.'],
+  'place.sleeper.counter.answer': ['Tell it the next one', 'Decirle el que sigue'],
+  'place.sleeper.counter.answer.done': ['It was grateful, and read out the ones it had thrown away. They are useful.', 'Lo agradeció, y dictó los que había descartado. Sirven.'],
+  'place.sleeper.counter.hush': ['Shut it up', 'Hacerlo callar'],
+  'place.sleeper.counter.hush.done': ['It fought back without losing count. That is a lot of parts for {city}.', 'Se defendió sin perder la cuenta. Son muchas piezas para {city}.'],
+  'place.sleeper.guard': ['The robot at the door', 'El robot de la puerta'],
+  'place.sleeper.guard.says': ['It guards a door. The wall fell down years ago.', 'Cuida una puerta. La pared se cayó hace años.'],
+  'place.sleeper.guard.relieve': ['Relieve it of duty', 'Relevarlo de la guardia'],
+  'place.sleeper.guard.relieve.done': ['It handed over the key, saluted and came along. The door was left ajar.', 'Entregó la llave, hizo la venia y se vino. La puerta quedó entornada.'],
+  'place.sleeper.guard.around': ['Walk around the door', 'Pasar por el costado'],
+  'place.sleeper.guard.around.done': ['There was a full storeroom behind it, now in {city}. The robot did not see the funny side.', 'Atrás había un depósito lleno, que ya está en {city}. Al robot no le hizo gracia.'],
+  'place.sleeper.postman': ['The postman robot', 'El robot cartero'],
+  'place.sleeper.postman.says': ['It has a letter for a street that is no longer there.', 'Tiene una carta para una calle que ya no existe.'],
+  'place.sleeper.postman.deliver': ['Deliver it anyway', 'Entregarla igual'],
+  'place.sleeper.postman.deliver.done': ['A lady read it and moved to {city}. It was not for her, but she liked it.', 'La leyó una señora y se mudó a {city}. No era para ella, pero le gustó.'],
+  'place.sleeper.postman.open': ['Open the letter', 'Abrir la carta'],
+  'place.sleeper.postman.open.done': ['A map with a cross on it, and an apology.', 'Un mapa con una cruz, y un pedido de disculpas.'],
+
+  // What each way costs and gives.
+  'deal.free': ['only the turn', 'sólo el día'],
+  'deal.life': ['{n} life', '{n} de vida'],
+  'deal.prod': ['{n} production of {city}', '{n} de oficio de {city}'],
+  'deal.food': ['{n} food of {city}', '{n} de comida de {city}'],
+  'deal.turns': ['{n} more turn there|{n} more turns there', '{n} día más ahí|{n} días más ahí'],
+  'deal.for': ['{what} for {city}', '{what} para {city}'],
+  'deal.work': ['+{prod} production a turn for {city}, {n} turns', '+{prod} de oficio por día para {city}, {n} días'],
+  'deal.people': ['one more person in {city}', 'una persona más en {city}'],
+  'deal.good': ['something good to work near {city}', 'algo bueno para trabajar cerca de {city}'],
+  'deal.heal': ['heals whoever goes', 'cura al que va'],
+  'deal.level': ['whoever goes gains a level', 'el que va sube un nivel'],
+  'deal.show': ['shows the land, {k} hexes around', 'muestra la tierra, {k} casillas a la redonda'],
+  'deal.watch': ['from then on we see {k} hexes around it', 'desde ahí vemos siempre, {k} casillas a la redonda'],
+  'deal.point.place': ['puts another place on the map', 'pone otro lugar en el mapa'],
+  'deal.point.rival': ['shows where the others live', 'muestra dónde viven los otros'],
+  'deal.joins.car': ['somebody on wheels joins us', 'se suma alguien con ruedas'],
+  'deal.joins.robot': ['a robot joins us', 'se suma un robot'],
+  'deal.joins.worker': ['a worker joins us', 'se suma un obrero'],
+  'deal.pass': ['opens the way to an islet', 'abre el paso a una islita'],
+  'deal.wakes': ['a raider comes after us', 'nos sale un saqueador'],
+  'deal.later.friend': ['she will remember it well', 'se va a acordar, para bien'],
+  'deal.later.cross': ['she will remember that too', 'se va a acordar, para mal'],
+  'deal.why.weak': ['too little life for that', 'le queda poca vida para eso'],
+  'deal.why.no-city': ['there is no city to back it', 'no hay ciudad que lo pague'],
+  'deal.why.no-prod': ['{city} has not made enough yet', 'en {city} todavía no juntaron tanto'],
+  'deal.why.no-food': ['{city} has too little food put by', 'en {city} no sobra tanta comida'],
+  'deal.why.no-place': ['somebody was here first', 'alguien pasó antes'],
+
+  // In the news (game.js).
+  'news.place.seen': ['{what}{near}', '{what}{near}'],
+  'news.place.other': ['{who} got there first: {what}', '{who} llegó antes: {what}'],
+  'news.place.gone': ['Somebody was here before us: {what}', 'Alguien pasó antes que nosotros: {what}'],
+  'short.place-here': ['something is here', 'ahí hay algo'],
+  'why.build.place-here': ['There is something here already. It would be a pity to plough it.', 'Acá ya hay algo. Da pena pasarle el arado.'],
+
+  // Word of a new one, in a world: why nobody had seen it before.
+  'place.new.ruin.0': ['The rain took half a hill away{near}, and there were walls underneath.', 'La lluvia se llevó media loma{near} y abajo había paredes.'],
+  'place.new.ruin.1': ['Somebody tripped over a cornice{near}. The rest of the house is further down.', 'Alguien tropezó con una cornisa{near}. El resto de la casa está más abajo.'],
+  'place.new.workshop.0': ['A door bangs at night{near}. Nobody knew there was a door there.', 'De noche golpea una puerta{near}. Nadie sabía que ahí hubiera una puerta.'],
+  'place.new.workshop.1': ['A tree came down{near}, and there was a shed behind it.', 'Se cayó un árbol{near} y atrás había un galpón.'],
+  'place.new.hermit.0': ['There is smoke{near}. A thin one, of somebody cooking for one.', 'Hay humo{near}. Finito, de alguien que cocina para uno.'],
+  'place.new.hermit.1': ['There is washing on a line{near}. It belongs to nobody we know.', 'Hay ropa tendida{near}. No es de nadie que conozcamos.'],
+  'place.new.tower.0': ['A light blinks at night{near}. We counted to seven, and so did it.', 'De noche titila una luz{near}. Contamos hasta siete, y ella también.'],
+  'place.new.tower.1': ['Something sticks out above the trees{near}. It was not there yesterday, or nobody looked.', 'Asoma una punta arriba de los árboles{near}. Ayer no estaba, o no miramos.'],
+  'place.new.bridge.0': ['The current has brought planks to the old crossing{near}. It looks like an invitation.', 'El agua trajo tablas al paso viejo{near}. Parece una invitación.'],
+  'place.new.bridge.1': ['The old pier still stands{near}. The rest is a matter of wanting to.', 'El pilote del paso viejo sigue firme{near}. Lo demás es cuestión de ganas.'],
+  'place.new.sleeper.0': ['The dogs are barking at a heap{near}. The heap does not answer.', 'Los perros le ladran a un bulto{near}. El bulto no contesta.'],
+  'place.new.sleeper.1': ['Somebody saw a metal foot in the weeds{near}. It is still, for now.', 'Alguien vio un pie de metal entre los yuyos{near}. Quieto, por ahora.'],
+
+  // On a phone.
+  'place.new.ruin.brief': ['There are old walls{near}', 'Hay paredes viejas{near}'],
+  'place.new.workshop.brief': ['There is an empty shed{near}', 'Hay un galpón vacío{near}'],
+  'place.new.hermit.brief': ['Somebody lives alone{near}', 'Alguien vive solo{near}'],
+  'place.new.tower.brief': ['There is a tower{near}', 'Hay una torre{near}'],
+  'place.new.bridge.brief': ['One could mend the old bridge', 'Se podría arreglar el puente viejo'],
+  'place.new.sleeper.brief': ['There is a robot asleep{near}', 'Hay un robot dormido{near}'],
+  'place.back.says': ['We know that smoke{near}. The hermit has moved.', 'Ese humo{near} lo conocemos. Se mudó la ermitaña.'],
+  'place.back.brief': ['The hermit has moved', 'Se mudó la ermitaña'],
+
+  // Favours (encargos.js): favour.<id> is its name, .ask what is asked, .next the
+
+  // second half, .brief the same on a phone and .done how it ended.
+  'favour.kettle': ['The hermit\'s kettle', 'La pava de la ermitaña'],
+  'favour.kettle.ask': ['The hermit left her kettle somewhere{near}. No kettle, no tea. No tea, no hermit.', 'La ermitaña se dejó la pava por ahí{near}. Sin pava no hay mate, y sin mate no hay ermitaña.'],
+  'favour.kettle.next': ['We have the kettle. Now to take it back, without using it on the way.', 'Ya tenemos la pava. Falta devolverla, sin usarla en el camino.'],
+  'favour.kettle.brief': ['Shall we find the hermit\'s kettle?', '¿Le buscamos la pava a la ermitaña?'],
+  'favour.kettle.done': ['The hermit has her kettle. It has more dents than before, and she says it boils better.', 'La ermitaña tiene su pava. Volvió con más abolladuras y dice que así calienta mejor.'],
+  'favour.martha': ['A Martha has run away', 'Se escapó una Marta'],
+  'favour.martha.ask': ['One of the Marthas has run away. She was seen{near}, eating something that was not hers.', 'Se escapó una de las Martas. La vieron{near}, comiéndose algo que no era de ella.'],
+  'favour.martha.next': ['We found Martha. Now she has to be talked into going back.', 'Encontramos a Marta. Ahora hay que convencerla de volver.'],
+  'favour.martha.brief': ['Shall we look for Martha? She is a goat.', '¿Buscamos a Marta? Es una cabra.'],
+  'favour.martha.done': ['Martha is home. The other Martha did not even say hello.', 'Marta volvió a su casa. La otra Marta ni la saludó.'],
+  'favour.story': ['A long story', 'Un cuento largo'],
+  'favour.story.ask': ['The hermit has a story that takes two turns. She needs somebody sitting next to her.', 'La ermitaña tiene un cuento que dura dos días. Necesita a alguien sentado al lado.'],
+  'favour.story.brief': ['Somebody has to listen for two turns', 'Hace falta alguien que escuche dos días'],
+  'favour.story.done': ['The story ended well. Whoever heard it is still asking about the dog.', 'El cuento terminó bien. El que lo escuchó sigue preguntando por el perro.'],
+  'favour.path': ['A road to the door', 'Un camino hasta la puerta'],
+  'favour.path.ask': ['They want a road from {city}. Today one gets there knee-deep in mud, and cross.', 'Piden un camino desde {city}. Hoy se llega con barro hasta la rodilla y de mal humor.'],
+  'favour.path.brief': ['They want a road from {city}', 'Piden un camino desde {city}'],
+  'favour.path.done': ['The road is done. Six people and a pig used it on the first day.', 'Ya hay camino. El primer día pasaron seis personas y un chancho.'],
+  'favour.nights': ['Three nights of sleep', 'Tres noches de sueño'],
+  'favour.nights.ask': ['The man in the tower has not slept in a month. Somebody could keep watch for three nights.', 'El de la torre hace un mes que no duerme. Alguien podría mirar por él tres noches.'],
+  'favour.nights.brief': ['Who minds the tower for three nights?', '¿Quién cuida la torre tres noches?'],
+  'favour.nights.done': ['He slept for three turns running. When he woke he asked what tower.', 'Durmió tres días seguidos. Se despertó y preguntó qué torre.'],
+  'favour.oil': ['Oil for the tower', 'Aceite para la torre'],
+  'favour.oil.ask': ['The lamp in the tower eats oil. There is plenty in {city}, and somebody has to fetch it.', 'La lámpara de la torre come aceite. En {city} sobra, y alguien tiene que ir a buscarlo.'],
+  'favour.oil.next': ['We have the oil. Now to the tower, and no running.', 'Ya está el aceite. Ahora hasta la torre, sin correr.'],
+  'favour.oil.brief': ['The tower needs oil from {city}', 'La torre necesita aceite de {city}'],
+  'favour.oil.done': ['The lamp is twice as bright. Whoever carried the oil is still slippery.', 'La lámpara alumbra el doble. El que llevó el aceite todavía resbala.'],
+  'favour.shine': ['Something shines', 'Algo que brilla'],
+  'favour.shine.ask': ['From the tower one can see something shining{near}. It may be important. It may be a tin.', 'Desde la torre se ve brillar algo{near}. Puede ser importante. Puede ser una lata.'],
+  'favour.shine.brief': ['Something shines far off. Shall we look?', 'Algo brilla a lo lejos. ¿Vamos a ver?'],
+  'favour.shine.done': ['It was a tin. But a tin full of nails, and nobody has too many nails.', 'Era una lata. Pero llena de clavos, y clavos nunca sobran.'],
+  'favour.hammer': ['The borrowed hammer', 'El martillo prestado'],
+  'favour.hammer.ask': ['The workshop lent {city} a hammer. That was two years ago, and they still bring it up.', 'El taller le prestó un martillo a {city}. Fue hace dos años y todavía lo cuentan.'],
+  'favour.hammer.next': ['The hammer turned up in {city}, holding a door open. Now to take it back.', 'El martillo apareció en {city}, sosteniendo una puerta. Ahora hay que devolverlo.'],
+  'favour.hammer.brief': ['There is a hammer to give back', 'Hay que devolver un martillo'],
+  'favour.hammer.done': ['The hammer is back. In {city} the door shuts by itself now.', 'El martillo volvió al taller. En {city} la puerta ahora se cierra sola.'],
+  'favour.sea': ['The robot and the sea', 'El robot y el mar'],
+  'favour.sea.ask': ['The robot has never seen the sea. It has been looking for it in puddles.', 'El robot nunca vio el mar. Lo anda buscando en los charcos.'],
+  'favour.sea.brief': ['The robot wants to see the sea', 'El robot quiere ver el mar'],
+  'favour.sea.done': ['The robot saw the sea. It stood there a good while and asked where one turns it off.', 'El robot vio el mar. Se quedó un rato largo y preguntó dónde se apaga.'],
+  'favour.seven': ['The seven is lost', 'Se perdió el siete'],
+  'favour.seven.ask': ['The counting robot has lost a number. It thinks it dropped it{near}.', 'Al robot que cuenta se le perdió un número. Cree que se le cayó{near}.'],
+  'favour.seven.next': ['We found the seven. It was upside down, passing for an L.', 'Encontramos el siete. Estaba al revés, haciéndose pasar por una ele.'],
+  'favour.seven.brief': ['The counting robot has lost a number', 'El robot que cuenta perdió un número'],
+  'favour.seven.done': ['The robot has its seven. Now we wait while it starts all over again.', 'El robot tiene su siete. Ahora hay que esperar que empiece de nuevo.'],
+  'favour.islet': ['A flag on the islet', 'Una bandera en la islita'],
+  'favour.islet.ask': ['We crossed the bridge, and there is not so much as a sign on the islet. A flag would help.', 'Cruzamos el puente y en la islita no hay ni un cartel. Una bandera ayudaría.'],
+  'favour.islet.brief': ['The islet could do with a flag', 'A la islita le falta una bandera'],
+  'favour.islet.done': ['The islet has a flag. It is the only thing there, and one can tell.', 'La islita tiene bandera. Es lo único que tiene, y se nota.'],
+  'favour.songs': ['No more singing', 'Que no canten más'],
+  'favour.songs.ask': ['The raiders sing at night{near}. One gets used to the raids. Not to the second voice.', 'Los saqueadores cantan de noche{near}. Al saqueo uno se acostumbra. A la segunda voz, no.'],
+  'favour.songs.brief': ['Shall we clear out the singing raiders?', '¿Sacamos a los que cantan de noche?'],
+  'favour.songs.done': ['They left, guitar and all. They forgot the lyrics, and those are worse.', 'Se fueron con guitarra y todo. Se olvidaron la letra, que es peor.'],
+  'favour.letter': ['An urgent recipe', 'Una receta urgente'],
+  'favour.letter.ask': ['There is a letter from {city} for {other}. It is a recipe for bread, but it says urgent.', 'Hay una carta de {city} para {other}. Es una receta de pan, pero dice urgente.'],
+  'favour.letter.next': ['The letter has left {city}. In {other} the oven is already hot.', 'La carta ya salió de {city}. En {other} tienen el horno prendido.'],
+  'favour.letter.brief': ['There is a letter to take to {other}', 'Hay que llevar una carta a {other}'],
+  'favour.letter.done': ['The recipe got to {other}. One line was missing: the yeast.', 'La receta llegó a {other}. Le faltaba un renglón, el de la levadura.'],
+  'favour.idle': ['Idle land', 'Tierra que no hace nada'],
+  'favour.idle.ask': ['Next to {city} there is a patch of land doing nothing. It gets on my nerves.', 'Al lado de {city} hay un pedazo de tierra que no hace nada. No lo puedo ni mirar.'],
+  'favour.idle.brief': ['There is idle land next to {city}', 'Hay tierra quieta al lado de {city}'],
+  'favour.idle.done': ['The land is at work. It even looks happier, if one wants it to.', 'La tierra ya trabaja. Se la ve más contenta, si se mira con ganas.'],
+  'favour.wall': ['See if it is still there', 'Ver si sigue ahí'],
+  'favour.wall.ask': ['Nobody has been to the ruin{near} for a long time. Somebody should see if it is still there.', 'Hace mucho que nadie va a la ruina{near}. Habría que ver si sigue ahí.'],
+  'favour.wall.brief': ['Is the ruin still where it was?', '¿La ruina seguirá en su lugar?'],
+  'favour.wall.done': ['Still there, with a new flowerpot. Nobody knows whose it is.', 'Sigue ahí, con una maceta nueva. Nadie sabe de quién es.'],
+  'favour.jam': ['A jar of jam', 'Un frasco de dulce'],
+  'favour.jam.ask': ['The neighbours in {other} look at us strangely. A jar of jam from {city} might help.', 'En {other} nos miran raro. Un frasco de dulce de {city} puede ayudar.'],
+  'favour.jam.next': ['We have the jam from {city}. It has to get to {other} without being tasted.', 'Ya está el dulce de {city}. Falta que llegue a {other} sin que nadie lo pruebe.'],
+  'favour.jam.brief': ['Shall we take the neighbours some jam?', '¿Le llevamos dulce al vecino?'],
+  'favour.jam.done': ['{other} took the jam. They sent the jar back washed, which is saying a lot.', 'En {other} aceptaron el dulce. Devolvieron el frasco lavado, que es mucho decir.'],
+  'favour.picnic': ['A picnic', 'Un picnic'],
+  'favour.picnic.ask': ['There is a lovely spot{near} where nobody has ever sat down. Three of us would do.', 'Hay un lugar lindo{near} donde nunca se sentó nadie. Con tres que vayan, alcanza.'],
+  'favour.picnic.brief': ['Three of us could eat out for once', 'Que tres salgan a comer afuera'],
+  'favour.picnic.done': ['Three went and four came back. Nobody asked, and {city} has one more bed.', 'Fueron tres y volvieron cuatro. Nadie preguntó, y en {city} hay una cama más.'],
+  'favour.boots': ['The boots', 'Las botas'],
+  'favour.boots.ask': ['Somebody left a pair of boots{near}, came back to {city} barefoot and will not discuss it.', 'Alguien se dejó las botas{near}, volvió a {city} descalzo y no quiere hablar del tema.'],
+  'favour.boots.next': ['We found the boots. A toad lives in the left one: they both go to {city}.', 'Aparecieron las botas. En la izquierda vive un sapo: van los dos a {city}.'],
+  'favour.boots.brief': ['There is a pair of boots to be found', 'Hay que encontrar un par de botas'],
+  'favour.boots.done': ['The boots are in {city}. So is the toad, and it has views on the water.', 'Las botas ya están en {city}. El sapo también, y tiene quejas del agua.'],
+  'favour.curious': ['Nobody has looked', 'Nadie fue a ver'],
+  'favour.curious.ask': ['We have walked past it ten times and nobody has gone in. {place}: I would.', 'Pasamos diez veces por al lado y nadie entró. {place}: yo iría.'],
+  'favour.curious.brief': ['What if we went to see? {place}', '¿Y si vamos a ver? {place}'],
+  'favour.curious.done': ['We went to see at last. Now it is the next one we wonder about.', 'Fuimos a ver, por fin. Ahora la duda es con el próximo.'],
+  'favour.gone.0': ['It got sorted out without us in the end. It shows.', 'Al final se arregló sin nosotros. Se nota.'],
+  'favour.gone.1': ['No need any more. Somebody else went, a while ago.', 'Ya no hace falta. Fue otro, y hace rato.'],
+  'favour.gone.2': ['They stopped waiting. No hard feelings, they said, twice.', 'Dejaron de esperar. Sin rencor, dijeron, dos veces.'],
+  'favour.thanks': ['They sent {what}.', 'Mandaron {what}.'],
+  'favour.thanks.people': ['somebody who wanted to stay', 'a alguien que se quería quedar'],
+
+  // More goals of a world (metas.js).
+  'aim.finds': ['Five finds', 'Cinco hallazgos'],
+  'aim.finds.ask': ['This island is full of things somebody left behind. I want a close look at five.', 'Esta isla está llena de cosas que alguien dejó. Quiero ver cinco de cerca.'],
+  'aim.finds.brief': ['I want a close look at five places', 'Quiero ver cinco lugares de cerca'],
+  'aim.finds.done': ['Five places seen up close. I could live in two of them.', 'Cinco lugares vistos de cerca. En dos me quedaría a vivir.'],
+  'aim.museum': ['Fifteen finds', 'Quince hallazgos'],
+  'aim.museum.ask': ['We are at {have}. With fifteen we could open a museum, or a shed with a ticket.', 'Vamos por {have}. Con quince abrimos un museo, o un galpón con entrada.'],
+  'aim.museum.brief': ['Fifteen places would make a museum', 'Con quince lugares abrimos un museo'],
+  'aim.museum.done': ['Fifteen places. The museum opens on Sundays, if somebody finds the key.', 'Quince lugares. El museo abre los domingos, si alguien encuentra la llave.'],
+  'aim.bridge': ['The other side', 'El otro lado'],
+  'aim.bridge.ask': ['There is land across the fallen bridge. It keeps me awake.', 'Del otro lado del puente caído hay tierra. No me deja dormir.'],
+  'aim.bridge.brief': ['What if we mended the bridge?', '¿Y si arreglamos el puente?'],
+  'aim.bridge.done': ['The bridge is up. I crossed it three times, two of them for no reason.', 'El puente está en pie. Crucé tres veces, dos sin motivo.'],
+  'aim.islet': ['A city on the islet', 'Una ciudad en la islita'],
+  'aim.islet.ask': ['There is room for a city on the islet, if nobody stretches.', 'En la islita entra una ciudad, si nadie estira los brazos.'],
+  'aim.islet.brief': ['A city would fit on the islet', 'En la islita entra una ciudad'],
+  'aim.islet.done': ['{place} stands on the islet. The neighbours are a shout away.', '{place} está en la islita. Para hablar con los vecinos hay que gritar.'],
+  'aim.lights': ['Three lights', 'Tres luces'],
+  'aim.lights.ask': ['At night I count the lights out there: {have}. Three would be company.', 'De noche cuento las luces de afuera: {have}. Con tres ya es compañía.'],
+  'aim.lights.brief': ['I want to see three lights at night', 'Quiero ver tres luces de noche'],
+  'aim.lights.done': ['Three lights burning. From the sea we must look like serious people.', 'Tres luces prendidas. Desde el mar debemos parecer gente seria.'],
+  'aim.robot': ['A robot among us', 'Un robot entre nosotros'],
+  'aim.robot.ask': ['There is a robot asleep out there. I would make room for it at the table.', 'Hay un robot dormido ahí afuera. Yo le haría lugar en la mesa.'],
+  'aim.robot.brief': ['Shall we wake that robot?', '¿Despertamos a ese robot?'],
+  'aim.robot.done': ['We have a robot. It does not eat, but it sits down all the same.', 'Tenemos un robot. No come, pero se sienta igual.'],
+  'aim.herd': ['A herd of our own', 'Un rebaño propio'],
+  'aim.herd.ask': ['There are animals loose on the island. With patience, some of them stay.', 'Andan animales sueltos por la isla. Con paciencia, alguno se queda.'],
+  'aim.herd.brief': ['With patience, a herd will stay', 'Con paciencia, un rebaño se queda'],
+  'aim.herd.done': ['The herd has stayed in {place}. It has not decided yet whether it likes us.', 'El rebaño se quedó en {place}. Todavía no decidió si nos quiere.'],
+  'aim.goods': ['The four good things', 'Las cuatro cosas buenas'],
+  'aim.goods.ask': ['Iron, horses, gems and spices. We have {have} of the four inside our borders.', 'Hierro, caballos, gemas y especias. Adentro de casa tenemos {have} de las cuatro.'],
+  'aim.goods.brief': ['Iron, horses, gems and spices', 'Hierro, caballos, gemas y especias'],
+  'aim.goods.done': ['All four good things at home. The kitchen and the forge are fighting over the shelf.', 'Las cuatro cosas buenas en casa. La cocina y la fragua se pelean el estante.'],
+  'aim.longroad': ['Twenty-five hexes of road', 'Veinticinco casillas de camino'],
+  'aim.longroad.ask': ['That makes {have} hexes of road. With twenty-five one could go for a walk.', 'Van {have} casillas de camino. Con veinticinco ya se sale a pasear.'],
+  'aim.longroad.brief': ['I would lay road enough for a walk', 'Yo haría camino como para pasear'],
+  'aim.longroad.done': ['Twenty-five hexes of road. I went for a walk and my boots are clean.', 'Veinticinco casillas de camino. Salí a pasear y tengo las botas limpias.'],
+  'aim.favours': ['Ten favours', 'Diez favores'],
+  'aim.favours.ask': ['We have done {have} favours. At ten somebody is bound to ask us to dinner.', 'Hicimos {have} favores. Con diez, alguien nos tiene que invitar a comer.'],
+  'aim.favours.brief': ['Shall we make it ten favours?', '¿Llegamos a los diez favores?'],
+  'aim.favours.done': ['Ten favours. They asked us to dinner, and we had to bring the chairs.', 'Diez favores. Nos invitaron a comer, y hubo que llevar las sillas.'],
+  'aim.six': ['Six cities', 'Seis ciudades'],
+  'aim.six.ask': ['We are {have} cities and there is land left. With six we would need a postman.', 'Somos {have} ciudades y queda tierra. Con seis ya hace falta un cartero.'],
+  'aim.six.brief': ['We could be six cities', 'Podríamos ser seis ciudades'],
+  'aim.six.done': ['With {place} we are six cities. The postman has asked for new boots.', 'Con {place} somos seis ciudades. El cartero pidió botas nuevas.'],
+  'aim.eighty': ['Eighty people', 'Ochenta personas'],
+  'aim.eighty.ask': ['We are {have}. At eighty, one bell is no longer enough.', 'Somos {have}. Con ochenta ya no alcanza una sola campana.'],
+  'aim.eighty.brief': ['We could be eighty people', 'Podríamos ser ochenta'],
+  'aim.eighty.done': ['We are eighty. There are two bells, and they do not ring together.', 'Somos ochenta. Hay dos campanas, y no suenan juntas.'],
+  'aim.twohundred': ['Two hundred turns', 'Doscientos días'],
+  'aim.twohundred.done': ['Two hundred turns. Nobody asks any more when we are going back.', 'Doscientos días. Ya nadie pregunta cuándo nos volvemos.'],
+  'favour.carrier': ['It goes with {who}.', 'Va a cargo de {who}.'],
+};
+
+export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O, ...D });
 /** The blocks, for the test that keeps a key in one of them only. */
-export const BLOCKS = Object.freeze({ A, B, C });
+export const BLOCKS = Object.freeze({ A, B, C, D, O });
 
 // ---- Which language ----------------------------------------------------------------
 
@@ -1275,8 +1776,52 @@ export function onLanguage(listener) {
 
 const fill = (line, vars) => line.replace(/\{(\w+)\}/g, (hole, name) => (vars[name] == null ? '' : String(vars[name])));
 
+// ---- Said again --------------------------------------------------------------------
+// The event log and the notebook keep lines that were said long ago. So that they
+// can be said again when the language changes, every line remembers for a while how
+// it was made: { k: key, v: vars }, or { f, x } for what is made out of others.
+// Plain data, so it goes along with a saved match.
+
+const MEMORY = 800;
+const origins = new Map();
+
+function remember(text, how) {
+  if (!text) return text;
+  origins.delete(text);
+  origins.set(text, how);
+  if (origins.size > MEMORY) origins.delete(origins.keys().next().value);
+  return text;
+}
+
+const traced = value => (typeof value === 'string' && origins.get(value)) || value;
+
+/** How a line was made, or null when nobody remembers (or it is the player's own). */
+export const howSaid = text => origins.get(text) || null;
+
+const AGAIN = {
+  capital: x => capital(sayAgain(x)),
+  line: x => inLine(sayAgain(x)),
+  city: x => cityName(x),
+  gives: x => givesText(x),
+  all: x => listText(x.map(sayAgain)),
+  any: x => listText(x.map(sayAgain), { or: true }),
+};
+
+/** The same line in the language of now, from what howSaid gave. */
+export function sayAgain(how) {
+  if (how === null || typeof how !== 'object') return how ?? '';
+  if (how.f) return AGAIN[how.f]?.(how.x) ?? '';
+  return has(how.k) ? t(how.k, Object.fromEntries(Object.entries(how.v || {}).map(([name, value]) => [name, sayAgain(value)]))) : '';
+}
+
 /** The line of a key in the language of now, with its {holes} filled from vars. */
 export function t(key, vars = {}) {
+  const line = lineOf(key, vars);
+  const names = Object.keys(vars);
+  return remember(line, names.length ? { k: key, v: Object.fromEntries(names.map(name => [name, traced(vars[name])])) } : { k: key });
+}
+
+function lineOf(key, vars) {
   const pair = TEXTS[key];
   if (!pair) {
     if (!missed.has(key)) {
@@ -1321,7 +1866,7 @@ export function thing(id, { side = 'human', person = '', a = false } = {}) {
 /** The name of a city, from the name the match keeps: 'Haven 2' is 'Puerto Alba 2'. */
 export function cityName(name) {
   const [, first, number = ''] = String(name ?? '').match(/^(.*?)( \d+)?$/) || [];
-  return has(`city.${first}`) ? `${t(`city.${first}`)}${number}` : String(name ?? '');
+  return has(`city.${first}`) ? remember(`${t(`city.${first}`)}${number}`, { f: 'city', x: name }) : String(name ?? '');
 }
 
 export const techName = id => (has(`tech.${id}`) ? t(`tech.${id}`) : String(id ?? ''));
@@ -1330,12 +1875,13 @@ export const techName = id => (has(`tech.${id}`) ? t(`tech.${id}`) : String(id ?
 export const eraWord = era => (has(`era.${String(era).toLowerCase()}`) ? t(`era.${String(era).toLowerCase()}`) : String(era ?? ''));
 
 /** '+1 food, +2 science', from { food, prod, sci }. */
-export const givesText = (yields = {}) => ['food', 'prod', 'sci'].filter(id => yields[id] > 0).map(id => t(`gives.${id}`, { n: yields[id] })).join(', ');
+export const givesText = (yields = {}) => remember(['food', 'prod', 'sci'].filter(id => yields[id] > 0).map(id => t(`gives.${id}`, { n: yields[id] })).join(', '), { f: 'gives', x: yields });
 
 /** 'Haven, Kestrel Point and Lowmarsh'; or: with 'or' before the last one. */
 export function listText(names, { or = false } = {}) {
   const list = [...new Set(names)];
   if (list.length < 2) return list[0] || '';
+  const how = { f: or ? 'any' : 'all', x: list.map(traced) };
   let last = list.at(-1);
   let word = t(or ? 'or' : 'and', { a: list.slice(0, -1).join(', '), b: last });
   // Spanish says 'e Inés' and 'u Órbita': the ear before the grammar.
@@ -1343,14 +1889,22 @@ export function listText(names, { or = false } = {}) {
     if (!or && /^h?[ií](?![aeo])/i.test(last)) word = `${list.slice(0, -1).join(', ')} e ${last}`;
     if (or && /^h?[oó]/i.test(last)) word = `${list.slice(0, -1).join(', ')} u ${last}`;
   }
-  return word;
+  return remember(word, how);
 }
 
 /** The first letter in a capital: for a line that begins with a name of the middle. */
-export const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = text => {
+  const how = origins.get(text);
+  const out = text.charAt(0).toUpperCase() + text.slice(1);
+  return how && out !== text ? remember(out, { f: 'capital', x: how }) : out;
+};
 
 /** A name in the middle of a line: 'your Warrior', but 'tu guerrero'. Not for people nor places. */
-export const inLine = name => (now === 'es' ? name.charAt(0).toLowerCase() + name.slice(1) : name);
+export const inLine = name => {
+  const how = origins.get(name);
+  const out = now === 'es' ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  return how ? remember(out, { f: 'line', x: how }) : out;
+};
 
 // ---- The page ------------------------------------------------------------------------------
 // index.html has no words of its own: data-t names the line of a node, and

@@ -12,10 +12,12 @@
 // There are no dice to put away with a match: where the camps go comes from the
 // map seed and the turn they appear in (planCampsHex), and the raiders never roll.
 
-import { createBarbarianUnit, planBarbarianCamps, shouldSpawnFromCamp } from '../engine/barbarian-model.js';
+import { planBarbarianCamps, shouldSpawnFromCamp } from '../engine/barbarian-model.js';
 import { generateResourceMap, RESOURCE_DEFS } from '../engine/resource-model.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { applyAction, BARBARIAN, cityAt, isOccupied, movePoints, raiderAt, reachable, STRENGTH_SCALE } from './rules.js';
+import { placeAt } from './lugares.js';
+import { landOf } from './mundo.js';
+import { addRaider, applyAction, BARBARIAN, cityAt, isOccupied, movePoints, raiderAt, reachable } from './rules.js';
 import { stepCost } from './terrain-work.js';
 
 export { BARBARIAN };
@@ -155,6 +157,9 @@ export function planCampsHex(state, { seed = state.seed, turn = state.turn, coun
   const capitals = cities.filter(city => city.capital);
   const all = planBarbarianCamps({ map: g.grid, seed: `${seed}:camps:${turn}`, count: g.width * g.height, safeZones: [], minDistance: 0 });
   const taken = (state.camps || []).filter(camp => !camp.cleared).map(camp => ({ q: camp.q, r: camp.r }));
+  // Nobody camps where nobody can walk to, nor on top of a place.
+  const owner = cities[0]?.owner;
+  const land = owner ? new Set(landOf(state, owner).map(hex => key(hex.q, hex.r))) : null;
   const pick = [];
   const spare = [];
   const spaced = (list, q, r) => list.every(other => hexDistance(other.q, other.r, q, r) >= CAMP_SPACING);
@@ -165,6 +170,7 @@ export function planCampsHex(state, { seed = state.seed, turn = state.turn, coun
     if (capitals.some(city => hexDistance(city.q, city.r, q, r) < CAMP_MIN_CAPITAL_DISTANCE)) continue;
     if (cities.some(city => hexDistance(city.q, city.r, q, r) < CAMP_MIN_CITY_DISTANCE)) continue;
     if (isOccupied(state, q, r) || cityAt(state, q, r)) continue;
+    if ((land && !land.has(key(q, r))) || placeAt(state, q, r)) continue;
     if (avoid?.has(key(q, r))) {
       spare.push({ q, r });
       continue;
@@ -199,37 +205,12 @@ function unitOnHex(state, q, r) {
   return state.humansByPos?.[k] != null || state.botsByPos?.[k] != null;
 }
 
-// createBarbarianUnit, mapped to this game's unit shape. The model's raider
-// (hp 70, strength 22, defence 10) keeps its hp and defence; its strength is
-// already on combat-model's scale, so its attack here is 22 / STRENGTH_SCALE.
+// One more raider out of a camp (rules.addRaider), or null with nowhere to stand.
 export function spawnRaider(state, camp, turn = state.turn) {
   const at = raiderSpawnHex(state, camp);
   if (!at) return null;
-  const made = createBarbarianUnit({ id: camp.id, x: at.q, y: at.r }, state.nextId++, turn);
-  const mp = movePoints('raider');
-  const unit = {
-    id: made.id,
-    kind: BARBARIAN,
-    unitType: 'raider',
-    q: made.x,
-    r: made.y,
-    hp: made.hp,
-    hpMax: made.hp,
-    atk: Math.round(made.atk / STRENGTH_SCALE),
-    def: made.def,
-    campId: made.campId,
-    spawnedTurn: made.spawnedTurn,
-    mpMax: mp,
-    movesLeft: mp,
-    acted: false,
-    alive: true,
-  };
-  if (!state.barbarians) state.barbarians = [];
-  state.barbarians.push(unit);
-  if (!state.barbariansByPos) state.barbariansByPos = {};
-  state.barbariansByPos[key(unit.q, unit.r)] = unit.id;
   camp.lastSpawnTurn = turn;
-  return unit;
+  return addRaider(state, at, { campId: camp.id, turn });
 }
 
 export function raidersOf(state, camp) {
@@ -268,11 +249,25 @@ export function campPhase(state, { turn = state.turn, mapSize = state.mapSize, d
 
 // ---- Raiders -------------------------------------------------------------------
 
-// The city a raider heads for: the nearest one by hex distance (ties: lower id).
-export function raiderTarget(state, unit) {
+// The city a raider heads for: the nearest one by hex distance (ties: lower id)
+// it can get to, and with a fence around every one of them the nearest all the
+// same: it goes nowhere.
+export function raiderTarget(state, unit, costCache = new Map()) {
+  const cities = state.cities || [];
+  if (!(state.mapCells || []).some(cell => cell.improvement === 'fence')) return nearestCity(cities, unit);
+  const reached = cities.filter(city => {
+    if (hexDistance(unit.q, unit.r, city.q, city.r) === 1) return true;
+    const id = `city:${city.id}`;
+    if (!costCache.has(id)) costCache.set(id, costsTo(state, city));
+    return costCache.get(id).has(key(unit.q, unit.r));
+  });
+  return nearestCity(reached.length ? reached : cities, unit);
+}
+
+function nearestCity(cities, unit) {
   let pick = null;
   let best = Infinity;
-  for (const city of state.cities || []) {
+  for (const city of cities) {
     const d = hexDistance(unit.q, unit.r, city.q, city.r);
     if (d < best || (d === best && city.id < pick.id)) {
       pick = city;
@@ -282,8 +277,8 @@ export function raiderTarget(state, unit) {
   return pick;
 }
 
-// Travel cost (thirds) from every land hex to `goal` over known terrain,
-// ignoring units (Dijkstra; roads count).
+// Travel cost (thirds) for a raider from every land hex to `goal` over known
+// terrain, ignoring units (Dijkstra; roads count, and no fence is crossed).
 export function costsTo(state, goal) {
   const best = new Map([[key(goal.q, goal.r), 0]]);
   const frontier = [{ q: goal.q, r: goal.r, cost: 0 }];
@@ -299,7 +294,7 @@ export function costsTo(state, goal) {
       const k = key(q, r);
       const cell = state.mapByKey?.[k];
       if (!cell) continue;
-      const cost = cur.cost + stepCost(cell, here);
+      const cost = cur.cost + stepCost(cell, here, BARBARIAN);
       if (!Number.isFinite(cost) || (best.has(k) && best.get(k) <= cost)) continue;
       best.set(k, cost);
       frontier.push({ q, r, cost });
@@ -334,7 +329,7 @@ export function raiderAction(state, unit, costCache = new Map(), turn = state.tu
   const victims = adjacentVictims(state, unit);
   if (victims.length) return { type: 'attack', unitId: unit.id, targetId: victims[0].id };
   if (unit.homeUntil != null && turn < unit.homeUntil) return rideHome(state, unit, costCache, null);
-  const city = raiderTarget(state, unit);
+  const city = raiderTarget(state, unit, costCache);
   if (!city) return { type: 'wait', unitId: unit.id };
   if (hexDistance(unit.q, unit.r, city.q, city.r) === 1) {
     if (canPlunder(city, turn)) return { type: 'plunder', unitId: unit.id, cityId: city.id };

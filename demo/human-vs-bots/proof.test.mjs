@@ -97,7 +97,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.11');
+  assert.equal(RULES_VERSION, '0.12');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);
@@ -110,7 +110,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.botPop, 1);
   assert.equal(snap.proofInputHash, Buffer.from('4|2|1|gpt-4o').toString('base64'));
   assert.deepEqual(buildProofSnapshot(state, { antiFarm, timestamp: 't' }), { ...snap, timestamp: 't' });
-  assert.deepEqual(snap.works, { human: { roads: 0, farms: 0, mines: 0 }, bot: { roads: 0, farms: 0, mines: 0 } });
+  assert.deepEqual(snap.works, Object.fromEntries(['human', 'bot'].map(side => [side, { roads: 0, farms: 0, mines: 0, towers: 0, fences: 0 }])));
 });
 
 test('the pure rules modules never read Math.random or Date.now', () => {

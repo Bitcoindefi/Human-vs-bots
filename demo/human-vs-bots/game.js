@@ -16,6 +16,7 @@ import {
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
 import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, RIVALS, spectatedSides } from './rival-labels.js';
+import { DRAWN, LINE_MAX, nextWork, planRoad, progressOf } from './obra.js';
 import { alarm, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   BEACON_TURNS,
@@ -56,6 +57,7 @@ import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
+import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
@@ -70,7 +72,7 @@ import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
 import { followMotion, subjectOf } from './retratos.js';
-import { fighter, PEOPLE } from './voces.js';
+import { fighter, nameOf, PEOPLE, workGives } from './voces.js';
 import { normalizeAudioSettings } from './audio-events.js';
 import {
   animates,
@@ -562,6 +564,7 @@ function initializeArena() {
 // What the page remembers of the match that was on the board.
 function forgetEverything() {
   campsSighted.clear();
+  placesSighted.clear();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -590,6 +593,32 @@ function noteCampSightings() {
   }
 }
 
+// So does the first sight of a place, by its name: it is worth going to.
+const placesSighted = new Set();
+function notePlaceSightings() {
+  if (!state.inMatch) return;
+  const viewer = fogViewer() || 'human';
+  for (const place of placesSeen(state, viewer)) {
+    if (placesSighted.has(place.id)) continue;
+    placesSighted.add(place.id);
+    const at = { q: place.q, r: place.r };
+    if (place.state === 'done') {
+      log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
+      continue;
+    }
+    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at });
+    emitGameEvent('place.sighted', { kind: place.kind, ...at });
+  }
+}
+
+// A hermit who has met us moves in somewhere else: she sends word.
+function tellPlace(ev) {
+  const place = state.places.find(other => other.id === ev.placeId);
+  if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
+  placesSighted.add(place.id);
+  log(rumourLine(ev), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
+}
+
 // Whose fog the board shows, or null for the whole map: the human player,
 // the side picked in the View select in LLM vs LLM, everyone once a match
 // is over.
@@ -607,6 +636,14 @@ export function seenBy(viewer, owner, q, r) {
 export function knownCityAt(q, r) {
   const city = getCityAt(q, r);
   return city && seenBy(fogViewer(), city.owner, q, r) ? city : null;
+}
+
+// The place on a hex as the viewer knows it (lugares.js), or null: one nobody
+// has come upon is not there for a tap, and one somebody else dealt with in the
+// fog looks as it did.
+export function knownPlaceAt(q, r) {
+  const viewer = fogViewer();
+  return viewer ? placeAt({ places: placesSeen(state, viewer) }, q, r) : placeAt(state, q, r);
 }
 
 // The state a side's AI may read: its own units and cities, every hex it
@@ -643,7 +680,7 @@ export function unitName(unit) {
 // One of the player's own in the news: by name when it has one, else 'Your
 // Car'; hit: further on in the line, 'your Car'.
 export function whoIs(unit, { hit = false } = {}) {
-  return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(unitName(unit)) });
+  return nameOf(unit) || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(unitName(unit)) });
 }
 
 // ---- The news of a match -----------------------------------------------------
@@ -656,7 +693,10 @@ const toneOf = side => (side === 'human' ? 'ok' : isWorld(state) ? '' : 'warn');
 
 const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
-  fog: () => noteCampSightings(),
+  fog: () => {
+    noteCampSightings();
+    notePlaceSightings();
+  },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
   grew: ({ side, city }) => {
@@ -703,6 +743,7 @@ const HEARD = {
   },
   raider: ({ events, unit }) => queueActionFx(events, BARBARIAN, { q: unit.q, r: unit.r }),
   beacons: ({ cancelled, winners }) => reportBeacons(cancelled, winners),
+  places: ({ news }) => news.forEach(tellPlace),
   world: ({ news }) => news.forEach(tellWorld),
   turn: () => closeOnPage(),
   over: ({ result }) => {
@@ -749,6 +790,10 @@ function tellWorld(ev) {
     log(aimText(ev), 'warn', { kind: 'combat', side: null, who: ev.who });
     return;
   }
+  if (['favour', 'favour_gone', 'favour_done', 'place'].includes(ev.type)) {
+    tellFavour(ev);
+    return;
+  }
   const text = aimText(ev, ev.type === 'goal' ? 'done' : 'ask');
   const at = ev.q == null ? null : { q: ev.q, r: ev.r };
   noteBriefing({ kind: ev.type, text, who: ev.who, ...at });
@@ -760,6 +805,26 @@ function tellWorld(ev) {
   if (replaying) return;
   if (ev.q != null && inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.7 });
   emitGameEvent('goal.done', { side: 'human' });
+}
+
+// Somebody asks for a favour, or got it, or a place turned up: one of the
+// player's people says it, like an idea.
+function tellFavour(ev) {
+  const done = ev.type === 'favour_done';
+  // Who carries it is worth knowing: nobody else can deliver it.
+  const carrier = ev.type === 'favour' && ev.step > 0 ? getUnitById(ev.unitId) : null;
+  const text = `${aimText(ev, done ? 'done' : 'ask')}${carrier ? ` ${t('favour.carrier', { who: whoIs(carrier, { hit: true }) })}` : ''}`;
+  const at = ev.q == null ? null : { q: ev.q, r: ev.r };
+  if (ev.type === 'place') placesSighted.add(ev.placeId);
+  if (ev.type === 'favour_gone') {
+    log(text, '', { toast: false, kind: 'turn', side: 'human', who: ev.who });
+    return;
+  }
+  noteBriefing({ kind: done ? 'goal' : 'idea', text, who: ev.who, ...at });
+  log(text, done ? 'ok' : '', { toast: true, always: true, kind: done ? 'place' : 'turn', side: 'human', who: ev.who, at, ...(done ? {} : { brief: aimText(ev, 'brief') }) });
+  if (replaying || !done) return;
+  if (at && inSight(at.q, at.r)) pushFx({ type: 'pulse', ...at, tone: 'gold', size: 1.5 });
+  emitGameEvent('favour.done', { side: 'human' });
 }
 
 // The player's own side, for the lines that say "we".
@@ -879,6 +944,17 @@ function reportEvents(events, source) {
           emitGameEvent('city.founded', { side: ev.side });
         }
         break;
+      case 'visited': {
+        const place = { kind: ev.kind, tale: ev.tale };
+        const at = { q: ev.q, r: ev.r };
+        // What the player chose is told where it happened, whole; of the others
+        // only that they were there first, and only to whoever sees it.
+        if (ours(ev.side)) log(visitLine(ev), 'ok', { always: true, kind: 'place', side: ev.side, rank: 2, at });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.place.other', { who: doer(ev.side), what: placeName(place) }), '', { kind: 'place', side: ev.side, at });
+        if (ev.joined != null) dressUnit(getUnitById(ev.joined));
+        emitGameEvent('place.visited', { side: ev.side, kind: ev.kind, choice: ev.choice });
+        break;
+      }
       case 'conquered':
         if (source === 'player') log(t('news.claimed', { who: whoIs(unit) }), 'ok', { kind, side: ev.side, rank: 0 });
         else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.claimed.near', { who: combatantName(unit), near: nearText(ev.q, ev.r) }), ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
@@ -897,8 +973,9 @@ function reportEvents(events, source) {
       case 'improved': {
         if (seenBy(viewer, ev.side, ev.q, ev.r)) {
           const mine = !viewer || ev.side === viewer;
-          const gives = givesText(IMPROVEMENTS[ev.improvement].yields) || t('gives.road');
-          log(t('news.work.done', { what: thing(ev.improvement, { a: true }), near: nearText(ev.q, ev.r), gives }), mine ? 'ok' : '', { toast: mine, kind, side: ev.side });
+          // One more hex of a drawn line is no news: the end of it is.
+          const along = orders.get(ev.unitId)?.kind === 'work';
+          log(t('news.work.done', { what: thing(ev.improvement, { a: true }), near: nearText(ev.q, ev.r), gives: workGives(ev.improvement) }), mine ? 'ok' : '', { toast: mine && !along, kind, side: ev.side });
         }
         if (inSight(ev.q, ev.r)) pushFx({ type: 'build', q: ev.q, r: ev.r, improvement: ev.improvement, side: ev.side });
         emitGameEvent('work.done', { side: ev.side });
@@ -1003,8 +1080,17 @@ export function inSight(q, r) {
   return !viewer || !!state.fog?.[viewer]?.visible?.has(key(q, r));
 }
 
+// Whether what goes on at a hex is any business of the player's: one of theirs is
+// close, or a city of theirs. Whoever watches two AIs looks at everything.
+const NEAR_US = Object.freeze({ unit: 2, city: 3 });
+function nearUs(q, r) {
+  return state.matchMode !== 'human-vs-llm'
+    || state.humans.some(unit => unit.alive && hexDistance(unit.q, unit.r, q, r) <= NEAR_US.unit)
+    || state.cities.some(city => city.owner === 'human' && hexDistance(city.q, city.r, q, r) <= NEAR_US.city);
+}
+
 // What the 3D view should play for one applied action; also how long an AI
-// turn should pause after it (lastActionPace).
+// turn should pause after it (lastActionPace; ours: the player has a stake in it).
 function queueActionFx(events, side, before) {
   lastActionPace = null;
   const viewer = fogViewer();
@@ -1019,7 +1105,7 @@ function queueActionFx(events, side, before) {
           path = first < 0 ? [] : path.slice(first);
         }
         if (path.length > 1) pushFx({ type: 'walk', unitId: ev.unitId, path });
-        lastActionPace = { kind: 'move', steps: Math.max(1, path.length - 1), visible: path.length > 0 && (side === viewer || inSight(ev.to.q, ev.to.r)) };
+        lastActionPace = { kind: 'move', steps: Math.max(1, path.length - 1), visible: path.length > 0 && (side === viewer || inSight(ev.to.q, ev.to.r)), ours: nearUs(ev.to.q, ev.to.r) };
         break;
       }
       case 'attacked': {
@@ -1028,7 +1114,7 @@ function queueActionFx(events, side, before) {
         const to = target ? { q: target.q, r: target.r } : cleared ? { q: cleared.q, r: cleared.r } : { q: before.q, r: before.r };
         const killed = !!cleared || events.some(e => e.type === 'destroyed' && e.unitId === ev.targetId);
         pushFx({ type: 'attack', unitId: ev.unitId, targetId: ev.targetId, to, dmg: ev.dmg, counter: ev.counter || 0, killed });
-        lastActionPace = { kind: 'attack', visible: inSight(to.q, to.r) || seenBy(viewer, side, before.q, before.r) };
+        lastActionPace = { kind: 'attack', visible: inSight(to.q, to.r) || seenBy(viewer, side, before.q, before.r), ours: nearUs(to.q, to.r) };
         break;
       }
       case 'besieged':
@@ -1036,7 +1122,7 @@ function queueActionFx(events, side, before) {
           pushFx({ type: 'attack', unitId: ev.unitId, targetId: null, to: { q: ev.q, r: ev.r }, dmg: 1, counter: ev.dmg, killed: false });
           pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'dust', size: 1.2 });
         }
-        lastActionPace = { kind: 'attack', visible: inSight(ev.q, ev.r) };
+        lastActionPace = { kind: 'attack', visible: inSight(ev.q, ev.r), ours: true };
         break;
       case 'camp_cleared':
         if (seenBy(viewer, ev.side, ev.q, ev.r)) {
@@ -1063,10 +1149,16 @@ function queueActionFx(events, side, before) {
         if (city) {
           pushFx({ type: 'spawn', cityId: city.id });
           pushFx({ type: 'pulse', q: city.q, r: city.r, tone: ev.by, size: 1.5 });
-          lastActionPace = { kind: 'city', visible: inSight(city.q, city.r) };
+          lastActionPace = { kind: 'city', visible: inSight(city.q, city.r), ours: true };
         }
         break;
       }
+      case 'visited':
+        if (inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.5 });
+        if (ev.joined != null) pushFx({ type: 'spawn', unitId: ev.joined });
+        for (const id of ev.woke) pushFx({ type: 'spawn', unitId: id });
+        lastActionPace = { kind: 'city', visible: inSight(ev.q, ev.r) };
+        break;
       case 'razed':
         if (Number.isFinite(ev.q)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 1.5 });
         break;
@@ -1145,15 +1237,22 @@ async function beforeAiAction(action) {
   if (!paced() || !action) return;
   const unit = getUnitById(action.unitId);
   if (!unit?.alive || !inSight(unit.q, unit.r)) return;
+  // Nothing of the player's is at stake: the camera stays where it is.
+  const to = action.type === 'attack' ? combatantById(action.targetId) : action.q == null ? unit : action;
+  if (!nearUs(to?.q ?? unit.q, to?.r ?? unit.r)) return;
   // Spectating (LLM vs LLM) the camera follows more closely.
   const zone = state.matchMode === 'llm-vs-llm' ? 0.3 : 0.2;
   const ms = activeRenderer?.camera?.glideTo?.(unit.q, unit.r, pacer.glideMs, { zone, avoid: overTheBoard() }) || 0;
   if (ms) await pause(ms);
 }
 
+const PASSING_MS = 60;
+
 async function afterAiAction() {
   if (!paced() || !lastActionPace) return;
-  await pause(pacer.pauseFor(lastActionPace));
+  // What has nothing to do with the player goes by all at once, one hard on the
+  // heels of the other: nobody waits for it.
+  await pause(lastActionPace.ours ? pacer.pauseFor(lastActionPace) : lastActionPace.visible ? PASSING_MS : 0);
 }
 
 export function setMotion(next, { persist = true } = {}) {
@@ -1219,6 +1318,7 @@ const saturated = new Map();
 export const seenItAll = unit => saturated.has(unit?.id) && saturated.get(unit.id) === state.fog?.human?.seen.size;
 const rests = new Map(); // unit id -> where inside its hex it was sent
 const met = new Set(); // rival cities the human side came upon, for good
+const unfinished = new Map(); // unit id -> { work, line }: a drawn line it left half way
 let known = { fog: null, turn: 0, view: null };
 const kept = new Map(); // unit id -> { reach, tree, way } while nothing moved
 
@@ -1226,6 +1326,7 @@ function forgetOrders() {
   orders.clear();
   saturated.clear();
   rests.clear();
+  unfinished.clear();
   kept.clear();
   siegeTold.clear();
   met.clear();
@@ -1313,6 +1414,7 @@ export function placeFor(unit, hex) {
 // only while it can still walk today.
 export function orderOf(unit) {
   const order = unit ? orders.get(unit.id) : null;
+  if (order?.kind === 'work') return workOf(unit, order);
   if (!order?.goal) return null;
   const route = routeTo(unit, order.goal);
   return { kind: order.kind, goal: order.goal, route, turns: route ? turnsToWalk(route) : null, waiting: !!order.waited };
@@ -1322,8 +1424,54 @@ export function isUnderWay(unit) {
   return !!unit && orders.has(unit.id);
 }
 
+// ---- Drawn works (obra.js) ----
+// A line a Worker follows, hex by hex and turn by turn. It is an order like the
+// others: what it does goes through giveOrder.
+
+/** What a Worker would do for a line, over what the player knows (obra.planRoad). */
+export function workPlan(unit, line, work) {
+  const memo = keptFor(unit);
+  if (memo.plan?.line !== line || memo.plan.work !== work) memo.plan = { line, work, made: planRoad(humanView(), unit, line, work) };
+  return memo.plan.made;
+}
+
+// The board of the player: what a line may go over.
+export const drawnOn = () => humanView();
+
+function workOf(unit, order) {
+  const plan = workPlan(unit, order.line, order.work);
+  return {
+    kind: 'work',
+    work: order.work,
+    goal: order.line.at(-1),
+    route: plan && { path: plan.path, today: 0, turns: plan.turns },
+    turns: plan?.turns ?? 0,
+    waiting: false,
+    ...progressOf(humanView(), order),
+  };
+}
+
+/** Puts a Worker on a line: { ok, stop, turns }. */
+export function sendWork(unit, line, work) {
+  if (!workPlan(unit, line, work)) return { ok: false };
+  rests.delete(unit.id);
+  unfinished.delete(unit.id);
+  orders.set(unit.id, { ...newOrder(humanView(), unit, { kind: 'work', met }), work, line });
+  keepSoon();
+  return walkOrder(unit, 'player');
+}
+
+/** The line a Worker left half way, { work, line }, or null. */
+export const lineLeft = unit => unfinished.get(unit?.id) || null;
+
+function letGo(id) {
+  const order = orders.get(id);
+  if (order?.kind === 'work') unfinished.set(id, { work: order.work, line: order.line });
+  return orders.delete(id);
+}
+
 export function haltUnit(unit) {
-  const had = orders.delete(unit.id);
+  const had = letGo(unit.id);
   if (had) {
     log(t('news.halt', { who: whoIs(unit) }), '', { kind: 'move', side: 'human' });
     keepSoon();
@@ -1388,14 +1536,17 @@ function walkOrder(unit, source, { patient = false } = {}) {
   let cost = 0;
   let stop = null;
   let foe = null;
+  const working = order.kind === 'work';
+  let taken = null; // the last hex of a line, with somebody of its own on it
   for (let guard = 0; guard < 60; guard++) {
     if (order.kind === 'explore') order = aimExplorer(unit, order);
-    const next = nextStep(humanView(), unit, order);
+    const next = working ? nextWork(humanView(), unit, order) : nextStep(humanView(), unit, order);
     if (next.stop) {
       ({ stop, foe = null } = next);
       break;
     }
     order = look(humanView(), unit, order, next.way);
+    if (next.taken) taken = next.taken;
     if (next.wait) break;
     const result = giveOrder(match, next.action, { quiet: true });
     if (!result.ok) {
@@ -1410,8 +1561,8 @@ function walkOrder(unit, source, { patient = false } = {}) {
       path.push(...ev.path.slice(1));
     }
   }
-  if (path.length > 1) {
-    news.push({ type: 'moved', unitId: unit.id, side: 'human', from: path[0], to: path[path.length - 1], path, cost });
+  if (path.length > 1) news.push({ type: 'moved', unitId: unit.id, side: 'human', from: path[0], to: path[path.length - 1], path, cost });
+  if (news.length) {
     // A trip that goes on says so in its own line, and only once.
     reportEvents(news, source === 'player' && stop ? 'player' : 'order');
     queueActionFx(news, 'human', path[0]);
@@ -1427,11 +1578,18 @@ function walkOrder(unit, source, { patient = false } = {}) {
     orders.set(unit.id, { ...order, waited: waited + 1 });
     return { ok: true, stop: null, turns: order.left, path };
   }
-  if (stop) orders.delete(unit.id);
-  else orders.set(unit.id, { ...order, waited: 0 });
-  const turns = stop ? 0 : order.left;
+  if (taken) {
+    order = { ...order, waited: (order.waited || 0) + 1 };
+    if (order.waited > WAIT_TURNS) [stop, foe] = ['taken', { kind: 'unit', id: getCellUnit(taken.q, taken.r, 'human')?.id }];
+  }
+  if (stop === 'done') orders.delete(unit.id);
+  else if (stop) letGo(unit.id);
+  else orders.set(unit.id, { ...order, waited: taken ? order.waited : 0 });
+  const turns = stop ? 0 : working ? workOf(unit, order).turns : order.left;
   if (stop) tellStop(unit, order, stop, foe, source);
-  else if (source === 'player') {
+  else if (source === 'player' && working) {
+    log(t(`news.${order.work}.go`, { who: whoIs(unit), turns: t('turns', { n: turns }) }), '', { kind: 'work', side: 'human' });
+  } else if (source === 'player') {
     log(order.kind === 'explore' ? t('news.explore', { who: whoIs(unit) }) : t('news.go', { who: whoIs(unit), turns: t('turns', { n: turns }) }), '', { kind: 'move', side: 'human' });
   }
   return { ok: true, stop, turns, path };
@@ -1450,6 +1608,12 @@ function foeWords(foe) {
 // getting there turns later, or stopping on the way, does.
 function tellStop(unit, order, stop, foe, source) {
   const name = whoIs(unit);
+  if (stop === 'done') {
+    const done = t(`news.${order.work}.done`, { who: name, near: nearText(unit.q, unit.r) });
+    log(done, 'ok', { kind: 'work', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
+    noteBriefing({ kind: 'arrived', text: done, id: unit.id, q: unit.q, r: unit.r });
+    return;
+  }
   if (stop === 'arrived') {
     if (order.kind === 'explore') saturated.set(unit.id, state.fog.human.seen.size);
     const done = t(order.kind === 'explore' ? 'news.explored' : 'news.arrived', { who: name });
@@ -1459,9 +1623,9 @@ function tellStop(unit, order, stop, foe, source) {
     }
     return;
   }
-  const text = t('news.stopped', { who: name, why: t(`news.stop.${stop}`, { foe: stop === 'enemy' ? foeWords(foe) : '' }) });
+  const text = t('news.stopped', { who: name, why: t(`news.stop.${stop}`, { foe: ['enemy', 'taken'].includes(stop) ? foeWords(foe) : '' }) });
   // Never before the news of a city under siege.
-  log(text, 'warn', { kind: stop === 'blocked' ? 'move' : 'combat', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
+  log(text, 'warn', { kind: ['blocked', 'taken'].includes(stop) ? 'move' : 'combat', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
   noteBriefing({ kind: 'halted', text, id: unit.id, q: unit.q, r: unit.r });
 }
 
@@ -1492,9 +1656,10 @@ function reviewOrders() {
       orders.delete(id);
       continue;
     }
-    const why = alarm(humanView(), unit, order);
+    const why = alarm(humanView(), unit, order) || (order.kind === 'work' && nextWork(humanView(), unit, order).stop === 'done' ? { stop: 'done' } : null);
     if (why) {
-      orders.delete(id);
+      if (why.stop === 'done') orders.delete(id);
+      else letGo(id);
       tellStop(unit, order, why.stop, why.foe, 'order');
     } else orders.set(id, look(humanView(), unit, order));
   }
@@ -2432,6 +2597,7 @@ function pageNotes() {
       left: order.left,
       path: order.path?.map(hex => [hex.q, hex.r]) ?? null,
       waited: order.waited || 0,
+      ...(order.kind === 'work' ? { work: order.work, line: order.line.map(hex => [hex.q, hex.r]) } : {}),
     })),
     met: [...met],
     rests: [...rests].map(([id, at]) => [id, at.q, at.r, at.dx, at.dz]),
@@ -2454,9 +2620,11 @@ function takeNotes(notes) {
   for (const trip of list('trips')) {
     const unit = getUnitById(trip?.id);
     const explore = trip?.kind === 'explore';
-    if (!unit?.alive || unit.kind !== 'human' || (!explore && !isHex(trip.goal))) continue;
+    const drawn = trip?.kind === 'work' && DRAWN.includes(trip.work) && Array.isArray(trip.line) && trip.line.length > 0 && trip.line.length <= LINE_MAX && trip.line.every(isHex);
+    if (!unit?.alive || unit.kind !== 'human' || (!explore && !drawn && !isHex(trip.goal))) continue;
     orders.set(unit.id, {
-      kind: explore ? 'explore' : 'go',
+      kind: drawn ? 'work' : explore ? 'explore' : 'go',
+      ...(drawn ? { work: trip.work, line: trip.line.map(hexOf) } : {}),
       goal: isHex(trip.goal) ? hexOf(trip.goal) : null,
       hp: Number(trip.hp) || unit.hp,
       foes: Object.fromEntries((Array.isArray(trip.foes) ? trip.foes : []).filter(Array.isArray).map(([who, turn]) => [String(who), turn ?? Infinity])),
@@ -2561,8 +2729,9 @@ function openMatchFile(file, photo = null) {
   return null;
 }
 
-// The camps somebody saw before are no news.
+// The camps and the places somebody saw before are no news.
 function knowCamps() {
+  for (const place of placesSeen(state, fogViewer() || 'human')) placesSighted.add(place.id);
   for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
 

@@ -42,7 +42,7 @@ a { color: inherit; }
 
 /* The drawing of a piece lies under what the piece says. */
 [data-skinned] { position: relative; isolation: isolate; }
-.barra, .rival, .aviso, .board-alert, .panel-drawer, .rivales, .poster-vs { position: absolute; }
+.barra, .rival, .aviso, .board-alert, .panel-drawer, .rivales, .poster-vs, .mapita { position: absolute; }
 .alto .rivales { position: relative; }
 
 .talla { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
@@ -114,6 +114,16 @@ a { color: inherit; }
 .unit-card .ficha.tira .card-hint { margin-top: 2px; font-size: 15.5px; line-height: 1.06; }
 .unit-card .ficha.tira .taco { min-height: 50px; flex-direction: row; font-size: 17px; }
 .unit-card .ficha.tira .taco .ico { display: none; }
+.nombre { background: none; color: inherit; }
+.nombre-ico { color: var(--pencil); }
+.nombre:not(:disabled):hover .nombre-ico { color: var(--indigo); }
+.nombre:not(:disabled):hover .card-title { color: var(--indigo); }
+.nombre:focus-visible, .mapita:focus-visible { outline: 3px solid var(--ochre); outline-offset: 2px; box-shadow: 0 0 0 7px var(--ink); }
+.renglon-tt { font: 27px/1 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
+.renglon-nota { font-size: 16px; line-height: 1.16; }
+.renglon-nota[data-tone="no"] { font-weight: 700; color: var(--red); }
+.renglon .slot > input { font: 700 21px/1.2 var(--text); }
+.renglon-bt [data-skinned="button"] { padding-inline: 8px; }
 .btn-label { display: flex; flex-direction: column; gap: 2px; }
 .btn-label:has(small) { font-size: 18px; line-height: .9; }
 
@@ -189,6 +199,8 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22p
 input[type="range"]::-moz-range-thumb { width: 16px; height: 26px; background: var(--ochre); border: 3px solid var(--ink); border-radius: 0; }
 input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow: 0 0 0 6px var(--ink); }
 
+.panel .lugares [data-skinned="button"] { justify-content: flex-start; gap: 10px; padding-inline: 12px; font: 17px/1.1 var(--text); text-transform: none; text-align: left; }
+.lugares small { margin-left: auto; flex: none; color: var(--letter); }
 .mundo-hoja { padding-bottom: 14px; border-bottom: 3px solid var(--ink); }
 .mundo-cuanto { font: 21px/1 var(--cut); }
 .mundo-nota { font-size: 15px; color: var(--pencil); }
@@ -349,6 +361,23 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .map-hp span.mid { background: var(--ochre); }
 .map-hp span.low { background: var(--red); }
 .map-pop { font: 22px/1 var(--cut); color: var(--paper); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+/* What the player wrote on the land: a board on its post, a flag on its pole. */
+.cartel, .banderin { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform; }
+.cartel::before, .banderin::before { content: ""; position: absolute; left: -2px; bottom: 0; width: 5px; height: 26px; background: var(--ink); clip-path: polygon(8% 0, 92% 2%, 76% 100%, 20% 100%); }
+.banderin::before { height: 62px; }
+.cartel span, .banderin span { position: absolute; bottom: 11px; white-space: nowrap; color: var(--ink); font: 17px/1.15 var(--cut); }
+.cartel span { left: 0; transform: translateX(-50%) rotate(-1.2deg); padding: 3px 11px 5px; background: var(--paper); box-shadow: 0 0 0 2.5px var(--ink); }
+.cartel:nth-child(odd) span { transform: translateX(-50%) rotate(1deg); }
+.banderin span { left: 1px; bottom: 36px; padding: 2px 19px 4px 8px; background: var(--ink); clip-path: polygon(0 0, 100% 6%, 90% 50%, 99% 100%, 0 95%); }
+.banderin span b { display: block; margin: 1px -15px -1px -5px; padding: 1px 15px 3px 5px; font-weight: 400; background: var(--ochre); clip-path: polygon(0 0, 99% 6%, 88% 50%, 98% 100%, 0 95%); }
+/* From far away only the post and a bit of colour. */
+.lejos::before { height: 24px; }
+.lejos.banderin::before { height: 34px; }
+.lejos span { width: 15px; height: 12px; padding: 0; overflow: hidden; color: transparent; }
+.lejos.banderin span { bottom: 21px; }
+.lejos.banderin span b { height: 100%; margin: 2px 2px 2px 0; padding: 0; }
+.banderin.mudo span { width: 25px; height: 18px; padding: 0; }
+.banderin.mudo span b { height: 14px; margin: 2px 3px 2px 0; padding: 0; }
 /* What a hex gives: a sign over a figure. yield-marks.js knows these sizes. */
 .yield-mark { display: flex; gap: 0; color: var(--ink); font: calc(var(--yield-icon, 13px) + 1px)/.95 var(--cut); text-align: center; -webkit-text-stroke: 3px var(--paper); paint-order: stroke fill; }
 /* The ones further off speak lower: the route and the flag come first. */
@@ -384,6 +413,12 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .card-title { font-size: 34px; }
   .card-state, .unit-card .card-hint { margin-top: 3px; font-size: 16px; line-height: 1.14; }
   .unit-card .card-hint.combat { font-size: 15px; }
+  .unit-card .ficha.trazo .taco { min-height: 50px; flex-direction: row; font-size: 19px; }
+  .unit-card .ficha.trazo .btn-label { font-size: 19px; }
+  .unit-card .ficha.trazo .card-title { font-size: 24px; }
+  .renglon-tt { font-size: 23px; }
+  .renglon-nota { font-size: 15.5px; }
+  .cartel span, .banderin span { font-size: 15px; }
   /* The sign over the word, 62 high, four in a row. */
   .unit-card .taco { min-height: 62px; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding-inline: 2px; font-size: 15px; text-align: center; }
   .unit-card .btn-label small { display: none; }

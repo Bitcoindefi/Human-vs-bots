@@ -1,4 +1,4 @@
-// Roads, farms, mines and work sites in the 3D view (M6). Procedural
+// Roads, farms, mines, watchtowers, fences and work sites in the 3D view (M6). Procedural
 // low-poly parts drawn as instanced meshes, one mesh per part, rebuilt only
 // when what the viewer knows of the land changes. Never applies game rules:
 // it draws frame.works (the viewer's knowledge) and the jobs of the units it
@@ -43,6 +43,8 @@ const COLORS = {
   cart: '#5b4636',
   soil: '#7a5534',
   blade: '#efe6d2',
+  plank: '#c79a5e',
+  plank2: '#b0834c',
 };
 
 function flat(list) {
@@ -143,6 +145,7 @@ function pitWheelGeometry() {
 // Part id -> { geometry builder, default colour }.
 const PARTS = {
   road: () => segmentGeometry(),
+  rail: () => segmentGeometry(),
   hub: () => flat([new THREE.CylinderGeometry(0.5, 0.5, 1, 10).translate(0, 0.5, 0)]),
   stone: () => flat([new THREE.DodecahedronGeometry(0.5, 0)]),
   field: () => fieldBaseGeometry(),
@@ -338,6 +341,65 @@ export function createWorksLayer({ scene, dress = m => m }) {
     });
   }
 
+  // Posts and two rails to the fences next to it, following the ground; where a
+  // road goes through, two tall posts and a gap: its own people's gate.
+  function fenceParts(out, cell, ctx) {
+    const { q, r, x, z, top } = cell;
+    const site = `w${q},${r}`;
+    const hasFence = (a, b) => (ctx.works.get(`${a},${b}`) || '').includes('e');
+    const gate = (ctx.works.get(`${q},${r}`) || '').includes('r');
+    const lines = [];
+    for (const i of roadLinks(q, r, hasFence)) {
+      const p = cellPosition3d(q + HEX_DIRS[i][0], r + HEX_DIRS[i][1]);
+      const len = Math.hypot(p.x - x, p.z - z);
+      if (ctx.cellAt(q + HEX_DIRS[i][0], r + HEX_DIRS[i][1])) lines.push({ dx: (p.x - x) / len, dz: (p.z - z) / len, len: EDGE });
+    }
+    if (!lines.length) {
+      const a = cellHash(q, r, 97) * Math.PI;
+      for (const way of [1, -1]) lines.push({ dx: Math.cos(a) * way, dz: Math.sin(a) * way, len: 0.62 });
+    }
+    const lift = (dx, dz) => ctx.heightAt(x + dx, z + dz) - top;
+    const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim };
+    const post = (dx, dz, tall, yaw, i) => out.push({ ...base, part: 'post', dx, dy: lift(dx, dz) - 0.02, dz, yaw, pitch: 0, sx: 0.045, sy: tall + 0.02, sz: 0.045, color: i % 2 ? COLORS.plank2 : COLORS.wood, grow: 'all' });
+    const from = gate ? 0.27 : 0;
+    if (!gate) post(0, 0, 0.27, 0.4, 0);
+    for (const line of lines) {
+      const yaw = yawToward(line.dx, line.dz);
+      const steps = gate ? 2 : 3;
+      for (let i = 0; i < steps; i += 1) {
+        const a = from + ((line.len - from) * i) / steps;
+        const b = from + ((line.len - from) * (i + 1)) / steps;
+        const [ya, yb] = [lift(line.dx * a, line.dz * a), lift(line.dx * b, line.dz * b)];
+        const run = b - a;
+        for (const [up, color] of [[0.1, COLORS.plank2], [0.2, COLORS.plank]]) {
+          out.push({ ...base, part: 'rail', dx: line.dx * a, dy: ya + up, dz: line.dz * a, yaw, pitch: -Math.atan2(yb - ya, run), sx: 0.02, sy: 0.034, sz: Math.hypot(run, yb - ya) + 0.02, color, grow: 'len' });
+        }
+        // The post at the edge is the neighbour's too: only one of them puts it up.
+        if (i || from) post(line.dx * a, line.dz * a, gate && !i ? 0.46 : 0.25 + cellHash(q, r, 98 + i) * 0.05, yaw + 0.2 * (i - 1), i);
+      }
+    }
+  }
+
+  // A watchtower: four legs that lean in, a floor with its rail and a roof in the
+  // colour of its side. At the back of the hex, so whoever stands there is seen.
+  function towerParts(out, cell, ctx, owner) {
+    const { q, r, x, z, top } = cell;
+    const site = `w${q},${r}`;
+    const at = polar(248 + cellHash(q, r, 99) * 26, 0.4);
+    const face = 0.35 + cellHash(q, r, 100) * 0.4;
+    const base = { site, cx: x, cy: top, cz: z, dim: ctx.dim, grow: 'all', dx0: at.x, dz0: at.z };
+    const roof = owner === 'bot' ? SIDE_COLORS.bot : owner === 'human' ? SIDE_COLORS.human : '#8c8c8c';
+    const put = (part, lx, lz, dy, sx, sy, sz, color, extra = {}) => local(out, { ...base, part, sx, sy, sz, color }, face, lx, lz, { dy, ...extra });
+    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put('post', lx * 0.135, lz * 0.135, -0.03, 0.04, 0.72, 0.04, COLORS.wood, { roll: lx * 0.09, pitch: -lz * 0.09 });
+    // Braces on the two sides that are seen.
+    for (const [dy, tilt] of [[0.14, 0.95], [0.14, -0.95]]) put('post', tilt > 0 ? 0.11 : -0.11, 0.125, dy, 0.022, 0.34, 0.022, COLORS.plank2, { roll: tilt * 0.7 });
+    put('post', 0, 0, 0.66, 0.34, 0.035, 0.34, COLORS.plank);
+    for (const [lx, lz, sx, sz] of [[0, 0.155, 0.33, 0.022], [0, -0.155, 0.33, 0.022], [0.155, 0, 0.022, 0.33], [-0.155, 0, 0.022, 0.33]]) put('post', lx, lz, 0.695, sx, 0.09, sz, COLORS.plank2);
+    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put('post', lx * 0.135, lz * 0.135, 0.69, 0.026, 0.24, 0.026, COLORS.wood);
+    put('cone', 0, 0, 0.92, 0.52, 0.2, 0.52, roof);
+    put('post', 0, 0, 1.08, 0.016, 0.16, 0.016, COLORS.iron);
+  }
+
   // A job in progress: four stakes with ribbons in the side's colour and a
   // heap of dug earth.
   function siteParts(out, cell, ctx, side) {
@@ -436,7 +498,7 @@ export function createWorksLayer({ scene, dress = m => m }) {
       if (next === signature) return;
       signature = next;
       const list = [];
-      counts = { roads: 0, farms: 0, mines: 0, sites: 0 };
+      counts = { roads: 0, farms: 0, mines: 0, towers: 0, fences: 0, sites: 0 };
       const works = frame.works || new Map();
       for (const [k, code] of works) {
         const [q, r] = k.split(',').map(Number);
@@ -457,6 +519,14 @@ export function createWorksLayer({ scene, dress = m => m }) {
         if (code.includes('r')) {
           roadParts(list, cell, c);
           counts.roads += 1;
+        }
+        if (code.includes('e')) {
+          fenceParts(list, cell, c);
+          counts.fences += 1;
+        }
+        if (code.includes('t')) {
+          towerParts(list, cell, c, owner);
+          counts.towers += 1;
         }
       }
       for (const u of frame.units) {
