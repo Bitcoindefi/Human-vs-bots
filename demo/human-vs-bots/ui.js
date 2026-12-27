@@ -47,7 +47,6 @@ import { createMap, tallFor, viewOnMap } from './minimapa.js';
 import { renderWords } from './renglon.js';
 import { closePlace, initPlaceCard, placeBeside, placeOpen, renderPlaceCard } from './hallazgo.js';
 import { placeName as findName, placesSeen } from './lugares.js';
-import { herdDeed } from './fauna.js';
 import { createUxState, startGame as uxStartGame, updateOutcome } from '../engine/ux-model.js';
 import { panBy } from './camera.js';
 import { barResources, nextMessage, ordersShown, PHONE_QUERY, placeSheet, placeToast, pushMessage, roomFor, shortToast, standing, winAlert } from './phone-hud.js';
