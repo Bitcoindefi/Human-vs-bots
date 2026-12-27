@@ -257,7 +257,7 @@ test('the plate of the rival says the most urgent thing first', () => {
 
 test('what the rival was seen doing is told in passing, with no numbers of units', () => {
   assert.equal(seenDoing({ deed: 'research', what: 'Seed Saving' }), 'Studying Seed Saving');
-  assert.equal(seenDoing({ deed: 'produce', who: 'Node Prime', what: 'Robot' }), 'Node Prime starts on Robot');
+  assert.equal(seenDoing({ deed: 'produce', who: 'Node Prime', what: 'a Robot' }), 'Node Prime starts on a Robot');
   assert.equal(seenDoing({ deed: 'attack', who: 'Robot', what: 'raiders' }), 'Robot attacks raiders');
   assert.equal(seenDoing({ deed: 'claim', who: 'Robot', city: 'Relay Seven' }), 'Robot claims land near Relay Seven');
   assert.equal(seenDoing({ deed: 'move', who: 'Robot', city: 'Kestrel Point' }), 'Robot moves near Kestrel Point');

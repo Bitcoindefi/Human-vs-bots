@@ -80,7 +80,10 @@ export function drawSheet(ctx, side, order, px) {
   ctx.translate(side / 2 + jolt, side);
   ctx.rotate(tilt);
   ctx.scale(1, 1 + breath);
-  ctx.drawImage(file.image, 0, row * cell, cell, cell, -side / 2, -side, side, side);
+  // The feet of the drawing above end where this one begins: a hair of them
+  // would show over the hat.
+  const hair = row ? 1 : 0;
+  ctx.drawImage(file.image, 0, row * cell + hair, cell, cell - hair, -side / 2, -side, side, side);
   ctx.restore();
   return true;
 }

@@ -724,7 +724,6 @@ export function tiltView(delta) {
 
 export function setDrawerOpen(open) {
   ui.panelDrawer.classList.toggle('open', open);
-  ui.btnTogglePanel.textContent = open ? 'Close' : 'Menu';
   ui.btnTogglePanel.setAttribute('aria-expanded', String(open));
   onDrawerToggle(open);
 }

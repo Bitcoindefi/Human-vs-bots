@@ -189,7 +189,7 @@ const C = {
   'person.ines': ['Inés', 'Inés'],
   'person.ines.line': ['Measures twice. Digs once.', 'Mide dos veces y cava una.'],
   'person.tomas': ['Tomás', 'Tomás'],
-  'person.tomas.line': ['Has seen worse. Says so.', 'Vio cosas peores, y las cuenta.'],
+  'person.tomas.line': ['Has seen worse. Says so.', 'Ya vio cosas peores.'],
 
   // ---- The unit card ----
   'order.goto': ['Go to', 'Ir hasta'],
@@ -747,8 +747,8 @@ const C = {
   'set.motion.fast': ['Fast', 'Rápido'],
   'set.motion.off': ['Off', 'Quieto'],
   'set.view': ['View', 'Vista'],
-  'set.view.2d': ['Flat', 'Plana'],
-  'set.view.3d': ['Standing up', 'En relieve'],
+  'set.view.2d': ['Flat, 2D', 'Plana, 2D'],
+  'set.view.3d': ['Raised, 3D', 'En relieve, 3D'],
   'set.view.2d.why': ['Show the flat 2D map (V)', 'El mapa plano, en 2D (V)'],
   'set.view.3d.why': ['Show the 3D board (V)', 'El tablero en 3D (V)'],
   'set.view.no': ['This device cannot draw it', 'Este aparato no lo puede dibujar'],
