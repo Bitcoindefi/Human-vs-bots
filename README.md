@@ -102,7 +102,17 @@ and matches closed with End Game do not count. Opened on its own domain the brid
 ## Screenshots
 
 
-![Main Gameplay](docs/screenshots/main-gameplay.png)
+The cover:
+
+![The cover: a pioneer on carved wood, the rival on stamped metal](docs/screenshots/cover.jpg)
+
+A soldier at the gates of a rival city, with what the siege costs on its card:
+
+![A warrior next to a rival city, with the orders Go to, Explore, Besiege and Rest](docs/screenshots/main-gameplay.jpg)
+
+On a phone:
+
+![The cover, a unit and everything a city can build, on a phone](docs/screenshots/phone.jpg)
 
 
 ## Useful scripts

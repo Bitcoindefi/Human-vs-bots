@@ -1,9 +1,7 @@
 # Screenshots
 
-Place the screenshots for the main README here with these filenames:
+The pictures of the main README, taken from the running game:
 
-- `main-gameplay.png`
-- `menu-reference.png`
-- `llm-setup.png`
-
-Once the images are in this folder, the links in the root `README.md` will render automatically on GitHub.
+- `cover.jpg`: the cover, 1366 x 820
+- `main-gameplay.jpg`: a siege in the 3D board, 1366 x 820
+- `phone.jpg`: the cover, a unit and a city at 390 x 844, side by side
