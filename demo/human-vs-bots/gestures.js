@@ -9,6 +9,10 @@
 //   { type: 'rotate', delta }          radians; positive = drag right / twist clockwise
 //   { type: 'tilt', delta }            radians; positive = drag down
 //   { type: 'start' } / { type: 'end' } a drag or multi-touch gesture began / ended
+//   { type: 'draw', phase, x, y }      while drawing is on (setDrawing): one finger or
+//                                      the left button draws instead of panning.
+//                                      phase: 'start', 'move', 'end', or 'lift' when a
+//                                      second finger comes down to move the map
 
 const DEG = Math.PI / 180;
 
@@ -46,12 +50,18 @@ export function createGestureRecognizer(options = {}) {
   const opts = { ...GESTURE_DEFAULTS, ...options };
   // What the active renderer supports. 2D: no rotate, no tilt.
   const caps = { rotate: false, tilt: false };
+  let drawing = false;
   const pointers = new Map();
   let g = null;
 
   function setCapabilities(next = {}) {
     caps.rotate = !!next.rotate;
     caps.tilt = !!next.tilt;
+  }
+
+  /** One finger draws from now on, or pans again. What is under way ends as it began. */
+  function setDrawing(on) {
+    drawing = !!on;
   }
 
   function startTwo(out) {
@@ -88,7 +98,7 @@ export function createGestureRecognizer(options = {}) {
         return out;
       }
       g = {
-        type: orbit ? 'orbit' : 'single',
+        type: orbit ? 'orbit' : drawing ? 'draw' : 'single',
         id: e.id,
         startX: e.x,
         startY: e.y,
@@ -99,6 +109,10 @@ export function createGestureRecognizer(options = {}) {
         multi: false,
       };
     } else if (pointers.size === 2) {
+      if (g?.type === 'draw' && g.active) {
+        out.push({ type: 'draw', phase: 'lift', x: g.lastX, y: g.lastY });
+        g.active = false;
+      }
       if (g && g.type === 'orbit') {
         // A mouse never sends a second pointer; ignore oddities.
         pointers.delete(e.id);
@@ -115,7 +129,8 @@ export function createGestureRecognizer(options = {}) {
     if (!g.moved && Math.hypot(dxStart, dyStart) > opts.dragThresholdPx) {
       g.moved = true;
       g.active = true;
-      out.push({ type: 'start' });
+      if (g.type === 'draw') out.push({ type: 'draw', phase: 'start', x: g.startX, y: g.startY }, { type: 'draw', phase: 'move', x: e.x, y: e.y });
+      else out.push({ type: 'start' });
       if (g.type === 'single' || g.type === 'pan') {
         out.push({ type: 'pan', dx: e.x - g.lastX, dy: e.y - g.lastY, x: e.x, y: e.y });
       } else if (g.type === 'orbit') {
@@ -126,7 +141,8 @@ export function createGestureRecognizer(options = {}) {
       const dx = e.x - g.lastX;
       const dy = e.y - g.lastY;
       if (dx || dy) {
-        if (g.type === 'orbit') {
+        if (g.type === 'draw') out.push({ type: 'draw', phase: 'move', x: e.x, y: e.y });
+        else if (g.type === 'orbit') {
           if (caps.rotate && dx) out.push({ type: 'rotate', delta: dx * opts.mouseRotateDegPerPx * DEG });
           if (caps.tilt && dy) out.push({ type: 'tilt', delta: dy * opts.mouseTiltDegPerPx * DEG });
         } else {
@@ -214,11 +230,11 @@ export function createGestureRecognizer(options = {}) {
     if (!pointers.has(e.id)) return out;
     pointers.delete(e.id);
     if (!g) return out;
-    if (g.type === 'single' && g.id === e.id && !g.moved && !cancelled && !g.multi && pointers.size === 0) {
+    if ((g.type === 'single' || g.type === 'draw') && g.id === e.id && !g.moved && !cancelled && !g.multi && pointers.size === 0) {
       out.push({ type: 'tap', x: e.x, y: e.y });
     }
     if (pointers.size === 0) {
-      if (g.active) out.push({ type: 'end' });
+      if (g.active) out.push(g.type === 'draw' ? { type: 'draw', phase: 'end', x: e.x, y: e.y } : { type: 'end' });
       g = null;
     } else if (pointers.size === 1) {
       // One finger left after a pinch: keep panning from here, never select.
@@ -252,6 +268,7 @@ export function createGestureRecognizer(options = {}) {
     wheel,
     reset,
     setCapabilities,
+    setDrawing,
     get activePointers() { return pointers.size; },
   };
 }

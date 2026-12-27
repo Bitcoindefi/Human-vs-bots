@@ -67,13 +67,15 @@ export function createLand() {
         const state = facts && `${facts.owner || ''}|${status}|${frame.works?.get(k) || ''}|${facts.site ? 1 : 0}|${facts.roads.join('')}|${resources.get(k) || ''}`;
         const was = before.get(k);
         if (state !== (was?.state ?? null)) changed.add(k);
-        if (facts) next.set(k, { cell, k, state, seen: status === 'seen', facts, work: frame.works?.get(k) || '', resource: resources.get(k) || null, pieces: was?.pieces || [], peaks: was?.peaks || [] });
+        if (facts) next.set(k, { cell, k, state, seen: status === 'seen', facts, work: frame.works?.get(k) || '', resource: resources.get(k) || null, pieces: was?.pieces || [], peaks: was?.peaks || [], fences: was?.fences || [] });
       }
       const dirty = new Set(changed);
       for (const k of changed) for (const n of near(...k.split(',').map(Number))) dirty.add(n);
       for (const k of dirty) {
         const hex = next.get(k);
         if (!hex || hex.cell.terrain === 'water') continue;
+        // A fence joins the ones next to it.
+        hex.fences = hex.work.includes('e') ? EDGE_DIRS.flatMap(([dq, dr], i) => (next.get(key(hex.cell.q + dq, hex.cell.r + dr))?.work.includes('e') ? [i] : [])) : [];
         const { cell, facts } = hex;
         const at = cellPosition3d(cell.q, cell.r);
         hex.peaks = cell.terrain === 'hill' ? mountainOf(cell, facts) : [];
@@ -95,7 +97,7 @@ export function createLand() {
       return dirty;
     },
     // Every known hex, row by row: { cell, k, seen, facts, work, resource,
-    // pieces, peaks }.
+    // pieces, peaks, fences }, fences being the sides where a fence goes on.
     hexes: () => hexes.values(),
     lines,
   };

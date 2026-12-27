@@ -3,12 +3,19 @@
  * The words are in textos.js, in both languages; here is which one goes.
  */
 
-import { capital, genderOf, has, inLine, t } from './textos.js';
+import { capital, genderOf, givesText, has, inLine, t } from './textos.js';
+import { IMPROVEMENTS } from './terrain-work.js';
 
 const PEOPLE_IDS = ['alba', 'bruno', 'ines', 'tomas'];
 
 /** The people with a face. */
 export const PEOPLE = Object.freeze(Object.fromEntries(PEOPLE_IDS.map(id => [id, t(`person.${id}`)])));
+
+/** What somebody is called: the name the player gave, or their own. '' for whoever has none. */
+export const nameOf = unit => unit?.name || PEOPLE[unit?.person] || '';
+
+/** What a work is good for: '+1 food', or what a road, a tower or a fence does. */
+export const workGives = id => givesText(IMPROVEMENTS[id]?.yields) || (has(`gives.${id}`) ? t(`gives.${id}`) : '');
 
 /** 3 is 'Three'; past twelve, the figure. */
 export function count(n) {
@@ -115,7 +122,7 @@ export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbo
     const one = a || inLine(name);
     return t(hit ? `${own}.hit` : own, { what: name, a: one, A: capital(one) });
   }
-  return (!trade && PEOPLE[unit.person]) || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
+  return (!trade && nameOf(unit)) || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }
 
 /** Nobody brings news of themselves: the other one of the same trade does. */
@@ -124,11 +131,11 @@ export const STANDS_IN = Object.freeze({ alba: 'tomas', tomas: 'alba', ines: 'br
 /**
  * Who brings a piece of news, and on what ground. me: who the player is, who
  * tells whatever is nobody's trade; text: the news, which starts with who it is
- * about.
+ * about; about: the person that is, when the player calls them something else.
  */
-export function speaker({ text = '', ...news } = {}) {
+export function speaker({ text = '', about = '', ...news } = {}) {
   const { who, ground } = whoseTrade(news);
-  return { who: text.split(/[ :,]/, 1)[0] === PEOPLE[who] ? STANDS_IN[who] : who, ground };
+  return { who: about === who || text.split(/[ :,]/, 1)[0] === PEOPLE[who] ? STANDS_IN[who] : who, ground };
 }
 
 function whoseTrade({ kind = 'system', side = null, cls = '', me = 'tomas' }) {

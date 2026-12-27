@@ -3,6 +3,8 @@
 // control. initInput() registers the listeners once, at boot.
 
 import { conquerTileBlocker, isCivilian } from './empire.js';
+import { drawTo, markAt, signBlocker } from './obra.js';
+import { askMark, askName, askSign, closeWords, initWords, pickFlag, wordsOpen } from './renglon.js';
 import { hexDistance, key } from './hex.js';
 import {
   BARBARIAN,
@@ -35,6 +37,7 @@ import {
   captureCell,
   citiesOf,
   DEFAULT_MODEL,
+  drawnOn,
   emitGameEvent,
   endPlayerTurn,
   foundCity,
@@ -53,6 +56,7 @@ import {
   isUnderWay,
   justHanded,
   knownCityAt,
+  lineLeft,
   LLM_MODELS,
   modText,
   motion,
@@ -67,6 +71,7 @@ import {
   routeTo,
   seenItAll,
   sendUnit,
+  sendWork,
   setAudioSettings,
   setAutoPlay,
   setMotion,
@@ -82,6 +87,7 @@ import {
   unitName,
   usesLlmProvider,
   whoIs,
+  workPlan,
 } from './game.js';
 import {
   activeRenderer,
@@ -121,6 +127,7 @@ import {
   setLogFilter,
   showBanner,
   syncAiProviderConfigFromUi,
+  renderDraft,
   syncUi,
   testAiProviderConnection,
   ui,
@@ -136,6 +143,7 @@ export function selectCity(city) {
     state.selectedUnitId = null;
     state.captureMode = false;
     state.goTo = false;
+    dropDraft();
   }
   syncUi();
   if (city) makeRoom('city');
@@ -153,6 +161,7 @@ export function selectUnit(unit, { center = false } = {}) {
   state.selectedUnitId = unit.id;
   state.captureMode = false;
   state.goTo = false;
+  dropDraft();
   state.cityCardId = null;
   const cityThere = getCityAt(unit.q, unit.r);
   state.selectedCityId = cityThere ? cityThere.id : null;
@@ -202,6 +211,14 @@ function hexSeen(q, r) {
 // spot: { dx, dz }, where inside the hex the tap fell (null when unknown).
 function handlePlayerCellClick(cell, spot = null) {
   const { q, r } = cell;
+  if (wordsOpen() === 'pick' && canGiveOrders()) {
+    askMark(q, r);
+    return;
+  }
+  if (draftNow()) {
+    tapDraft(cell);
+    return;
+  }
   if (!canGiveOrders()) {
     // Outside the player's turn a click only inspects cities.
     const city = knownCityAt(q, r);
@@ -227,8 +244,10 @@ function handlePlayerCellClick(cell, spot = null) {
       buzz();
       break;
     default:
-      // A tap on open ground closes whatever card is open.
+      // A tap on open ground closes whatever card is open, and on a sign or a flag
+      // it opens its words.
       if (state.cityCardId != null) deselectAll();
+      else if (markAt(state, q, r)) askMark(q, r);
       return;
   }
   syncUi();
@@ -249,6 +268,7 @@ function armGoTo(on = !state.goTo) {
   const unit = getSelectedHuman();
   if (on && (!unit || !canGiveOrders())) return;
   state.goTo = !!on;
+  dropDraft();
   if (on) state.captureMode = false;
   syncUi();
 }
@@ -285,6 +305,166 @@ function exploreWithSelected() {
   sendUnit(unit, null, { kind: 'explore' });
   buzz();
   syncUi();
+}
+
+// ---- Drawing a work (obra.js) -------------------------------------------------
+// A Worker's road or fence is drawn over the map: a finger or the left button
+// draws, a tap goes as far as the hex tapped, and the arrows draw hex by hex. What
+// was drawn can be drawn over until Do it, or Enter, sends the Worker. state.draft:
+// { unitId, work, line, plan, touched }, plan being what obra.planRoad says of it.
+
+/** What is being drawn now, or null. It goes with whoever it was for. */
+export function draftNow() {
+  if (!state.draft) return null;
+  if (state.draft.unitId === state.selectedUnitId && canGiveOrders()) return state.draft;
+  dropDraft();
+  return null;
+}
+
+function dropDraft() {
+  if (!state.draft) return;
+  state.draft = null;
+  pencil = null;
+  gestures.setDrawing(false);
+  arenaWrap.classList.remove('drawing');
+  dropCursor();
+  invalidate();
+}
+
+let pencil = null; // where the hand was last, in client px
+
+function setLine(line, { touched = true } = {}) {
+  const { draft } = state;
+  if (touched && line === draft.line) return false;
+  const unit = getSelectedHuman();
+  if (touched && line.length > draft.line.length) {
+    emitGameEvent('touch.route');
+    buzz();
+  }
+  state.draft = { ...draft, line, touched: touched || draft.touched, plan: workPlan(unit, line, draft.work) };
+  return true;
+}
+
+function startDraft(work) {
+  const unit = getSelectedHuman();
+  if (!unit || unit.unitType !== 'worker' || isWorking(unit)) {
+    log(t('why.pick.worker'), 'warn');
+    return;
+  }
+  if (!canGiveOrders()) return;
+  // The same order again puts the pencil down.
+  if (draftNow()?.work === work) {
+    dropDraft();
+    syncUi();
+    return;
+  }
+  dropDraft();
+  state.goTo = false;
+  state.captureMode = false;
+  hovered = null;
+  // The one it left half way is still on the paper.
+  const left = lineLeft(unit);
+  const goes = left?.work === work;
+  state.draft = { unitId: unit.id, work, line: [], touched: false, plan: null };
+  setLine(goes ? left.line : [{ q: unit.q, r: unit.r }], { touched: goes });
+  gestures.setDrawing(true);
+  arenaWrap.classList.add('drawing');
+  syncUi();
+}
+
+const sameHex = (a, b) => a.q === b.q && a.r === b.r;
+
+// Where a stroke begins: over the line it goes on from there; away from it, a line
+// nobody has touched yet starts afresh.
+function strokeFrom(hex) {
+  const { line, touched, work } = state.draft;
+  const at = line.findIndex(one => sameHex(one, hex));
+  if (at >= 0) setLine(at < line.length - 1 ? line.slice(0, at + 1) : line);
+  else if (touched || hexDistance(line[0].q, line[0].r, hex.q, hex.r) === 1) setLine(drawTo(drawnOn(), line, hex, { work }));
+  else {
+    const fresh = drawTo(drawnOn(), [], hex, { work });
+    if (fresh.length) setLine(fresh);
+  }
+}
+
+// The hand goes over the board: every hex on the way, however fast it goes.
+const STROKE_PX = 9;
+function drawStroke({ phase, x, y }) {
+  if (!draftNow()) return;
+  const before = state.draft.line;
+  if (phase === 'start') {
+    pencil = { x, y };
+    const hex = hexAtClient(x, y);
+    if (hex) strokeFrom(hex);
+  } else if (phase === 'move' && pencil) {
+    const from = pencil;
+    const steps = Math.min(60, Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / STROKE_PX)));
+    for (let i = 1; i <= steps; i += 1) {
+      const hex = hexAtClient(from.x + ((x - from.x) * i) / steps, from.y + ((y - from.y) * i) / steps);
+      if (hex && !sameHex(hex, state.draft.line.at(-1))) setLine(drawTo(drawnOn(), state.draft.line, hex, { work: state.draft.work }));
+    }
+    pencil = { x, y };
+  } else pencil = null;
+  if (state.draft.line === before) return;
+  renderDraft();
+  invalidate();
+}
+
+function tapDraft(hex) {
+  const { line, touched, work } = state.draft;
+  // The first tap says where to: the line goes there from the Worker.
+  setLine(drawTo(drawnOn(), line, hex, { work, tap: touched || line.length > 1 }));
+  syncUi();
+}
+
+function confirmDraft() {
+  const draft = draftNow();
+  if (!draft) return;
+  if (!draft.plan) {
+    log(t('why.draw.none'), 'warn');
+    return;
+  }
+  const unit = getSelectedHuman();
+  const out = sendWork(unit, draft.line, draft.work);
+  dropDraft();
+  if (out.ok) {
+    emitGameEvent('work.started', { side: 'human' });
+    buzz();
+  }
+  syncUi();
+}
+
+function rubDraft() {
+  const { line } = state.draft;
+  if (line.length < 2) return;
+  setLine(line.slice(0, -1));
+  syncUi();
+}
+
+// ---- Signs and flags (renglon.js) ----
+
+function signWithSelected() {
+  const unit = getSelectedHuman();
+  if (!unit || !canGiveOrders()) return;
+  const why = unit.unitType !== 'worker' ? 'not-a-worker' : unit.acted ? 'acted' : signBlocker(state, unit);
+  if (why) log(t({ 'not-a-worker': 'why.pick.worker', acted: 'words.no.already-acted', 'city-tile': 'words.no.city-tile' }[why] || 'words.no.no'), 'warn');
+  else {
+    dropDraft();
+    askSign(unit);
+  }
+}
+
+let planting = false; // the arrows and the next tap pick where a flag goes
+
+export function setPlanting(on) {
+  planting = !!on;
+  if (on) {
+    state.goTo = false;
+    state.captureMode = false;
+    dropDraft();
+  }
+  dropCursor();
+  arenaWrap.classList.toggle('drawing', planting);
 }
 
 // Ends the trip of the selected unit; it stays selected, free for anything.
@@ -350,7 +530,7 @@ function improveWithSelected(id) {
   return true;
 }
 
-// Key I: the farm or the mine, whichever this hex takes.
+// Keys I and T: the farm or the mine, whichever this hex takes, or a watchtower.
 function improveKeyTarget(unit) {
   const fits = ['farm', 'mine'].filter(id => !improveBlocker(state, unit, id, 'human'));
   return fits[0] || (state.mapByKey[key(unit.q, unit.r)]?.terrain === 'hill' ? 'mine' : 'farm');
@@ -470,6 +650,9 @@ function applyIntents(intents) {
         handlePlayerCellClick(cell, point && point.q === hex.q && point.r === hex.r ? { dx: point.dx, dz: point.dz } : null);
         break;
       }
+      case 'draw':
+        drawStroke(intent);
+        break;
       case 'pan':
         r.camera.pan(intent.dx, intent.dy, intent.x, intent.y);
         break;
@@ -516,7 +699,7 @@ function hover(hex) {
 // The place the mouse is pointing at for the selected unit, or null when a tap
 // there would not send it anywhere.
 export function aimedHex(unit) {
-  if (!hovered || !state.mapByKey[key(hovered.q, hovered.r)] || meaningOf(hovered.q, hovered.r) !== 'go') return null;
+  if (state.draft || !hovered || !state.mapByKey[key(hovered.q, hovered.r)] || meaningOf(hovered.q, hovered.r) !== 'go') return null;
   return placeFor(unit, hovered);
 }
 
@@ -560,6 +743,7 @@ export function foeSeenAt(q, r) {
 }
 
 function pathTipText(q, r) {
+  if (state.draft || planting) return '';
   const sel = getSelectedHuman();
   if (!sel || !canGiveOrders() || state.captureMode) return state.inMatch ? hexInfoText(q, r) : '';
   const foe = foeSeenAt(q, r);
@@ -626,10 +810,10 @@ let lane = null; // { across, at }: the line it keeps to while it goes one way
 
 /** The hex the keyboard points at, or null. */
 export function boardCursor() {
-  return cursor && getSelectedHuman() && canGiveOrders() ? cursor : null;
+  return cursor && (getSelectedHuman() || planting) && canGiveOrders() ? cursor : null;
 }
 
-function dropCursor() {
+export function dropCursor() {
   if (!cursor) return;
   cursor = null;
   lane = null;
@@ -664,13 +848,23 @@ function neighbourToward(hex, dx, dy) {
 }
 
 function moveCursor(dx, dy) {
-  const unit = getSelectedHuman();
-  const from = cursor || unit;
+  const draft = draftNow();
+  const from = draft ? draft.line.at(-1) : cursor || getSelectedHuman() || getCityById(state.cityCardId) || citiesOf('human')[0];
+  if (!from) return;
   // The map may have been left far away: it has to be on the screen to tell
   // which way is up.
   if (!hexToClient(from.q, from.r)) centerIfOffscreen(from.q, from.r);
   const next = neighbourToward(from, dx, dy);
   if (!next) return;
+  // The pencil goes where the arrow says, or stays where it cannot.
+  if (draft) {
+    setLine(drawTo(drawnOn(), draft.line, next, { work: draft.work }));
+    const end = state.draft.line.at(-1);
+    if (sameHex(end, from)) lane = null;
+    next.q = end.q;
+    next.r = end.r;
+    renderDraft();
+  }
   cursor = next;
   hovered = next;
   const before = hexToClient(next.q, next.r);
@@ -687,6 +881,12 @@ function moveCursor(dx, dy) {
 // What Enter would do, always in words: whoever plays with the keyboard may not
 // see the board at all.
 function cursorText(q, r) {
+  if (state.draft || planting) {
+    const there = knownCityAt(q, r);
+    const what = there ? cityName(there.name) : hexSeen(q, r) ? t(`land.${state.mapByKey[key(q, r)].terrain}`) : t('land.unseen');
+    const plan = state.draft?.plan;
+    return plan ? t('cursor.draw', { what, n: plan.todo.length, turns: t('turns', { n: plan.turns }) }) : what;
+  }
   const tip = pathTipText(q, r);
   const unit = getSelectedHuman();
   const city = knownCityAt(q, r);
@@ -740,6 +940,7 @@ function deselectAll() {
   state.selectedUnitId = null;
   state.captureMode = false;
   state.goTo = false;
+  dropDraft();
   state.cityCardId = null;
   syncUi();
 }
@@ -771,7 +972,11 @@ function runUnitAction(id) {
     case 'wait': waitSelected(); break;
     case 'next': selectNextUnit(); break;
     case 'close': deselectAll(); break;
+    case 'sign': signWithSelected(); break;
+    case 'draft': confirmDraft(); break;
+    case 'undraft': dropDraft(); syncUi(); break;
     default:
+      if (id.startsWith('draw:')) startDraft(id.slice('draw:'.length));
       if (id.startsWith('improve:')) improveWithSelected(id.slice('improve:'.length));
   }
 }
@@ -796,6 +1001,7 @@ function confirmTap(button, ask, ms = 4000) {
 }
 
 export function initInput() {
+  initWords();
 
   arenaWrap.addEventListener('pointerdown', event => {
     if (!isMapSurface(event)) return;
@@ -826,6 +1032,9 @@ export function initInput() {
       event.stopPropagation();
     }
   }, true);
+  // The mouse a browser makes up after a touch would take the focus, and with it the
+  // keyboard, from the form that very touch has just opened.
+  arenaWrap.addEventListener('mousedown', event => { if (wordsOpen() && isMapSurface(event)) event.preventDefault(); });
   arenaWrap.addEventListener('pointercancel', event => applyIntents(gestures.cancel(gestureEvent(event))));
   arenaWrap.addEventListener('lostpointercapture', event => applyIntents(gestures.cancel(gestureEvent(event))));
   arenaWrap.addEventListener('wheel', event => {
@@ -860,7 +1069,7 @@ export function initInput() {
       return;
     }
 
-    if (event.key.startsWith('Arrow') && getSelectedHuman() && canGiveOrders()) {
+    if (event.key.startsWith('Arrow') && (getSelectedHuman() || planting) && canGiveOrders()) {
       moveCursor(...PAN_KEYS[event.key]);
       event.preventDefault();
       return;
@@ -880,6 +1089,10 @@ export function initInput() {
       case 'E':
         if (event.repeat) return;
         event.preventDefault();
+        if (event.key === 'Enter' && draftNow()) {
+          confirmDraft();
+          return;
+        }
         if (event.key === 'Enter' && boardCursor()) {
           useCursor();
           return;
@@ -895,7 +1108,11 @@ export function initInput() {
         // The topmost thing first: the drawer, the end card, a picker, the
         // selection, then the goals details and the briefing.
         if (aiPacing()) skipAnimation();
-        else if (boardCursor()) dropCursor();
+        else if (wordsOpen()) closeWords();
+        else if (draftNow()) {
+          dropDraft();
+          syncUi();
+        } else if (boardCursor()) dropCursor();
         else if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
         else if (endCardOpen) {
           hideBanner();
@@ -933,9 +1150,38 @@ export function initInput() {
       case 'r':
       case 'R': {
         const unit = getSelectedHuman();
-        if (canGiveOrders() && unit?.unitType === 'worker' && !event.repeat) improveWithSelected('road');
+        if (canGiveOrders() && unit?.unitType === 'worker' && !event.repeat) startDraft('road');
         return;
       }
+      case 'l':
+      case 'L':
+        if (canGiveOrders() && getSelectedHuman()?.unitType === 'worker' && !event.repeat) startDraft('fence');
+        return;
+      case 't':
+      case 'T':
+        if (canGiveOrders() && getSelectedHuman()?.unitType === 'worker' && !event.repeat) improveWithSelected('tower');
+        return;
+      case 'k':
+      case 'K':
+        if (event.repeat || getSelectedHuman()?.unitType !== 'worker') return;
+        // Or the letter would be the first one of the sign.
+        event.preventDefault();
+        signWithSelected();
+        return;
+      case 'j':
+      case 'J':
+        if (event.repeat) return;
+        event.preventDefault();
+        // With a hex pointed at already, that is the one.
+        if (boardCursor() && !draftNow()) {
+          const at = boardCursor();
+          dropCursor();
+          askMark(at.q, at.r);
+        } else pickFlag();
+        return;
+      case 'Backspace':
+        if (draftNow()) rubDraft();
+        return;
       case 'h':
       case 'H':
         waitSelected();
@@ -1130,6 +1376,18 @@ export function initInput() {
   });
 
   ui.btnCityClose.addEventListener('click', closeCityCard);
+  // Pressed with the pointer, the keys go back to the board afterwards; with the
+  // keyboard, to the button.
+  const named = (button, who) => button.addEventListener('click', event => {
+    if (event.detail) button.blur();
+    askName(who());
+  });
+  named(ui.btnUnitName, getSelectedHuman);
+  named(ui.btnCityName, () => getCityById(state.cityCardId));
+  ui.btnFlag.addEventListener('click', () => {
+    setDrawerOpen(false);
+    pickFlag();
+  });
 
   ui.cityCard.addEventListener('click', event => {
     const target = event.target instanceof Element ? event.target : null;

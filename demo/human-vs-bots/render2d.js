@@ -283,6 +283,63 @@ export function createRenderer2D(deps) {
     if (work.includes('r')) drawRoad(c, cell, facts.roads, seen);
   }
 
+  // What looks after the land stands among the trees, so it goes over them: a fence
+  // as posts and two rails to the ones next to it, with a gate where a road goes
+  // through, and a watchtower with its roof in the colour of its side.
+  function drawGuard(c, { cell, work, fences, facts }) {
+    const s = hexSize;
+    if (work.includes('e')) {
+      const gate = work.includes('r');
+      const a = hexHash(cell.q, cell.r) * Math.PI;
+      const ends = fences.length
+        ? fences.map(i => { const [dq, dr] = EDGE_DIRS[i]; const n = hexToPixel(cell.q + dq, cell.r + dr); return [(n.x - cell.x) / 2, (n.y - cell.y) / 2]; })
+        : [[Math.cos(a) * s * 0.7, Math.sin(a) * s * 0.4], [-Math.cos(a) * s * 0.7, -Math.sin(a) * s * 0.4]];
+      const from = gate ? 0.36 : 0;
+      c.lineCap = 'round';
+      for (const [color, wide] of [['#1d1a15', 0.115], ['#c79a5e', 0.055]]) {
+        c.strokeStyle = color;
+        c.lineWidth = s * wide;
+        c.beginPath();
+        for (const [dx, dy] of ends) {
+          for (const up of [0.13, 0.28]) {
+            c.moveTo(cell.x + dx * from, cell.y + dy * from - s * up);
+            c.lineTo(cell.x + dx, cell.y + dy - s * up);
+          }
+        }
+        c.stroke();
+        c.lineWidth = s * (wide + 0.035);
+        c.beginPath();
+        for (const [dx, dy] of ends) {
+          for (const t of [from, 0.5, 0.98]) {
+            const tall = gate && t === from ? 0.56 : 0.36;
+            c.moveTo(cell.x + dx * t, cell.y + dy * t);
+            c.lineTo(cell.x + dx * t, cell.y + dy * t - s * tall);
+          }
+        }
+        c.stroke();
+      }
+      c.lineCap = 'butt';
+    }
+    if (work.includes('t')) {
+      c.save();
+      c.translate(cell.x - s * 0.3, cell.y + s * 0.16);
+      c.lineJoin = 'round';
+      const path = points => { c.beginPath(); for (const [x, y] of points) c.lineTo(x * s, y * s); c.closePath(); };
+      const inked = (points, color) => { path(points); c.strokeStyle = '#1d1a15'; c.lineWidth = s * 0.09; c.stroke(); c.fillStyle = color; c.fill(); };
+      c.strokeStyle = '#1d1a15';
+      for (const [color, wide] of [['#1d1a15', 0.13], ['#a8743a', 0.065]]) {
+        c.strokeStyle = color;
+        c.lineWidth = s * wide;
+        c.beginPath();
+        for (const [x0, x1, y0, y1] of [[-0.26, -0.15, 0, -0.62], [0.26, 0.15, 0, -0.62], [-0.22, 0.18, -0.2, -0.46], [0.22, -0.18, -0.2, -0.46]]) { c.moveTo(x0 * s, y0 * s); c.lineTo(x1 * s, y1 * s); }
+        c.stroke();
+      }
+      inked([[-0.24, -0.56], [0.24, -0.58], [0.23, -0.86], [-0.23, -0.84]], '#d8b98a');
+      inked([[-0.33, -0.82], [0.34, -0.86], [0.02, -1.14]], facts.owner === 'bot' ? '#d64545' : facts.owner === 'human' ? '#3b74c9' : '#8c8c8c');
+      c.restore();
+    }
+  }
+
   // M8: a resource badge in the hex's lower right: a dark disc rimmed in the
   // resource's colour with a small glyph (ingot, horseshoe, gem, leaf).
   // dim: on land out of sight.
@@ -452,6 +509,7 @@ export function createRenderer2D(deps) {
       if (peaks.length) drawPeaks(c, cell.x, cell.y, peaks, hexSize);
       if (pieces.length) drawPieces(c, cell.x, cell.y, pieces, hexSize, hexSize * px);
     }
+    for (const hex of cells) if (hex.work) drawGuard(c, hex);
     for (const { cell, seen } of cells) {
       if (!seen) continue;
       hexPath(c, cell.x, cell.y);

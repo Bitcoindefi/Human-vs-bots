@@ -13,6 +13,7 @@ export const SETTINGS_KEYS = Object.freeze({
   language: 'hvb-language-v1',
   quality: 'hvb-quality-v1',
   person: 'hvb-person-v1',
+  minimap: 'hvb-minimap-v1',
 });
 
 // The retired prototype saved its sound settings here as

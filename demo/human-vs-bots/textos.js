@@ -671,6 +671,8 @@ const C = {
   'help.name': ['How to play', 'Cómo se juega'],
   'help.go': ['Tap one of your people and then tap where to go, near or far. A route is drawn with the turns it takes, and whoever is on a route walks on by itself every time you end the turn. On foot they cover 3 hexes of open ground a turn, on wheels 6; woods and hills cost double, and a road a third. They stop and say so when a rival comes into view, when they are hit, or when the way is shut. Tap the same one again, tap the water or press Esc to put it down.', 'Tocá a alguien y después tocá adonde va, cerca o lejos. Se dibuja el camino con los días que lleva, y quien está en camino sigue solo cada vez que cerrás el día. A pie hacen 3 casillas de llano por día; con ruedas, 6. El monte y la loma cuestan el doble, y un camino, la tercera parte. Frenan y avisan si aparece un rival, si les pegan o si no hay paso. Para soltar a alguien, tocalo de nuevo, tocá el agua o apretá Esc.'],
   'help.orders': ['Go to lets you move the map first and pick the place afterwards. Explore walks to what nobody has seen yet, turn after turn.', 'Ir hasta te deja mover el mapa primero y elegir el lugar después. Explorar va hacia lo que nadie vio, día tras día.'],
+  'help.works': ['A Worker lays roads and fences the way you draw them: press Road or Fence, drag over the map (two fingers still move it) and press Do it. A farm or a mine feeds the city that works its hex. A watchtower sees five hexes around, six on a hill, with nobody up there. No raider crosses a fence, and your people do; a hex takes a farm, a mine, a tower or a fence, and a road besides.', 'El obrero hace los caminos y los cercos como los dibujás: apretá Camino o Cerco, arrastrá sobre el mapa (con dos dedos lo seguís moviendo) y apretá Hacerlo. La chacra y la mina le rinden a la ciudad que trabaja esa casilla. La torre ve cinco casillas a la redonda, seis en una loma, sin nadie arriba. Ningún saqueador cruza un cerco, y los tuyos sí. En cada casilla entra una chacra, una mina, una torre o un cerco, y además un camino.'],
+  'help.names': ['Tap the name on a card to change it, be it a city or somebody. A Worker puts up signs with your words, and flags of yours go anywhere you have seen: the news calls the places by those names. The map is in the corner and in this notebook: touch it to go there.', 'Tocá el nombre en una ficha para cambiarlo, sea ciudad o persona. El obrero clava carteles con tus palabras, y los banderines van donde quieras, si ya lo viste: las noticias llaman a los lugares por esos nombres. El mapa está en la esquina y en este cuaderno: lo tocás y vas ahí.'],
   'help.siege': ['Taking a city is a siege. First beat whoever defends it. Then every blow from a soldier next to it costs that soldier 12 of its life, ends its turn and takes 1 off what the city holds out: 6, plus 4 with Ramparts, plus 1 for every two people. At 0 the soldier walks in and the city is yours. Leave it alone for one whole turn and it is as strong as before. Pioneers and Workers cannot besiege.', 'Tomar una ciudad es sitiarla. Primero hay que sacar a quien la defiende. Después, cada golpe de un soldado que esté al lado le cuesta 12 de vida, le termina el día y le saca 1 al aguante de la ciudad: 6, más 4 si tiene muralla, más 1 cada dos personas. En 0 el soldado entra y la ciudad es tuya. Si la dejás en paz un día entero, vuelve a estar como nueva. Pioneros y obreros no sitian.'],
   'help.city': ['Tap one of your cities to pick what it builds. The sun in the corner ends the turn: it has a long ray for each one that can still do something.', 'Tocá una ciudad tuya para elegir qué hace. El sol de la esquina cierra el día: tiene un rayo largo por cada uno que todavía puede hacer algo.'],
   'help.science': ['Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.', 'Tus ciudades juntan saber todos los días. En El saber elegís qué se estudia: cada cosa abre unidades y edificios nuevos, y las eras son Frontera, Fragua, Circuito y Órbita. Con la Señal profunda podés levantar el Faro: si llama 5 días seguidos, ganás por Ciencia.'],
@@ -679,7 +681,7 @@ const C = {
   'help.end': ['A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. The strip at the top of this notebook shows who is ahead on each.', 'Una partida termina por Conquista, Dominio o Ciencia, o cuando se acaban los días (60 en un mapa chico, 75 en el mediano, 90 en el grande): ahí gana quien tenga más puntaje, que es gente + 2 por saber + 3 por ciudad + 10 por día de Faro. Arriba, en este cuaderno, se ve quién va adelante en cada cosa.'],
   'help.world': ['In World nobody wins and there is no last turn. The island is all yours or, if you like, shared with a calm neighbour who never starts a fight. Raiders still ride. There is room for 2 people, for 2 more with every city and for 1 more with every three who live in them, up to one for every four hexes of island; pioneers do not count. Now and then one of your people has an idea: it is not a duty, and what gets done stays written in this notebook.', 'En Mundo nadie gana y no hay último día. La isla es toda tuya o, si querés, compartida con un vecino tranquilo que no empieza ninguna pelea. Los saqueadores siguen dando vueltas. Entran 2 personas, 2 más por cada ciudad y 1 más cada tres vecinos, hasta uno cada cuatro casillas de isla; las pioneras no cuentan. Cada tanto alguien de tu gente tiene una idea: no es una obligación, y lo que se hace queda escrito en este cuaderno.'],
   'help.rival': ['The rival runs its whole empire: research, what each city builds and every unit. What it decided, and why, is on its page of this notebook, each line tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or built-in (the free AI). When two AIs play, each side has a tab, and Auto-play runs rounds until you pause.', 'El rival maneja todo lo suyo: qué estudia, qué hace cada ciudad y adonde va cada uno. Lo que decidió, y por qué, está en su página de este cuaderno. Cada renglón dice LLM (lo eligió el modelo), auto (lo resolvió la IA de la casa: se acabó el presupuesto, el proveedor tardó o falló, contestó algo imposible, o la unidad ya había preguntado 3 veces) o de la casa (la IA gratis). Si juegan dos IA, cada una tiene su pestaña, y Que jueguen pasa las vueltas solas hasta que frenes.'],
-  'help.keys': ['Keys: G go to, X explore, B found a city, C claim land, I farm or mine and R road with a Worker, H rest, Space or N the next unit, P the next city, Enter or E ends the turn, Esc puts things down and then opens the pause. With somebody picked, the arrows point at a hex and Enter gives the order there. WASD pans, and so do the arrows with nobody picked, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.', 'Teclas: G ir hasta, X explorar, B fundar, C plantar bandera, I chacra o mina y R camino con un obrero, H acampar, barra espaciadora o N el que sigue, P la ciudad que sigue, Enter o E cierra el día, Esc suelta lo elegido y después abre la pausa. Con alguien elegido, las flechas apuntan una casilla y Enter da la orden ahí. WASD mueve el mapa, y sin nadie elegido también las flechas, + y - acercan, F muestra todo lo que conocés, V cambia entre 2D y 3D, M calla el sonido. En 3D: Mayúsculas + flechas o [ y ] giran e inclinan, Mayúsculas + N pone el norte arriba.'],
+  'help.keys': ['Keys: G go to, X explore, B found a city, C claim land, I farm or mine, R road, L fence, T watchtower and K sign with a Worker, J plants a flag, H rest, Space or N the next unit, P the next city, Enter or E ends the turn, Esc puts things down and then opens the pause. With somebody picked, the arrows point at a hex and Enter gives the order there. WASD pans, and so do the arrows with nobody picked, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.', 'Teclas: G ir hasta, X explorar, B fundar, C plantar bandera, I chacra o mina, R camino, L cerco, T torre y K cartel con un obrero, J clava un banderín, H acampar, barra espaciadora o N el que sigue, P la ciudad que sigue, Enter o E cierra el día, Esc suelta lo elegido y después abre la pausa. Con alguien elegido, las flechas apuntan una casilla y Enter da la orden ahí. WASD mueve el mapa, y sin nadie elegido también las flechas, + y - acercan, F muestra todo lo que conocés, V cambia entre 2D y 3D, M calla el sonido. En 3D: Mayúsculas + flechas o [ y ] giran e inclinan, Mayúsculas + N pone el norte arriba.'],
   'credits.art': ['Art: Unciv', 'Dibujos: Unciv'],
   'credits.sound': ['Sound: original, made for this game', 'Sonido: original, hecho para este juego'],
   'credits.models': ['3D models: units and cities made with', 'Modelos 3D: unidades y ciudades hechas con'],
@@ -1223,9 +1225,84 @@ const B = {
   'plate.angry': ['You hit it, and it hits back.', 'Le pegaste, y devuelve.'],
 };
 
-export const TEXTS = Object.freeze({ ...C, ...A, ...B });
+// ---- Block O: works drawn by hand, names, flags and the little map (part 3c) --------
+
+const O = {
+  'thing.tower': ['Watchtower', 'Torre'],
+  'thing.tower.a': ['a watchtower', 'una torre'],
+  'thing.fence': ['Fence', 'Cerco'],
+  'thing.fence.a': ['a fence', 'un cerco'],
+  'thing.sign': ['Sign', 'Cartel'],
+  'thing.sign.a': ['a sign', 'un cartel'],
+  'gives.tower': ['it sees five hexes around, with nobody up there', 've cinco casillas a la redonda, sin nadie arriba'],
+  'gives.fence': ['raiders do not cross it', 'los saqueadores no lo cruzan'],
+
+  // The Worker's orders.
+  'order.draw.road': ['Draw it over the map and the Worker lays it, hex after hex.', 'Lo dibujás sobre el mapa y el obrero lo va haciendo, casilla por casilla.'],
+  'order.draw.fence': ['Draw it over the map. Raiders have to go round; your people cross.', 'Lo dibujás sobre el mapa. Los saqueadores tienen que dar la vuelta; los tuyos pasan.'],
+  'order.sign': ['Your words on a post. From then on the news calls this place that way.', 'Tus palabras en un poste. Desde ahí, las noticias llaman así a este lugar.'],
+  'order.halt.work': ['Leave the work here. What you drew is kept.', 'Cortar la obra acá. Lo que dibujaste queda.'],
+  'order.do': ['Do it', 'Hacerlo'],
+  'short.too-many': ['too many already', 'ya hay demasiados'],
+  'hint.draw': ['Drag over the map.', 'Arrastrá sobre el mapa.'],
+  'hint.draw.some': ['{n} hex, {turns}.|{n} hexes, {turns}.', '{n} casilla, {turns}.|{n} casillas, {turns}.'],
+  'hint.draw.none': ['Nothing left to do there.', 'Ahí no queda nada que hacer.'],
+  'hint.work': ['{what}, {done} of {total}. {turns} to go, and it carries on by itself.', '{what}, {done} de {total}. Faltan {turns}, y sigue solo.'],
+  'work.steps': ['{done} of {total}', '{done} de {total}'],
+  'cursor.draw': ['{what}. {n} hex, {turns}|{what}. {n} hexes, {turns}', '{what}. {n} casilla, {turns}|{what}. {n} casillas, {turns}'],
+  'news.road.go': ['{who} starts on the road: {turns}', '{who} empieza el camino: {turns}'],
+  'news.fence.go': ['{who} starts on the fence: {turns}', '{who} empieza el cerco: {turns}'],
+  'news.road.done': ['{who} finished the road{near}', '{who} terminó el camino{near}'],
+  'news.fence.done': ['{who} finished the fence{near}', '{who} terminó el cerco{near}'],
+  'news.stop.taken': ['{foe} is standing on the last hex', '{foe} está justo en la casilla que falta'],
+  'why.draw.none': ['There is nothing to build along there', 'Por ahí no hay nada que hacer'],
+
+  // The player's own words: one form for all of them.
+  'words.name': ['What is it called?', '¿Cómo se llama?'],
+  'words.sign': ['What does the sign say?', '¿Qué dice el cartel?'],
+  'words.flag': ['A flag of yours', 'Un banderín tuyo'],
+  'words.left': ['{n} letter left|{n} letters left', 'queda {n} letra|quedan {n} letras'],
+  'words.name.back': ['Leave it blank and it is {name} again.', 'En blanco, vuelve a llamarse {name}.'],
+  'words.sign.note': ['{who} puts it up right here, and that is the day gone.', 'Lo clava {who} acá mismo, y se le va el día.'],
+  'words.sign.edit': ['Paint it again, or take it down.', 'Pintalo de nuevo, o sacalo.'],
+  'words.flag.note': ['With words or without. It costs nothing.', 'Con palabras o sin nada. No cuesta.'],
+  'words.ok': ['Done', 'Listo'],
+  'words.put': ['Put it up', 'Clavar'],
+  'words.off': ['Take it down', 'Sacarlo'],
+  'words.leave': ['Leave it', 'Dejar'],
+  'words.rename': ['Give {name} another name', 'Ponerle otro nombre a {name}'],
+  'words.no.taken': ['There is a city called that already.', 'Ya hay una ciudad que se llama así.'],
+  'words.no.empty': ['A sign has to say something.', 'Un cartel tiene que decir algo.'],
+  'words.no.too-many': ['{n} are plenty. Take one down first.', 'Con {n} alcanza. Sacá alguno primero.'],
+  'words.no.unseen': ['Nobody has seen that place yet.', 'Eso no lo vio nadie todavía.'],
+  'words.no.already-acted': ['It is done for today: tomorrow.', 'Por hoy ya hizo lo suyo: mañana.'],
+  'words.no.city-tile': ['This place has a name already: the city.', 'Este lugar ya tiene nombre: el de la ciudad.'],
+  'words.no.no': ['Not that one.', 'Así no se puede.'],
+  'news.named.city': ['{was} is called {name} now', '{was} ahora se llama {name}'],
+  'news.named.unit': ['{was} goes by {name} now', 'A {was} ahora le dicen {name}'],
+  'news.signed': ['{who} put up a sign: {text}', '{who} clavó un cartel: {text}'],
+
+  // The little map.
+  'map.little': ['Map of the island. It opens the list of places.', 'Mapa de la isla. Abre la lista de lugares.'],
+  'map.paper': ['The island, as far as you know it. Touch it to go there.', 'La isla, hasta donde la conocés. Tocala y vas ahí.'],
+  'map.name': ['The map', 'El mapa'],
+  'map.flag': ['Plant a flag', 'Clavar banderín'],
+  'map.flag.why': ['A mark of yours on the map (J)', 'Una marca tuya en el mapa (J)'],
+  'map.flag.pick': ['Tap where it goes.', 'Tocá dónde va.'],
+  'map.corner': ['Map in the corner', 'Mapa en la esquina'],
+  'map.corner.why': ['Keep the little map over the board', 'Dejar el mapa chico sobre el tablero'],
+  'map.places': ['Go to a place', 'Ir a un lugar'],
+  'map.at': ['{n} to the {way}', '{n} al {way}'],
+  'map.home': ['home', 'casa'],
+  'map.is.city': ['{name}, {n} person|{name}, {n} people', '{name}, {n} persona|{name}, {n} personas'],
+  'map.is.rival': ['{name}, theirs', '{name}, ajena'],
+  'map.is.flag': ['A flag with nothing on it', 'Un banderín sin nada escrito'],
+  'map.is.camp': ['Raider camp', 'Campamento de saqueadores'],
+};
+
+export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O });
 /** The blocks, for the test that keeps a key in one of them only. */
-export const BLOCKS = Object.freeze({ A, B, C });
+export const BLOCKS = Object.freeze({ A, B, C, O });
 
 // ---- Which language ----------------------------------------------------------------
 
@@ -1275,8 +1352,52 @@ export function onLanguage(listener) {
 
 const fill = (line, vars) => line.replace(/\{(\w+)\}/g, (hole, name) => (vars[name] == null ? '' : String(vars[name])));
 
+// ---- Said again --------------------------------------------------------------------
+// The event log and the notebook keep lines that were said long ago. So that they
+// can be said again when the language changes, every line remembers for a while how
+// it was made: { k: key, v: vars }, or { f, x } for what is made out of others.
+// Plain data, so it goes along with a saved match.
+
+const MEMORY = 800;
+const origins = new Map();
+
+function remember(text, how) {
+  if (!text) return text;
+  origins.delete(text);
+  origins.set(text, how);
+  if (origins.size > MEMORY) origins.delete(origins.keys().next().value);
+  return text;
+}
+
+const traced = value => (typeof value === 'string' && origins.get(value)) || value;
+
+/** How a line was made, or null when nobody remembers (or it is the player's own). */
+export const howSaid = text => origins.get(text) || null;
+
+const AGAIN = {
+  capital: x => capital(sayAgain(x)),
+  line: x => inLine(sayAgain(x)),
+  city: x => cityName(x),
+  gives: x => givesText(x),
+  all: x => listText(x.map(sayAgain)),
+  any: x => listText(x.map(sayAgain), { or: true }),
+};
+
+/** The same line in the language of now, from what howSaid gave. */
+export function sayAgain(how) {
+  if (how === null || typeof how !== 'object') return how ?? '';
+  if (how.f) return AGAIN[how.f]?.(how.x) ?? '';
+  return has(how.k) ? t(how.k, Object.fromEntries(Object.entries(how.v || {}).map(([name, value]) => [name, sayAgain(value)]))) : '';
+}
+
 /** The line of a key in the language of now, with its {holes} filled from vars. */
 export function t(key, vars = {}) {
+  const line = lineOf(key, vars);
+  const names = Object.keys(vars);
+  return remember(line, names.length ? { k: key, v: Object.fromEntries(names.map(name => [name, traced(vars[name])])) } : { k: key });
+}
+
+function lineOf(key, vars) {
   const pair = TEXTS[key];
   if (!pair) {
     if (!missed.has(key)) {
@@ -1321,7 +1442,7 @@ export function thing(id, { side = 'human', person = '', a = false } = {}) {
 /** The name of a city, from the name the match keeps: 'Haven 2' is 'Puerto Alba 2'. */
 export function cityName(name) {
   const [, first, number = ''] = String(name ?? '').match(/^(.*?)( \d+)?$/) || [];
-  return has(`city.${first}`) ? `${t(`city.${first}`)}${number}` : String(name ?? '');
+  return has(`city.${first}`) ? remember(`${t(`city.${first}`)}${number}`, { f: 'city', x: name }) : String(name ?? '');
 }
 
 export const techName = id => (has(`tech.${id}`) ? t(`tech.${id}`) : String(id ?? ''));
@@ -1330,12 +1451,13 @@ export const techName = id => (has(`tech.${id}`) ? t(`tech.${id}`) : String(id ?
 export const eraWord = era => (has(`era.${String(era).toLowerCase()}`) ? t(`era.${String(era).toLowerCase()}`) : String(era ?? ''));
 
 /** '+1 food, +2 science', from { food, prod, sci }. */
-export const givesText = (yields = {}) => ['food', 'prod', 'sci'].filter(id => yields[id] > 0).map(id => t(`gives.${id}`, { n: yields[id] })).join(', ');
+export const givesText = (yields = {}) => remember(['food', 'prod', 'sci'].filter(id => yields[id] > 0).map(id => t(`gives.${id}`, { n: yields[id] })).join(', '), { f: 'gives', x: yields });
 
 /** 'Haven, Kestrel Point and Lowmarsh'; or: with 'or' before the last one. */
 export function listText(names, { or = false } = {}) {
   const list = [...new Set(names)];
   if (list.length < 2) return list[0] || '';
+  const how = { f: or ? 'any' : 'all', x: list.map(traced) };
   let last = list.at(-1);
   let word = t(or ? 'or' : 'and', { a: list.slice(0, -1).join(', '), b: last });
   // Spanish says 'e Inés' and 'u Órbita': the ear before the grammar.
@@ -1343,14 +1465,22 @@ export function listText(names, { or = false } = {}) {
     if (!or && /^h?[ií](?![aeo])/i.test(last)) word = `${list.slice(0, -1).join(', ')} e ${last}`;
     if (or && /^h?[oó]/i.test(last)) word = `${list.slice(0, -1).join(', ')} u ${last}`;
   }
-  return word;
+  return remember(word, how);
 }
 
 /** The first letter in a capital: for a line that begins with a name of the middle. */
-export const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = text => {
+  const how = origins.get(text);
+  const out = text.charAt(0).toUpperCase() + text.slice(1);
+  return how && out !== text ? remember(out, { f: 'capital', x: how }) : out;
+};
 
 /** A name in the middle of a line: 'your Warrior', but 'tu guerrero'. Not for people nor places. */
-export const inLine = name => (now === 'es' ? name.charAt(0).toLowerCase() + name.slice(1) : name);
+export const inLine = name => {
+  const how = origins.get(name);
+  const out = now === 'es' ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+  return how ? remember(out, { f: 'line', x: how }) : out;
+};
 
 // ---- The page ------------------------------------------------------------------------------
 // index.html has no words of its own: data-t names the line of a node, and
