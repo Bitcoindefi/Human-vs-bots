@@ -313,7 +313,7 @@ export function face(slot, { subject, mood = 'calm', px, live = false, progress 
   faces.set(slot, { subject, px, live, handle });
 }
 
-const FACE_PX = { unit: [192, 164], city: [220, 146], rivalCity: [172, 96], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };
+const FACE_PX = { unit: [192, 164], city: [220, 146], rivalCity: [172, 96], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 52], notice: [118, 88] };
 const STRIP_FACE_PX = 92;
 const facePx = where => FACE_PX[where][compactHud() ? 1 : 0];
 
@@ -1615,7 +1615,7 @@ function placeNear(q, r) {
 function deedOf(action, subject) {
   if (!action) return {};
   if (action.type === 'research') return { deed: 'research', what: techName(action.techId) };
-  if (action.type === 'produce') return { deed: 'produce', who: cityName(subject), what: thing(action.itemId, { side: 'bot' }) };
+  if (action.type === 'produce') return { deed: 'produce', who: cityName(subject), what: thing(action.itemId, { side: 'bot', a: true }) };
   const unit = getUnitById(action.unitId);
   const who = unit ? kindOf(unit) : subject;
   switch (action.type) {

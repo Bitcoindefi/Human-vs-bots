@@ -88,7 +88,7 @@ export function rivalLine({ line = '', cities = 0, units = 0, beacon = null, str
 export function seenDoing({ deed = 'wait', who = '', what = '', city = '', into = false } = {}) {
   switch (deed) {
     case 'research': return t('seen.research', { what });
-    case 'produce': return t('seen.produce', { city: who, what: inLine(what) });
+    case 'produce': return t('seen.produce', { city: who, what });
     case 'attack': return t('seen.attack', { who, foe: what });
     case 'improve': return t('seen.improve', { who, what });
     case 'claim': return t(city ? 'seen.claim.near' : 'seen.claim', { who, city });
