@@ -33,6 +33,32 @@ test('threats come before everything else', () => {
   assert.deepEqual(items.map(i => i.text), ['Forge fell to Bots', 'Warrior lost near Haven', 'Raiders raided Haven: -6 production']);
 });
 
+test('a siege is told by its last blow, right after a city lost', () => {
+  const items = buildBriefing([
+    { kind: 'lost', what: 'Warrior', near: 'Haven', q: 2, r: 1 },
+    { kind: 'besieged', city: 'Haven', left: 6, max: 7, q: 1, r: 1 },
+    { kind: 'besieged', city: 'Haven', left: 5, max: 7, q: 1, r: 1 },
+    { kind: 'captured', city: 'Forge', by: 'Bots', q: 5, r: 5 },
+  ]);
+  assert.deepEqual(items.map(i => i.kind), ['captured', 'besieged', 'lost']);
+  assert.equal(items[1].text, 'Haven is under siege: 5 of 7 left');
+  assert.deepEqual([items[1].focus, items[1].q, items[1].count], ['hex', 1, 1]);
+  const [two] = buildBriefing([{ kind: 'besieged', city: 'Haven', left: 6, max: 7 }, { kind: 'besieged', city: 'Forge', left: 2, max: 7 }]);
+  assert.equal(two.text, 'Haven and Forge are under siege');
+});
+
+test('a trip that stopped leads to its unit, before the news that can wait', () => {
+  const items = buildBriefing([
+    { kind: 'arrived', text: 'Worker got there', id: 5, q: 1, r: 2 },
+    { kind: 'sighted', what: 'Rival Robot', near: '', q: 4, r: 4 },
+    { kind: 'halted', text: 'Pioneer stopped: a rival Robot in sight', id: 9, q: 3, r: 3 },
+  ]);
+  assert.deepEqual(items.map(i => [i.kind, i.focus, i.id ?? null]), [['halted', 'unit', 9], ['sighted', 'hex', null], ['arrived', 'unit', 5]]);
+  assert.equal(items[0].text, 'Pioneer stopped: a rival Robot in sight');
+  const [both] = buildBriefing([{ kind: 'halted', text: 'Pioneer stopped: it was hit', id: 9, q: 3, r: 3 }, { kind: 'halted', text: 'Warrior stopped: it was hit', id: 2, q: 1, r: 1 }]);
+  assert.equal(both.text, 'Pioneer stopped: it was hit, and 1 more');
+});
+
 test('several of a kind merge into one line with a count', () => {
   const [sighted] = buildBriefing([
     { kind: 'sighted', what: 'Raider', near: 'Haven', q: 3, r: 0 },

@@ -22,7 +22,7 @@ import {
   turnsToResearch,
 } from './tech-tree.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
-import { improveBlocker, movesLeftOf, THIRDS } from './rules.js';
+import { improveBlocker, movesLeftOf, SIEGE, siegeLeft, siegeMax, THIRDS } from './rules.js';
 import { MAP_SIZES, normalizeMapSize } from './mapgen.js';
 import {
   IMPROVEMENT_IDS,
@@ -100,7 +100,8 @@ import {
   idleSuggestion,
   improveReasonText,
   isIdleHumanCity,
-  LLM_MODELS,
+  knownCityAt,
+  orderOf,
   playerPicksResearch,
   pushFx,
   QUEUE_REASON_TEXT,
@@ -108,6 +109,7 @@ import {
   roundInFlight,
   scienceIncome,
   sideLabel,
+  siegeBlocker,
   startInFlight,
   state,
   unitName,
@@ -1237,7 +1239,7 @@ export function syncUi() {
   ui.seedInput.disabled = state.inMatch;
   ui.seedInput.placeholder = state.seed == null ? 'Random' : `Random (this map: ${state.seed})`;
   ui.fogViewSelect.disabled = state.matchMode !== 'llm-vs-llm';
-  ui.aiSelect.disabled = state.inMatch || !['heuristic', 'proxy'].includes(state.aiOpponent.provider);
+  ui.aiSelect.disabled = state.inMatch;
   ui.difficultySelect.disabled = state.inMatch;
   ui.aiProviderSelect.disabled = state.inMatch;
   ui.aiEndpointInput.disabled = state.inMatch || state.aiOpponent.provider === 'heuristic' || state.aiOpponent.provider === 'mcp';
@@ -1871,6 +1873,13 @@ let unitAway = false;
 // The orders on the open unit card (null when there is none).
 let unitActions = null;
 
+// The empty rival city a soldier stands next to, for its card (null: none).
+function siegeNextTo(unit) {
+  if (!canUnitAttack(unit) || unit.acted) return null;
+  const city = getNeighbors(unit.q, unit.r).map(n => knownCityAt(n.q, n.r)).find(c => c && c.owner !== 'human' && !foeSeenAt(c.q, c.r));
+  return city ? { name: city.name, left: siegeLeft(city, state.turn), max: siegeMax(city), blow: SIEGE.blow, reason: siegeBlocker(unit, city) } : null;
+}
+
 function renderUnitCard() {
   const unit = getSelectedHuman();
   if (!unit) {
@@ -1901,6 +1910,9 @@ function renderUnitCard() {
     foundReason: blocker ? (FOUND_REASON_TEXT[blocker] || 'Cannot found a city here.') : null,
     conquerTargets: conquerTargetsFor(unit),
     captureMode: state.captureMode,
+    goTo: state.goTo,
+    order: orderOf(unit),
+    siege: siegeNextTo(unit),
     otherIdle: idleHumanUnits().filter(u => u.id !== unit.id).length,
     improvements,
     task,
@@ -2145,7 +2157,7 @@ function renderCityCard() {
   }
 
   let hint = '';
-  if (city.owner !== 'human') hint = 'Rival city. Move a soldier in when it stands empty to capture it.';
+  if (city.owner !== 'human') hint = 'Rival city. Send a soldier next to it: when nobody defends it, wear it down until it falls.';
   else if (state.matchMode !== 'human-vs-llm') hint = 'The AI runs production when two AIs play.';
   else if (!state.inMatch) hint = 'Start the match to choose what this city builds.';
   else if (!canPlay) hint = 'You can change production on your turn.';
@@ -2213,14 +2225,10 @@ function renderPlayerNames() {
   const llm = usesLlmProvider();
   const line = `A hex strategy game: ${state.matchMode === 'llm-vs-llm' ? 'watch' : 'you vs'} ${llm ? inSentence(aiName()) : 'the built-in AI'}${state.matchMode === 'llm-vs-llm' ? ' play both sides' : ''}`;
   if (ui.matchupLine.textContent !== line) ui.matchupLine.textContent = line;
-  // One provider answers for both sides. The rival list picks the model a
-  // proxy is asked for; a local server or a tool takes the name typed in the
-  // provider panel, so there the list only shows it.
-  const provider = state.aiOpponent.provider;
-  const asked = askedModel();
-  const fixed = llm && provider !== 'proxy';
+  // The rival is a way of playing. One provider answers for both sides, and
+  // the model it is asked for is picked in its own panel.
   const watching = ui.modeSelect.value === 'llm-vs-llm';
-  const signature = JSON.stringify([provider, asked, state.selectedAI, state.selectedHumanModel, watching]);
+  const signature = JSON.stringify([state.aiOpponent.provider, askedModel(), state.selectedAI, state.selectedHumanModel, watching]);
   if (signature === namesSignature) return;
   namesSignature = signature;
   ui.aiModelFields.hidden = !llm;
@@ -2228,9 +2236,8 @@ function renderPlayerNames() {
   const fill = (select, selected, options) => {
     select.replaceChildren(...options.map(({ value, label }) => new Option(label, value, false, value === selected)));
   };
-  const picked = !llm ? state.selectedAI : !fixed && LLM_MODELS[asked] ? asked : '';
-  fill(ui.aiSelect, picked, rivalOptions(LLM_MODELS, { llm, selected: picked, asked, fixed }));
-  fill(ui.llmHumanSelect, state.selectedHumanModel, rivalOptions(LLM_MODELS, { selected: state.selectedHumanModel }));
+  fill(ui.aiSelect, state.selectedAI, rivalOptions());
+  fill(ui.llmHumanSelect, state.selectedHumanModel, rivalOptions());
   for (const node of document.querySelectorAll('[data-llm]')) {
     node.dataset.own ??= node.textContent;
     node.textContent = llm ? node.dataset.llm : node.dataset.own;
@@ -2551,8 +2558,6 @@ export function syncAiProviderConfigFromUi() {
   state.aiOpponent.provider = ui.aiProviderSelect.value;
   state.aiOpponent.endpoint = ui.aiEndpointInput.value.trim();
   state.aiOpponent.model = ui.aiModelInput.value.trim();
-  // A model the game knows, typed by hand, is the pick of the rival list too.
-  if (state.aiOpponent.provider === 'proxy' && LLM_MODELS[state.aiOpponent.model]) state.selectedAI = state.aiOpponent.model;
   if (state.aiOpponent.provider === 'heuristic') {
     state.aiOpponent.connectionState = 'Heuristic fallback ready';
   } else {

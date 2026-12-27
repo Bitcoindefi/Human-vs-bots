@@ -15,7 +15,8 @@ import {
   getAntiFarmMetadata,
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
-import { aiPlayerName, allCallsFailed, inSentence, requestedModel, spectatedSides } from './rival-labels.js';
+import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spectatedSides } from './rival-labels.js';
+import { alarm, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace } from './rumbo.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -68,8 +69,10 @@ import {
   getLegalResearchActions,
   legalActionsFor,
   movePoints,
+  movesLeftOf,
   reachable,
   refreshMoves,
+  SIEGE,
   THIRDS,
 } from './rules.js';
 import {
@@ -87,13 +90,7 @@ import {
   normalizeMapSize,
   normalizeSeed,
 } from './mapgen.js';
-import {
-  computeVisible,
-  fogView,
-  mergeSeen,
-  rememberCamps,
-  rememberWorks,
-} from './fog.js';
+import { fogView, seeAlong, updateFog } from './fog.js';
 import {
   IMPROVEMENTS,
   isWorking,
@@ -119,8 +116,8 @@ import { normalizeAudioSettings } from './audio-events.js';
 import {
   animates,
   createPacer,
-  pathBetween,
   resolveMotion,
+  walkDuration,
 } from './motion.js';
 import { kindForEvent, lossTone } from './chronicle.js';
 import {
@@ -286,18 +283,20 @@ const CONQUER_REASON_TEXT = {
   'off-map': 'That tile is off the map.',
 };
 
-// The ids of the rival select. Since M7 a model name changes no unit stat
-// (fair comparisons between models); style only flavours the free heuristic
-// that plays when no provider is configured. The names show only when a
-// language model plays (rival-labels.js); the ids go into the proofs.
+// The models the provider panel suggests to whoever brings a key, on sale on
+// 2026-12-27 (each maker's own list). Any other name can be typed. Who the
+// rival is (rival-labels.js RIVALS) is another matter: a way of playing.
 export const LLM_MODELS = {
-  'claude-3-5-sonnet': { name: 'Claude 3.5 Sonnet', style: 'balanced' },
-  'claude-3-opus': { name: 'Claude 3 Opus', style: 'aggressive' },
-  'clawbot-v2': { name: 'Clawbot v2', style: 'swarm' },
-  'gpt-4o': { name: 'OpenAI GPT-4o', style: 'balanced' },
-  'gpt-4.1-mini': { name: 'OpenAI GPT-4.1 mini', style: 'defensive' },
-  'o1-mini': { name: 'OpenAI o1-mini', style: 'aggressive' },
+  'claude-opus-5-6': 'Claude Opus 5.6',
+  'claude-sonnet-5-6': 'Claude Sonnet 5.6',
+  'claude-haiku-5-5': 'Claude Haiku 5.5',
+  'claude-fable-5-2': 'Claude Fable 5.2',
+  'gpt-6.3-astra': 'GPT-6.3 Astra',
+  'gpt-6.2-sol': 'GPT-6.2 Sol',
+  'gpt-6.1-terra': 'GPT-6.1 Terra',
+  'gpt-6-luna': 'GPT-6 Luna',
 };
+export const DEFAULT_MODEL = 'claude-opus-5-6';
 
 export const state = {
   connected: false,
@@ -311,13 +310,15 @@ export const state = {
   phase: 'player',
   turn: 0,
   matchMode: 'human-vs-llm',
-  selectedAI: 'claude-3-5-sonnet',
-  selectedHumanModel: 'claude-3-5-sonnet',
+  // Rival ids (rival-labels.js RIVALS): who plays the bots, and the humans
+  // when two AIs play.
+  selectedAI: 'balanced',
+  selectedHumanModel: 'balanced',
   selectedDifficulty: 'normal',
   aiOpponent: {
     provider: 'heuristic',
     endpoint: '/api/ai-opponent/decide',
-    model: 'claude-3-5-sonnet',
+    model: DEFAULT_MODEL,
     connectionState: 'Heuristic fallback ready',
   },
   // M7: the provider budget per side per turn (AI panel), provider usage per
@@ -370,6 +371,8 @@ export const state = {
   selectedUnitId: null,
   selectedCityId: null,
   captureMode: false,
+  // Go to is pressed: the next tap on the map is the place, whatever is there.
+  goTo: false,
   // In-map cards (UI only): the city whose card is open, and the match
   // setup card shown before a match.
   cityCardId: null,
@@ -414,45 +417,30 @@ function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 // Seeded per arena from the map seed (initializeArena).
 let matchRng = Math.random;
 
-function getModelProfile(modelId) {
-  return LLM_MODELS[modelId] || LLM_MODELS['claude-3-5-sonnet'];
-}
-
-const MODEL_NAMES = Object.fromEntries(Object.entries(LLM_MODELS).map(([id, m]) => [id, m.name]));
-
-function getOpponentProfile() {
-  return getModelProfile(state.selectedAI);
-}
-
-function getHumanSideProfile() {
-  if (state.matchMode !== 'llm-vs-llm') return null;
-  return getModelProfile(state.selectedHumanModel);
-}
-
 // The model or tool the configured provider is asked for ('' for none).
 export function askedModel() {
-  return requestedModel({ provider: state.aiOpponent.provider, model: state.aiOpponent.model, selected: state.selectedAI });
+  return requestedModel({ provider: state.aiOpponent.provider, model: state.aiOpponent.model, selected: DEFAULT_MODEL });
 }
 
-// Who plays a side, for the player: the built-in AI, or the language model
-// the provider is asked for (one provider serves both sides).
+// Who plays a side, for the player: the built-in AI (style: by the name of the
+// rival it plays), or the language model the provider is asked for (one
+// provider serves both sides).
 export function aiName({ side = 'bot', style = false } = {}) {
-  const id = side === 'bot' ? state.selectedAI : state.selectedHumanModel;
   return aiPlayerName({
     provider: state.aiOpponent.provider,
     model: askedModel(),
     // While the next match is set up the last one's failures say nothing.
     stats: state.inMatch || !state.setupOpen ? state.aiStats[side] : null,
-    names: MODEL_NAMES,
-    style: style ? getModelProfile(id).style : '',
+    names: LLM_MODELS,
+    style: style ? sideStyle(side) : '',
   });
 }
 
-// "Human vs built-in AI", or both players when two AIs play.
+// "Human vs Ram", or both players when two AIs play.
 export function matchupText() {
   return state.matchMode === 'llm-vs-llm'
-    ? `${aiName({ side: 'human' })} vs ${inSentence(aiName())}`
-    : `Human vs ${inSentence(aiName())}`;
+    ? `${aiName({ side: 'human', style: true })} vs ${inSentence(aiName({ style: true }))}`
+    : `Human vs ${inSentence(aiName({ style: true }))}`;
 }
 
 export function aiProviderLabel(providerId = state.aiOpponent.provider) {
@@ -629,6 +617,7 @@ function initializeArena() {
   state.campsByPos = {};
   state.barbarianInfo = { planted: false };
   campsSighted.clear();
+  forgetOrders();
   state.research = { human: createResearchState(), bot: createResearchState() };
   state.sightBonus = { human: 0, bot: 0 };
   state.beacons = { human: null, bot: null };
@@ -657,20 +646,20 @@ function initializeArena() {
 }
 
 // Recomputes what each side sees now and adds it to what it has seen.
-// Called after every move, founding, capture, spawn and death.
-function refreshFog() {
+// Called after every move, founding, capture, spawn and death. walked: the
+// events of the action just applied; whoever walked remembers what it saw on
+// the way, not only from where it stopped.
+function refreshFog(walked = null) {
   if (!state.mapCells.length) return;
   const next = {};
   for (const side of ['human', 'bot']) {
-    const visible = computeVisible(state, side);
-    // works: the roads, farms and mines this side last saw on each hex;
-    // camps: the raider camps it found (M8), kept until it sees them gone.
-    next[side] = {
-      visible,
-      seen: mergeSeen(state.fog?.[side]?.seen, visible),
-      works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey),
-      camps: rememberCamps(state.fog?.[side]?.camps, visible, state.camps),
-    };
+    const along = new Set();
+    for (const ev of walked || []) {
+      if (ev.type !== 'moved' || ev.side !== side) continue;
+      const unit = getUnitById(ev.unitId);
+      if (unit) for (const k of seeAlong(state, side, unit, ev.path)) along.add(k);
+    }
+    next[side] = updateFog(state, side, state.fog?.[side], along);
   }
   state.fog = next;
   noteCampSightings();
@@ -737,7 +726,9 @@ export function getUnitById(id) {
 // DIFFICULTY_HANDICAP).
 function createUnit(kind, unitType) {
   const def = UNIT_DEFS[unitType];
+  const person = kind === 'human' ? personFor(unitType) : null;
   return {
+    ...(person ? { person } : {}),
     id: state.nextId++,
     kind,
     unitType,
@@ -754,6 +745,17 @@ function createUnit(kind, unitType) {
     selected: false,
     alive: true,
   };
+}
+
+// The people of the two trades, each with a face of its own (retratos.js):
+// they take turns, so a face comes back only for the third one alive.
+const PEOPLE = { settler: ['alba', 'tomas'], worker: ['ines', 'bruno'] };
+
+function personFor(unitType) {
+  const names = PEOPLE[unitType];
+  if (!names) return null;
+  const count = name => state.humans.filter(u => u.alive && u.person === name).length;
+  return names.reduce((best, name) => (count(name) < count(best) ? name : best));
 }
 
 // A free land hex next to the city, never inside a rival city, else the
@@ -835,8 +837,9 @@ function reportEvents(events, source) {
       case 'moved':
         emitGameEvent('unit.moved', { side: ev.side });
         // An enemy move is news only when the viewer saw it start or end.
+        // One that goes on by itself was already news when it set off.
         if (source === 'player') log(`Human ${unitName(unit)} moved`, '', { kind, side: ev.side });
-        else if (seenBy(viewer, ev.side, ev.to.q, ev.to.r) || seenBy(viewer, ev.side, ev.from.q, ev.from.r)) {
+        else if (source !== 'order' && ev.path.some(h => seenBy(viewer, ev.side, h.q, h.r))) {
           if (ev.side === BARBARIAN) log(`A raider moved to ${ev.to.q},${ev.to.r}`, '', { kind, side: null });
           else log(`${kindLabel(ev.side)} ${unitName(unit)} moved`, '', { kind, side: ev.side });
         }
@@ -856,13 +859,17 @@ function reportEvents(events, source) {
         emitGameEvent('unit.attacked', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
         break;
       }
+      case 'besieged':
+        reportSiege(ev, unit, viewer, kind);
+        break;
       case 'destroyed': {
         if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
+        orders.delete(ev.unitId);
         if (ev.side === 'human' && unit) noteBriefing({ kind: 'lost', what: unitName(unit), near: nearestOwnCityName(unit.q, unit.r), q: unit.q, r: unit.r });
         const by = getUnitById(ev.by);
         const mine = !viewer || ev.side === viewer || by?.kind === viewer;
         if (mine || inSight(unit.q, unit.r)) {
-          const how = ev.counter ? ' by the counter-attack' : '';
+          const how = ev.counter ? ' by the counter-attack' : ev.by == null ? ' under the walls' : '';
           log(`${combatantName(unit)} destroyed${how}`, lossTone(ev.side, by?.kind, viewer || 'human'), { toast: true, kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
         }
         emitGameEvent('unit.destroyed', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
@@ -945,6 +952,26 @@ function reportEvents(events, source) {
   }
 }
 
+// A blow in a siege. The player's own is a receipt with what the city has left;
+// a rival at the gates of one of the player's cities is news: the first blow of
+// each turn floats up, and the turn briefing says how long the city still holds.
+const siegeTold = new Map(); // city id -> the turn it was last said
+function reportSiege(ev, unit, viewer, kind) {
+  const city = getCityById(ev.cityId);
+  const mine = city?.owner === 'human' && ev.side !== 'human';
+  emitGameEvent('unit.attacked', { side: ev.side });
+  if (viewer && ev.side !== viewer && !inSight(ev.q, ev.r)) return;
+  const left = `${ev.left} of ${ev.max} left`;
+  if (!mine) {
+    log(`${kindLabel(ev.side)} ${unitName(unit)} besieges ${city.name}: ${left}, -${ev.dmg} HP`, ev.side === 'human' ? 'ok' : '', { kind, side: ev.side });
+    return;
+  }
+  const first = siegeTold.get(city.id) !== state.turn;
+  siegeTold.set(city.id, state.turn);
+  noteBriefing({ kind: 'besieged', city: city.name, left: ev.left, max: ev.max, q: ev.q, r: ev.r });
+  log(`${city.name} is under siege: ${left}`, 'warn', { kind, side: ev.side, toast: first, rank: 2 });
+}
+
 // ---- Motion ----------------------------------------------------------------
 // Animations never change the game: the rules engine applies an action at
 // once, then the game queues what the 3D view should play (fxQueue), and
@@ -987,7 +1014,7 @@ function queueActionFx(action, side, result, before) {
       case 'moved': {
         // Enemy paths are cut to the part the viewer sees, so the walk never
         // shows where it came from inside the fog.
-        let path = before.path || [ev.from, ev.to];
+        let path = ev.path || [ev.from, ev.to];
         if (viewer && side !== viewer) {
           const first = path.findIndex(h => inSight(h.q, h.r));
           path = first < 0 ? [] : path.slice(first);
@@ -1005,6 +1032,13 @@ function queueActionFx(action, side, result, before) {
         lastActionPace = { kind: 'attack', visible: inSight(to.q, to.r) || seenBy(viewer, side, before.q, before.r) };
         break;
       }
+      case 'besieged':
+        if (inSight(ev.q, ev.r) || side === viewer) {
+          pushFx({ type: 'attack', unitId: ev.unitId, targetId: null, to: { q: ev.q, r: ev.r }, dmg: 1, counter: ev.dmg, killed: false });
+          pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'dust', size: 1.2 });
+        }
+        lastActionPace = { kind: 'attack', visible: inSight(ev.q, ev.r) };
+        break;
       case 'camp_cleared':
         if (seenBy(viewer, ev.side, ev.q, ev.r)) {
           pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.5 });
@@ -1069,6 +1103,20 @@ function pause(ms) {
   });
 }
 
+// A rival's turn that is over in a blink would never be seen: its plate stays
+// up this long, counted from the moment the turn became its own.
+const RIVAL_PLATE_MS = { full: 1600, fast: 800, off: 1600 };
+
+async function holdRivalPlate(since) {
+  // A page driven by a test has nobody to read it.
+  if (motion === 'off' && navigator.webdriver) return;
+  const left = RIVAL_PLATE_MS[motion] - (performance.now() - since);
+  if (left <= 0 || skipAiAnimation) return;
+  const wait = pause(left);
+  syncUi();
+  await wait;
+}
+
 // Tap, Escape or the Skip chip: the rest of this AI turn plays at once.
 export function skipAnimation() {
   if (!roundPaced && !pauseWaiters.size) {
@@ -1082,14 +1130,20 @@ export function skipAnimation() {
   return true;
 }
 
-export function aiPacing() {
+// The opponent's turn plays move by move.
+function paced() {
   return roundPaced && !skipAiAnimation;
+}
+
+// Something of the opponent's turn is being shown, and a tap can skip it.
+export function aiPacing() {
+  return paced() || pauseWaiters.size > 0;
 }
 
 // Before an AI action the camera glides to the actor (only when the viewer
 // can see it and it sits near the edge or off screen).
 async function beforeAiAction(action) {
-  if (!aiPacing() || !action) return;
+  if (!paced() || !action) return;
   const unit = getUnitById(action.unitId);
   if (!unit?.alive || !inSight(unit.q, unit.r)) return;
   // Spectating (LLM vs LLM) the camera follows more closely.
@@ -1099,7 +1153,7 @@ async function beforeAiAction(action) {
 }
 
 async function afterAiAction() {
-  if (!aiPacing() || !lastActionPace) return;
+  if (!paced() || !lastActionPace) return;
   await pause(pacer.pauseFor(lastActionPace));
 }
 
@@ -1147,21 +1201,281 @@ function showTurnBanner(text, side) {
 // human's taps and 'ai' for every AI (it only changes the log wording).
 export function playAction(action, side, source = 'ai') {
   const actor = getUnitById(action.unitId);
-  const before = { q: actor?.q, r: actor?.r, path: null };
-  if (actor && action.type === 'move' && animating3d()) before.path = pathBetween(aiView(side), actor, { q: action.q, r: action.r });
+  const before = { q: actor?.q, r: actor?.r };
   const result = applyAction(state, action, side);
   if (!result.ok) return result;
+  // Any other order takes the place of the trip the unit was on.
+  if (source === 'player') orders.delete(action.unitId);
   reportEvents(result.events, source);
-  refreshFog();
+  refreshFog(result.events);
   queueActionFx(action, side, result, before);
   return result;
 }
 
-// Where a human unit can go: rules.reachable over what the human side knows
-// (its fogView), so an enemy hidden in the fog never shapes the ring.
+// ---- Trips (rumbo.js) --------------------------------------------------------
+// "Go to" and "Explore". An order is a promise of the page, never of the rules:
+// it turns into plain one-hex moves through applyAction, so the fog opens as
+// the unit walks and it can stop half way. It is walked at once as far as it
+// goes today, and again each time the player ends a turn.
+
+const orders = new Map(); // unit id -> order (rumbo.newOrder)
+const rests = new Map(); // unit id -> where inside its hex it was sent
+let known = { fog: null, turn: 0, view: null };
+const kept = new Map(); // unit id -> { reach, tree, way } while nothing moved
+
+function forgetOrders() {
+  orders.clear();
+  rests.clear();
+  kept.clear();
+  siegeTold.clear();
+  known = { fog: null, turn: 0, view: null };
+}
+
+// What the human side knows, built again only when something changed: every
+// move, spawn and death goes through refreshFog.
+function humanView() {
+  if (!known.view || known.fog !== state.fog || known.turn !== state.turn) known = { fog: state.fog, turn: state.turn, view: aiView('human') };
+  return known.view;
+}
+
+// What was worked out for a unit where it stands, with the moves it has.
+function keptFor(unit) {
+  const left = movesLeftOf(unit);
+  const last = kept.get(unit.id);
+  if (last && last.fog === state.fog && last.turn === state.turn && last.left === left && last.q === unit.q && last.r === unit.r) return last;
+  const fresh = { fog: state.fog, turn: state.turn, left, q: unit.q, r: unit.r, reach: null, tree: null, way: null };
+  kept.set(unit.id, fresh);
+  return fresh;
+}
+
+// Where a human unit can go this turn: rules.reachable over what the human
+// side knows, so an enemy hidden in the fog never shapes the ring. Asked for
+// several times a frame, worked out once per unit and move.
 export function humanReach(unit) {
   if (!unit || unit.acted) return new Map();
-  return reachable(aiView('human'), unit);
+  const memo = keptFor(unit);
+  memo.reach ||= reachable(humanView(), unit);
+  return memo.reach;
+}
+
+// The route to a hex, as the board draws it: { path, today, turns } or null.
+export function routeTo(unit, goal) {
+  if (!unit?.alive || !goal) return null;
+  const memo = keptFor(unit);
+  const keep = orders.get(unit.id)?.path || null;
+  if (memo.way && memo.way.q === goal.q && memo.way.r === goal.r && memo.way.keep === keep) return memo.way.route;
+  memo.tree ||= routes(humanView(), unit);
+  const route = trace(humanView(), unit, goal, { tree: memo.tree, keep });
+  memo.way = { q: goal.q, r: goal.r, keep, route };
+  return route;
+}
+
+// The place an order to this hex really ends at. A hex nobody has seen yet is
+// answered with the closest one the unit can walk to.
+export function placeFor(unit, hex) {
+  if (humanView().mapByKey[key(hex.q, hex.r)]) return { q: hex.q, r: hex.r };
+  const memo = keptFor(unit);
+  memo.tree ||= routes(humanView(), unit);
+  let pick = null;
+  let best = Infinity;
+  for (const [k, clock] of memo.tree.clocks) {
+    const [q, r] = k.split(',').map(Number);
+    const far = hexDistance(q, r, hex.q, hex.r) + clock / 1e4;
+    if (far < best) { best = far; pick = { q, r }; }
+  }
+  return pick;
+}
+
+// The trip a unit is on, for its card and the board:
+// { kind, goal, route, turns } or null.
+export function orderOf(unit) {
+  const order = unit ? orders.get(unit.id) : null;
+  if (!order?.goal) return null;
+  const route = routeTo(unit, order.goal);
+  return { kind: order.kind, goal: order.goal, route, turns: route?.turns ?? null };
+}
+
+export function isUnderWay(unit) {
+  return !!unit && orders.has(unit.id);
+}
+
+export function haltUnit(unit) {
+  const had = orders.delete(unit.id);
+  if (had) log(`Human ${unitName(unit)} stays here`, '', { kind: 'move', side: 'human' });
+  return had;
+}
+
+// Where in its hex the unit stands: the spot the player tapped, when it got
+// there. A look only, in shares of the hex radius from the centre.
+export function restOf(unit) {
+  const at = rests.get(unit.id);
+  return at && at.q === unit.q && at.r === unit.r && !getCityAt(unit.q, unit.r) ? { dx: at.dx, dz: at.dz } : { dx: 0, dz: 0 };
+}
+
+const REST_REACH = 0.28;
+
+// Sends a unit to a hex, or (kind 'explore') wherever there is something new.
+// spot: { dx, dz } inside that hex. Returns { ok, stop, turns }: stop is null
+// while it still has some way to go, ok is false when it cannot go at all.
+export function sendUnit(unit, goal, { kind = 'go', spot = null } = {}) {
+  const order = newOrder(humanView(), unit, { kind, goal });
+  if (kind === 'go') {
+    const route = routeTo(unit, goal);
+    if (!route) return { ok: false, stop: 'blocked', turns: null };
+    if (spot) {
+      const far = Math.hypot(spot.dx, spot.dz);
+      const k = far > REST_REACH ? REST_REACH / far : 1;
+      rests.set(unit.id, { q: goal.q, r: goal.r, dx: spot.dx * k, dz: spot.dz * k });
+    }
+  }
+  orders.set(unit.id, order);
+  return walkOrder(unit, 'player');
+}
+
+// Every hex of the map nobody of the human side has seen.
+function unseenHexes() {
+  const seen = state.fog?.human?.seen;
+  return new Set(seen ? state.mapCells.map(cell => key(cell.q, cell.r)).filter(k => !seen.has(k)) : []);
+}
+
+// An explorer picks its own goal, and another one when that shows nothing new.
+function aimExplorer(unit, order) {
+  const view = humanView();
+  const unseen = unseenHexes();
+  const bonus = state.sightBonus.human || 0;
+  if (order.goal && newsFrom(view, unit, unseen, order.goal, bonus) && routeTo(unit, order.goal)) return order;
+  return { ...order, goal: scoutGoal(view, unit, unseen, { bonus }), left: null, path: null };
+}
+
+// Walks an order as far as it goes today, hex by hex, and shows it as one
+// walk: one line in the event log, one sound, one animation. source: 'player'
+// when the order was just given, 'order' when it goes on by itself.
+function walkOrder(unit, source, { patient = false } = {}) {
+  let order = orders.get(unit.id);
+  const path = [{ q: unit.q, r: unit.r }];
+  const news = [];
+  let cost = 0;
+  let stop = null;
+  let foe = null;
+  for (let guard = 0; guard < 60; guard++) {
+    if (order.kind === 'explore') order = aimExplorer(unit, order);
+    const next = nextStep(humanView(), unit, order);
+    if (next.stop) {
+      ({ stop, foe = null } = next);
+      break;
+    }
+    order = look(humanView(), unit, order, next.way);
+    if (next.wait) break;
+    const result = applyAction(state, next.action, 'human');
+    if (!result.ok) {
+      // Somebody the player cannot see stands there.
+      stop = 'blocked';
+      break;
+    }
+    for (const ev of result.events) {
+      if (ev.type === 'moved') cost += ev.cost;
+      else news.push(ev);
+    }
+    path.push({ q: unit.q, r: unit.r });
+    refreshFog(result.events);
+  }
+  if (path.length > 1) {
+    news.push({ type: 'moved', unitId: unit.id, side: 'human', from: path[0], to: path[path.length - 1], path, cost });
+    // A trip that goes on says so in its own line, and only once.
+    reportEvents(news, source === 'player' && stop ? 'player' : 'order');
+    queueActionFx(null, 'human', { events: news }, path[0]);
+  }
+  // Its way is taken: worth another try once the others have moved.
+  if (stop === 'blocked' && patient) {
+    orders.set(unit.id, order);
+    return { ok: true, stop, path };
+  }
+  if (stop) orders.delete(unit.id);
+  else orders.set(unit.id, order);
+  const turns = stop ? 0 : order.left;
+  if (stop) tellStop(unit, order, stop, foe, source);
+  else if (source === 'player') {
+    log(order.kind === 'explore' ? `Human ${unitName(unit)} goes exploring` : `Human ${unitName(unit)} is on its way: ${turns} ${turns === 1 ? 'turn' : 'turns'} to go`, '', { kind: 'move', side: 'human' });
+  }
+  return { ok: true, stop, turns, path };
+}
+
+function foeWords(foe) {
+  if (!foe) return 'somebody';
+  if (foe.kind === 'raider') return 'raiders';
+  if (foe.kind === 'camp') return 'a raider camp';
+  if (foe.kind === 'city') return foe.name;
+  const unit = getUnitById(foe.id);
+  return unit ? `a rival ${unitName(unit)}` : 'a rival';
+}
+
+// A trip that ended. Getting there with the order just given needs no words;
+// getting there turns later, or stopping on the way, does.
+function tellStop(unit, order, stop, foe, source) {
+  const name = unitName(unit);
+  if (stop === 'arrived') {
+    const done = order.kind === 'explore' ? `${name} has nothing new left to see on foot` : `${name} got there`;
+    if (source !== 'player' || order.kind === 'explore') {
+      log(done, 'ok', { kind: 'move', side: 'human', rank: 1 });
+      noteBriefing({ kind: 'arrived', text: done, id: unit.id, q: unit.q, r: unit.r });
+    }
+    return;
+  }
+  const why = {
+    enemy: `${foeWords(foe)} in sight`,
+    hurt: 'it was hit',
+    weak: 'it is badly hurt',
+    blocked: 'the way is blocked',
+  }[stop];
+  log(`${name} stopped: ${why}`, 'warn', { kind: stop === 'blocked' ? 'move' : 'combat', side: 'human', rank: 2 });
+  noteBriefing({ kind: 'halted', text: `${name} stopped: ${why}`, id: unit.id, q: unit.q, r: unit.r });
+}
+
+// End turn: everybody on a trip walks today's part, the ones closest to their
+// goal first, so a column does not trip over itself; whoever still found the
+// way taken tries once more. Returns how long the longest walk takes to show.
+function advanceOrders() {
+  const going = [...orders].map(([id, order]) => ({ unit: getUnitById(id), left: order.left ?? 99 }))
+    .filter(({ unit }) => unit?.alive && !unit.acted)
+    .sort((a, b) => a.left - b.left || a.unit.id - b.unit.id);
+  let longest = 0;
+  const walk = (unit, patient) => {
+    const { stop, path } = walkOrder(unit, 'order', { patient });
+    if (animating3d()) longest = Math.max(longest, walkDuration(path, motion));
+    return stop === 'blocked' && patient;
+  };
+  const stuck = going.filter(({ unit }) => walk(unit, true));
+  for (const { unit } of stuck) walk(unit, false);
+  return longest;
+}
+
+// The player's turn begins: whoever saw a foe come near or was hit while the
+// rival played stops now, when there is still something to do about it.
+function reviewOrders() {
+  for (const [id, order] of [...orders]) {
+    const unit = getUnitById(id);
+    if (!unit?.alive) {
+      orders.delete(id);
+      continue;
+    }
+    const why = alarm(humanView(), unit, order);
+    if (why) {
+      orders.delete(id);
+      tellStop(unit, order, why.stop, why.foe, 'order');
+    } else orders.set(id, look(humanView(), unit, order));
+  }
+}
+
+// One blow against the empty rival city next to a soldier (rules.js SIEGE).
+// Why it cannot be given now, or null.
+export function siegeBlocker(unit, city) {
+  if (!unit?.alive || !city || city.owner === unit.kind) return 'There is no rival city here.';
+  if (isCivilian(unit.unitType)) return `${unitName(unit)}s cannot besiege a city.`;
+  if (hexDistance(unit.q, unit.r, city.q, city.r) !== 1) return 'Go next to the city first.';
+  if (unit.acted) return 'It already acted this turn.';
+  if (unit.hp <= SIEGE.blow) return `Too weak: a blow costs ${SIEGE.blow} HP.`;
+  if (!humanReach(unit).get(key(city.q, city.r))?.capture) return 'Not enough moves left for a blow: next turn.';
+  return null;
 }
 
 export function movesText(thirds) {
@@ -1212,14 +1526,14 @@ export function captureCell(unit, cell) {
     return false;
   }
   state.captureMode = false;
+  state.goTo = false;
   return true;
 }
 
 // ---- Heuristic AI (ai-heuristic.js) ----------------------------------------
 
 function sideStyle(teamKind) {
-  const profile = teamKind === 'bot' ? getOpponentProfile() : (getHumanSideProfile() || getModelProfile('clawbot-v2'));
-  return profile.style;
+  return teamKind === 'bot' ? state.selectedAI : state.selectedHumanModel;
 }
 
 // The nearest hex this side has never seen, for scouting when no enemy is
@@ -1384,7 +1698,7 @@ function endAiTurn(ctx) {
     const silent = allCallsFailed(stats) && stats.calls === snap.calls;
     log(`${sideLabel(ctx.side)}: ${parts.join(', ')}. The heuristic played the rest.`, 'warn', { kind: 'system', side: ctx.side, toast: false });
     if (silent) {
-      const model = aiPlayerName({ provider: state.aiOpponent.provider, model: askedModel(), names: MODEL_NAMES });
+      const model = aiPlayerName({ provider: state.aiOpponent.provider, model: askedModel(), names: LLM_MODELS });
       log(`${model} did not answer: the built-in AI plays instead`, 'warn', { kind: 'system', side: ctx.side, always: true, rank: 2 });
     }
   }
@@ -1725,8 +2039,7 @@ function spawnFromCity(city, item) {
 
 function researchPersonality(side) {
   if (side === 'human' && state.matchMode === 'human-vs-llm') return 'balanced';
-  const profile = side === 'bot' ? getOpponentProfile() : getHumanSideProfile();
-  return STYLE_PERSONALITY[profile?.style] || 'balanced';
+  return STYLE_PERSONALITY[sideStyle(side)] || 'balanced';
 }
 
 export function playerPicksResearch(side) {
@@ -1951,6 +2264,7 @@ function completeTurnCycle(message) {
   }
   resetTurnActors();
   state.turn += 1;
+  if (state.matchMode === 'human-vs-llm') reviewOrders();
   updateDominion();
   updateBeacons();
   state.score = scoreBoard(state);
@@ -1983,7 +2297,7 @@ async function runTeamAiTurns(ctx) {
   // With full motion in 3D the turn plays move by move (motion.js pacing);
   // otherwise it resolves at once, as before.
   // A skip lasts for the rest of the round (both teams in LLM vs LLM).
-  pacer = aiPacing() ? createPacer(motion) : null;
+  pacer = paced() ? createPacer(motion) : null;
   try {
     const roster = (teamKind === 'human' ? state.humans : state.bots).filter(u => u.alive);
     for (const unit of orderUnitsForAi(roster, teamKind, aiView(teamKind))) {
@@ -2024,12 +2338,15 @@ async function runAiSide(side) {
   }
 }
 
+const OWN_WALK_MAX_MS = 1500;
+
 export let roundInFlight = false;
 export let startInFlight = false;
 
 async function runSimulationRound() {
   state.phase = 'simulation';
   state.captureMode = false;
+  state.goTo = false;
   syncUi();
 
   if (await runAiSide('human')) return;
@@ -2042,19 +2359,27 @@ async function runSimulationRound() {
   completeTurnCycle(proof => `Round ${state.turn - 1}: ${matchupText()} | ${proof.proofInputHash.slice(0, 14)}...`);
 }
 
-async function runBotTurn() {
+// walkMs: how long the player's own people take to walk what they walk now.
+async function runBotTurn(walkMs = 0) {
   if (state.phase !== 'player') return;
 
+  const since = performance.now();
   state.phase = 'bot';
   state.captureMode = false;
+  state.goTo = false;
   syncUi();
   log(`Opponent turn: ${inSentence(aiName({ style: true }))}`, '', { kind: 'turn', side: 'bot' });
   showTurnBanner('Bots are moving', 'bot');
   emitGameEvent('turn.botStarted');
+  // The board shows them arrive before it turns to the rival.
+  await pause(Math.min(walkMs, OWN_WALK_MAX_MS));
+  if (!state.inMatch) return;
 
   if (await runAiSide('bot')) return;
   if (!state.inMatch) return;
   if (runBarbarianTurn()) return;
+  await holdRivalPlate(since);
+  if (!state.inMatch) return;
 
   state.phase = 'player';
   completeTurnCycle(proof => `Turn ${state.turn - 1} closed. Proof: ${proof.proofInputHash.slice(0, 14)}...`);
@@ -2088,8 +2413,8 @@ function runBarbarianTurn() {
     },
     onAction: (action, events, unit) => {
       reportEvents(events, 'barbarian');
-      refreshFog();
-      queueActionFx(action, BARBARIAN, { events }, { q: unit.q, r: unit.r, path: null });
+      refreshFog(events);
+      queueActionFx(action, BARBARIAN, { events }, { q: unit.q, r: unit.r });
     },
   });
   invalidate();
@@ -2110,9 +2435,10 @@ export async function endPlayerTurn() {
     if (state.phase !== 'player') return;
     foldGoalsAndBriefing();
     beginBriefingRound();
+    const walkMs = advanceOrders();
     restIdleHumans();
     runCityPhase('human');
-    await runBotTurn();
+    await runBotTurn(walkMs);
   } finally {
     roundInFlight = false;
     roundPaced = false;
@@ -2186,6 +2512,7 @@ export function finishMatch(result, { winner = null, manual = false, reason = nu
   clearThinking();
   state.phase = 'finished';
   state.captureMode = false;
+  state.goTo = false;
   state.selectedUnitId = null;
   state.cityCardId = null;
   state.setupOpen = false;
@@ -2224,6 +2551,7 @@ export function resetArena({ quiet = false } = {}) {
   state.dominion = { human: 0, bot: 0 };
   state.proofs = [];
   state.captureMode = false;
+  state.goTo = false;
   state.selectedUnitId = null;
   state.selectedCityId = null;
   state.cityCardId = null;
@@ -2237,8 +2565,8 @@ export function resetArena({ quiet = false } = {}) {
   foldGoalsAndBriefing({ round: true });
   uxReset();
   state.matchMode = ui.modeSelect.value;
-  state.selectedAI = ui.aiSelect.value || state.selectedAI;
-  state.selectedHumanModel = ui.llmHumanSelect.value || state.selectedHumanModel;
+  state.selectedAI = rivalId(ui.aiSelect.value, state.selectedAI);
+  state.selectedHumanModel = rivalId(ui.llmHumanSelect.value, state.selectedHumanModel);
   state.selectedDifficulty = ui.difficultySelect.value;
   state.handicap = handicapRecord();
   state.aiOpponent.provider = ui.aiProviderSelect.value;
@@ -2323,6 +2651,7 @@ export async function startGame() {
     state.phase = state.matchMode === 'llm-vs-llm' ? 'simulation' : 'player';
     state.turn = 1;
     state.captureMode = false;
+    state.goTo = false;
     state.selectedUnitId = null;
     state.proofs = [];
     state.dominion = { human: 0, bot: 0 };
@@ -2494,6 +2823,10 @@ globalThis.HumanVsBotsDebug = {
     return [...reachable(aiView(unit.kind), unit).values()].map(h => ({ ...h }));
   },
   getHighlights: () => computeHighlights(),
+  // The trips under way and the route the board shows.
+  getOrders: () => [...orders].map(([id, order]) => ({ unitId: id, ...order })),
+  getTrail: () => buildFrame().trail,
+  sendUnit: (unitId, q, r) => sendUnit(getUnitById(unitId), { q, r }),
   // The yields drawn on hexes right now.
   getYieldMarks: () => buildFrame().yields.map(({ q, r, food, prod, sci }) => ({ q, r, food, prod, sci })),
   getPathTip: () => (pathTip && !pathTip.hidden ? pathTip.textContent : ''),

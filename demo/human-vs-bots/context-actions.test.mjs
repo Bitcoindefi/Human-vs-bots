@@ -6,7 +6,7 @@ import {
   placeCard,
   screenWay,
   slideForCard,
-  tapAttacks,
+  tapMeaning,
   turnButtonModel,
   turnsLabel,
   turnsToBuild,
@@ -16,6 +16,7 @@ import {
 const warrior = { name: 'Warrior', kind: 'human', unitType: 'warrior', acted: false, hpPct: 1 };
 const pioneer = { name: 'Pioneer', kind: 'human', unitType: 'settler', acted: false, hpPct: 0.5 };
 const ids = model => model.actions.map(action => action.id);
+const act = (model, id) => model.actions.find(action => action.id === id);
 
 test('unitCardModel: no unit, no card', () => {
   assert.equal(unitCardModel({ unit: null, canPlay: true }), null);
@@ -23,43 +24,75 @@ test('unitCardModel: no unit, no card', () => {
 
 test('unitCardModel: a pioneer offers Found city, enabled only where allowed', () => {
   const ok = unitCardModel({ unit: pioneer, canPlay: true, foundReason: null });
-  assert.deepEqual(ids(ok), ['found', 'wait', 'close']);
-  assert.equal(ok.actions[0].enabled, true);
-  assert.equal(ok.actions[0].primary, true);
+  assert.deepEqual(ids(ok), ['goto', 'explore', 'found', 'wait', 'close']);
+  assert.equal(act(ok, 'found').enabled, true);
+  assert.equal(act(ok, 'found').primary, true);
   assert.match(ok.hint, /Found a city here/);
 
   const blocked = unitCardModel({ unit: pioneer, canPlay: true, foundReason: 'Too close.' });
-  assert.equal(blocked.actions[0].enabled, false);
-  assert.equal(blocked.actions[0].reason, 'Too close.');
+  assert.equal(act(blocked, 'found').enabled, false);
+  assert.equal(act(blocked, 'found').reason, 'Too close.');
   assert.match(blocked.hint, /Too close\./);
 });
 
-test('unitCardModel: a soldier offers Conquer only with a target, and Cancel while picking', () => {
+test('unitCardModel: a soldier offers Claim only with a target, and Cancel while picking', () => {
   const none = unitCardModel({ unit: warrior, canPlay: true, conquerTargets: 0 });
-  assert.deepEqual(ids(none), ['conquer', 'wait', 'close']);
-  assert.equal(none.actions[0].enabled, false);
-  assert.ok(none.actions[0].reason);
+  assert.deepEqual(ids(none), ['goto', 'explore', 'conquer', 'wait', 'close']);
+  assert.equal(act(none, 'conquer').enabled, false);
+  assert.ok(act(none, 'conquer').reason);
 
   const some = unitCardModel({ unit: warrior, canPlay: true, conquerTargets: 2 });
-  assert.equal(some.actions[0].enabled, true);
-  assert.equal(some.actions[0].label, 'Conquer tile');
+  assert.equal(act(some, 'conquer').enabled, true);
+  assert.equal(act(some, 'conquer').label, 'Claim');
+  assert.equal(act(some, 'wait').label, 'Rest');
 
   const picking = unitCardModel({ unit: warrior, canPlay: true, conquerTargets: 0, captureMode: true });
-  assert.equal(picking.actions[0].label, 'Cancel');
-  assert.equal(picking.actions[0].enabled, true);
-  assert.equal(picking.actions[0].active, true);
+  assert.equal(act(picking, 'conquer').label, 'Cancel');
+  assert.equal(act(picking, 'conquer').enabled, true);
+  assert.equal(act(picking, 'conquer').active, true);
   assert.match(picking.hint, /gold outline/);
 });
 
-test('unitCardModel: an acted unit only offers Next unit and Close', () => {
+test('unitCardModel: an acted unit can still be sent somewhere for the turns to come', () => {
   const done = unitCardModel({ unit: { ...warrior, acted: true }, canPlay: true, otherIdle: 2 });
-  assert.deepEqual(ids(done), ['next', 'close']);
-  assert.equal(done.actions[0].primary, true);
+  assert.deepEqual(ids(done), ['goto', 'next', 'close']);
+  assert.equal(act(done, 'next').primary, true);
   assert.equal(done.status, 'done');
   assert.match(done.hint, /2 units can still act/);
 
   const last = unitCardModel({ unit: { ...warrior, acted: true }, canPlay: true, otherIdle: 0 });
-  assert.deepEqual(ids(last), ['close']);
+  assert.deepEqual(ids(last), ['goto', 'close']);
+  assert.match(last.hint, /next turn/);
+});
+
+test('unitCardModel: Go to stays pressed until a place is tapped', () => {
+  const model = unitCardModel({ unit: warrior, canPlay: true, goTo: true });
+  assert.equal(act(model, 'goto').active, true);
+  assert.match(model.hint, /Tap the place to go/);
+  assert.ok(!act(unitCardModel({ unit: warrior, canPlay: true }), 'goto').active);
+});
+
+test('unitCardModel: a unit under way says how long is left and offers Stop', () => {
+  const going = unitCardModel({ unit: { ...pioneer, acted: true }, canPlay: true, foundReason: 'Too close.', order: { kind: 'go', turns: 3 }, otherIdle: 1 });
+  assert.equal(going.status, 'going');
+  assert.deepEqual(ids(going), ['goto', 'halt', 'next', 'close']);
+  assert.match(going.hint, /3 turns to go/);
+  assert.match(unitCardModel({ unit: warrior, canPlay: true, order: { kind: 'go', turns: 1 } }).hint, /1 turn to go/);
+  const scout = unitCardModel({ unit: warrior, canPlay: true, order: { kind: 'explore', turns: 1 } });
+  assert.deepEqual(ids(scout), ['goto', 'halt', 'conquer', 'wait', 'close']);
+  assert.match(scout.hint, /Exploring/);
+});
+
+test('unitCardModel: a soldier at the gates of an empty rival city offers Besiege, with its price', () => {
+  const siege = { name: 'Node Prime', left: 4, max: 7, blow: 12, reason: null };
+  const model = unitCardModel({ unit: warrior, canPlay: true, siege, conquerTargets: 1 });
+  assert.deepEqual(ids(model), ['goto', 'explore', 'besiege', 'wait', 'close']);
+  assert.equal(act(model, 'besiege').primary, true);
+  assert.match(act(model, 'besiege').detail, /4 of 7 left, -12 HP/);
+  assert.match(model.hint, /Node Prime holds out for 4 more blows/);
+  const tired = unitCardModel({ unit: warrior, canPlay: true, siege: { ...siege, reason: 'Not enough moves left.' } });
+  assert.equal(act(tired, 'besiege').enabled, false);
+  assert.equal(tired.why, 'Not enough moves left.');
 });
 
 test('unitCardModel: outside the player turn there are no orders', () => {
@@ -115,6 +148,7 @@ test('nextIdleUnit cycles by id and skips dead or acted units', () => {
   assert.equal(nextIdleUnit(units, 7).id, 3);
   assert.equal(nextIdleUnit(units, 5).id, 7);
   assert.equal(nextIdleUnit([{ id: 1, alive: true, acted: true }]), null);
+  assert.equal(nextIdleUnit(units, null, unit => unit.id === 3).id, 7, 'one under way is not waiting for an order');
 });
 
 test('turnsToBuild and turnsLabel', () => {
@@ -207,8 +241,8 @@ const offers = [
 
 test('unitCardModel: a worker offers Road and the farm or mine this hex takes', () => {
   const model = unitCardModel({ unit: workerUnit, canPlay: true, improvements: offers });
-  assert.deepEqual(ids(model), ['improve:road', 'improve:farm', 'wait', 'close']);
-  const [road, farm] = model.actions;
+  assert.deepEqual(ids(model), ['goto', 'explore', 'improve:road', 'improve:farm', 'wait', 'close']);
+  const [, , road, farm] = model.actions;
   assert.equal(farm.primary, true);
   assert.equal(farm.key, 'I');
   assert.equal(road.key, 'R');
@@ -219,13 +253,14 @@ test('unitCardModel: a worker offers Road and the farm or mine this hex takes', 
   assert.match(blocked.hint, /A farm needs plains or desert\./);
 });
 
-test('unitCardModel: a working worker shows its job and offers no orders', () => {
+test('unitCardModel: a working worker shows its job and can only be sent away from it', () => {
   const task = { label: 'Farm', turnsLeft: 2 };
   const fresh = unitCardModel({ unit: workerUnit, canPlay: true, improvements: offers, task, otherIdle: 1 });
   assert.equal(fresh.status, 'working');
-  assert.deepEqual(ids(fresh), ['next', 'close']);
+  assert.deepEqual(ids(fresh), ['goto', 'next', 'close']);
   assert.match(fresh.hint, /Building a farm: 2 turns left\. Moving away stops the work\./);
   const today = unitCardModel({ unit: { ...workerUnit, acted: true }, canPlay: true, task: { label: 'Road', turnsLeft: 1 } });
+  assert.deepEqual(ids(today), ['close'], 'not on the turn it started');
   assert.match(today.hint, /Building a road: 1 turn left\./);
 });
 
@@ -263,11 +298,54 @@ test('unitCardModel: says why the unit cannot give its own order here', () => {
   assert.equal(unitCardModel({ unit: warrior, canPlay: true }).why, '');
 });
 
-test('a tap on a foe next to a unit that can attack is an attack', () => {
-  const tap = { canAct: true, canAttack: true, picking: false, foeSeen: true, distance: 1 };
-  assert.ok(tapAttacks(tap));
-  for (const change of [{ canAct: false }, { canAttack: false }, { picking: true }, { foeSeen: false }, { distance: 2 }]) assert.ok(!tapAttacks({ ...tap, ...change }));
-  assert.ok(!tapAttacks());
+const soldier = { acted: false, canAttack: true };
+const trader = { acted: false, canAttack: false };
+
+test('a tap with a unit selected is an order to go, near or far, and only its own hex or water let go of it', () => {
+  assert.equal(tapMeaning({ me: soldier, dist: 1 }), 'go');
+  assert.equal(tapMeaning({ me: soldier, dist: 30 }), 'go');
+  assert.equal(tapMeaning({ me: trader, dist: 30 }), 'go');
+  assert.equal(tapMeaning({ me: { ...soldier, acted: true }, dist: 30 }), 'go', 'it goes next turn');
+  assert.equal(tapMeaning({ me: soldier, dist: 5, foe: true }), 'go', 'next to it');
+  assert.equal(tapMeaning({ me: soldier, dist: 0, self: true }), 'release');
+  assert.equal(tapMeaning({ me: soldier, dist: 4, water: true }), 'release');
+  // A tap never makes a Worker walk off the job it has just begun.
+  assert.equal(tapMeaning({ me: { ...trader, acted: true, working: true }, dist: 4 }), 'release');
+});
+
+test('a tap on a foe next to a unit that can attack is an attack, in its city too', () => {
+  assert.equal(tapMeaning({ me: soldier, dist: 1, foe: true }), 'attack');
+  assert.equal(tapMeaning({ me: soldier, dist: 1, foe: true, city: 'rival' }), 'attack');
+  assert.equal(tapMeaning({ me: trader, dist: 1, foe: true }), 'unarmed');
+  assert.equal(tapMeaning({ me: { ...soldier, acted: true }, dist: 1, foe: true }), 'release');
+});
+
+test('a rival city is besieged from the next hex, with a tap of its own', () => {
+  assert.equal(tapMeaning({ me: soldier, dist: 6, city: 'rival' }), 'go');
+  assert.equal(tapMeaning({ me: soldier, dist: 1, city: 'rival' }), 'besiege');
+  for (const me of [null, trader, { ...soldier, acted: true }]) assert.equal(tapMeaning({ me, dist: 1, city: 'rival' }), 'city');
+});
+
+test('a tap on what is the player\'s own selects it or opens it', () => {
+  assert.equal(tapMeaning({ me: soldier, dist: 3, mate: { acted: false } }), 'select');
+  assert.equal(tapMeaning({ me: soldier, dist: 3, city: 'own' }), 'city');
+  assert.equal(tapMeaning({ me: soldier, dist: 1, city: 'own' }), 'go', 'into the city next door');
+  assert.equal(tapMeaning({ me: soldier, dist: 2, city: 'own', mate: { acted: false } }), 'select');
+  assert.equal(tapMeaning({ me: soldier, dist: 2, city: 'own', mate: { acted: true } }), 'city');
+  assert.equal(tapMeaning({ me: soldier, self: true, dist: 0, city: 'own' }), 'city', 'the second tap opens the city it stands in');
+  assert.equal(tapMeaning({ city: 'own' }), 'city');
+  assert.equal(tapMeaning({ city: 'own', mate: { acted: false } }), 'select');
+  assert.equal(tapMeaning({ mate: { acted: true } }), 'select');
+  assert.equal(tapMeaning(), 'none');
+});
+
+test('with Go to pressed the tap is the place, whatever is on it', () => {
+  for (const on of [{}, { mate: { acted: false } }, { foe: true }, { city: 'own' }, { city: 'rival' }]) {
+    assert.equal(tapMeaning({ me: soldier, goTo: true, dist: 1, ...on }), 'go');
+  }
+  assert.equal(tapMeaning({ me: soldier, goTo: true, water: true, dist: 2 }), 'release');
+  assert.equal(tapMeaning({ me: soldier, claiming: true, dist: 1 }), 'claim');
+  assert.equal(tapMeaning({ me: soldier, claiming: true, dist: 1, city: 'rival' }), 'claim');
 });
 
 test('screenWay names the side of the screen', () => {

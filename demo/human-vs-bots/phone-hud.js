@@ -49,9 +49,10 @@ export function mainAction({ canPlay = false, actions = null, idleUnits = 0, idl
   if (!canPlay) return null;
   if (actions && away) return { id: 'show', label: `Show ${away}`, title: 'Bring the selected unit back into view' };
   if (actions) {
-    const usable = actions.filter(a => a.enabled && a.id !== 'close');
+    // Sending a unit somewhere is a tap on the map: those stay on the card.
+    const usable = actions.filter(a => a.enabled && a.id !== 'close' && (a.active || !['goto', 'explore', 'halt'].includes(a.id)));
     const pick = usable.find(a => a.active) || usable.find(a => a.primary) || usable.find(a => a.id === 'next') || usable.find(a => a.id === 'wait') || usable[0];
-    if (pick) return { id: `act:${pick.id}`, label: pick.active ? 'Cancel conquest' : pick.label, title: pick.reason || pick.label, order: pick.primary || !!pick.active };
+    if (pick) return { id: `act:${pick.id}`, label: !pick.active ? pick.label : pick.id === 'goto' ? 'Cancel trip' : 'Cancel conquest', title: pick.reason || pick.label, order: pick.primary || !!pick.active };
   }
   if (idleUnits > 0) return { id: 'next', label: `Next unit (${idleUnits})`, title: 'Select the next unit that can act' };
   if (idleCities.length) {
