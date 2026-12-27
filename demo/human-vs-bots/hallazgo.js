@@ -16,13 +16,10 @@ import { getNeighbors, getSelectedHuman, getUnitById, knownPlaceAt, playAction, 
 import { canGiveOrders, idleHumanUnits, selectUnit } from './input.js';
 import { compactHud, dropFace, el, enter, face, makeRoom, syncUi, ui } from './ui.js';
 import { dress } from './piel.js';
+import { placeMood, placeSubject } from './retratos.js';
 
 let shown = null; // { id, unitId, told: null | { line, gives } }
 let signature = '';
-
-const subjectOf = place => `place-${place.kind}-${place.tale}`;
-// How it looks: untouched, with life in it, or spent (parajes.js).
-const moodOf = place => (isOpen(place) ? 'calm' : place.lit ? 'lit' : 'done');
 
 /** The place the card is about, as the player knows it, or null. */
 export function placeOpen() {
@@ -153,7 +150,7 @@ export function renderPlaceCard() {
   if (opened) enter(ui.placeSheet);
   const told = shown.told || (isOpen(place) ? null : { line: visitLine(place), gives: '' });
   ui.placeSheet.dataset.tone = shown.told ? 'chosen' : 'calm';
-  face(ui.placeFace, { subject: subjectOf(place), mood: moodOf(place), px: phone ? 104 : 172, live: true });
+  face(ui.placeFace, { subject: placeSubject(place), mood: placeMood(place), px: phone ? 104 : 172, live: true });
   ui.placeTitle.textContent = placeName(place);
   ui.placeSays.textContent = told ? told.line : placeLine(place);
   ui.placeSheet.classList.toggle('contado', !!told);
