@@ -111,7 +111,8 @@ export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbo
   if (of) return t('who.of', { what: name, side: of });
   if (unit.kind === 'bot') {
     const own = neighbour ? 'who.neighbour' : 'who.rival';
-    return t(hit ? `${own}.hit` : own, { what: name, a: a || inLine(name) });
+    const one = a || inLine(name);
+    return t(hit ? `${own}.hit` : own, { what: name, a: one, A: capital(one) });
   }
   return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }

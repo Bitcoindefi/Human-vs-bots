@@ -23,7 +23,7 @@ test('every line is said in both languages, with the same holes', () => {
   assert.ok(Object.keys(TEXTS).length > 500);
   for (const [key, pair] of Object.entries(TEXTS)) {
     assert.equal(pair.length, 2, key);
-    const [en, es] = pair.map(line => [...new Set([...line.matchAll(/\{(\w+)\}/g)].map(m => (m[1] === 'a' ? 'what' : m[1])))].sort().join());
+    const [en, es] = pair.map(line => [...new Set([...line.matchAll(/\{(\w+)\}/g)].map(m => (/^a$/i.test(m[1]) ? 'what' : m[1])))].sort().join());
     for (const line of pair) assert.ok(line.trim(), key);
     assert.equal(en, es, key);
     assert.equal(pair[0].split('|').length > 1, pair[1].split('|').length > 1, `${key}: one and many in both`);

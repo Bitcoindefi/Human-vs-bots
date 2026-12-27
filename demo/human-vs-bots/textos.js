@@ -886,10 +886,10 @@ const C = {
   // {who} is fighter() of voces.js, a person, or whoever plays that side.
   'who.yours': ['Your {what}', 'Tu {what}'],
   'who.yours.hit': ['your {what}', 'tu {what}'],
-  'who.rival': ['Rival {what}', '{what} rival'],
+  'who.rival': ['Rival {what}', '{A} rival'],
   'who.rival.hit': ['a rival {what}', '{a} rival'],
   // In a World it is a neighbour, not a rival.
-  'who.neighbour': ['The neighbour\'s {what}', '{what} del vecino'],
+  'who.neighbour': ['The neighbour\'s {what}', '{A} del vecino'],
   'who.neighbour.hit': ['the neighbour\'s {what}', '{a} del vecino'],
   'who.aneighbour': ['somebody of the neighbour', 'alguien del vecino'],
   'who.raider': ['Raider', 'Un saqueador'],

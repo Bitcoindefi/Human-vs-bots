@@ -277,6 +277,8 @@ test('in Spanish the pieces agree with who says them, and count days', () => {
     assert.equal(eta(2), 'dos días más');
     assert.equal(fighter({ kind: 'human', unitType: 'warrior' }, { name: 'Guerrero' }), 'Tu guerrero');
     assert.equal(fighter({ kind: 'bot', unitType: 'settler' }, { name: 'Sembradora', a: 'una sembradora', hit: true }), 'una sembradora rival');
+    assert.equal(fighter({ kind: 'bot', unitType: 'robot' }, { name: 'Robot', a: 'un robot' }), 'Un robot rival');
+    assert.equal(fighter({ kind: 'bot', unitType: 'robot' }, { name: 'Robot', a: 'un robot', neighbour: true }), 'Un robot del vecino');
     assert.equal(rivalLine({ units: 2 }), 'Se ven dos máquinas suyas.');
     assert.equal(rivalLine({ beacon: 3 }), 'Su Faro está llamando. Quedan tres días.');
     assert.equal(firstTask({ here: false, steps: 1 }).text, 'Muy cerca de casa. Hay buena tierra a un paso: la marqué.');
