@@ -443,8 +443,11 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .poster-menu { left: calc(18px + var(--safe-l)); top: calc(236 * var(--u)); width: 292px; gap: 7px; }
   .poster-menu .jugar { grid-column: span 4; min-height: 56px; }
   .poster-menu .mundo { grid-column: span 2; min-height: 56px; }
-  .poster-menu .seguir { min-height: 50px; }
-  .poster-menu :is(.menor, .sala) { grid-column: span 2; min-height: 46px; }
+  /* Under the strip of the news, which can be up as the turn begins. */
+  .turn-banner { top: 37%; }
+  /* World stays beside Play, and the small ones close the menu in one row. */
+  .poster-menu .seguir { order: 1; min-height: 50px; }
+  .poster-menu :is(.menor, .sala) { order: 2; grid-column: span 2; min-height: 46px; }
   .setup-card > .poster-human { left: calc(50% + 14px - var(--face) / 2); }
   .quien { left: calc(14px + var(--safe-l)); bottom: calc(9px + var(--safe-b)); display: flex; align-items: center; gap: 9px; }
   .quien-tx span { display: none; }
