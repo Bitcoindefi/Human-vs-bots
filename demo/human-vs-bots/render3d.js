@@ -79,7 +79,9 @@ import {
   createLayout,
   GROUND_Y,
   hexAtPoint,
+  mixColor,
   SIDE_COLORS,
+  terrainStyle,
   unitAnchor,
   WATER_Y,
 } from './scene-layout.js';
@@ -91,6 +93,8 @@ const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
 const SHADOW_EVERY = 3;
+// The share of the warrior model's height that is its plinth.
+const PLINTH = 0.0615;
 // What the legs of a rigged model do more of than their walk clip.
 const LEG_BONES = ['L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Upperarm', 'R_Upperarm'];
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
@@ -228,8 +232,8 @@ export function createRenderer3D(deps) {
 
     // A hard dark patch where a unit touches the ground. It goes with the unit in
     // every frame, which the shadows of the sun do not.
-    footGeometry = track(flatGeometry(new THREE.CircleGeometry(0.3, 14)));
-    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    footGeometry = track(flatGeometry(new THREE.CircleGeometry(0.25, 12)));
+    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     footMaterials = { human: foot('#12203a'), bot: foot('#33120c'), barbarian: foot('#33220a') };
 
     terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
@@ -240,7 +244,7 @@ export function createRenderer3D(deps) {
     pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
-    sootMaterial = track(new THREE.MeshLambertMaterial({ color: '#2a2420', transparent: true, opacity: 0.86, depthWrite: false, flatShading: true }));
+    sootMaterial = track(new THREE.MeshLambertMaterial({ color: '#3b342e', flatShading: true }));
     beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
     works = createWorksLayer({ scene, dress: fogLayer.dress });
     props = createPropsLayer({ scene, dress: fogLayer.dress });
@@ -348,6 +352,10 @@ export function createRenderer3D(deps) {
     return unitAnchor(hex.q, hex.r, cellAt(hex.q, hex.r)?.terrain || 'plains', { onCity: cityKeys.has(key(hex.q, hex.r)), rest: hex.rest });
   }
 
+  function yawBetween(a, b) {
+    return Math.atan2(b.x - a.x, b.z - a.z);
+  }
+
   const pastCity = hex => pullAt(cityKeys, anchorAt)(hex);
 
   // Sends a unit along a path. One that is still walking goes on from where it is
@@ -377,6 +385,11 @@ export function createRenderer3D(deps) {
     fx.rocks.delete(u.id);
     entry.way = 0;
     fx.walks.set(u.id, { start: now, walk: createWalk({ path, gait: gaitOf(u), mode: motionMode, from, to, pull: pastCity, yaw: entry.yaw, speed }) });
+  }
+
+  // What a step raises there: the colour of the land, dry.
+  function dustOf({ q, r }) {
+    return mixColor(terrainStyle(cellAt(q, r)?.terrain).color, '#d9c9a2', 0.5);
   }
 
   // The ground under a point. Where the viewer knows none, `level`.
@@ -423,6 +436,7 @@ export function createRenderer3D(deps) {
         foot.renderOrder = 2;
         group.add(foot);
         const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person });
+        const plinth = u.modelId === 'unit-warrior' && model.source === 'glb' ? offPlinth(model) : 0;
         // Units read a bit larger than life so sides and types stay clear
         // at the fitted zoom.
         model.object.scale.multiplyScalar(UNIT_SCALE);
@@ -431,6 +445,7 @@ export function createRenderer3D(deps) {
         const body = new THREE.Group();
         body.rotation.order = 'YXZ';
         body.add(model.object);
+        body.position.y = -plinth * UNIT_SCALE;
         group.add(body);
         // Spawn facing: a three-quarter turn toward the default camera (south)
         // and toward the other side (humans east, bots west).
@@ -439,7 +454,7 @@ export function createRenderer3D(deps) {
         const a = anchorAt(u);
         group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, way: 0, rolled: 0, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, plinth: plinth * UNIT_SCALE, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
       const path = on ? fx.steps.get(u.id) : null;
@@ -460,6 +475,7 @@ export function createRenderer3D(deps) {
       entry.anchor = a;
       const gait = gaitOf(u);
       const rounds = !GAITS[gait].click; // turns bit by bit, not in clicks
+      const flies = u.modelId === 'unit-seeder';
 
       // Where the model is drawn this frame: the anchor, or on its way there.
       let { x: px, z: pz } = a;
@@ -474,9 +490,9 @@ export function createRenderer3D(deps) {
         entry.restYaw = s.yaw;
         if (s.done) {
           fx.walks.delete(u.id);
-          if (!rounds) {
+          if (!rounds && !flies) {
             fx.rocks.set(u.id, now);
-            for (let i = 0; i < 5; i++) dust.kick(px + Math.sin(i * 1.26 + yaw) * 0.26, a.y, pz + Math.cos(i * 1.26 + yaw) * 0.26, now, 1.25);
+            for (let i = 0; i < 5; i++) dust.kick(px + Math.sin(i * 1.26 + yaw) * 0.26, a.y, pz + Math.cos(i * 1.26 + yaw) * 0.26, now, 1.1, dustOf(u));
           }
         }
       } else if (on) {
@@ -565,12 +581,12 @@ export function createRenderer3D(deps) {
 
       // Dust from under the feet, two steps per turn of the legs.
       entry.rolled += way;
-      if (moving && ratio > 0.4) {
+      if (moving && !flies && ratio > 0.4) {
         const half = Math.floor(entry.rolled / (LEG_TURN / 2));
         if (half !== entry.step) {
           entry.step = half;
           const side = (half % 2 ? 1 : -1) * (gait === 'person' || gait === 'machine' ? 0.09 : 0.17);
-          dust.kick(px + Math.cos(yaw) * side - Math.sin(yaw) * 0.1, py, pz - Math.sin(yaw) * side - Math.cos(yaw) * 0.1, now, gait === 'person' ? 0.7 : 1);
+          dust.kick(px + Math.cos(yaw) * side - Math.sin(yaw) * 0.1, py, pz - Math.sin(yaw) * side - Math.cos(yaw) * 0.1, now, gait === 'person' ? 0.7 : 1, dustOf(hexAtPoint(px, pz)));
         }
       }
 
@@ -593,9 +609,8 @@ export function createRenderer3D(deps) {
           entry.stilled = true;
         }
       } else {
-        const hover = u.modelId === 'unit-seeder';
-        const hop = !moving || hover ? 0 : gait === 'wheels' ? stepHop(entry.rolled * 1.7, 0.25 * ratio) : stepHop(entry.rolled, ratio);
-        entry.model.object.position.y = 0.02 + hop + (on ? idleBob(u.id, now, { hover }) : 0);
+        const hop = !moving || flies ? 0 : gait === 'wheels' ? stepHop(entry.rolled * 1.7, 0.25 * ratio) : stepHop(entry.rolled, ratio);
+        entry.model.object.position.y = 0.02 + hop + (on ? idleBob(u.id, now, { hover: flies }) : 0);
         if (entry.model.rig) animateRig(entry, u, on, moving, moving ? strideSwing(entry.rolled, ratio) : 0);
       }
     }
@@ -878,7 +893,7 @@ export function createRenderer3D(deps) {
       entry.group.add(puff);
       return puff;
     });
-    entry.soot = puffs(7, sootMaterial);
+    entry.soot = puffs(12, sootMaterial);
     entry.smokeBase = { x: -0.12, y: top * 0.82, z: -0.08 };
     if (owner === 'bot') {
       const light = new THREE.Mesh(smokeGeometry, beaconMaterial);
@@ -894,12 +909,13 @@ export function createRenderer3D(deps) {
     entry.soot.forEach((puff, i) => {
       puff.visible = !!siege;
       if (!siege) return;
-      const t = animOn() ? (now / 3100 + puff.userData.phase + cityId * 0.17) % 1 : puff.userData.phase * 0.9 + 0.05;
       const side = i % 2 ? 1 : -1;
+      const t = animOn() ? (now / 3400 + puff.userData.phase + cityId * 0.17) % 1 : puff.userData.phase * 0.9 + 0.05;
       // The less the city holds, the more it burns.
       const hurt = 0.7 + 0.5 * (1 - siege.left / Math.max(1, siege.max));
-      puff.position.set(side * 0.27 + t * t * 0.5 + Math.sin(t * 6 + i) * 0.05, 0.18 + t * 1.15, side * 0.2 - 0.08);
-      puff.scale.setScalar(hurt * (0.06 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.06))));
+      puff.position.set(side * 0.4 + t * t * 0.55 + Math.sin(t * 6 + i) * 0.04, 0.12 + t * 1.3, side * 0.3);
+      puff.scale.setScalar(hurt * (0.03 + 0.17 * Math.sin(Math.PI * Math.min(1, t * 0.93 + 0.04))));
+      puff.rotation.set(i, t * 2, 0);
     });
   }
 
@@ -975,6 +991,29 @@ export function createRenderer3D(deps) {
   // How much of the board a CSS pixel covers, one unit away from the eye.
   function pixelAtOne() {
     return (2 * Math.tan((FOV_DEG * Math.PI) / 360)) / Math.max(1, viewport.height);
+  }
+
+  // The warrior's file has it on a round plinth that bends with its feet. Its
+  // triangles go (once: every copy shares them) and the figure comes down to the
+  // ground. Returns how far, in model height units.
+  function offPlinth(model) {
+    model.object.traverse(node => {
+      const g = node.isSkinnedMesh && node.geometry;
+      if (!g?.index || g.userData.onFoot) return;
+      g.userData.onFoot = true;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const { min, max } = g.boundingBox;
+      const top = min.y + (max.y - min.y) * PLINTH;
+      const { position } = g.attributes;
+      const low = i => position.getY(i) < top;
+      const keep = [];
+      for (let t = 0; t < g.index.count; t += 3) {
+        const three = [0, 1, 2].map(k => g.index.getX(t + k));
+        if (!three.every(low)) keep.push(...three);
+      }
+      g.setIndex(keep);
+    });
+    return model.height * PLINTH;
   }
 
   // ---- Legs ----
@@ -1520,7 +1559,8 @@ export function createRenderer3D(deps) {
     const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0);
     const cutting = tracks.tick(now, pixelAtOne());
-    const active = on && (moving || cutting || settling || fx.shakes.size > 0 || dust.tick(now)
+    const dusty = dust.tick(now);
+    const active = on && (moving || cutting || settling || dusty || fx.shakes.size > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
     // While things move the shadows follow in every third frame, and only where
     // there is power to spare. Every tier draws them once more when the last one

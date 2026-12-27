@@ -165,19 +165,20 @@ const PUFF_MS = 460;
 
 export function createDust() {
   const geometry = new THREE.IcosahedronGeometry(1, 0);
-  const material = new THREE.MeshLambertMaterial({ color: '#e3d6b8', flatShading: true });
+  const material = new THREE.MeshLambertMaterial({ flatShading: true });
   const object = new THREE.InstancedMesh(geometry, material, PUFFS);
   object.userData.layer = 'fx';
   object.frustumCulled = false;
   object.count = 0;
   const at = new THREE.Matrix4();
+  const tint = new THREE.Color();
   let live = [];
   return {
     object,
-    // Raises one at a point of the ground. size: 1 for a heavy step.
-    kick(x, y, z, now, size = 1) {
+    // Raises one at a point of the ground, of this colour. size: 1 for a heavy step.
+    kick(x, y, z, now, size, color) {
       if (live.length >= PUFFS) live.shift();
-      live.push({ x, y, z, start: now, size });
+      live.push({ x, y, z, start: now, size, color });
     },
     // Returns true while there is some in the air.
     tick(now) {
@@ -188,9 +189,11 @@ export function createDust() {
         const r = p.size * 0.085 * Math.sin(Math.PI * Math.min(1, 0.22 + t * 0.78));
         at.makeScale(r, r * 0.72, r).setPosition(p.x, p.y + 0.02 + p.size * 0.1 * t, p.z);
         object.setMatrixAt(i, at);
+        object.setColorAt(i, tint.set(p.color));
       });
       object.count = live.length;
       object.instanceMatrix.needsUpdate = true;
+      if (object.instanceColor) object.instanceColor.needsUpdate = true;
       return live.length > 0;
     },
     clear() {
