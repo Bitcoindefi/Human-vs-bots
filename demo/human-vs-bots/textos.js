@@ -1256,6 +1256,7 @@ const O = {
   'news.fence.go': ['{who} starts on the fence: {turns}', '{who} empieza el cerco: {turns}'],
   'news.road.done': ['{who} finished the road{near}', '{who} terminó el camino{near}'],
   'news.fence.done': ['{who} finished the fence{near}', '{who} terminó el cerco{near}'],
+  'who.mate': ['somebody of yours', 'alguien de los tuyos'],
   'news.stop.taken': ['{foe} is standing on the last hex', '{foe} está justo en la casilla que falta'],
   'why.draw.none': ['There is nothing to build along there', 'Por ahí no hay nada que hacer'],
 

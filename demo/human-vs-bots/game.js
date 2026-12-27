@@ -1591,7 +1591,9 @@ function tellStop(unit, order, stop, foe, source) {
     }
     return;
   }
-  const text = t('news.stopped', { who: name, why: t(`news.stop.${stop}`, { foe: ['enemy', 'taken'].includes(stop) ? foeWords(foe) : '' }) });
+  const other = ['enemy', 'taken'].includes(stop) ? foeWords(foe) : '';
+  // Two of them can go by the same name.
+  const text = t('news.stopped', { who: name, why: t(`news.stop.${stop}`, { foe: other === name ? t('who.mate') : other }) });
   // Never before the news of a city under siege.
   log(text, 'warn', { kind: ['blocked', 'taken'].includes(stop) ? 'move' : 'combat', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
   noteBriefing({ kind: 'halted', text, id: unit.id, q: unit.q, r: unit.r });
