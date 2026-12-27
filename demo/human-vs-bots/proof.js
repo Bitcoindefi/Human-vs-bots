@@ -93,9 +93,10 @@ function memoryOf(fog, cells) {
 // has seen and the dice. Lists are sorted so the order the game happened to
 // store them in never changes the hash.
 export function hashInput(state) {
-  const cells = (state.mapCells || [])
-    .map(cell => ({ q: cell.q, r: cell.r, owner: cell.owner || 'neutral', cityId: cell.cityId ?? null, road: !!cell.road, improvement: cell.improvement ?? null, resource: cell.resource ?? null }))
-    .sort((a, b) => a.r - b.r || a.q - b.q);
+  const land = [...(state.mapCells || [])].sort((a, b) => a.r - b.r || a.q - b.q);
+  // One word per hex: there are hundreds, and a match that is played again asks
+  // for this once per turn.
+  const cells = land.map(cell => `${cell.q},${cell.r}:${cell.owner || 'neutral'}:${cell.cityId ?? ''}:${cell.road ? 'r' : ''}:${cell.improvement ?? ''}:${cell.resource ?? ''}`).join(' ');
   const units = [...(state.humans || []), ...(state.bots || [])]
     .filter(unit => unit.alive)
     .map(unit => ({
@@ -169,7 +170,7 @@ export function hashInput(state) {
     dice: state.dice ?? null,
     planted: !!state.barbarianInfo?.planted,
     scienceCarry: { human: state.scienceCarry?.human || 0, bot: state.scienceCarry?.bot || 0 },
-    fog: { human: memoryOf(state.fog?.human, cells), bot: memoryOf(state.fog?.bot, cells) },
+    fog: { human: memoryOf(state.fog?.human, land), bot: memoryOf(state.fog?.bot, land) },
   };
   return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals, hidden };
 }
