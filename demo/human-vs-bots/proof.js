@@ -172,7 +172,7 @@ export function hashInput(state) {
     scienceCarry: { human: state.scienceCarry?.human || 0, bot: state.scienceCarry?.bot || 0 },
     fog: { human: memoryOf(state.fog?.human, land), bot: memoryOf(state.fog?.bot, land) },
   };
-  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals, hidden };
+  return { turn: state.turn, cells, units, cities, research, beacons, barbarians, camps, goals, hidden, ...(state.herds ? { herds: state.herds } : {}) };
 }
 
 export function stateHash(state) {

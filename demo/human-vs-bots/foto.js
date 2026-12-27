@@ -13,7 +13,7 @@ import { key } from './hex.js';
 
 // What is kept as it is. The rest of the board is the island, which comes from
 // the seed, or can be worked out from these.
-const KEPT = ['turn', 'research', 'sightBonus', 'beacons', 'barbarians', 'camps', 'barbarianInfo', 'nextId', 'dominion', 'scienceCarry', 'scienceWinner', 'world', 'dice', 'humans', 'bots'];
+const KEPT = ['turn', 'research', 'sightBonus', 'beacons', 'barbarians', 'camps', 'barbarianInfo', 'nextId', 'dominion', 'scienceCarry', 'scienceWinner', 'world', 'dice', 'humans', 'bots', 'herds'];
 const SIDES = ['human', 'bot'];
 
 /** The photo of a board. It is still the same objects: write it down before anybody moves. */

@@ -40,6 +40,7 @@
  *   'grew' | 'built' | 'trained' | 'crowded' | 'waiting' | 'lit' { side, city, item }
  *   'researched' { side, techs, eraBefore }, 'studying' { side, tech, first }
  *   'camps' { events }, 'raider' { action, events, unit }
+ *   'fauna' { news }            what the wild herds did (fauna.js), as the turn closes
  *   'beacons' { cancelled, winners }, 'turn', 'over' { result }
  *   'world' { news }            what metas.closeWorldTurn says, in a world
  */
@@ -56,6 +57,7 @@ import {
   removeQueueItem,
   startBeacon,
 } from './empire.js';
+import { newHerds, stepFauna } from './fauna.js';
 import { fogView, seeAlong, updateFog } from './fog.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { generate } from './mapgen.js';
@@ -281,6 +283,7 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
       if (at) spawnUnit(state, side, unitType, at.q, at.r);
     }
   }
+  state.herds = newHerds(state);
   lookAround(match);
   return match;
 }
@@ -719,6 +722,7 @@ function runRaiders(match) {
 
 function closeTurn(match) {
   const { state } = match;
+  match.tell('fauna', { news: stepFauna(state) });
   for (const side of match.sides) healUnits(state, side);
   // The dead leave the roster: whoever looks for somebody goes through all of it.
   state.humans = state.humans.filter(unit => unit.alive);
