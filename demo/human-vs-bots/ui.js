@@ -800,7 +800,7 @@ function renderBoardAlert() {
     hold: DOMINION_HOLD_TURNS,
     beacon: state.beacons?.[side]?.turnsLeft ?? null,
   }));
-  const alert = state.inMatch ? winAlert(sides) : null;
+  const alert = state.inMatch && !isWorld(state) ? winAlert(sides) : null;
   ui.boardAlert.hidden = !alert;
   if (!alert) return;
   dress(ui.boardAlert, alert.side === 'bot' ? { kind: 'plate', notch: 0.16 } : { kind: 'card', tone: 'chosen', seed: 'alert', hatch: [6, 20] });
@@ -2011,7 +2011,7 @@ function renderResearchPanel() {
 
   } else {
     ui.researchNote.textContent = research.researched.length >= 12
-      ? t('study.done')
+      ? t(isWorld(state) ? 'study.done.world' : 'study.done')
       : t('study.income', { n: science });
   }
   ui.researchDone.textContent = research.researched.length
@@ -2557,7 +2557,7 @@ function renderCityFigures({ city, economy, prod, resources }) {
 function renderCityResearch(city) {
   const node = ui.cityCardResearch;
   const beacon = ['human', 'bot'].find(side => state.beacons?.[side]?.cityId === city.id);
-  if (beacon) {
+  if (beacon && !isWorld(state)) {
     const left = state.beacons[beacon].turnsLeft;
     node.replaceChildren(el('span', 'research-label', t('city.beacon', { n: left })));
     node.hidden = false;
@@ -2573,7 +2573,7 @@ function renderCityResearch(city) {
   const science = scienceIncome('human') * FAST_SCIENCE;
   const turns = current ? turnsToResearch(current.id, research.progress, science) : null;
   const label = current ? t('city.studying', { what: techName(current.id), when: turns == null ? t('city.studying.none') : turnsLabel(turns) }) : t('city.studying.no');
-  node.replaceChildren(el('span', 'research-label', label));
+  node.replaceChildren(el('span', 'research-label', beacon ? `${t('city.beacon.world')} ${label}` : label));
   if (canPickResearch()) {
     const button = el('button', 'research-change', t('city.change'));
     button.type = 'button';

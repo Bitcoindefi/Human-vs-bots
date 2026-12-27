@@ -23,6 +23,7 @@ import {
   isSideEliminated,
   updateDominionStreaks,
 } from './empire.js';
+import { isWorld } from './mundo.js';
 import { ERAS } from './tech-tree.js';
 
 export const SIDES = Object.freeze(['human', 'bot']);
@@ -109,8 +110,10 @@ export function landShares(state) {
   };
 }
 
-// The dominion streaks after one more completed turn.
+// The dominion streaks after one more completed turn. In a world nobody counts
+// whose land it is.
 export function nextDominion(state, threshold = DOMINION_SHARE) {
+  if (isWorld(state)) return { human: 0, bot: 0 };
   return updateDominionStreaks(state.dominion, landShares(state), threshold);
 }
 

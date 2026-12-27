@@ -80,34 +80,44 @@ export function landOf(state, side = 'human', known = null) {
 
 // ---- How many people a side can keep -------------------------------------------
 
-export const PEOPLE_CAP = Object.freeze({ base: 2, perCity: 2, popPerHead: 3 });
+export const PEOPLE_CAP = Object.freeze({ base: 2, perCity: 2, popPerHead: 3, hexesPerHead: 4 });
+
+// The land there is never changes: counted once per board.
+const landCount = new WeakMap();
+function islandHolds(state) {
+  const cells = state.mapCells || [];
+  if (!landCount.has(cells)) landCount.set(cells, cells.filter(cell => cell.terrain !== 'water').length);
+  return Math.floor(landCount.get(cells) / PEOPLE_CAP.hexesPerHead);
+}
 
 /**
  * How many units a side has room for: 2, plus 2 for every city, plus 1 for
- * every 3 people who live in them. A match has no such limit: Infinity.
+ * every 3 people who live in them. Cities never stop growing and the island
+ * does: past one for every 4 hexes of land there is no room, however big they
+ * are. A match has no such limit: Infinity.
  */
 export function peopleCap(state, side = 'human') {
   if (!isWorld(state)) return Infinity;
   const own = (state.cities || []).filter(city => city.owner === side);
   const pop = own.reduce((sum, city) => sum + (city.pop || 0), 0);
-  return PEOPLE_CAP.base + PEOPLE_CAP.perCity * own.length + Math.floor(pop / PEOPLE_CAP.popPerHead);
+  return Math.min(islandHolds(state), PEOPLE_CAP.base + PEOPLE_CAP.perCity * own.length + Math.floor(pop / PEOPLE_CAP.popPerHead));
 }
 
 /**
- * What a side has against its cap: { people, cap, room, pioneers, pioneerRoom }.
- * Whoever is being trained counts already. Pioneers take no room, or a full
+ * What a side has against its cap: { people, cap, room, pioneers, pioneerRoom,
+ * full }. full: it is the island that has no room, not the cities. Whoever is being trained counts already. Pioneers take no room, or a full
  * house could never found the city that makes some; there is one per city at
  * most, so they do not fill the island either.
  */
 export function crowdOf(state, side = 'human') {
   const cap = peopleCap(state, side);
-  if (cap === Infinity) return { people: 0, cap, room: Infinity, pioneers: 0, pioneerRoom: Infinity };
+  if (cap === Infinity) return { people: 0, cap, room: Infinity, pioneers: 0, pioneerRoom: Infinity, full: false };
   const own = state.cities.filter(city => city.owner === side);
   const roster = (side === 'human' ? state.humans : state.bots).filter(unit => unit.alive);
   const types = [...roster.map(unit => unit.unitType), ...own.flatMap(city => city.queue.items.filter(item => item.kind === 'unit').map(item => item.unitType))];
   const pioneers = types.filter(type => type === 'settler').length;
   const people = types.length - pioneers;
-  return { people, cap, room: cap - people, pioneers, pioneerRoom: own.length - pioneers };
+  return { people, cap, room: cap - people, pioneers, pioneerRoom: own.length - pioneers, full: cap >= islandHolds(state) };
 }
 
 // ---- The calm rival ----------------------------------------------------------------
