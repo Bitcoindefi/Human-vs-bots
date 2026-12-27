@@ -657,8 +657,9 @@ const HEARD = {
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
   grew: ({ side, city }) => {
+    // With four cities somebody grows every turn: the notebook has them together.
     if (side === 'human') noteBriefing({ kind: 'grew', city: city.name, pop: city.pop, q: city.q, r: city.r });
-    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { kind: 'city', side });
+    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.grew' : 'news.grew.other', { city: cityName(city.name), n: city.pop, who: doer(side) }), side === 'human' ? 'ok' : '', { toast: ours(side) && citiesOf(side).length < 4, kind: 'city', side });
     emitGameEvent('city.grew', { side });
   },
   built: ({ side, city, item }) => {

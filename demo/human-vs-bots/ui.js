@@ -694,11 +694,7 @@ function renderBar() {
     study: research?.current ? research.progress : null,
     people: own.reduce((sum, city) => sum + city.pop, 0),
   });
-  // A world has room for so many people, and no more.
-  if (isWorld(state)) {
-    const { people, cap } = crowdOf(state, side);
-    items.at(-1).says += `. ${t('crowd.says', { people, cap })}`;
-  }
+  if (isWorld(state)) items.at(-1).says += `. ${roomText(side)}`;
   const signature = JSON.stringify(items);
   if (ui.barRes.dataset.sig === signature) return;
   ui.barRes.dataset.sig = signature;
@@ -1495,6 +1491,12 @@ function hudPhase() {
   return state.matchOver ? 'finished' : 'setup';
 }
 
+// A world has room for so many people, and no more.
+const roomText = side => {
+  const { people, cap } = crowdOf(state, side);
+  return t('crowd.says', { people, cap });
+};
+
 // How things stand, in the notebook. A side the viewer plays (or every side
 // with the fog off) shows cities, units, land and era; the other side shows
 // only what is in sight. Dominion streaks and Beacon countdowns are public.
@@ -1513,8 +1515,9 @@ function renderStatus() {
     // One name per side everywhere (AI A / Opponent AI when spectating).
     const name = sideLabel(side);
     const intel = sideIntel(side, viewer);
-    const streak = state.dominion[side];
-    const beacon = state.beacons?.[side];
+    // In a world there is no win to count down to.
+    const streak = isWorld(state) ? 0 : state.dominion[side];
+    const beacon = isWorld(state) ? null : state.beacons?.[side];
     const warnings = [];
     if (streak) warnings.push(t('status.dominion', { n: streak, hold: DOMINION_HOLD_TURNS }));
     if (beacon) {
@@ -1527,7 +1530,7 @@ function renderStatus() {
     const units = t('status.units', { n: intel.units });
     const text = t(intel.full ? 'status.full' : intel.cities || intel.units ? 'status.sight' : 'status.none', {
       who: name, cities, units, land: Math.round(shares[side] * 100), era: eraWord(ERAS[eraIndex(state.research[side].researched)].id), tail,
-    });
+    }) + (intel.full && isWorld(state) && state.inMatch ? `. ${roomText(side)}.` : '');
     if (node.textContent !== text) node.textContent = text;
   }
   // The disclosed difficulty handicap (M7); nothing on normal.
