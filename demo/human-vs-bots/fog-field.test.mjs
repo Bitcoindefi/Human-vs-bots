@@ -134,14 +134,14 @@ test('a field worked out from the one before equals a new one', () => {
   assert.deepEqual(buildFogField(small, later, { previous: step }).data, buildFogField(small, later).data);
 });
 
-test('the sheet is dark, even, and far from every terrain colour', () => {
+test('the sheet is paper: light, even, and far from every terrain colour', () => {
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const lum = hex => rgb(hex).map(v => (v / 255) ** 2.2).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
   const gap = (a, b) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
   assert.ok(gap(FOG_SHEET, FOG_SHEET_DEEP) < 30);
   for (const tone of [FOG_SHEET, FOG_SHEET_DEEP]) {
     for (const [terrain, { color }] of Object.entries(TERRAIN_STYLE)) {
-      assert.ok(lum(tone) < lum(color) * 0.5, terrain);
+      assert.ok(lum(tone) > lum(color) * 1.1, terrain);
       assert.ok(gap(tone, color) > 60, terrain);
     }
   }

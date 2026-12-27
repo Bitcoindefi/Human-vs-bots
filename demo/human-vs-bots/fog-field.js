@@ -43,8 +43,8 @@ const FIELD_PAD = 0.5;
 export const SEEN_LIGHT = 0.86;
 export const SEEN_FADE = 0.72;
 export const SEEN_GREY = Object.freeze([0.92, 1, 1.12]);
-// The same look as one flat wash over the 2D tiles.
-export const SEEN_WASH = 'rgba(24, 30, 40, 0.52)';
+// The light it loses, as one flat wash over the 2D tiles once their colour is gone.
+export const SEEN_WASH = 'rgba(44, 54, 66, 0.13)';
 
 function smooth(lo, hi, v) {
   const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
@@ -211,7 +211,7 @@ export function fogCoverPixels(field, noise) {
 
 // One tile of the sheet, opaque: { size, data }, FOG_TILE hex radii wide. It
 // repeats without a seam and depends on nothing in the match.
-export function fogSheetTile(noise, perUnit = 9) {
+export function fogSheetTile(noise, perUnit = 14) {
   const size = Math.round(FOG_TILE * perUnit);
   const step = FOG_TILE / size;
   const out = new Uint8ClampedArray(size * size * 4);
@@ -228,7 +228,7 @@ export function fogSheetTile(noise, perUnit = 9) {
       const tone = smooth(0.25, 0.75, sampleNoise(noise, FOG_NOISE_SIZE, x * cos - z * sin, x * sin + z * cos));
       const l = levels[j * (size + 1) + i];
       const slope = Math.max(1e-4, Math.abs(levels[j * (size + 1) + i + 1] - l) + Math.abs(levels[(j + 1) * (size + 1) + i] - l));
-      const line = 1 - smooth(0, 1.2, Math.abs(l - Math.floor(l) - 0.5) / slope);
+      const line = 1 - smooth(0, 1, Math.abs(l - Math.floor(l) - 0.5) / slope);
       // The shader works in linear light: the same line is about 0.45 as
       // strong on screen values.
       const lift = 1 + line * FOG_LINE_LIGHT * 0.45;

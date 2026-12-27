@@ -5,7 +5,7 @@
 // at once. Pure: takes a frame and gives a frame.
 
 import { fogSignature, fogStatus } from './fog.js';
-import { key } from './hex.js';
+import { hexDistance, key } from './hex.js';
 
 // Up to this many new hexes are shown in one go.
 const AT_ONCE = 40;
@@ -15,6 +15,67 @@ const FIRST = 20;
 const FEWEST = 10;
 const SLOW = 70;
 const QUICK = 35;
+
+// The frame with only the hexes in `shown` (keys) out of the fog, and nothing on
+// the others but the units in `keep` (ids).
+function partOf(frame, known, shown, keep = null) {
+  const has = item => shown.has(key(item.q, item.r));
+  const fog = { ...frame.fog, visible: new Set(), seen: new Set() };
+  for (const c of known) {
+    if (!has(c)) continue;
+    const k = key(c.q, c.r);
+    fog.seen.add(k);
+    if (fogStatus(frame.fog, c.q, c.r) === 'visible') fog.visible.add(k);
+  }
+  const part = `:${shown.size}`;
+  return {
+    ...frame,
+    fog,
+    fogSignature: `part:${fogSignature(fog, frame.cells)}`,
+    cities: frame.cities.filter(has),
+    units: frame.units.filter(u => has(u) || keep?.has(u.id)),
+    camps: (frame.camps || []).filter(has),
+    campsSignature: `${frame.campsSignature}${part}`,
+    resources: (frame.resources || []).filter(has),
+    resourcesSignature: `${frame.resourcesSignature}${part}`,
+    works: new Map([...(frame.works || [])].filter(([k]) => shown.has(k))),
+    worksSignature: `${frame.worksSignature}${part}`,
+  };
+}
+
+// While somebody walks: the rules see all of the way at once, but the land comes
+// out of the fog as the walkers get to it, a few hexes per frame.
+export const PER_STEP = 8;
+const EYES = 3; // how far around a walker, in hexes
+
+export function createEscort() {
+  let shown = new Set();
+  let mapVersion = null;
+  let signature = null;
+  return {
+    // walkers: [{ id, q, r }], where each one is drawn right now. Returns the frame
+    // to draw: as it is when nobody walks.
+    follow(frame, walkers) {
+      const all = () => {
+        if (frame.mapVersion !== mapVersion || frame.fogSignature !== signature) {
+          mapVersion = frame.mapVersion;
+          signature = frame.fogSignature;
+          shown = new Set(frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown').map(c => key(c.q, c.r)));
+        }
+        return frame;
+      };
+      if (!walkers.length || frame.mapVersion !== mapVersion || frame.fogSignature === signature) return all();
+      const known = frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown');
+      const fresh = known.filter(c => !shown.has(key(c.q, c.r)));
+      if (!fresh.length) return all();
+      const far = c => Math.min(...walkers.map(w => hexDistance(c.q, c.r, w.q, w.r)));
+      const now = fresh.map(c => ({ c, d: far(c) })).filter(({ d }) => d <= EYES).sort((a, b) => a.d - b.d).slice(0, PER_STEP);
+      if (now.length === fresh.length) return all();
+      for (const { c } of now) shown.add(key(c.q, c.r));
+      return partOf(frame, known, shown, new Set(walkers.map(w => w.id)));
+    },
+  };
+}
 
 export function createUncover() {
   let shown = new Set();
@@ -49,31 +110,7 @@ export function createUncover() {
       const far = c => (c.x - from.x) ** 2 + (c.y - from.y) ** 2;
       fresh.sort((a, b) => far(a) - far(b));
       for (const c of fresh.slice(0, batch)) shown.add(key(c.q, c.r));
-      const has = item => shown.has(key(item.q, item.r));
-      const fog = { ...frame.fog, visible: new Set(), seen: new Set() };
-      for (const c of known) {
-        if (!has(c)) continue;
-        const k = key(c.q, c.r);
-        fog.seen.add(k);
-        if (fogStatus(frame.fog, c.q, c.r) === 'visible') fog.visible.add(k);
-      }
-      const part = `:${shown.size}`;
-      return {
-        more: true,
-        frame: {
-          ...frame,
-          fog,
-          fogSignature: `part:${fogSignature(fog, frame.cells)}`,
-          cities: frame.cities.filter(has),
-          units: frame.units.filter(has),
-          camps: (frame.camps || []).filter(has),
-          campsSignature: `${frame.campsSignature}${part}`,
-          resources: (frame.resources || []).filter(has),
-          resourcesSignature: `${frame.resourcesSignature}${part}`,
-          works: new Map([...(frame.works || [])].filter(([k]) => shown.has(k))),
-          worksSignature: `${frame.worksSignature}${part}`,
-        },
-      };
+      return { more: true, frame: partOf(frame, known, shown) };
     },
   };
 }

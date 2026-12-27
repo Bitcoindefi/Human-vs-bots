@@ -65,6 +65,7 @@ import {
   workSwing,
 } from './motion.js';
 import { createTerrainLayer } from './terrain3d.js';
+import { createEscort } from './uncover.js';
 import { groundOf } from './ground.js';
 import { createPropsLayer } from './props3d.js';
 import { createWorksLayer } from './works3d.js';
@@ -174,6 +175,8 @@ export function createRenderer3D(deps) {
   let motionMode = 'off';
   let cityKeys = new Set();
   let glide = null;
+  // What of the map is drawn while somebody walks (uncover.js).
+  const escort = createEscort();
   // Ambient life.
   let smokeGeometry = null;
   let smokeMaterial = null;
@@ -824,6 +827,14 @@ export function createRenderer3D(deps) {
       for (const item of map.values()) item.start += shift;
     }
     for (const [id, at] of fx.deaths) fx.deaths.set(id, at + shift);
+  }
+
+  // Whoever is on the way, and the hex it is drawn in.
+  function walkersNow() {
+    return [...new Set([...fx.steps.keys(), ...fx.walks.keys()])].filter(id => unitObjects.has(id)).map(id => {
+      const { x, z } = unitObjects.get(id).group.position;
+      return { id, ...hexAtPoint(x, z) };
+    });
   }
 
   // How long until a unit gets where it is going, in ms.
@@ -1514,7 +1525,6 @@ export function createRenderer3D(deps) {
   // lower rate). Both false with motion off.
   function render(frame, info) {
     if (!mounted || lost || !renderer) return { active: false, ambient: false };
-    lastFrame = frame;
     lastNow = now || performance.now();
     now = Number.isFinite(info?.time) ? info.time : performance.now();
     absorbStall(stallShift(now - lastNow));
@@ -1523,9 +1533,12 @@ export function createRenderer3D(deps) {
       motionMode = mode;
       if (!animates(mode)) clearFx();
     }
+    lastFrame = frame;
     cityKeys = new Set(frame.cities.map(c => key(c.q, c.r)));
     takeFx();
     stepGlide();
+    frame = escort.follow(frame, walkersNow());
+    lastFrame = frame;
     if (frame.mapVersion !== mapVersion) {
       buildTerrain(frame);
       mapVersion = frame.mapVersion;
