@@ -1291,13 +1291,16 @@ export function routeTo(unit, goal) {
   return route;
 }
 
-// Why there is no way to a hex, in words.
+// Why there is no way to a hex, in words. The mouse asks with every move.
 export function noWayText(unit, hex) {
+  const memo = keptFor(unit);
+  if (memo.shut?.q === hex.q && memo.shut.r === hex.r) return memo.shut.text;
   const place = placeFor(unit, hex);
   const mate = place && ownInTheWay(humanView(), unit, place);
-  if (!mate) return 'There is no way there';
-  const city = getCityAt(mate.q, mate.r);
-  return `Your ${unitName(mate)}${city ? ` in ${city.name}` : ''} shuts the only way: move it first`;
+  const city = mate && getCityAt(mate.q, mate.r);
+  const text = mate ? `Your ${unitName(mate)}${city ? ` in ${city.name}` : ''} shuts the only way: move it first` : 'There is no way there';
+  memo.shut = { q: hex.q, r: hex.r, text };
+  return text;
 }
 
 // The nearest land where this pioneer may found a city (ui.js marks it for the

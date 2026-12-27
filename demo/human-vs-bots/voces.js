@@ -94,7 +94,7 @@ export function rivalLine({ line = '', cities = 0, units = 0, beacon = null, str
 
 /**
  * What the rival was seen doing, for the small lines of its plate, from a row
- * of its decisions: 'Robot attacks raiders', 'Node Prime starts on a Robot'.
+ * of its decisions: 'Robot attacks raiders', 'Node Prime starts on Robot'.
  * The numbers of the units and the way they took stay in the notebook: the city
  * it is about says more in passing.
  */
