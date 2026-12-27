@@ -20,12 +20,22 @@ const PEOPLE = ['alba', 'tomas', 'ines', 'bruno'];
 const LOOKS = ['calm', 'left', 'right', 'blink', 'chosen', 'weak', 'hit', 'fallen'];
 const TURNS = ['calm', 'turn2', 'turn3']; // what moves by itself: a flag, a sack, some lamps
 
+/** The sheet a face is on: a city has one for each size, a herd and a place one for each kind. */
+export const sheetOf = subject => {
+  const [what, kind, more] = subject.split('-');
+  if (what === 'city') return `city-${kind}-${more || 2}`;
+  return what === 'herd' || what === 'place' ? `${what}-${kind}` : subject;
+};
+
 /** The drawings on the sheet of a subject, from top to bottom. */
 export function posesOf(subject) {
   if (PEOPLE.includes(subject)) return [...LOOKS, 'work', 'work2'];
+  if (subject.startsWith('herd-')) return [...TURNS, 'chosen', 'work', 'hit', 'weak'];
+  if (subject.startsWith('place-hermit')) return ['calm', 'left', 'right', 'blink', 'chosen', 'work', 'lit', 'done'];
+  if (subject.startsWith('place-')) return [...TURNS, ...(subject.startsWith('place-sleeper') ? ['chosen'] : []), 'lit', 'done'];
   if (subject.startsWith('city-')) return [...TURNS, 'hit', 'hit2', 'fallen'];
   if (['balanced', 'aggressive', 'defensive', 'swarm'].includes(subject)) return [...LOOKS, 'think'];
-  if (subject === 'unit-robot') return ['calm', 'left', 'right', 'chosen', 'weak', 'hit', 'fallen', 'think'];
+  if (['unit-robot', 'unit-mk2', 'unit-sentinel'].includes(subject)) return ['calm', 'left', 'right', 'chosen', 'weak', 'hit', 'fallen', 'think'];
   if (subject === 'unit-warrior') return LOOKS;
   if (subject === 'unit-digger') return ['calm', 'chosen', 'hit', 'fallen', 'work', 'work2'];
   if (subject.startsWith('unit-')) return ['calm', 'chosen', 'hit', 'fallen'];
@@ -43,7 +53,7 @@ export function poseAt(subject, { mood, seconds, progress = 0 }) {
   if (poses.includes('turn2')) return TURNS[Math.floor(seconds * 2.5) % 3];
   if (!poses.includes('left')) return 'calm';
   if (poses.includes('blink') && blink(seconds, 1)) return 'blink';
-  const look = PEOPLE.includes(subject) || subject === 'unit-warrior' ? glance(seconds, 2) : sweep(seconds, 2);
+  const look = PEOPLE.includes(subject) || subject === 'unit-warrior' || subject.startsWith('place-') ? glance(seconds, 2) : sweep(seconds, 2);
   return look < -0.6 ? 'left' : look > 0.6 ? 'right' : 'calm';
 }
 
@@ -65,7 +75,7 @@ function fileOf(name) {
 export function drawSheet(ctx, side, order, px) {
   const { subject, mood, seconds } = order;
   const poster = px >= POSTERS.from && POSTERS.subjects.includes(subject);
-  const file = fileOf(poster ? `${subject}-poster` : subject);
+  const file = fileOf(poster ? `${subject}-poster` : sheetOf(subject));
   if (!file.ready) return file.missing; // the name is always written beside it
   const row = poster ? 0 : posesOf(subject).indexOf(poseAt(subject, order));
   const cell = poster ? POSTERS.side : CELL;

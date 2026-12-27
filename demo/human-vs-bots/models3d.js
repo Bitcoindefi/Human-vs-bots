@@ -9,6 +9,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { giveHead, headPart, headPlace } from './gorros.js';
 import { merged, part } from './hecho.js';
+import { giveKit, kitHeight, kitOf, kitPlaces } from './pertrechos.js';
 import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
 
 const HUMAN = '#3b82f6';
@@ -491,7 +492,8 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   // A unit or city model: the GLB clone when loaded, else the placeholder.
   // Rigged GLBs come with an animator (see createAnimator); others get null.
   // person: whose head a pioneer or a worker wears (retratos.js, subjectOf).
-  function createObject(id, { acted = false, person = null } = {}) {
+  // unitType: a tank, a second robot and a sentinel carry their own (pertrechos.js).
+  function createObject(id, { acted = false, person = null, unitType = null } = {}) {
     const template = templates.get(id);
     if (template) {
       const object = SkeletonUtils.clone(template.object);
@@ -499,10 +501,16 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         template.head ||= headPlace(standing(template), template.height);
         giveHead(object, person, template.head, materials.normal);
       }
+      const kit = kitOf(unitType);
+      if (kit) {
+        template.kits ||= {};
+        template.kits[kit] ||= kitPlaces(standing(template), kit);
+        giveKit(object, kit, template.kits[kit], materials.normal);
+      }
       if (acted) applyGlbActed(object, true);
       const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
       // The pioneer of the file ends at the shoulders.
-      const height = template.height * (person && template.head ? 1.17 : 1);
+      const height = kit ? kitHeight(kit) : template.height * (person && template.head ? 1.17 : 1);
       return { object, height, source: 'glb', animator };
     }
     if (PROCEDURAL_BUILDERS[id]) {

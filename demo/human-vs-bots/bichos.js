@@ -48,7 +48,7 @@ const SHAPES = {
       of(piece(box(0.036, 0.032, 0.06), FACE, [0, 0.488, 0.242]), { head: 1 }),
       of(piece(box(0.037, 0.014, 0.012), DARK, [0, 0.482, 0.27]), { head: 1 }),
       ...sides.map(k => of(piece(cone(0.013, 0.07, 4), COAT, [k * 0.022, 0.55, 0.178], { turn: [-0.15, 0, -k * 0.2] }), { head: 1 })),
-      ...sides.map(k => of(piece(ball(0.008, 5, 4), DARK, [k * 0.032, 0.507, 0.218]), { head: 1 })),
+      ...sides.map(k => of(piece(ball(0.0105, 5, 4), DARK, [k * 0.031, 0.507, 0.218]), { head: 1 })),
       ...sides.flatMap(k => [0.1, -0.105].flatMap((z, i) => [
         of(limb(COAT, [k * 0.045, 0.23, z], [k * 0.043, 0.11, z + 0.006], 0.026, 0.014), { leg: k * (i ? -1 : 1) }),
         of(limb(BELLY, [k * 0.043, 0.11, z + 0.006], [k * 0.043, 0, z], 0.013, 0.011, 4), { leg: k * (i ? -1 : 1) }),
@@ -58,18 +58,19 @@ const SHAPES = {
   },
   // A barrel with a brick for a head; nothing worries it.
   capybara() {
-    const [COAT, LIGHT, SNOUT, DARK] = ['#ad7a4a', '#c99a63', '#7a5030', '#2c1c12'];
+    const [COAT, LIGHT, SNOUT, DARK] = ['#b3804e', '#cfa06a', '#94643c', '#2c1c12'];
     const neck = (y, z) => (z - 0.05) / 0.1;
     return [
       of(piece(ball(0.1, 8, 6), COAT, [0, 0.118, -0.03], { size: [0.94, 0.88, 1.6] })),
       of(piece(ball(0.09, 7, 5), LIGHT, [0, 0.088, -0.025], { size: [0.92, 0.72, 1.55] })),
       of(piece(ball(0.078, 7, 5), COAT, [0, 0.14, 0.09], { size: [0.94, 0.92, 1.1] }), { head: neck }),
-      of(piece(box(0.092, 0.084, 0.13), COAT, [0, 0.18, 0.165], { turn: [0.16, 0, 0] }), { head: 1 }),
-      of(piece(box(0.094, 0.072, 0.06), SNOUT, [0, 0.166, 0.24], { turn: [0.08, 0, 0] }), { head: 1 }),
-      of(piece(box(0.05, 0.016, 0.01), DARK, [0, 0.188, 0.272]), { head: 1 }),
-      of(piece(box(0.06, 0.008, 0.01), DARK, [0, 0.15, 0.272]), { head: 1 }),
+      of(piece(tube(0.05, 0.056, 0.15, 8), COAT, [0, 0.182, 0.17], { turn: [1.5, 0, 0], size: [0.98, 1, 0.9] }), { head: 1 }),
+      of(piece(tube(0.05, 0.053, 0.05, 8), SNOUT, [0, 0.176, 0.252], { turn: [1.5, 0, 0], size: [1.02, 1, 0.92] }), { head: 1 }),
+      ...sides.map(k => of(piece(ball(0.009, 5, 4), DARK, [k * 0.018, 0.2, 0.276]), { head: 1 })),
+      of(piece(box(0.056, 0.008, 0.008), DARK, [0, 0.158, 0.277]), { head: 1 }),
       ...sides.map(k => of(piece(ball(0.015, 5, 4), SNOUT, [k * 0.042, 0.232, 0.115], { size: [0.7, 1, 0.8] }), { head: 1 })),
-      ...sides.map(k => of(piece(ball(0.01, 5, 4), DARK, [k * 0.047, 0.208, 0.18]), { head: 1 })),
+      ...sides.map(k => of(piece(ball(0.0135, 6, 5), DARK, [k * 0.045, 0.208, 0.186]), { head: 1 })),
+      ...sides.map(k => of(piece(ball(0.005, 4, 3), LIGHT, [k * 0.055, 0.215, 0.192]), { head: 1 })),
       ...sides.flatMap(k => [0.075, -0.13].map((z, i) => of(limb(SNOUT, [k * 0.056, 0.075, z], [k * 0.058, 0, z + 0.012], 0.03, 0.024), { leg: k * (i ? -1 : 1) }))),
       of(piece(ring(0.077, 0.017, 9), RIBBON, [0, 0.15, 0.105], { turn: [0.25, 0, 0] }), { head: neck(0, 0.105), ribbon: 1 }),
     ];

@@ -18,6 +18,8 @@ const PAPER = '#efe6d0';
 const RED = '#c8452b';
 const WOOD = '#8a5a34';
 const INK = '#1f1812';
+const GREEN = '#4f8a5c';
+const WHITE = '#f4efe4';
 const EYE = '#fffaf0';
 
 export const PEOPLE = Object.freeze({
@@ -26,6 +28,10 @@ export const PEOPLE = Object.freeze({
   ines: { skin: 'dark', hair: '#241a14', hat: 'scarf', mark: 'hoops', tool: 'pick' },
   bruno: { skin: 'fair', hair: '#2a211a', hat: 'helmet', mark: 'moustache', tool: 'pick' },
 });
+
+// Who lives on the island and is nobody's: the hermit. Not one of the four, and
+// never on the board: there one sees her hut (parajes.js).
+export const HERMIT = Object.freeze({ skin: 'tan', hair: '#f4efe4', hat: 'bun', mark: 'glasses', tool: 'mate', coat: 'poncho', old: true });
 
 const sides = [-1, 1];
 
@@ -55,6 +61,17 @@ const HATS = {
     piece(cone(0.07, 0.2, 6), RED, [0.24, 0.4, -0.18], { turn: [0.4, 0, -2.2] }),
     ...[[-0.1, 0.62], [0.09, 0.64], [0, 0.55]].map(([x, y]) => piece(ball(0.022, 6, 5), PAPER, [x, y, 0.19 - (y - 0.55) * 0.9])),
   ],
+  // Her own hair, put up in a hurry with a pencil and forgotten.
+  bun: () => [
+    piece(dome(0.3, 0.56), WHITE, [0, 0.38, -0.03], { turn: [-0.3, 0, 0], size: [0.97, 1.05, 1] }),
+    ...sides.map(k => piece(ball(0.13, 10, 7), WHITE, [k * 0.17, 0.575, 0.12], { size: [1.15, 0.7, 0.85], turn: [0, 0, -k * 0.35] })),
+    piece(ball(0.165, 12, 9), WHITE, [0.02, 0.8, -0.07], { size: [1.1, 0.95, 1] }),
+    piece(ring(0.12, 0.032, 14), RED, [0.012, 0.68, -0.055], { turn: [Math.PI / 2 - 0.12, 0, 0] }),
+    piece(tube(0.013, 0.013, 0.46, 6), STRAW, [0.03, 0.8, -0.01], { turn: [0.3, 0, 1.15] }),
+    piece(cone(0.014, 0.05, 6), INK, [0.262, 0.905, 0.035], { turn: [0.3, 0, -1.95] }),
+    piece(ball(0.026, 6, 5), RED, [-0.19, 0.7, -0.05]),
+    piece(cone(0.05, 0.16, 5), WHITE, [-0.12, 0.86, -0.12], { turn: [-0.4, 0, 0.9] }),
+  ],
 };
 
 const MARKS = {
@@ -67,6 +84,14 @@ const MARKS = {
   hoops: hair => [
     ...sides.map(k => piece(ring(0.045, 0.012, 12), STRAW, [k * 0.262, 0.225, 0.01])),
     piece(ball(0.12, 8, 6), hair, [0, 0.3, -0.26]),
+  ],
+  // Round glasses, and the lines of whoever laughs alone.
+  glasses: hair => [
+    ...sides.map(k => piece(ring(0.088, 0.011, 18), INK, [k * 0.1, 0.372, 0.268])),
+    piece(box(0.036, 0.013, 0.014), INK, [0, 0.385, 0.285]),
+    ...sides.map(k => piece(box(0.012, 0.012, 0.2), INK, [k * 0.2, 0.39, 0.17], { turn: [0, k * 0.28, 0] })),
+    ...sides.map(k => piece(ball(0.06, 8, 6), hair, [k * 0.238, 0.31, 0.06], { size: [0.6, 1.9, 0.9] })),
+    ...sides.map(k => piece(box(0.011, 0.08, 0.012), INK, [k * 0.112, 0.195, 0.22], { turn: [0.25, 0, k * 0.55] })),
   ],
 };
 
@@ -95,8 +120,18 @@ export function headOf(name) {
 
 // ---- The bust ------------------------------------------------------------------
 
-function buildBody(group) {
+function buildBody(group, coat) {
   const body = pivot(group);
+  if (coat === 'poncho') { // woven at home: bands, a fringe and a scarf
+    solid(body, [
+      piece(tube(0.2, 0.62, 0.52, 14), GREEN, [0, -0.03, 0], { size: [1, 1, 0.78] }),
+      ...[[-0.02, STRAW, 0.05], [-0.1, RED, 0.04], [-0.17, PAPER, 0.022]].map(([y, color, high]) => piece(tube(0.408 - (y + 0.03) * 0.81 - high * 0.4 + 0.006, 0.408 - (y + 0.03) * 0.81 + high * 0.4 + 0.006, high, 14), color, [0, y, 0], { size: [1, 1, 0.78] })),
+      piece(ring(0.185, 0.08, 14), RED, [0, 0.23, 0.01], { turn: [Math.PI / 2, 0, 0], size: [1, 0.9, 1] }),
+      piece(box(0.1, 0.24, 0.05), RED, [-0.09, 0.09, 0.27], { turn: [-0.42, 0, -0.14] }),
+      ...[-0.03, 0, 0.03].map(x => piece(box(0.012, 0.05, 0.02), STRAW, [-0.108 + x, -0.045, 0.33], { turn: [-0.42, 0, -0.14] })),
+    ]);
+    return body;
+  }
   solid(body, [
     piece(tube(0.3, 0.5, 0.42, 14), COAT, [0, 0.02, 0], { size: [1, 1, 0.72] }),
     ...sides.map(k => piece(ball(0.17, 10, 8), COAT, [k * 0.36, 0.08, 0])),
@@ -139,7 +174,7 @@ function buildHead(group, who) {
     solid(open, [piece(ball(0.056, 12, 8), EYE, [0, 0, 0], { size: [1, 0.86, 0.5] })]);
     const pupil = solid(open, [piece(ball(0.031, 10, 8), INK, [0, 0, 0], { size: [1, 1, 0.5] })], { at: [0, 0, 0.024] });
     const lid = solid(head, [piece(box(0.1, 0.015, 0.02), INK)], { at: [k * 0.098, 0.37, 0.245] });
-    const brow = solid(head, [piece(box(0.115, 0.03, 0.035), who.mark === 'beard' ? '#8b8272' : INK)], { at: [k * 0.1, 0.45, 0.235] });
+    const brow = solid(head, [piece(box(0.115, 0.03, 0.035), who.mark === 'beard' ? '#8b8272' : who.old ? who.hair : INK)], { at: [k * 0.1, 0.45, 0.235] });
     return { side: k, open, pupil, lid, brow };
   });
   const lipsAt = who.mark === 'beard' ? 0.245 : 0.232;
@@ -193,6 +228,26 @@ const TOOLS = {
   },
 };
 
+// Hers is a mate: it goes round, and nobody hurries it.
+TOOLS.mate = group => {
+  const tool = pivot(group, 0.2, 0.0, 0.34);
+  solid(tool, [
+    piece(ball(0.082, 10, 8), WOOD, [0, 0, 0], { size: [1, 1.1, 1] }),
+    piece(ring(0.055, 0.014, 12), STEEL, [0, 0.082, 0], { turn: [Math.PI / 2, 0, 0] }),
+    piece(ball(0.052, 8, 5), GREEN, [0, 0.075, 0], { size: [1, 0.4, 1] }),
+    piece(tube(0.011, 0.011, 0.23, 6), STEEL, [-0.035, 0.17, -0.02], { turn: [-0.25, 0, 0.35] }),
+    piece(ball(0.075, 9, 7), SKIN, [0.06, -0.035, 0.03], { size: [0.9, 1.1, 1] }),
+    ...[0, 1, 2].map(i => piece(ball(0.028, 6, 5), SKIN, [-0.005, -0.055 + i * 0.042, 0.075], { size: [1.6, 0.9, 0.9] })),
+    piece(tube(0.075, 0.13, 0.34, 9), GREEN, [0.17, -0.17, -0.03], { turn: [0.1, 0, 0.75] }),
+  ]);
+  // sip: 0 on her lap, 1 at her lips.
+  return sip => {
+    const up = sip?.lift ?? 0;
+    tool.position.set(0.2 - up * 0.1, up * 0.27, 0.34 + up * 0.04);
+    tool.rotation.z = up * 0.2;
+  };
+};
+
 // ---- Gestures ------------------------------------------------------------------
 // Each mood says where the head turns (yaw, nod, tilt), where the eyes go, how
 // shut they are and what the mouth does. Whatever it leaves out is at rest.
@@ -216,6 +271,13 @@ const MOODS = {
   pick(t) {
     const blow = swing(t);
     return { side: -0.05, yaw: 0.1 - blow.lift * 0.12, nod: 0.12 + (1 - blow.lift) * 0.22 + blow.hit * 0.06, tilt: blow.lift * -0.1, up: blow.lift * 0.03 - blow.hit * 0.03, shut: blow.hit > 0.5 ? 1 : 0, frown: 0.2, mouth: blow.hit > 0.2 ? 'open' : 'flat', open: 0.35, breath: blow.lift, tool: true, blow };
+  },
+  // Now and then she takes a sip and thinks it over.
+  mate(t, seed) {
+    const x = t % 6.5;
+    const lift = smooth((x - 1.4) / 0.6) * (1 - smooth((x - 3.5) / 0.6));
+    const look = glance(t, seed);
+    return { yaw: 0.08 + glance(t - 0.16, seed) * 0.16 * (1 - lift), look: look * 0.5 * (1 - lift), nod: 0.04 + lift * 0.05 + wave(t, 5) * 0.02, shut: lift > 0.8 ? 1 : blink(t, seed), brow: lift * 0.02, mouth: lift > 0.6 ? 'open' : 'smile', open: 0.05, breath: wave(t, 3.6), tool: true, blow: { lift } };
   },
   hit(t, seed) {
     const hard = 1 - smooth(t / 0.8);
@@ -241,11 +303,14 @@ const MOODS = {
   },
 };
 
+MOODS.lit = MOODS.talk; // the hermit, glad somebody came
+MOODS.done = MOODS.calm;
+
 /** The portrait of a person: { group, frame, skin, pose(mood, seconds) }. */
 export function person(name, seed = 0) {
-  const who = PEOPLE[name];
+  const who = name === 'hermit' ? HERMIT : PEOPLE[name];
   const group = new THREE.Group();
-  const body = buildBody(group);
+  const body = buildBody(group, who.coat);
   const { head, eyes, mouth, bandage, hat } = buildHead(group, who);
   const holding = pivot(who.tool === 'spyglass' ? head : group);
   const work = TOOLS[who.tool](holding);
@@ -254,9 +319,9 @@ export function person(name, seed = 0) {
     group,
     skin: who.skin,
     // Room over the tallest hat, its ink included; the coat ends at the lower edge.
-    frame: { at: [0, 0.55, 0.02], half: 0.6, fov: 20, yaw: 20, pitch: 2 },
+    frame: { at: [0, who.old ? 0.63 : 0.55, 0.02], half: who.old ? 0.67 : 0.6, fov: 20, yaw: 20, pitch: 2 },
     pose(mood, t) {
-      const gesture = MOODS[mood === 'work' ? who.tool : mood] || MOODS.calm;
+      const gesture = MOODS[mood === 'work' || (who.tool === 'mate' && mood === 'calm') ? who.tool : mood] || MOODS.calm;
       const face = { ...REST, ...gesture(t, seed) };
       body.scale.y = 1 + face.breath * 0.028;
       group.position.set(face.side, face.up, 0);
