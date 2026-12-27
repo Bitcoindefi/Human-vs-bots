@@ -1047,6 +1047,14 @@ const C = {
 // ---- Block A: the one cycle and the saved match (part 2a) ----------------------
 
 const A = {
+  // The match that is kept by itself (libro.js bookTrouble says which).
+  'saved.back': ['Back where you left it: turn {n}', 'Donde la dejaste: día {n}'],
+  'saved.broken': ['The saved match is damaged and cannot be opened. Start another one.', 'La partida guardada está rota y no se puede abrir. Empezá otra.'],
+  'saved.rules': ['The saved match was played by other rules and cannot go on. Start another one.', 'La partida guardada es de otras reglas y no puede seguir. Empezá otra.'],
+  'saved.touched': ['Somebody changed the saved match and it no longer adds up. Start another one.', 'Alguien tocó la partida guardada y ya no cierra. Empezá otra.'],
+  'saved.over': ['That match is over: there is nothing left to play.', 'Esa partida ya terminó: no queda nada por jugar.'],
+  'saved.busy': ['Wait until the others have played.', 'Esperá a que terminen de jugar los demás.'],
+  'saved.full': ['This browser keeps nothing: the match is lost if you close it.', 'Este navegador no guarda nada: si lo cerrás, la partida se pierde.'],
 };
 
 // ---- Block B: the World (part 2b) ------------------------------------------------

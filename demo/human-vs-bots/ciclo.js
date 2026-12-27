@@ -276,6 +276,15 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
   return match;
 }
 
+/** The setup changed while the island was on show: everything that does not shape it. */
+export function setUp(match, choices) {
+  const picked = choicesFor({ ...choices, seed: match.choices.seed, size: match.choices.size, mode: match.choices.mode });
+  match.choices = picked;
+  match.hands.human = picked.human;
+  match.styles = { human: picked.self, bot: picked.rival };
+  Object.assign(match.state, { victories: { ...picked.victories }, turnLimit: picked.turnLimit });
+}
+
 /** The first turn begins: a person starts with something to study, which can be changed. */
 export function beginMatch(match) {
   for (const side of match.sides) if (match.hands[side] === 'person') ensureResearch(match, side, { first: true });
