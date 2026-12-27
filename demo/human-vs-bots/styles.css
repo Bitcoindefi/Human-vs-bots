@@ -282,6 +282,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .room-fields { display: grid; gap: 7px; }
 .room-list { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; align-items: baseline; }
 .room-list code { display: block; overflow-wrap: anywhere; }
+.room-list dd:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .hoja:not(.two-ais) .only-llm { display: none; }
 
 /* ---- The end of a match ---------------------------------------------------------- */

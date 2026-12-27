@@ -189,7 +189,7 @@ const C = {
   'person.ines': ['Inés', 'Inés'],
   'person.ines.line': ['Measures twice. Digs once.', 'Mide dos veces y cava una.'],
   'person.tomas': ['Tomás', 'Tomás'],
-  'person.tomas.line': ['Has seen worse. Says so.', 'Vio cosas peores, y las cuenta.'],
+  'person.tomas.line': ['Has seen worse. Says so.', 'Ya vio cosas peores.'],
 
   // ---- The unit card ----
   'order.goto': ['Go to', 'Ir hasta'],
