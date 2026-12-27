@@ -276,7 +276,9 @@ export function initPause() {
       if (event.key === 'Escape' || !open?.contains(event.target)) event.stopPropagation();
       return;
     }
-    if (event.key !== 'Escape' || event.repeat || !canGiveOrders()) return;
+    // Whoever watches two AIs gives no orders, and can pause between rounds.
+    const free = canGiveOrders() || (state.inMatch && state.matchMode === 'llm-vs-llm' && !roundInFlight);
+    if (event.key !== 'Escape' || event.repeat || !free) return;
     if (event.target instanceof Element && event.target.closest('input, select, textarea')) return;
     const busy = state.selectedUnitId != null || state.cityCardId != null || state.goTo || state.captureMode || ui.panelDrawer.classList.contains('open');
     if (busy) return;
