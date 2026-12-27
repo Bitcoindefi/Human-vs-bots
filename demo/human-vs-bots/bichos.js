@@ -26,11 +26,11 @@ const of = (geometry, { leg = 0, head = 0, ribbon = 0 } = {}) => {
   return geometry;
 };
 
-/** A limb from one point to another, thinner at the end. */
-function limb(color, from, to, thick, thin, sides = 5) {
+/** A limb from one point to another, thinner at the end. bends: into how many pieces, for a neck. */
+function limb(color, from, to, thick, thin, sides = 5, bends = 1) {
   const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
   const way = b.clone().sub(a);
-  const g = piece(new THREE.CylinderGeometry(thin, thick, way.length(), FINE ? sides : Math.min(4, sides), 1, !FINE), color);
+  const g = piece(new THREE.CylinderGeometry(thin, thick, way.length(), FINE ? sides : Math.min(4, sides), FINE ? bends * 2 - 1 : bends, !FINE), color);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
   return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
 }
@@ -48,8 +48,8 @@ const SHAPES = {
       of(piece(ball(0.085, 7, 5), BELLY, [0, 0.225, 0.01], { size: [0.8, 0.72, 1.45] })),
       of(piece(ball(0.062, 6, 5), COAT, [0, 0.285, 0.105], { size: [0.9, 1, 1] })),
       of(piece(cone(0.026, 0.08, 5), COAT, [0, 0.265, -0.165], { turn: [-2.3, 0, 0] })),
-      of(limb(COAT, [0, 0.265, 0.115], [0, 0.475, 0.185], 0.05, 0.028, 6), { head: neck }),
-      of(limb(BELLY, [0, 0.255, 0.15], [0, 0.42, 0.2], 0.026, 0.014, 5), { head: neck }),
+      of(limb(COAT, [0, 0.265, 0.115], [0, 0.475, 0.185], 0.05, 0.028, 6, 3), { head: neck }),
+      of(limb(BELLY, [0, 0.255, 0.15], [0, 0.42, 0.2], 0.026, 0.014, 5, 2), { head: neck }),
       of(piece(ball(0.036, 7, 5), FACE, [0, 0.5, 0.2], { size: [0.95, 0.95, 1.15] }), { head: 1 }),
       of(piece(box(0.036, 0.032, 0.06), FACE, [0, 0.488, 0.242]), { head: 1 }),
       ...fine([of(piece(box(0.037, 0.014, 0.012), DARK, [0, 0.482, 0.27]), { head: 1 })]),
@@ -59,7 +59,7 @@ const SHAPES = {
         of(limb(COAT, [k * 0.045, 0.23, z], [k * 0.043, 0.11, z + 0.006], 0.026, 0.014), { leg: k * (i ? -1 : 1) }),
         of(limb(BELLY, [k * 0.043, 0.11, z + 0.006], [k * 0.043, 0, z], 0.013, 0.011, 4), { leg: k * (i ? -1 : 1) }),
       ])),
-      of(piece(ribbonRing(0.044, 0.014), RIBBON, [0, 0.34, 0.142], { turn: [1.25, 0, 0] }), { head: neck(0.34, 0.14), ribbon: 1 }),
+      of(piece(ribbonRing(0.05, 0.02), RIBBON, [0, 0.34, 0.142], { turn: [1.25, 0, 0] }), { head: neck(0.34, 0.14), ribbon: 1 }),
     ];
   },
   // A barrel with a brick for a head; nothing worries it.
@@ -90,7 +90,7 @@ const SHAPES = {
       of(piece(cone(0.06, 0.15, 5), PALE, [0, 0.325, -0.165], { turn: [-1.35, 0, 0], size: [1.25, 1, 0.6] })),
       of(piece(ball(0.07, 6, 4), PALE, [0, 0.345, -0.05], { size: [0.55, 0.5, 1.3] })),
       of(limb(DARK, [0, 0.32, 0.07], [0, 0.39, 0.118], 0.045, 0.026, 6), { head: neck }),
-      of(limb(PALE, [0, 0.385, 0.114], [0, 0.56, 0.142], 0.024, 0.015, 5), { head: neck }),
+      of(limb(PALE, [0, 0.385, 0.114], [0, 0.56, 0.142], 0.024, 0.015, 5, 3), { head: neck }),
       of(piece(ball(0.026, 6, 5), PALE, [0, 0.578, 0.152], { size: [0.85, 0.85, 1.15] }), { head: 1 }),
       of(piece(ball(0.02, 6, 4), DARK, [0, 0.594, 0.146], { size: [0.8, 0.6, 1.1] }), { head: 1 }),
       of(piece(cone(0.014, 0.05, 4), BEAK, [0, 0.572, 0.196], { turn: [Math.PI / 2, 0, 0], size: [1.2, 1, 0.7] }), { head: 1 }),
@@ -100,7 +100,7 @@ const SHAPES = {
         of(limb(LEG, [k * 0.044, 0.165, 0.02], [k * 0.046, 0.01, -0.012], 0.012, 0.009, 4), { leg: k }),
         of(piece(box(0.026, 0.01, 0.055), LEG, [k * 0.046, 0.006, 0.006]), { leg: k }),
       ]),
-      of(piece(ribbonRing(0.03, 0.012), RIBBON, [0, 0.4, 0.12], { turn: [1.4, 0, 0] }), { head: neck(0.4, 0.12), ribbon: 1 }),
+      of(piece(ribbonRing(0.034, 0.016), RIBBON, [0, 0.4, 0.12], { turn: [1.4, 0, 0] }), { head: neck(0.4, 0.12), ribbon: 1 }),
     ];
   },
 };
