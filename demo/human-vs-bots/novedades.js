@@ -13,7 +13,7 @@ import { emitGameEvent, fogViewer, getUnitById, inSight, log, nearText, ours, pu
 import { placeName, placesSeen, rumourLine } from './lugares.js';
 import { aimText } from './metas.js';
 import { herdSubject, placeSubject } from './retratos.js';
-import { capital, cityName, inRow, t } from './textos.js';
+import { capital, cityName, inLine, inRow, t } from './textos.js';
 import { noteBriefing } from './ui.js';
 
 // The first sight of a place, by its name: it is worth going to.
@@ -26,10 +26,10 @@ function notePlaces() {
     placesSighted.add(place.id);
     const at = { q: place.q, r: place.r };
     if (place.state === 'done') {
-      log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
+      log(t('news.place.gone', { what: inLine(placeName(place)) }), '', { toast: false, kind: 'place', side: null, at });
       continue;
     }
-    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at, who: placeSubject(place) });
+    log(t('news.place.seen', { what: inLine(placeName(place)), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at, who: placeSubject(place) });
     emitGameEvent('place.sighted', { kind: place.kind, ...at });
   }
 }

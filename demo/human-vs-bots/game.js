@@ -909,7 +909,7 @@ function reportEvents(events, source) {
         // What the player chose is told where it happened, whole; of the others
         // only that they were there first, and only to whoever sees it.
         if (ours(ev.side)) log(visitLine(ev), 'ok', { always: true, kind: 'place', side: ev.side, rank: 2, at });
-        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.place.other', { who: doer(ev.side), what: placeName(place) }), '', { kind: 'place', side: ev.side, at });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.place.other', { who: doer(ev.side), what: inLine(placeName(place)) }), '', { kind: 'place', side: ev.side, at });
         if (ev.joined != null) dressUnit(getUnitById(ev.joined));
         emitGameEvent('place.visited', { side: ev.side, kind: ev.kind, choice: ev.choice });
         break;
