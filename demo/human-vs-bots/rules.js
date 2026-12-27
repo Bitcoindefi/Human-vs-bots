@@ -398,8 +398,8 @@ export function legalActionsFor(state, unit, side, { goals = [] } = {}) {
 export function queueContext(state, side) {
   const taken = beaconTaken(state.beacons || {}, state.cities || [], side);
   if (!isWorld(state)) return { beaconTaken: taken };
-  const { room, pioneerRoom } = crowdOf(state, side);
-  return { beaconTaken: taken, room, pioneerRoom };
+  const { room, pioneerRoom, full } = crowdOf(state, side);
+  return { beaconTaken: taken, room, pioneerRoom, full };
 }
 
 // What a city may start building: one produce action per production item

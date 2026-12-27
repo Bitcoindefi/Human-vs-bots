@@ -9,7 +9,7 @@ import { chooseCityBuild, cityRests, produceActionFor, REST, roomToSettle } from
 import { applyAction, getLegalCityActions, legalActionsFor, queueContext, refreshMoves } from './rules.js';
 import { atPeace, crowdOf, GRUDGE_TURNS, hasRival, isCalm, isHurt, isWorld, landOf, MODES, newWorld, normalizeMode, peopleCap, rivalKind } from './mundo.js';
 import { evaluateVictory, victoryToggles } from './victory.js';
-import { productionOptionsFor } from './empire.js';
+import { canQueueItem, productionOptionsFor } from './empire.js';
 import { fogView } from './fog.js';
 import { hexDistance, key, neighbors } from './hex.js';
 import { spawnUnit } from './ciclo.js';
@@ -43,6 +43,20 @@ test('a world starts with one side, never ends and never says who wins', () => {
   assert.equal(evaluateVictory(state, { victories: state.victories, turnLimit: state.turnLimit }), null);
 });
 
+test('in a world the Beacon is a light and land is land: nothing counts down to a win', () => {
+  const match = world(3);
+  const { state } = match;
+  const [capital] = state.cities;
+  capital.queue.options = productionOptionsFor('human', ['deep_signal']);
+  assert.ok(applyAction(state, { type: 'produce', cityId: capital.id, itemId: 'beacon' }, 'human').ok);
+  capital.queue.progress = 120;
+  for (const cell of state.mapCells) if (cell.terrain !== 'water') Object.assign(cell, { owner: 'human', cityId: capital.id });
+  for (let i = 0; i < 8; i++) playRound(match);
+  assert.deepEqual(state.beacons.human, { cityId: capital.id, turnsLeft: 0 });
+  assert.deepEqual(state.dominion, { human: 0, bot: 0 });
+  assert.equal(match.over, false);
+});
+
 test('room for people: 2, plus 2 a city, plus 1 every 3 who live there; a match has no limit', () => {
   const { state } = world(3);
   const [capital] = state.cities;
@@ -52,6 +66,13 @@ test('room for people: 2, plus 2 a city, plus 1 every 3 who live there; a match 
   assert.equal(peopleCap(state), 5);
   state.cities.push({ ...capital, id: 900, pop: 6 });
   assert.equal(peopleCap(state), 2 + 4 + 3);
+  // Cities never stop growing, and the island does: one for every 4 hexes.
+  capital.pop = 900;
+  const land = state.mapCells.filter(cell => cell.terrain !== 'water').length;
+  assert.equal(peopleCap(state), Math.floor(land / 4));
+  assert.ok(crowdOf(state).full);
+  assert.equal(canQueueItem(capital, 'warrior', { room: 0, full: true }).reason, 'island-full');
+  assert.equal(canQueueItem(capital, 'warrior', { room: 0 }).reason, 'no-room');
   assert.equal(peopleCap({ ...state, mode: 'match' }), Infinity);
   assert.equal(crowdOf({ ...state, mode: 'match' }).room, Infinity);
   assert.deepEqual(Object.keys(queueContext({ ...state, mode: 'match' }, 'human')), ['beaconTaken']);
@@ -60,7 +81,7 @@ test('room for people: 2, plus 2 a city, plus 1 every 3 who live there; a match 
 test('whoever is being trained counts, and a full house trains nobody but a pioneer', () => {
   const { state } = world(3);
   const [capital] = state.cities;
-  assert.deepEqual(crowdOf(state), { people: 3, cap: 4, room: 1, pioneers: 1, pioneerRoom: 0 });
+  assert.deepEqual(crowdOf(state), { people: 3, cap: 4, room: 1, pioneers: 1, pioneerRoom: 0, full: false });
   const train = itemId => applyAction(state, { type: 'produce', cityId: capital.id, itemId }, 'human');
   assert.ok(train('warrior').ok);
   assert.equal(crowdOf(state).room, 0);

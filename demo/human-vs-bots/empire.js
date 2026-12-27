@@ -272,8 +272,9 @@ export function advanceCity(city, mapByKey, { empireCityCount = 1, prodMultiplie
 
 // ctx.beaconTaken: the side already has a Beacon transmitting or queued.
 // ctx.room, ctx.pioneerRoom: how many more people the side has room for (a
-// world, mundo.js crowdOf); a match has no limit.
-export function canQueueItem(city, itemId, { beaconTaken = false, room = Infinity, pioneerRoom = Infinity } = {}) {
+// world, mundo.js crowdOf), and ctx.full, whether it is the island that is full;
+// a match has no limit.
+export function canQueueItem(city, itemId, { beaconTaken = false, room = Infinity, pioneerRoom = Infinity, full = false } = {}) {
   const option = city.queue.options.find(candidate => candidate.id === itemId);
   if (!option) return { ok: false, reason: 'unknown-item' };
   if (option.kind === 'project') {
@@ -284,7 +285,7 @@ export function canQueueItem(city, itemId, { beaconTaken = false, room = Infinit
     return { ok: false, reason: 'settler-needs-pop-2' };
   }
   if (option.unitType === 'settler' && pioneerRoom <= 0) return { ok: false, reason: 'pioneers-out' };
-  if (option.kind === 'unit' && option.unitType !== 'settler' && room <= 0) return { ok: false, reason: 'no-room' };
+  if (option.kind === 'unit' && option.unitType !== 'settler' && room <= 0) return { ok: false, reason: full ? 'island-full' : 'no-room' };
   if (option.kind === 'building') {
     if (city.buildings.includes(option.buildingId)) return { ok: false, reason: 'already-built' };
     if (city.queue.items.some(item => item.id === option.id)) return { ok: false, reason: 'already-queued' };
@@ -470,8 +471,8 @@ export function isSideEliminated(side, cities, units) {
 
 export const BEACON_TURNS = 5;
 
-export function startBeacon(beacons, side, cityId) {
-  return { ...beacons, [side]: { cityId, turnsLeft: BEACON_TURNS } };
+export function startBeacon(beacons, side, cityId, turnsLeft = BEACON_TURNS) {
+  return { ...beacons, [side]: { cityId, turnsLeft } };
 }
 
 // Sides whose Beacon stood in `cityId` lose it (capture or razing).
