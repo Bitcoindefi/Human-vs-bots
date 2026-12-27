@@ -279,10 +279,10 @@ export function improveReasonText(id, reason) {
 }
 
 const CONQUER_REASON_TEXT = {
-  water: 'Cannot conquer a water tile.',
-  'already-owned': 'That tile is already yours.',
-  'city-borders': 'Tiles inside city borders change hands only by capturing the city.',
-  'off-map': 'That tile is off the map.',
+  water: 'Nobody can claim water.',
+  'already-owned': 'That land is already yours.',
+  'city-borders': 'Land inside city borders changes hands only with its city.',
+  'off-map': 'That is off the map.',
 };
 
 // The models the provider panel suggests to whoever brings a key, on sale on
@@ -926,8 +926,8 @@ function reportEvents(events, source) {
         }
         break;
       case 'conquered':
-        if (source === 'player') log(`Tile ${ev.q},${ev.r} conquered by a human ${unitName(unit)}`, 'ok', { kind, side: ev.side, rank: 0 });
-        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} conquered ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
+        if (source === 'player') log(`${whoIs(unit)} claimed the land at ${ev.q},${ev.r}`, 'ok', { kind, side: ev.side, rank: 0 });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} claimed ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
         break;
       case 'work_started': {
         const label = IMPROVEMENTS[ev.improvement].label.toLowerCase();
@@ -1433,7 +1433,7 @@ function foeWords(foe) {
 function tellStop(unit, order, stop, foe, source) {
   const name = whoIs(unit);
   if (stop === 'arrived') {
-    const done = order.kind === 'explore' ? `${name} has nothing new left to see on foot` : `${name} got there`;
+    const done = order.kind === 'explore' ? `${name} has nothing new left to see` : `${name} got there`;
     if (source !== 'player' || order.kind === 'explore') {
       log(done, 'ok', { kind: 'move', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
       noteBriefing({ kind: 'arrived', text: done, id: unit.id, q: unit.q, r: unit.r });
@@ -1518,30 +1518,30 @@ export function foundCity(unit) {
 
 export function captureCell(unit, cell) {
   if (unit.acted) {
-    log(`${unitName(unit)} ${unit.id} already used its action this turn`, 'warn');
+    log(`${whoIs(unit)} already acted this turn`, 'warn');
     return false;
   }
   if (isCivilian(unit.unitType)) {
-    log(`${unitName(unit)}s cannot conquer tiles`, 'warn');
+    log(`${unitName(unit)}s cannot claim land`, 'warn');
     return false;
   }
   if (hexDistance(unit.q, unit.r, cell.q, cell.r) !== 1) {
-    log('Conquer target must be adjacent', 'warn');
+    log('Claim a hex next to this unit', 'warn');
     return false;
   }
   if (isOccupied(cell.q, cell.r) && !getCellUnit(cell.q, cell.r, 'human')) {
-    log('Clear enemy unit first to conquer this tile', 'warn');
+    log('Beat whoever stands there first', 'warn');
     return false;
   }
   // City tiles and city borders change hands only by capture.
   const blocker = conquerTileBlocker(cell, 'human');
   if (blocker) {
-    log(CONQUER_REASON_TEXT[blocker] || 'Cannot conquer that tile.', 'warn');
+    log(CONQUER_REASON_TEXT[blocker] || 'Nobody can claim that land.', 'warn');
     return false;
   }
   const result = playAction({ type: 'conquer', unitId: unit.id, q: cell.q, r: cell.r }, 'human', 'player');
   if (!result.ok) {
-    log('Cannot conquer that tile.', 'warn');
+    log('Nobody can claim that land.', 'warn');
     return false;
   }
   state.captureMode = false;
