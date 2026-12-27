@@ -10,7 +10,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 /* The hidden attribute always wins, even over display rules below. */
 [hidden] { display: none !important; }
-html, body { height: 100%; overflow: hidden; }
+/* clip, not hidden: nothing may scroll the page, not even a script. */
+html, body { height: 100%; overflow: clip; }
 body { height: 100vh; height: 100dvh; }
 ol, ul { list-style: none; }
 
@@ -25,7 +26,7 @@ ol, ul { list-style: none; }
 }
 
 /* ---- The board ------------------------------------------------------------- */
-.layout { position: relative; height: 100%; }
+.layout { position: relative; height: 100%; overflow: clip; }
 /* The board takes every pointer event (one input path for the 2D and the 3D
    view), so the browser must not pan or zoom the page under it. */
 .arena-wrap {
@@ -130,28 +131,29 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .dice .card-steps { display: none; }
 .card-actions { grid-area: 2 / 1 / 3 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 7px 9px; }
 
-.city-card .ficha { width: 396px; padding: 15px 0 12px; display: grid; grid-template-columns: 226px 1fr; grid-template-rows: minmax(144px, auto); }
+.city-card .ficha { width: 396px; padding: 13px 0 10px; display: grid; grid-template-columns: 226px 1fr; grid-template-rows: minmax(141px, auto); }
 .city-card .ficha > .cara { grid-area: 1 / 1; align-self: end; height: 0; left: 4px; }
 .city-card .card-tx { grid-area: 1 / 2; padding-right: 10px; min-width: 0; }
 .city-card .card-close { position: absolute; right: 8px; top: 8px; z-index: 2; }
 .city-card .card-close:not(:focus-visible) { opacity: 0; pointer-events: none; }
-.city-now { grid-column: 1 / -1; position: relative; min-height: 86px; padding: 0 16px 0 124px; display: flex; align-items: center; gap: 10px; }
+.city-now { grid-column: 1 / -1; position: relative; min-height: 82px; padding: 0 16px 0 124px; display: flex; align-items: center; gap: 10px; }
 .city-now .cara { position: absolute; left: 12px; bottom: 0; height: 0; }
 .city-now.idle { padding-left: 18px; }
 .now-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .now-line { display: flex; align-items: center; gap: 9px; }
-.city-next { grid-column: 1 / -1; margin: 9px 14px 0; min-height: 26px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.city-next { grid-column: 1 / -1; margin: 7px 14px 0; min-height: 25px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .city-build { grid-column: 1 / -1; margin: 6px 14px 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .city-card .card-hint { grid-column: 1 / -1; margin: 10px 14px 4px; }
 .city-more { grid-column: 1 / -1; margin: 10px 14px 0; display: grid; gap: 7px; }
 .city-research { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.city-queue { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 /* Everything it can build, and its figures: the picture gives up its room. */
 .city-card .todo { grid-template-rows: auto; }
 .city-card .todo > .cara { display: none; }
 .city-card .todo .card-tx { grid-area: 1 / 1 / 2 / 3; padding: 0 14px 10px; }
 .city-card .todo .city-build { max-height: calc(100dvh - 420px); min-height: 126px; overflow-y: auto; padding: 2px 2px 4px; margin: 6px 12px 0; }
-.city-card .ajena { padding-bottom: 14px; }
+/* The rival's: its picture is bolted on, square, and nothing sticks out. */
+.city-card .ajena { padding: 18px 0 14px; grid-template-columns: 206px 1fr; }
+.city-card .ajena > .cara { left: 18px; height: var(--face); width: var(--face); }
 
 /* ---- The bottom edge: who speaks, and the sun -------------------------------- */
 .turn-dock { position: absolute; right: calc(26px + var(--safe-r)); bottom: 0; z-index: 4; width: 250px; height: calc(108px + var(--safe-b)); padding-bottom: var(--safe-b); }
@@ -258,9 +260,11 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 
 /* ---- Phones, upright or held sideways ---------------------------------------------- */
 @media (max-width: 760px), (max-height: 540px) {
-  .barra { height: calc(50px + var(--safe-t)); gap: 10px; padding-right: 18px; }
-  .turno { padding: 0 9px 4px calc(10px + var(--safe-l)); gap: 6px; }
-  .bar-res { gap: 10px; }
+  .barra { height: calc(50px + var(--safe-t)); gap: 9px; padding-right: 14px; }
+  .dato .ico { width: 23px; height: 23px; }
+  .turno .ico { width: 21px; height: 21px; }
+  .turno { padding: 0 8px 4px calc(9px + var(--safe-l)); gap: 5px; }
+  .bar-res { gap: 8px; }
   .dato { gap: 4px; }
   .dato-people, .dato .mas { display: none; }
 
@@ -276,7 +280,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .board-alert { top: calc(58px + var(--safe-t)); left: 9px; transform: none; }
   .view-note { top: calc(110px + var(--safe-t)); }
 
-  .unit-card .ficha { width: min(372px, calc(100vw - 18px)); min-height: 172px; padding: 13px 9px 10px; grid-template-columns: 145px 1fr; }
+  .unit-card .ficha { width: min(372px, calc(100vw - 18px)); min-height: 172px; padding: 13px 9px 10px; grid-template-columns: 148px 1fr; }
   .unit-card .cara { left: -16px; bottom: 4px; }
   .unit-card .card-tx { padding-bottom: 7px; }
   .unit-card .card-steps { margin-top: 5px; }
@@ -285,17 +289,20 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .unit-card .dice:has(.combat) .card-steps { display: none; }
   .card-actions { grid-template-columns: repeat(4, 1fr); gap: 7px; }
 
-  .city-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 7px 0 9px; grid-template-columns: 162px 1fr; grid-template-rows: minmax(50px, auto); }
+  .city-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 7px 0 8px; grid-template-columns: 162px 1fr; grid-template-rows: minmax(50px, auto); }
   .city-card .ficha > .cara { left: 3px; }
-  .city-now { min-height: 44px; padding: 0 12px 0 62px; }
+  .city-card .ajena { padding: 12px 0 10px; grid-template-columns: 118px 1fr; }
+  .city-card .ajena > .cara { left: 13px; }
+  .city-now { min-height: 40px; padding: 0 12px 0 62px; }
+  .todo .city-now { min-height: 48px; }
   .city-now .cara { left: 8px; }
   .city-now.idle { padding-left: 14px; }
   .now-tx { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
   .city-next { display: none; }
   .city-card .danger-shown .city-next, .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
-  .city-build { margin: 7px 9px 0; gap: 6px; }
+  .city-build { margin: 5px 9px 0; gap: 6px; }
   .city-more { margin: 8px 12px 0; }
-  .city-card .todo .city-build { max-height: calc(100dvh - 430px); min-height: 90px; margin: 6px 7px 0; }
+  .city-card .todo .city-build { max-height: calc(100dvh - 400px); min-height: 90px; margin: 6px 7px 0; }
 
   .turn-dock { right: calc(2px + var(--safe-r)); width: 196px; height: calc(72px + var(--safe-b)); }
   .turn-label { bottom: 10px; width: 90px; }
