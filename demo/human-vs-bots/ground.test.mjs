@@ -143,14 +143,17 @@ test('uncovered a few hexes at a time, the land ends exactly as if it had come a
     const seen = new Set();
     const factsOf = (q, r) => (seen.has(key(q, r)) ? { ...PLAIN, owner: (q + r) % 5 ? 'neutral' : 'human' } : null);
     const ground = createGround(land);
+    const field = createSeaField(land);
     // Not in order: whoever comes later shapes the edge of whoever was there.
     const order = [...land].sort((a, b) => ((a.q * 31 + a.r * 17) % 23) - ((b.q * 31 + b.r * 17) % 23));
     for (let i = 0; i < order.length; i += 4) {
       for (const c of order.slice(i, i + 4)) seen.add(key(c.q, c.r));
-      ground.update(factsOf);
+      field.update(ground.update(factsOf));
       if (i % 40 && i + 4 < order.length) continue;
       const fresh = createGround(land);
-      fresh.update(factsOf);
+      const sea = createSeaField(land);
+      sea.update(fresh.update(factsOf));
+      assert.deepEqual(field.data, sea.data, 'and so does the sea');
       const twins = spotsByKey(fresh);
       for (const s of ground.spots()) assert.deepEqual(s.mesh, twins.get(key(s.q, s.r)).mesh, `seed ${seed}, ${seen.size} hexes, ${s.q},${s.r}`);
     }
@@ -219,14 +222,14 @@ test('the sea knows how far the known land is, and nothing about the rest', () =
     const factsOf = known(radius);
     const ground = createGround(cells.map(c => (factsOf(c.q, c.r) ? c : { ...c, terrain })));
     const field = createSeaField(cells);
-    field.update([...ground.spots()], ground.update(factsOf));
+    field.update(ground.update(factsOf));
     return field;
   };
   assert.deepEqual(read('hill', 4).data, read('water', 4).data);
   assert.ok(read('hill', 4).data.includes(0));
   const ground = createGround(cells);
   const field = createSeaField(cells);
-  field.update([...ground.spots()], ground.update(all));
+  field.update(ground.update(all));
   assert.equal(field.data.length, field.width * field.height * 2);
   const at = c => {
     const { x, z } = cellPosition3d(c.q, c.r);

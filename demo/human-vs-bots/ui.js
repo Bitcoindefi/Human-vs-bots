@@ -243,6 +243,7 @@ export const ui = {
   btnMoreClose: document.getElementById('btnMoreClose'),
   btnSetupClose: document.getElementById('btnSetupClose'),
   btnOpenSetup: document.getElementById('btnOpenSetup'),
+  openSetupWhy: document.getElementById('openSetupWhy'),
   rivalPick: document.getElementById('rivalPick'),
   rivalPickName: document.getElementById('rivalPickName'),
   rivalPickLine: document.getElementById('rivalPickLine'),
@@ -573,6 +574,8 @@ export function showBanner(text, winner = null) {
   ui.endCard.dataset.winner = won;
   ui.endCard.dataset.reason = full ? state.victory.reason : '';
   if (full) renderEndCard();
+  // Ended by hand: the turn, the score and the why are on the card already.
+  if (full && state.victory.reason === 'ended') ui.resultPlate.textContent = state.victory.ahead ? `${sideLabel(state.victory.ahead)} ahead` : 'Nobody ahead';
   // The machine's win comes on its own metal; anything else, on paper.
   dress(ui.endSheet, won === 'bot' ? { kind: 'plate', notch: 0.12 } : { kind: 'card', tone: won === 'human' ? 'chosen' : 'calm', seed: 'end', hatch: [14, 60] });
   // The notebook would lie over it.
@@ -1250,7 +1253,10 @@ function renderTimeline() {
   ui.endTimeline.replaceChildren(...children);
   // One snapshot draws no line: the figure waits for a second turn.
   ui.endTimeline.closest('figure').hidden = t.points.length < 2;
-  ui.endMarks.replaceChildren(...t.marks.slice(0, 4).map(mark => {
+  // Room for four: a Beacon and a lost city say more than an era.
+  const weight = { beacon: 0, lost: 1, era: 2 };
+  const told = [...t.marks].sort((a, b) => weight[a.kind] - weight[b.kind] || a.turn - b.turn).slice(0, 4).sort((a, b) => a.turn - b.turn);
+  ui.endMarks.replaceChildren(...told.map(mark => {
     const chip = el('span', `tl-chip ${mark.side} ${mark.kind}`, `Turn ${mark.turn}: ${TIMELINE_MARK_TEXT[mark.kind](mark)}`);
     return chip;
   }));
@@ -1382,6 +1388,7 @@ export function syncUi() {
     ui.btnStart.classList.toggle('largo', start.length > 5);
   }
   ui.btnOpenSetup.disabled = state.inMatch;
+  ui.openSetupWhy.hidden = !state.inMatch;
 
   renderHud();
   renderFeed();

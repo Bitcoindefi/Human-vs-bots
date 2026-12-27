@@ -131,7 +131,6 @@ export function selectCity(city) {
     state.selectedUnitId = null;
     state.captureMode = false;
     state.goTo = false;
-    log(`Selected ${city.name} (${sideLabel(city.owner)})`);
   }
   syncUi();
   if (city) makeRoom('city');
@@ -151,7 +150,6 @@ export function selectUnit(unit, { center = false } = {}) {
   state.cityCardId = null;
   const cityThere = getCityAt(unit.q, unit.r);
   state.selectedCityId = cityThere ? cityThere.id : null;
-  log(`Selected ${whoIs(unit)}`);
   emitGameEvent('unit.selected', { side: 'human' });
   syncUi();
   if (center) centerIfOffscreen(unit.q, unit.r);

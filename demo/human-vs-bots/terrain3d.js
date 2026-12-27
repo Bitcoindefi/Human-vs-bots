@@ -238,7 +238,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     }
     fillIndex(board.low, s => s.terrain !== 'hill');
     fillIndex(board.high, s => s.terrain === 'hill');
-    board.field.update(board.ground.spots(), changed);
+    board.field.update(changed);
     board.seaTexture.needsUpdate = true;
     buildRivers(isField);
     board.version += 1;

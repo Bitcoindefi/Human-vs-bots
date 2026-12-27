@@ -583,6 +583,7 @@ function makeGrid(n) {
 // open sea.
 export const SEA_REACH = 1.7;
 const SEA_PER_UNIT = 6;
+const NO_SHORES = new Set();
 export function createSeaField(cells) {
   let minX = Infinity;
   let maxX = -Infinity;
@@ -605,6 +606,18 @@ export function createSeaField(cells) {
   const kz = height / spanZ;
   const data = new Uint8Array(width * height * 2);
   for (let o = 0; o < data.length; o += 2) data[o] = 255;
+  // Runs over the points of the grid that lie in a hex.
+  const each = ({ x: cx, z: cz }, visit) => {
+    const j1 = Math.ceil((cz + 1 - minZ) * kz - 0.5);
+    for (let j = Math.ceil((cz - 1 - minZ) * kz - 0.5); j < j1; j++) {
+      const z = minZ + ((j + 0.5) / height) * spanZ;
+      const half = Math.min(HEX_INRADIUS, (1 - Math.abs(z - cz)) * Math.sqrt(3));
+      const i1 = Math.ceil((cx + half - minX) * kx - 0.5);
+      for (let i = Math.ceil((cx - half - minX) * kx - 0.5); i < i1; i++) visit((j * width + i) * 2, minX + ((i + 0.5) / width) * spanX, z);
+    }
+  };
+  for (const { q, r } of cells) each(cellPosition3d(q, r), o => { data[o + 1] = 255; });
+  const told = new Map(); // hex -> the shores its points were measured from
   return {
     minX, minZ, spanX, spanZ, width, height, data,
     // changed: the hexes of a ground that were reshaped. Returns the ones
@@ -614,25 +627,20 @@ export function createSeaField(cells) {
       const near = new Set();
       for (const s of changed) for (const n of [s, ...s.near]) if (n) for (const m of [n, ...n.near]) if (m) near.add(m);
       for (const s of near) {
-        // Known land up to two hexes away.
+        // Known land up to two hexes away; for land, itself.
         const shores = new Set();
-        if (s.known) for (const n of [s, ...s.near]) if (n?.known) for (const m of [n, ...n.near]) if (m?.land) shores.add(m);
-        const j1 = Math.ceil((s.z + 1 - minZ) * kz - 0.5);
-        for (let j = Math.ceil((s.z - 1 - minZ) * kz - 0.5); j < j1; j++) {
-          const z = minZ + ((j + 0.5) / height) * spanZ;
-          const half = Math.min(HEX_INRADIUS, (1 - Math.abs(z - s.z)) * Math.sqrt(3));
-          const i1 = Math.ceil((s.x + half - minX) * kx - 0.5);
-          for (let i = Math.ceil((s.x - half - minX) * kx - 0.5); i < i1; i++) {
-            const x = minX + ((i + 0.5) / width) * spanX;
-            let d = SEA_REACH;
-            for (const m of shores) d = Math.min(d, hexDistance(x - m.x, z - m.z));
-            const o = (j * width + i) * 2;
-            const value = Math.round((clamp(d, 0, SEA_REACH) / SEA_REACH) * 255);
-            if (data[o] !== value) out.add(s);
-            data[o] = value;
-            data[o + 1] = 255;
-          }
-        }
+        if (s.land) shores.add(s);
+        else if (s.known) for (const n of [s, ...s.near]) if (n?.known) for (const m of [n, ...n.near]) if (m?.land) shores.add(m);
+        const before = told.get(s) || NO_SHORES;
+        if (before.size === shores.size && [...shores].every(m => before.has(m))) continue;
+        told.set(s, shores);
+        each(s, (o, x, z) => {
+          let d = SEA_REACH;
+          for (const m of shores) d = Math.min(d, hexDistance(x - m.x, z - m.z));
+          const value = Math.round((clamp(d, 0, SEA_REACH) / SEA_REACH) * 255);
+          if (data[o] !== value) out.add(s);
+          data[o] = value;
+        });
       }
       return out;
     },

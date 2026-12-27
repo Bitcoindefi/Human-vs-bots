@@ -190,6 +190,9 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 /* News takes the place of whoever is waiting, and so does a card. */
 .hud[data-news] .dock-chips .aviso, .debajo .aviso { visibility: hidden; }
 
+/* Nobody speaks behind the notebook. */
+body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
+
 /* ---- The notebook: it opens under the turn ------------------------------------ */
 .panel-drawer { position: absolute; left: 0; top: calc(55px + var(--safe-t)); bottom: 0; z-index: 8; width: min(474px, 100vw); visibility: hidden; }
 .panel-drawer.open { visibility: visible; }

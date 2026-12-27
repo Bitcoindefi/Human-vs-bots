@@ -36,9 +36,17 @@ function sideColorOf(owner) {
   return owner === 'human' ? '#60a5fa' : '#f87171';
 }
 
+// The discs under the units and the tags of the cities, in the inks of piel.js.
+const TOKEN = Object.freeze({ human: '#2b5fb0', bot: '#c2412a' });
+const METAL = Object.freeze({ plate: '#15191c', glow: '#c9d3d8', rivet: '#99a6ad', watching: '#ff5a36' });
+const TAG_FONT = Object.freeze({
+  human: "12.5px Gubia, 'Trebuchet MS', sans-serif",
+  bot: "12.5px Troquel, 'Trebuchet MS', sans-serif",
+  pop: "bold 11.5px Candara, 'Gill Sans', 'Trebuchet MS', sans-serif",
+});
+
 // M8: neutral raiders wear amber with a dark rim, apart from both sides.
 const RAIDER_COLOR = '#f59e0b';
-const RAIDER_RIM = '#431407';
 // Where the badge of a resource sits, from the hex centre in hex radii.
 const BADGE = { dx: 0.43, dz: 0.4, r: 0.21 };
 const RESOURCE_COLORS = { iron: '#c9d1d9', horses: '#d29554', gems: '#c084fc', spices: '#f59e0b' };
@@ -787,11 +795,7 @@ export function createRenderer2D(deps) {
     }
     ctx.restore();
     if (!camp.remembered && camp.hpPct < 1) {
-      const pct = Math.max(0, Math.min(1, camp.hpPct));
-      ctx.fillStyle = 'rgba(0,0,0,.58)';
-      ctx.fillRect(pos.x - 16, pos.y + s * 0.62, 32, 5);
-      ctx.fillStyle = pct > 0.55 ? '#22c55e' : pct > 0.3 ? '#f59e0b' : '#ef4444';
-      ctx.fillRect(pos.x - 16, pos.y + s * 0.62, 32 * pct, 5);
+      drawLife(pos.x, pos.y + s * 0.62, camp.hpPct);
     }
   }
 
@@ -802,51 +806,51 @@ export function createRenderer2D(deps) {
   let routeAt = []; // the middle of every cut of the route, in the world
   function drawCityOverlay(city) {
     const pos = hexToPixel(city.q, city.r);
-    const sideColor = sideColorOf(city.owner);
-    const idle = city.idle;
-    ctx.font = 'bold 11px system-ui';
-    ctx.textAlign = 'center';
+    const mine = city.owner === 'human';
+    // The same tag as on the 3D board: paper for people, metal for the machine,
+    // the people that live there on its own block.
+    const label = (city.capital ? `${city.name} *` : city.name).toUpperCase();
+    const pop = String(city.pop);
     ctx.textBaseline = 'alphabetic';
-    const label = city.capital ? `${city.name} *` : city.name;
+    ctx.textAlign = 'left';
+    ctx.font = mine ? TAG_FONT.human : TAG_FONT.bot;
     const labelWidth = ctx.measureText(label).width;
-    const plateWidth = Math.max(40, labelWidth + 12 + (idle ? 13 : 0));
+    const block = pop.length > 1 ? 19 : 15;
+    const width = block + 5 + labelWidth + 5 + (city.idle ? 11 : 0);
     // Over the roofs: any higher and it would hide the units on the row behind.
-    const plateY = pos.y - 29;
-    const left = pos.x - plateWidth / 2;
-    ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
-    ctx.fillRect(left, plateY - 9, plateWidth, 16);
-    tags.push({ x: left, y: plateY - 9, w: plateWidth, h: 16 });
-    if (city.siege) tags.push(drawSiege(city.siege, left + plateWidth + 2, plateY - 10));
-    ctx.fillStyle = sideColor;
-    ctx.fillRect(left, plateY + 5, plateWidth, 2);
-    if (idle) {
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(left - 0.75, plateY - 9.75, plateWidth + 1.5, 17.5);
-      // A yellow dot: nothing in production.
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(left + plateWidth - 9, plateY - 1, 3.6, 0, Math.PI * 2);
-      ctx.fill();
+    const top = pos.y - 39;
+    const left = pos.x - width / 2;
+    ctx.fillStyle = mine ? PIGMENT.ink : METAL.rivet;
+    ctx.fillRect(left - 1.8, top - 1.8, width + 3.6, 19.6);
+    ctx.fillStyle = mine ? PIGMENT.paper : METAL.plate;
+    ctx.fillRect(left, top, width, 16);
+    ctx.fillStyle = mine ? TOKEN.human : METAL.watching;
+    ctx.fillRect(left, top, block, 16);
+    if (city.idle) {
+      // An ochre block: nothing in production.
+      ctx.fillStyle = PIGMENT.ochre;
+      ctx.fillRect(left + width - 11, top + 2.5, 8.5, 11);
     }
-    ctx.font = 'bold 11px system-ui';
-    ctx.fillStyle = '#f8fafc';
-    const labelCentre = idle ? left + 6 + labelWidth / 2 : pos.x;
-    ctx.fillText(label, labelCentre, plateY + 3);
-
-    const bx = pos.x - 18;
-    const by = pos.y + 16;
-    ctx.fillStyle = sideColor;
-    ctx.beginPath();
-    ctx.arc(bx, by, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(11, 16, 32, 0.9)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = '#0b1020';
-    ctx.font = 'bold 11px system-ui';
-    ctx.fillText(String(city.pop), bx, by + 4);
+    ctx.fillStyle = mine ? PIGMENT.ink : METAL.glow;
+    ctx.fillText(label, left + block + 5, top + 12.4);
+    ctx.fillStyle = mine ? PIGMENT.paper : METAL.plate;
+    ctx.textAlign = 'center';
+    ctx.font = TAG_FONT.pop;
+    ctx.fillText(pop, left + block / 2, top + 12.4);
+    tags.push({ x: left, y: top, w: width, h: 16 });
+    if (city.siege) tags.push(drawSiege(city.siege, left + width + 3, top - 1));
     ctx.lineWidth = 1;
+  }
+
+  // How much life is left: the bar of the 3D board.
+  function drawLife(x, y, share) {
+    const pct = Math.max(0, Math.min(1, share));
+    ctx.fillStyle = PIGMENT.ink;
+    ctx.fillRect(x - 16, y, 32, 6);
+    ctx.fillStyle = PIGMENT.paper;
+    ctx.fillRect(x - 14.5, y + 1.5, 29, 3);
+    ctx.fillStyle = pct > 0.55 ? PIGMENT.bottle : pct > 0.3 ? PIGMENT.ochre : PIGMENT.minio;
+    ctx.fillRect(x - 14.5, y + 1.5, 29 * pct, 3);
   }
 
   // The unit pictures keep their figure in one half of the frame: cut it out,
@@ -885,12 +889,12 @@ export function createRenderer2D(deps) {
     const pos = standsAt(unit);
     const raider = unit.kind === 'barbarian';
     const image = raider ? null : assets.units[unit.unitType];
-    ctx.fillStyle = raider ? RAIDER_COLOR : unit.kind === 'human' ? '#2f7af0' : '#de3434';
+    ctx.fillStyle = raider ? RAIDER_COLOR : TOKEN[unit.kind];
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = raider ? RAIDER_RIM : 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = raider ? 2.5 : 1.5;
+    ctx.strokeStyle = PIGMENT.ink;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.lineWidth = 1;
     if (image) {
@@ -920,11 +924,8 @@ export function createRenderer2D(deps) {
       ctx.textAlign = 'center';
       ctx.fillText(UNIT_LETTERS[unit.unitType] || '?', pos.x, pos.y + 4);
     }
-    const hpPct = Math.max(0, Math.min(1, unit.hpPct));
-    ctx.fillStyle = 'rgba(0,0,0,.58)';
-    ctx.fillRect(pos.x - 16, pos.y - 22, 32, 5);
-    ctx.fillStyle = hpPct > 0.55 ? '#22c55e' : hpPct > 0.3 ? '#f59e0b' : '#ef4444';
-    ctx.fillRect(pos.x - 16, pos.y - 22, 32 * hpPct, 5);
+    // Whole and nobody chose it: nothing to say, as on the 3D board.
+    if (unit.hpPct < 1 || unit.selected) drawLife(pos.x, pos.y - 24, unit.hpPct);
     if (unit.working) drawWorkPlate(unit, pos);
     // M8: a resting soldier carries a small bronze shield; a promoted one
     // a chevron per level past the first.
@@ -1027,15 +1028,15 @@ export function createRenderer2D(deps) {
     ctx.stroke();
     ctx.setLineDash([]);
     const text = `${WORK_LABEL[improvement] || 'WORK'} ${turnsLeft}`;
-    ctx.font = 'bold 9px system-ui';
+    ctx.font = "9.5px Gubia, 'Trebuchet MS', sans-serif";
     const w = Math.max(38, ctx.measureText(text).width + 10);
     const x = pos.x - w / 2;
     const y = pos.y + 19;
-    ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
+    ctx.fillStyle = PIGMENT.ink;
     ctx.fillRect(x, y, w, 13);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = PIGMENT.ochre;
     ctx.fillRect(x, y + 11, w * (1 - turnsLeft / Math.max(1, turns)), 2);
-    ctx.fillStyle = '#fde68a';
+    ctx.fillStyle = PIGMENT.paper;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText(text, pos.x, y + 9.5);

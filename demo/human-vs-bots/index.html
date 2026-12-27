@@ -137,9 +137,9 @@
 
                             <label class="field-label" for="difficultySelect">Difficulty</label>
                             <span class="slot" data-skin="slot" data-seed="difficulty"><select id="difficultySelect" title="A disclosed handicap on the bot side's production and science. Units have the same stats on both sides.">
-    <option value="easy">Easy (bots -25% production, science)</option>
-    <option value="normal" selected>Normal (bots -10% production, science)</option>
-    <option value="hard">Hard (bots +5% production, science)</option>
+    <option value="easy">Easy (bots work at 75%)</option>
+    <option value="normal" selected>Normal (bots work at 90%)</option>
+    <option value="hard">Hard (bots work at 105%)</option>
 </select></span>
 
                             <label class="field-label" for="mapSizeSelect">Map size</label>
@@ -338,7 +338,7 @@
                 <details class="menu-group" id="matchGroup">
                     <summary><span data-ico="sun" data-size="22"></span>The match</summary>
                     <div class="group-body">
-                        <button id="btnOpenSetup" type="button" data-skin="button" data-smooth>Back to the cover</button>
+                        <button id="btnOpenSetup" type="button" data-skin="button" data-smooth><span class="btn-label">Back to the cover<small id="openSetupWhy">end this match first</small></span></button>
                         <label class="field-label only-llm" for="fogViewSelect" data-llm="View (LLM vs LLM)">View (AI vs AI)</label>
                         <span class="slot only-llm" data-skin="slot" data-seed="fog view"><select id="fogViewSelect" title="Whose fog of war the board shows while two AIs play">
     <option value="human" selected data-llm="What LLM A sees">What AI A sees</option>

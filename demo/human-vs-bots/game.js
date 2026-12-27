@@ -2313,8 +2313,8 @@ function completeTurnCycle(message) {
     logIdleCities();
     const limit = matchTurnLimit();
     const left = turnsLeft(state.turn, limit);
-    if (left === 5) log(`5 turns left: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn', rank: 2 });
-    else if (left === 1) log(`Last turn: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn', rank: 2 });
+    if (left === 5) log(`5 turns left: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn', rank: 2, short: '5 turns left. Then the higher score wins.' });
+    else if (left === 1) log(`Last turn: when turn ${limit} ends, the higher score wins`, 'warn', { kind: 'turn', rank: 2, short: 'The last turn. The higher score wins.' });
   }
   syncUi();
 }
