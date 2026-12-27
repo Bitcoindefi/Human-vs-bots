@@ -16,6 +16,7 @@
 
 import { cityAt, isOccupied, matesAt, mpMaxOf, movesLeftOf, stepCost, unitAt } from './rules.js';
 import { foundCityBlocker } from './empire.js';
+import { atPeace } from './mundo.js';
 import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
 import { cellYield } from './terrain-work.js';
 import { sightRadius } from './fog.js';
@@ -226,10 +227,11 @@ export function turnsToWalk(route) {
 // ---- Orders ------------------------------------------------------------------
 
 // Everything of the others a side sees now or remembers: rival units and
-// cities, raiders and their camps.
+// cities, raiders and their camps. The people of a neighbour at peace (a world,
+// mundo.js) stop nobody: only its cities are news, once.
 function foesIn(view, side) {
   const out = [];
-  const rivals = side === 'human' ? view.bots : view.humans;
+  const rivals = side === 'human' ? (atPeace(view, 'bot') ? [] : view.bots) : view.humans;
   for (const unit of rivals || []) if (unit.alive) out.push({ key: `unit:${unit.id}`, kind: 'unit', id: unit.id, unitType: unit.unitType, q: unit.q, r: unit.r });
   for (const unit of view.barbarians || []) if (unit.alive !== false) out.push({ key: `raider:${unit.id}`, kind: 'raider', id: unit.id, q: unit.q, r: unit.r });
   for (const camp of view.camps || []) if (!camp.cleared) out.push({ key: `camp:${camp.id}`, kind: 'camp', id: camp.id, q: camp.q, r: camp.r });

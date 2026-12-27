@@ -66,7 +66,7 @@ import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
 import { capital, cityName, eraWord, givesText, has, inLine, language, listText, onLanguage, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
-import { crowdOf, hasRival, isHurt, isWorld, rivalKind } from './mundo.js';
+import { atPeace, crowdOf, hasRival, isHurt, isWorld, rivalKind } from './mundo.js';
 import { aimHow, aimText, worldGoal, worldRecord } from './metas.js';
 import { drawCover, initCover, renderCover } from './portada.js';
 import { initPause, renderPause } from './pausa.js';
@@ -997,7 +997,8 @@ function foesInView() {
     }
     out.push({ key: id, what, q, r, near: near && dist <= 6 ? nameOfCity(near) : '', dist });
   };
-  for (const unit of state.bots) if (unit.alive) add(`unit:${unit.id}`, t('brief.sighted.rival', { what: kindOf(unit) }), unit.q, unit.r);
+  // A neighbour at peace comes and goes: nobody reports each one of them.
+  for (const unit of atPeace(state, 'bot') ? [] : state.bots) if (unit.alive) add(`unit:${unit.id}`, t('brief.sighted.rival', { what: kindOf(unit) }), unit.q, unit.r);
   for (const unit of state.barbarians || []) if (unit.alive) add(`raider:${unit.id}`, thing('raider'), unit.q, unit.r);
   for (const camp of state.camps || []) add(`camp:${camp.id}`, thing('camp'), camp.q, camp.r);
   for (const city of citiesOf('bot')) add(`city:${city.id}`, t('brief.sighted.city', { city: nameOfCity(city) }), city.q, city.r);
