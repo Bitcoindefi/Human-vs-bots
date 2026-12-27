@@ -197,14 +197,15 @@ export const BUILDINGS = Object.freeze(Object.keys(BUILDERS));
 
 // The scaffold goes up one floor at a time and the hammer works at the edge of
 // what is already built.
+const FLOOR = 0.25;
 function scaffold(site) {
   const floors = [0, 1, 2].map(i => {
-    const y = i * 0.3;
+    const y = i * FLOOR;
     return solid(site, [
-      ...[[-0.46, 0.34], [-0.46, -0.36], [0.46, -0.36]].map(([x, z]) => piece(box(0.028, 0.3, 0.028), WOOD, [x, y + 0.15, z])),
-      piece(box(0.95, 0.024, 0.03), WOOD, [0, y + 0.29, -0.36]),
-      piece(box(0.03, 0.024, 0.72), WOOD, [-0.46, y + 0.29, 0]),
-      piece(box(0.98, 0.024, 0.026), WOOD, [0, y + 0.15, -0.36], { turn: [0, 0, i % 2 ? -0.28 : 0.28] }),
+      ...[[-0.46, 0.34], [-0.46, -0.36], [0.46, -0.36]].map(([x, z]) => piece(box(0.028, FLOOR, 0.028), WOOD, [x, y + FLOOR / 2, z])),
+      piece(box(0.95, 0.024, 0.03), WOOD, [0, y + FLOOR, -0.36]),
+      piece(box(0.03, 0.024, 0.72), WOOD, [-0.46, y + FLOOR, 0]),
+      piece(box(0.98, 0.024, 0.026), WOOD, [0, y + FLOOR / 2, -0.36], { turn: [0, 0, i % 2 ? -0.25 : 0.25] }),
     ]);
   });
   const hammer = pivot(site, 0.16, 0, 0.3);
