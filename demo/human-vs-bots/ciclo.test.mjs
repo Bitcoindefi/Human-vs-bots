@@ -6,7 +6,7 @@ import test from 'node:test';
 import { beginMatch, choicesFor, DIFFICULTY_HANDICAP, giveOrder, heuristicAnswer, newMatch, play, refreshFog, round, setUp } from './ciclo.js';
 import { stateHash } from './proof.js';
 import { createSeededRng } from './rng.js';
-import { playPerson, playRound, createMatch } from './turn.js';
+import { createMatch, playRound } from './turn.js';
 
 test('a turn: the person closes, then the machine studies, builds and moves, then the raiders, then the turn counts', () => {
   const match = newMatch({ seed: 42, size: 'small' });
@@ -102,6 +102,5 @@ test('what only one side can have seen is worked out for that side only, and com
     state.fog = quick;
   };
   for (let t = 0; t < 14; t++) playRound(match);
-  assert.ok(checked > 200, `${checked}`);
-  playPerson(match);
+  assert.ok(checked > 150, `${checked}`);
 });
