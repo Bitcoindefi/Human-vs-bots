@@ -253,7 +253,8 @@ export function person(name, seed = 0) {
   return {
     group,
     skin: who.skin,
-    frame: { at: [0, 0.5, 0.02], half: 0.55, fov: 20, yaw: 20, pitch: 2 },
+    // Room over the tallest hat, its ink included; the coat ends at the lower edge.
+    frame: { at: [0, 0.55, 0.02], half: 0.6, fov: 20, yaw: 20, pitch: 2 },
     pose(mood, t) {
       const gesture = MOODS[mood === 'work' ? who.tool : mood] || MOODS.calm;
       const face = { ...REST, ...gesture(t, seed) };
