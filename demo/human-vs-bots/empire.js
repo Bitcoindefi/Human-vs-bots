@@ -397,7 +397,8 @@ export function captureCity(city, newOwner, researched = null) {
 }
 
 export function nextCityName(side, cities) {
-  const used = new Set((cities || []).map(city => city.name));
+  // The name a renamed city was founded with is still its own.
+  const used = new Set((cities || []).flatMap(city => [city.name, city.born]));
   const pool = CITY_NAMES[side] || [];
   const free = pool.find(name => !used.has(name));
   if (free) return free;

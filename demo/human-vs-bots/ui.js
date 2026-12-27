@@ -1522,9 +1522,20 @@ export function el(tag, className = '', text = null) {
 const NARROWEST = 0.72;
 export function fitWords(node, air = 0) {
   node.style.setProperty('--narrow', '1');
+  node.style.fontSize = '';
+  node.style.marginRight = '';
   const room = node.parentElement.clientWidth - (parseFloat(getComputedStyle(node.parentElement).paddingRight) || 0) * 2 - air;
-  const wide = node.scrollWidth;
-  if (wide > room && room > 0) node.style.setProperty('--narrow', String(Math.max(NARROWEST, room / wide).toFixed(3)));
+  let wide = node.scrollWidth;
+  if (wide <= room || room <= 0) return;
+  // The names people make up can be longer than any narrow letter: smaller then.
+  if (room / wide < NARROWEST) {
+    node.style.fontSize = `${(parseFloat(getComputedStyle(node).fontSize) * room / wide / NARROWEST).toFixed(1)}px`;
+    wide = node.scrollWidth;
+  }
+  const narrow = Math.min(1, Math.max(NARROWEST, room / wide));
+  node.style.setProperty('--narrow', narrow.toFixed(3));
+  // What comes after it on the line stays next to it.
+  if (node.classList.contains('card-title')) node.style.marginRight = `${(wide * (narrow - 1)).toFixed(1)}px`;
 }
 
 // The entrance of a piece: 180 ms, and it straightens as it lands. It sounds
@@ -2411,7 +2422,7 @@ function sayName(button, name, can) {
   if (button.title !== says) button.title = says;
   if (can) button.setAttribute('aria-label', says);
   else button.removeAttribute('aria-label');
-  fitWords(button.firstElementChild, can ? 24 : 0);
+  fitWords(button.firstElementChild, can ? 28 : 0);
 }
 
 // What a drawn line takes, as it is drawn.

@@ -445,6 +445,8 @@ test('nextCityName uses original per-side names without repeats', () => {
   const second = nextCityName('human', [{ name: first }]);
   assert.notEqual(first, second);
   assert.notEqual(nextCityName('bot', []), first);
+  // A renamed city can have its first name back: nobody else gets it meanwhile.
+  assert.equal(nextCityName('human', [{ name: 'Old Kettle', born: first }]), second);
   for (const banned of ['Ath' + 'ens', 'Baby' + 'lon', 'Mem' + 'phis', 'Ur' + 'uk']) {
     assert.notEqual(first, banned);
   }

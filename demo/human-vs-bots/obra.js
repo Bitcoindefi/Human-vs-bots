@@ -140,7 +140,8 @@ export function nameBlocker(state, id, name, side = 'human') {
   const unit = city ? null : unitsOf(state, side).find(one => one.id === id && one.alive);
   if (!city && !unit) return 'no-one';
   // Two cities called the same and nobody knows which one the news is about.
-  if (city && name && (state.cities || []).some(one => one !== city && one.name === name)) return 'taken';
+  const goes = city && (name || city.born);
+  if (goes && (state.cities || []).some(one => one !== city && (one.name === goes || one.born === goes))) return 'taken';
   return null;
 }
 
