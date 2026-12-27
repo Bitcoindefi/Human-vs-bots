@@ -58,7 +58,9 @@ import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
 import { grewInto } from './caserio.js';
-import { placeAt, placeName, placesSeen, rumourLine, visitLine } from './lugares.js';
+import { placeAt, placeName, placesSeen, visitLine } from './lugares.js';
+import { forgetSightings, knowSightings, noteSightings, tellFavour, tellHerd, tellPlace } from './novedades.js';
+import { keepChoices, takeChoices } from './opciones.js';
 import { aimText } from './metas.js';
 import { hasRival, isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
@@ -72,7 +74,7 @@ import { capital, cityName, eraWord, givesText, has, inLine, listText, t, techNa
 import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
-import { followMotion, herdSubject, placeSubject, subjectOf } from './retratos.js';
+import { followMotion, subjectOf } from './retratos.js';
 import { fighter, nameOf, PEOPLE, workGives } from './voces.js';
 import { normalizeAudioSettings } from './audio-events.js';
 import {
@@ -565,9 +567,7 @@ function initializeArena() {
 // What the page remembers of the match that was on the board.
 function forgetEverything() {
   campsSighted.clear();
-  placesSighted.clear();
-  herdsSighted.clear();
-  deedsTold.clear();
+  forgetSightings();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -577,7 +577,7 @@ function forgetEverything() {
 
 // ' near Haven', or nothing when no city of the player's is close: nobody counts
 // hexes to know where something is.
-function nearText(q, r) {
+export function nearText(q, r) {
   const city = nearestOwnCityName(q, r);
   return city ? t('near', { city }) : '';
 }
@@ -594,59 +594,6 @@ function noteCampSightings() {
     log(t('news.camp.seen', { near: nearText(camp.q, camp.r), n: CAMP_REWARD }), 'warn', { kind: 'combat', side: null, at: { q: camp.q, r: camp.r } });
     emitGameEvent('camp.sighted', { q: camp.q, r: camp.r });
   }
-}
-
-// So does the first sight of a place, by its name: it is worth going to.
-const placesSighted = new Set();
-function notePlaceSightings() {
-  if (!state.inMatch) return;
-  const viewer = fogViewer() || 'human';
-  for (const place of placesSeen(state, viewer)) {
-    if (placesSighted.has(place.id)) continue;
-    placesSighted.add(place.id);
-    const at = { q: place.q, r: place.r };
-    if (place.state === 'done') {
-      log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
-      continue;
-    }
-    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at, who: placeSubject(place) });
-    emitGameEvent('place.sighted', { kind: place.kind, ...at });
-  }
-}
-
-// A hermit who has met us moves in somewhere else: she sends word.
-function tellPlace(ev) {
-  const place = state.places.find(other => other.id === ev.placeId);
-  if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
-  placesSighted.add(place.id);
-  log(rumourLine(ev), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
-}
-
-// The first herd of each kind, with what one can do about it, and what the
-// player's own people did beside one (fauna.js). What the others do is theirs.
-const herdsSighted = new Set();
-const deedsTold = new Set();
-const herdName = kind => t(`herd.${kind}`);
-function noteHerdSightings() {
-  if (!state.inMatch) return;
-  for (const herd of state.herds || []) {
-    if (herdsSighted.has(herd.kind) || !inSight(herd.q, herd.r)) continue;
-    herdsSighted.add(herd.kind);
-    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r }, who: herdSubject(herd) });
-  }
-}
-
-function tellHerd(ev) {
-  const lost = ev.type === 'herd_hunted' && ev.from === 'human' && ev.side !== 'human';
-  const deed = ev.type.slice('herd_'.length);
-  if (!ours('human') || (!lost && (ev.side !== 'human' || !['hunted', 'tended', 'tamed'].includes(deed)))) return;
-  const unit = getUnitById(ev.unitId);
-  const vars = { what: herdName(ev.kind), who: unit ? whoIs(unit, { hit: deed === 'tended' }) : '', city: cityName(ev.cityName), food: ev.food, left: ev.left, care: ev.care, need: ev.need };
-  // Once it is known how it goes, it is only for the notebook; what stays or is
-  // lost is always worth saying.
-  const loud = lost || deed === 'tamed' || !deedsTold.has(deed);
-  deedsTold.add(deed);
-  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r }, ...(deed === 'tamed' || lost ? { who: herdSubject({ kind: ev.kind, tame: lost ? null : 'human' }) } : {}) });
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
@@ -725,8 +672,7 @@ const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
   fog: () => {
     noteCampSightings();
-    notePlaceSightings();
-    noteHerdSightings();
+    noteSightings();
   },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
@@ -805,7 +751,7 @@ function hear(news, data) {
   }
 }
 
-function log(text, cls = '', options = {}) {
+export function log(text, cls = '', options = {}) {
   if (!replaying) say(text, cls, options);
   else if (!deaf) chronicle.add({ text, kind: options.kind, side: options.side, turn: state.turn, tone: cls, who: options.who });
 }
@@ -840,28 +786,8 @@ function tellWorld(ev) {
   emitGameEvent('goal.done', { side: 'human' });
 }
 
-// Somebody asks for a favour, or got it, or a place turned up: one of the
-// player's people says it, like an idea.
-function tellFavour(ev) {
-  const done = ev.type === 'favour_done';
-  // Who carries it is worth knowing: nobody else can deliver it.
-  const carrier = ev.type === 'favour' && ev.step > 0 ? getUnitById(ev.unitId) : null;
-  const text = `${aimText(ev, done ? 'done' : 'ask')}${carrier ? ` ${t('favour.carrier', { who: whoIs(carrier, { hit: true }) })}` : ''}`;
-  const at = ev.q == null ? null : { q: ev.q, r: ev.r };
-  if (ev.type === 'place') placesSighted.add(ev.placeId);
-  if (ev.type === 'favour_gone') {
-    log(text, '', { toast: false, kind: 'turn', side: 'human', who: ev.who });
-    return;
-  }
-  noteBriefing({ kind: done ? 'goal' : 'idea', text, who: ev.who, ...at });
-  log(text, done ? 'ok' : '', { toast: true, always: true, kind: done ? 'place' : 'turn', side: 'human', who: ev.who, at, ...(done ? {} : { brief: aimText(ev, 'brief') }) });
-  if (replaying || !done) return;
-  if (at && inSight(at.q, at.r)) pushFx({ type: 'pulse', ...at, tone: 'gold', size: 1.5 });
-  emitGameEvent('favour.done', { side: 'human' });
-}
-
 // The player's own side, for the lines that say "we".
-const ours = side => side === 'human' && state.matchMode !== 'llm-vs-llm';
+export const ours = side => side === 'human' && state.matchMode !== 'llm-vs-llm';
 
 // The modifiers of a blow in words; combat names some of them its own way.
 const MOD_NAMES = { Counter: 'Type advantage', 'Defender counter': 'Defender type advantage' };
@@ -1113,13 +1039,13 @@ export function inSight(q, r) {
   return !viewer || !!state.fog?.[viewer]?.visible?.has(key(q, r));
 }
 
-// Whether what goes on at a hex is any business of the player's: one of theirs is
-// close, or a city of theirs. Whoever watches two AIs looks at everything.
-const NEAR_US = Object.freeze({ unit: 2, city: 3 });
+// Whether what goes on at a hex is any business of the player's: it is on one of
+// theirs or right beside it, a city or somebody. Whoever watches two AIs looks at
+// everything.
 function nearUs(q, r) {
   return state.matchMode !== 'human-vs-llm'
-    || state.humans.some(unit => unit.alive && hexDistance(unit.q, unit.r, q, r) <= NEAR_US.unit)
-    || state.cities.some(city => city.owner === 'human' && hexDistance(city.q, city.r, q, r) <= NEAR_US.city);
+    || state.humans.some(unit => unit.alive && hexDistance(unit.q, unit.r, q, r) <= 1)
+    || state.cities.some(city => city.owner === 'human' && hexDistance(city.q, city.r, q, r) <= 1);
 }
 
 // What the 3D view should play for one applied action; also how long an AI
@@ -1230,11 +1156,13 @@ function pause(ms) {
 // A rival's turn that is over in a blink would never be seen: its plate stays
 // up this long, counted from the moment the turn became its own.
 const RIVAL_PLATE_MS = { full: 1600, fast: 800, off: 1600 };
+// Half that when it had nothing to do with the player.
+let roundTouched = false;
 
 async function holdRivalPlate(since) {
   // A page driven by a test has nobody to read it.
   if (motion === 'off' && navigator.webdriver) return;
-  const left = RIVAL_PLATE_MS[motion] - (performance.now() - since);
+  const left = RIVAL_PLATE_MS[motion] * (roundTouched ? 1 : 0.5) - (performance.now() - since);
   if (left <= 0 || skipAiAnimation) return;
   const wait = pause(left);
   syncUi();
@@ -1282,6 +1210,7 @@ async function beforeAiAction(action) {
 const PASSING_MS = 60;
 
 async function afterAiAction() {
+  if (lastActionPace?.ours && lastActionPace.visible) roundTouched = true;
   if (!paced() || !lastActionPace) return;
   // What has nothing to do with the player goes by all at once, one hard on the
   // heels of the other: nobody waits for it.
@@ -2299,6 +2228,7 @@ export function endPlayerTurn() {
 // Runs what is left of a round with the controls out of the player's hands.
 async function playOut(run) {
   roundInFlight = true;
+  roundTouched = false;
   skipAiAnimation = false;
   roundPaced = animating3d() && motion === 'full';
   state.captureMode = false;
@@ -2634,6 +2564,7 @@ function pageNotes() {
       ...(order.kind === 'work' ? { work: order.work, line: order.line.map(hex => [hex.q, hex.r]) } : {}),
     })),
     met: [...met],
+    drawn: [...unfinished].map(([id, { work, line }]) => [id, work, line.map(hex => [hex.q, hex.r])]),
     rests: [...rests].map(([id, at]) => [id, at.q, at.r, at.dx, at.dz]),
     endpoint: usesLlmProvider() ? state.aiOpponent.endpoint : '',
     budget: { ...state.aiBudget },
@@ -2651,10 +2582,14 @@ function takeNotes(notes) {
   for (const [id, q, r, dx, dz] of list('rests').filter(Array.isArray)) {
     if ([q, r].every(Number.isInteger) && [dx, dz].every(n => Math.abs(n) <= 1)) rests.set(id, { q, r, dx, dz });
   }
+  const isLine = line => Array.isArray(line) && line.length > 0 && line.length <= LINE_MAX && line.every(isHex);
+  for (const [id, work, line] of list('drawn').filter(Array.isArray)) {
+    if (getUnitById(id)?.kind === 'human' && DRAWN.includes(work) && isLine(line)) unfinished.set(id, { work, line: line.map(hexOf) });
+  }
   for (const trip of list('trips')) {
     const unit = getUnitById(trip?.id);
     const explore = trip?.kind === 'explore';
-    const drawn = trip?.kind === 'work' && DRAWN.includes(trip.work) && Array.isArray(trip.line) && trip.line.length > 0 && trip.line.length <= LINE_MAX && trip.line.every(isHex);
+    const drawn = trip?.kind === 'work' && DRAWN.includes(trip.work) && isLine(trip.line);
     if (!unit?.alive || unit.kind !== 'human' || (!explore && !drawn && !isHex(trip.goal))) continue;
     orders.set(unit.id, {
       kind: drawn ? 'work' : explore ? 'explore' : 'go',
@@ -2765,8 +2700,7 @@ function openMatchFile(file, photo = null) {
 
 // The camps, the places and the herds somebody saw before are no news.
 function knowCamps() {
-  if (state.turn > 1) for (const herd of state.herds || []) herdsSighted.add(herd.kind);
-  for (const place of placesSeen(state, fogViewer() || 'human')) placesSighted.add(place.id);
+  knowSightings();
   for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
 
@@ -2783,56 +2717,6 @@ function showChoices() {
     [ui.aiEndpointInput, state.aiOpponent.endpoint],
     [ui.aiModelInput, state.aiOpponent.model],
   ]) if (select) select.value = value;
-}
-
-// ---- The options of the cover, kept for next time ---------------------------------
-// Who is against, how hard, how big an island, how it can be won, who lives next
-// door in a world and who plays. Not the seed, which is a new island every time,
-// nor a language model: that one may cost money, and is picked each time.
-
-const CHOICES_KEY = 'hvb-choices-v1';
-const picks = () => ({
-  watch: state.matchMode === 'llm-vs-llm',
-  rival: state.selectedAI,
-  self: state.selectedHumanModel,
-  difficulty: state.selectedDifficulty,
-  size: normalizeMapSize(ui.mapSizeSelect.value),
-  victories: readVictoryToggles(),
-  neighbour: state.worldRival,
-});
-
-let pickedBefore = '';
-function keepChoices() {
-  const text = JSON.stringify(picks());
-  if (text === pickedBefore) return;
-  pickedBefore = text;
-  store.set(CHOICES_KEY, text);
-}
-
-// What was kept goes back on the controls, whatever of it still makes sense.
-// Returns whether there was anything.
-function takeChoices() {
-  let kept = null;
-  try {
-    kept = JSON.parse(store.get(CHOICES_KEY));
-  } catch { /* nothing worth reading */ }
-  if (!kept || typeof kept !== 'object') return false;
-  state.matchMode = kept.watch === true ? 'llm-vs-llm' : 'human-vs-llm';
-  state.selectedAI = rivalId(kept.rival, state.selectedAI);
-  state.selectedHumanModel = rivalId(kept.self, state.selectedHumanModel);
-  if (Object.hasOwn(DIFFICULTY_HANDICAP, kept.difficulty)) state.selectedDifficulty = kept.difficulty;
-  state.worldRival = kept.neighbour === 'calm' ? 'calm' : 'none';
-  for (const [select, value] of [
-    [ui.modeSelect, state.matchMode],
-    [ui.aiSelect, state.selectedAI],
-    [ui.llmHumanSelect, state.selectedHumanModel],
-    [ui.difficultySelect, state.selectedDifficulty],
-    [ui.mapSizeSelect, normalizeMapSize(kept.size)],
-  ]) select.value = value;
-  for (const button of ui.victoryToggles.querySelectorAll('[data-victory]')) {
-    if (typeof kept.victories?.[button.dataset.victory] === 'boolean') button.setAttribute('aria-pressed', String(kept.victories[button.dataset.victory]));
-  }
-  return true;
 }
 
 keepBook({

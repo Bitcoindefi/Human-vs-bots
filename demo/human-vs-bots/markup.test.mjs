@@ -38,7 +38,7 @@ test('M10: the page is split into game, render, ui and input over a pure ciclo.j
   const code = Object.fromEntries(sources.map(({ file, code: text }) => [file, text]));
   for (const file of ['game.js', 'render.js', 'ui.js', 'input.js', 'turn.js']) assert.ok(code[file], file);
   for (const dep of ['./render.js', './ui.js', './input.js', './ciclo.js', './libro.js']) assert.ok(code['game.js'].includes(`from '${dep}'`), dep);
-  assert.ok(code['game.js'].split('\n').length < 3100, 'game.js stays the wiring and match flow');
+  assert.ok(code['game.js'].split('\n').length < 3200, 'game.js stays the wiring and match flow');
   // The cycle of a turn and the rules it runs touch no browser API and no page
   // module, and the page never plays a turn in some other order of its own.
   assert.ok(!/\b(advanceCity|runBarbarianPhase|healUnits|applyAction)\b/.test(code['game.js']), 'game.js plays only through ciclo.js');

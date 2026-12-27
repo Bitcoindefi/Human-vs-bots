@@ -297,3 +297,22 @@ test('unitCardModel: a worker has what looks after the land too, and a drawn wor
   assert.match(busy.hint, /3 of 8.*10 turns/);
   assert.ok(!ids(unitCardModel({ unit: workerUnit, canPlay: true, improvements: all, order })).includes('explore'));
 });
+
+test('a place of the island: looking in comes first for whoever is beside it, and a tap opens it', () => {
+  const soldier = { name: 'Warrior', kind: 'human', unitType: 'warrior', acted: false, hpPct: 1 };
+  const model = unitCardModel({ unit: soldier, canPlay: true, conquerTargets: 1, find: { name: 'The cellar' } });
+  assert.equal(model.actions[0].id, 'visit');
+  assert.deepEqual(model.actions.filter(a => a.primary).map(a => a.id), ['visit']);
+  assert.match(model.hint, /The cellar/);
+  const settler = unitCardModel({ unit: { ...soldier, unitType: 'settler' }, canPlay: true, find: { name: 'The cellar' } });
+  assert.deepEqual(settler.actions.filter(a => a.primary).map(a => a.id), ['visit'], 'one main order per card');
+  assert.ok(!unitCardModel({ unit: { ...soldier, acted: true }, canPlay: true, find: { name: 'x' } }).actions.some(a => a.id === 'visit'));
+  assert.match(unitCardModel({ unit: { ...soldier, acted: true }, canPlay: true, stays: 2 }).hint, /2 turns/);
+  const me = { acted: false, canAttack: true, working: false };
+  assert.equal(tapMeaning({ me, dist: 1, place: true }), 'place');
+  assert.equal(tapMeaning({ me, dist: 3, place: true }), 'go');
+  assert.equal(tapMeaning({ me, dist: 1, place: true, foe: true }), 'attack');
+  assert.equal(tapMeaning({ me, dist: 1, place: true, goTo: true }), 'go');
+  assert.equal(tapMeaning({ place: true }), 'place');
+  assert.equal(tapMeaning({ place: true, mate: { acted: false } }), 'select');
+});

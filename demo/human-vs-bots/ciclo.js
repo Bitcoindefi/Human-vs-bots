@@ -86,8 +86,8 @@ export const PROVIDER_CALLS_PER_UNIT = 3;
 /**
  * The difficulty is a disclosed handicap on the bot side's production and
  * science, nothing else. Measured with the same player on both sides in the order
- * of a match (rules 0.11, medium island, 80 seeds): at 0.9 the bots win 44, the
- * humans 35 and one is a draw.
+ * of a match (rules 0.12, medium island, 320 seeds): at 0.9 the bots win 173, the
+ * humans 143 and four are a draw.
  */
 export const DIFFICULTY_HANDICAP = Object.freeze({ easy: 0.75, normal: 0.9, hard: 1.05 });
 
