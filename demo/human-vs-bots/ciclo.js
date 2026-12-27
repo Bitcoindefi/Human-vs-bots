@@ -304,10 +304,6 @@ export function beginMatch(match) {
 // rest, only whoever walked or fell sees something else.
 const EVERYBODY_LOOKS = new Set(['founded', 'captured', 'razed', 'camp_founded', 'camp_cleared', 'improved']);
 
-function sideLooks(side, events) {
-  return events.some(ev => EVERYBODY_LOOKS.has(ev.type) || ((ev.type === 'moved' || ev.type === 'destroyed') && ev.side === side));
-}
-
 /**
  * What each side sees now, added to what it has seen. events: the ones of the
  * action just applied, when that is all that happened: whoever walked remembers
@@ -315,21 +311,24 @@ function sideLooks(side, events) {
  */
 export function refreshFog(state, events = null) {
   const next = {};
+  const all = !events || events.some(ev => EVERYBODY_LOOKS.has(ev.type));
   for (const side of SIDES) {
     const was = state.fog?.[side];
-    if (was && events && !sideLooks(side, events)) {
+    const own = (events || []).filter(ev => ev.side === side && (ev.type === 'moved' || ev.type === 'destroyed'));
+    if (was && !all && !own.length) {
       next[side] = was;
       continue;
     }
     let along = null;
-    for (const ev of events || []) {
-      if (ev.type !== 'moved' || ev.side !== side) continue;
-      const unit = rosterOf(state, side).find(u => u.id === ev.unitId);
+    for (const ev of own) {
+      const unit = ev.type === 'moved' && rosterOf(state, side).find(u => u.id === ev.unitId);
       if (!unit) continue;
       along ||= new Set();
       for (const k of seeAlong(state, side, unit, ev.path)) along.add(k);
     }
-    next[side] = updateFog(state, side, was, along);
+    // One of them walked and nothing else changed: only its own eyes moved.
+    const walker = was && !all && own.length === 1 && own[0].type === 'moved' ? { from: own[0].from, unit: rosterOf(state, side).find(u => u.id === own[0].unitId) } : null;
+    next[side] = updateFog(state, side, was, along, walker);
   }
   state.fog = next;
 }
@@ -698,7 +697,7 @@ function runRaiders(match) {
   const { state, choices } = match;
   if (!choices.barbarians) return;
   const avoid = new Set();
-  for (const side of match.sides) for (const k of state.fog[side].visible) avoid.add(k);
+  if (!state.barbarianInfo.planted) for (const side of match.sides) for (const k of state.fog[side].visible) avoid.add(k);
   runBarbarianPhase(state, {
     turn: state.turn,
     mapSize: state.mapSize,
@@ -719,6 +718,9 @@ function runRaiders(match) {
 function closeTurn(match) {
   const { state } = match;
   for (const side of match.sides) healUnits(state, side);
+  // The dead leave the roster: whoever looks for somebody goes through all of it.
+  state.humans = state.humans.filter(unit => unit.alive);
+  state.bots = state.bots.filter(unit => unit.alive);
   for (const side of match.sides) for (const unit of rosterOf(state, side)) refreshMoves(unit);
   state.turn += 1;
   state.dominion = nextDominion(state);

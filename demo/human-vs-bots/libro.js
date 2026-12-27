@@ -107,9 +107,10 @@ const lineDice = line => partOf(line, 3);
 
 /**
  * Starts the book of a match that is about to begin and hands it to it. who:
- * { person, walletless }. clock: seconds since 1970.
+ * { person, walletless }. clock: seconds since 1970. markOf(i): the mark of turn
+ * i when it is known already (a match that is played again).
  */
-export function openBook(match, { person = 'alba', walletless = true, clock = () => 0 } = {}) {
+export function openBook(match, { person = 'alba', walletless = true, clock = () => 0, markOf = () => null } = {}) {
   const start = { rules: RULES_VERSION, ...match.choices, person, walletless };
   const book = {
     match,
@@ -124,7 +125,8 @@ export function openBook(match, { person = 'alba', walletless = true, clock = ()
     endTurn: () => { book.now.push('.'); },
     turn: () => {
       const time = Math.floor(book.clock()).toString(36);
-      const line = `${book.now.join(' ')};${book.mark = stateHash(match.state)};${time};${match.dice.save().toString(36)}`;
+      book.mark = markOf(book.turns.length) || stateHash(match.state);
+      const line = `${book.now.join(' ')};${book.mark};${time};${match.dice.save().toString(36)}`;
       book.turns.push(line);
       book.seals.push(nextSeal(book.seals.at(-1), line));
       book.now = [];
@@ -237,7 +239,14 @@ export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, 
   try {
     match = newMatch(file.start, { state, tell });
     let at = 0;
-    const book = openBook(match, { person, walletless, clock: () => (at < lines.length ? lineTime(lines[at]) : 0) });
+    const book = openBook(match, {
+      person,
+      walletless,
+      clock: () => (at < lines.length ? lineTime(lines[at]) : 0),
+      // The board is only looked at whole at the end: what went wrong on the way
+      // shows there too, and the seal has every mark.
+      markOf: i => (!strict && i < lines.length - 1 ? lines[i].split(';')[1] : null),
+    });
     // The start in the file is the start it was played with, with nothing more.
     if (canonicalJson(book.start) !== canonicalJson(file.start)) return wrong();
     begin(match);
