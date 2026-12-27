@@ -410,6 +410,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 /* The land of the first task: a flag planted in it. */
 .site-flag::before { content: ""; position: absolute; left: -2px; bottom: -4px; width: 5px; height: 62px; background: var(--ink); clip-path: polygon(0 0, 100% 2%, 70% 100%, 20% 100%); }
 .site-flag span { position: absolute; left: 2px; bottom: 30px; padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
+.site-flag.alta::before { height: 96px; }
+.site-flag.alta span { bottom: 64px; }
 .site-flag.izq span { left: auto; right: -2px; padding: 4px 9px 5px 20px; clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 10% 50%); }
 .site-flag span::before { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--ink); }
 .turn-banner { padding: 9px 26px 11px; background: var(--ink); color: var(--paper); font: 27px/1 var(--cut); text-transform: uppercase; clip-path: polygon(1% 8%, 99% 0, 100% 92%, 0 100%); }

@@ -70,6 +70,7 @@ import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from '.
 import { icon, iconImage } from './iconos.js';
 import { deedLine, herdDeed } from './fauna.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
+import { flagTall } from './map-tags.js';
 import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, listText, onLanguage, sayAgain, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
 import { safeStorage, SETTINGS_KEYS } from './settings.js';
@@ -3083,7 +3084,10 @@ function positionSite(r) {
   const show = !!at && at.visible !== false && Number.isFinite(at.x);
   if (ui.siteFlag.hidden === show) ui.siteFlag.hidden = !show;
   if (!show) return;
-  ui.siteFlag.classList.toggle('izq', at.x > arenaWrap.clientWidth - 150);
+  const left = at.x > arenaWrap.clientWidth - 150;
+  ui.siteFlag.classList.toggle('izq', left);
+  const cities = state.cities.filter(city => city.owner === 'human').map(city => ({ at: r.anchorClient(city.q, city.r, 0), name: cityName(city.name), idle: isIdleHumanCity(city) }));
+  ui.siteFlag.classList.toggle('alta', flagTall(at, { text: ui.siteFlag.firstElementChild.textContent, left }, cities));
   const transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
   if (ui.siteFlag.style.transform !== transform) ui.siteFlag.style.transform = transform;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createMarks, pickTagSpot } from './map-tags.js';
+import { createMarks, flagTall, pickTagSpot } from './map-tags.js';
 
 const tag = { w: 100, h: 20, spots: { above: { x: 0, y: 0 }, below: { x: 0, y: 100 }, roof: { x: 0, y: 30 } } };
 
@@ -11,6 +11,20 @@ test('a tag stands above its city unless that hides a unit', () => {
   assert.equal(pickTagSpot({ ...tag, units: [behind] }), 'below');
   // Units behind and in front: the tag goes over the roofs.
   assert.equal(pickTagSpot({ ...tag, units: [behind, { x: 10, y: 90, w: 60, h: 40 }] }), 'roof');
+});
+
+test('the flag of a hex gets a taller pole rather than lie on the name of a city', () => {
+  const city = (x, y, idle = false) => ({ at: { x, y, scale: 40, visible: true }, name: 'Haven', idle });
+  const flag = { text: 'SETTLE HERE', left: true };
+  // The name in front of the city, at the height of the words.
+  assert.equal(flagTall({ x: 200, y: 300 }, flag, [city(90, 230)]), true);
+  // The same city with the words on the other side, one further up, and none.
+  assert.equal(flagTall({ x: 200, y: 300 }, { ...flag, left: false }, [city(90, 230)]), false);
+  assert.equal(flagTall({ x: 200, y: 300 }, flag, [city(90, 120)]), false);
+  assert.equal(flagTall({ x: 200, y: 300 }, flag, []), false);
+  // One with nothing to do has a longer tag, and one off the board has none.
+  assert.equal(flagTall({ x: 200, y: 300 }, { ...flag, left: false }, [city(130, 230, true)]), true);
+  assert.equal(flagTall({ x: 200, y: 300 }, flag, [{ ...city(90, 230), at: null }]), false);
 });
 
 test('a tag does not jump for a small gain', () => {

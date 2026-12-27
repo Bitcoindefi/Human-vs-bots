@@ -49,6 +49,21 @@ const tagBox = ({ name, idle }, at) => {
 };
 
 /**
+ * Whether the flag that points at a hex needs a taller pole, so that its words are
+ * not on the name of a city. at: the foot of the flag; left: the words go to the left
+ * of the pole; cities: [{ at, name, idle }], at being the middle of each one. A name
+ * goes over its city or in front of it, and nobody tells which: both are kept clear.
+ */
+export function flagTall(at, { text, left }, cities) {
+  const w = text.length * LETTER + 29;
+  const flag = { x: left ? at.x - w : at.x, y: at.y - 58, w, h: 28 };
+  return cities.some(city => {
+    const over = tagBox(city, city.at);
+    return !!over && (shared(flag, over) > 0 || shared(flag, { ...over, y: city.at.y + city.at.scale * 0.45, h: 32 }) > 0);
+  });
+}
+
+/**
  * The player's signs and flags over the board. host: the node they go in. update(list,
  * anchor): list is [{ q, r, text, flag }], anchor(q, r) gives the middle of a hex in
  * px of the board as the renderers do; cities: [{ q, r, name, idle }], whose tags come
