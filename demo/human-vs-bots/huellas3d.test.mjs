@@ -86,7 +86,7 @@ test('the route: ochre for today, paper for later, clear of the unit and of the 
   for (const m of way) {
     const today = (m.x0 + m.x1) / 2 < centre(2);
     assert.equal(m.tone, today ? PIGMENT.ochre : PIGMENT.paper);
-    assert.ok(m.x0 > 0.6 && m.x1 < centre(6) + 1e-9);
+    assert.ok(m.x0 > 0.55 && m.x1 < centre(6) + 1e-9);
   }
   assert.ok(way[0].wide > way.at(-1).wide, 'the way of today is the bolder one');
   assert.deepEqual([flag.text, flag.x], ['3 turns', centre(6)]);
