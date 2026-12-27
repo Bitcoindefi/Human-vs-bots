@@ -1229,8 +1229,8 @@ const B = {
 // ---- Block O: works drawn by hand, names, flags and the little map (part 3c) --------
 
 const O = {
-  'thing.tower': ['Watchtower', 'Torre'],
-  'thing.tower.a': ['a watchtower', 'una torre'],
+  'thing.tower': ['Tower', 'Torre'],
+  'thing.tower.a': ['a tower', 'una torre'],
   'thing.fence': ['Fence', 'Cerco'],
   'thing.fence.a': ['a fence', 'un cerco'],
   'thing.sign': ['Sign', 'Cartel'],
@@ -1308,7 +1308,7 @@ const O = {
   'words.flag': ['A flag of yours', 'Un banderín tuyo'],
   'words.left': ['{n} letter left|{n} letters left', 'queda {n} letra|quedan {n} letras'],
   'words.name.back': ['Leave it blank and it is {name} again.', 'En blanco, vuelve a llamarse {name}.'],
-  'words.sign.note': ['{who} puts it up right here, and that is the day gone.', 'Lo clava {who} acá mismo, y se le va el día.'],
+  'words.sign.note': ['{who} puts it up right here, and that is their turn gone.', 'Lo clava {who} acá mismo, y se le va el día.'],
   'words.sign.edit': ['Paint it again, or take it down.', 'Pintalo de nuevo, o sacalo.'],
   'words.flag.note': ['With words or without. It costs nothing.', 'Con palabras o sin nada. No cuesta.'],
   'words.ok': ['Done', 'Listo'],
