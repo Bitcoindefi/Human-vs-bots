@@ -32,6 +32,35 @@ export const SFX = Object.freeze({
   defeat: { volume: 1.0, throttleMs: 0, priority: PRIORITY.outcome },
 });
 
+// The small sounds of the page itself (toques.js), on a bus of their own with
+// its own volume. A press answers at once: its throttle is short.
+export const TOUCHES = Object.freeze({
+  taco: { volume: 1, throttleMs: 45 },
+  papel: { volume: 1, throttleMs: 160 },
+  gubia: { volume: 1, throttleMs: 260 },
+  sello: { volume: 1, throttleMs: 500 },
+  rele: { volume: 1, throttleMs: 60 },
+});
+
+/**
+ * The touch that goes with something that happened, or null.
+ * 'touch.press' { machine }: a button goes down, of wood or of the machine;
+ * 'touch.sheet' { machine }: a card or a sheet comes in; 'touch.route': a route
+ * is drawn. The stamp falls with a city that changes hands or begins, on top of
+ * its own sound.
+ */
+export function touchForEvent(type, payload = {}) {
+  const id = {
+    'touch.press': payload.machine ? 'rele' : 'taco',
+    'touch.sheet': payload.machine ? 'rele' : 'papel',
+    'touch.route': 'gubia',
+    'city.founded': 'sello',
+    'city.captured': 'sello',
+    'turn.botStarted': 'rele',
+  }[type];
+  return id ? { id, bus: 'touch', priority: PRIORITY.other, ...TOUCHES[id] } : null;
+}
+
 export const ALL_SOUND_IDS = Object.freeze([...Object.keys(SFX), AMBIENT_ID, MUSIC_ID]);
 
 function sided(prefix, side) {
@@ -63,7 +92,8 @@ export function soundForEvent(type, payload = {}, context = {}) {
   const side = payload.side;
   let id = null;
   switch (type) {
-    case 'ui.click': id = 'ui_click'; break;
+    // Every button answers with its own touch now (touchForEvent).
+    case 'ui.click': break;
     case 'turn.ended': id = 'end_turn'; break;
     case 'turn.botStarted': id = 'bot_turn'; break;
     case 'unit.selected': id = 'unit_select'; break;
@@ -136,6 +166,6 @@ export function normalizeAudioSettings(input) {
 export function finalGain(settings, bus, rowVolume = 1) {
   const s = normalizeAudioSettings(settings);
   if (s.muted) return 0;
-  const busVolume = bus === 'music' ? s.music : s.sfx;
+  const busVolume = { music: s.music, touch: s.touch }[bus] ?? s.sfx;
   return rowVolume * busVolume;
 }

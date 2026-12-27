@@ -35,7 +35,7 @@ const dom = {
   rivalName: by('rivalPickName'),
   rivalLine: by('rivalPickLine'),
   rivals: by('rivalPickFaces'),
-  says: by('posterSays'),
+  whoLine: by('whoPickLine'),
 };
 
 // ---- Who plays, in the lists and in the notebook ------------------------------
@@ -98,20 +98,15 @@ function sayFaces(host, { name, line, mark }) {
 const WHO = { name: id => PEOPLE[id], line: id => t(`person.${id}.line`), className: 'quien-btn', mark: 'person' };
 const AGAINST = { name: id => RIVALS[id].name, line: id => RIVALS[id].line, className: 'placa rival-btn', mark: 'rival' };
 
-// On a phone there is one line for both: what the last one picked is like.
-let lastPicked = 'rival';
-
 function pickPerson(id) {
   if (!PEOPLE[id] || state.inMatch) return;
   state.person = id;
   store.set(SETTINGS_KEYS.person, id);
-  lastPicked = 'person';
   syncUi();
 }
 
 function pickRival(id) {
   if (state.inMatch) return;
-  lastPicked = 'rival';
   ui.aiSelect.value = id;
   ui.aiSelect.dispatchEvent(new Event('change', { bubbles: true }));
 }
@@ -273,7 +268,7 @@ export function renderCover() {
   const rival = RIVALS[rivalId(state.selectedAI)];
   write(dom.rivalName, rival.name);
   write(dom.rivalLine, rival.line);
-  write(dom.says, lastPicked === 'person' ? `${PEOPLE[me()]}. ${WHO.line(me())}` : `${rival.name}. ${rival.line}`);
+  write(dom.whoLine, WHO.line(me()));
   if (spoken !== language()) {
     spoken = language();
     sayFaces(dom.who, WHO);

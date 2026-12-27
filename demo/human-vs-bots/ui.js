@@ -84,6 +84,7 @@ import {
   decisionTag,
   describeAction,
   DIFFICULTY_HANDICAP,
+  emitGameEvent,
   FAST_SCIENCE,
   feedHidesUnit,
   fogViewer,
@@ -720,6 +721,7 @@ export function initPhoneLayout() {
   dress(ui.btnTurn, { kind: 'sun', left: 0, total: 7, radius: 92 });
   initCover();
   initPause();
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, soundOfPress);
   // Holding the button does in one go what two taps do (input.js confirmTap).
   ui.btnEnd.addEventListener('held', () => {
     ui.btnEnd.click();
@@ -770,8 +772,10 @@ export function initPhoneLayout() {
 export function onDrawerToggle(open) {
   document.body.toggleAttribute('data-notebook', open);
   hudBoxes = null;
-  if (open) briefingNew = 0;
-  else ui.drawerSheet.scrollTop = 0;
+  if (open) {
+    briefingNew = 0;
+    emitGameEvent('touch.sheet');
+  } else ui.drawerSheet.scrollTop = 0;
   syncUi();
 }
 
@@ -1396,11 +1400,23 @@ export function fitWords(node, air = 0) {
   if (wide > room && room > 0) node.style.setProperty('--narrow', String(Math.max(NARROWEST, room / wide).toFixed(3)));
 }
 
-// The entrance of a piece: 180 ms, and it straightens as it lands.
+// The entrance of a piece: 180 ms, and it straightens as it lands. It sounds
+// like what it is made of.
 export function enter(node) {
   node.classList.remove('entra');
   void node.offsetWidth;
   node.classList.add('entra');
+  emitGameEvent('touch.sheet', { machine: node.dataset.skinned === 'plate' || node.classList.contains('ajena') });
+}
+
+// Wood or relay, as the button goes down, by the pointer or by a key.
+const PRESSED = new Set(['button', 'switch', 'sun', 'block']);
+function soundOfPress(event) {
+  if (event.type === 'pointerdown' ? event.button : event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return;
+  const node = event.target instanceof Element ? event.target.closest('[data-skinned], .rival-btn, .rival') : null;
+  if (!node || node.disabled || node.getAttribute('aria-disabled') === 'true') return;
+  const machine = node.matches('.rival-btn, .rival, [data-skinned="switch"]');
+  if (machine || PRESSED.has(node.dataset.skinned)) emitGameEvent('touch.press', { machine });
 }
 
 function renderHud() {
@@ -2084,6 +2100,15 @@ function turnOrdersPage() {
   renderUnitCard();
 }
 
+// A route that was not there a moment ago is cut into the map: it sounds. Not
+// the one somebody already had when it was selected.
+let routeHeard = { unit: null, goal: '' };
+function hearRoute(unit, order) {
+  const goal = order?.goal ? key(order.goal.q, order.goal.r) : '';
+  if (goal && routeHeard.unit === unit.id && routeHeard.goal !== goal) emitGameEvent('touch.route');
+  routeHeard = { unit: unit.id, goal };
+}
+
 // The empty rival city a soldier stands next to, for its card (null: none).
 function siegeNextTo(unit) {
   if (!canUnitAttack(unit) || unit.acted) return null;
@@ -2121,6 +2146,7 @@ function renderUnitCard() {
     : [];
   const task = isWorking(unit) ? { label: thing(unit.task.improvement), a: thing(unit.task.improvement, { a: true }), turnsLeft: unit.task.turnsLeft } : null;
   const order = orderOf(unit);
+  hearRoute(unit, order);
   const siege = siegeNextTo(unit);
   const model = unitCardModel({
     unit: { name: kindOf(unit), kind: unit.kind, unitType: unit.unitType, acted: !!unit.acted, hpPct: unit.hp / unit.hpMax },

@@ -197,28 +197,25 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .panel-drawer { position: absolute; left: 0; top: calc(55px + var(--safe-t)); bottom: 0; z-index: 8; width: min(474px, 100vw); visibility: hidden; }
 .panel-drawer.open { visibility: visible; }
 .panel { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 20px 26px calc(24px + var(--safe-b)) calc(20px + var(--safe-l)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
-.drawer-head { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.drawer-head { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .drawer-lines { display: grid; gap: 3px; }
 .briefing-list { display: grid; gap: 7px; margin-top: 8px; }
 .briefing-list button { width: 100%; }
 .map-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
-.view-toggle { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.view3d-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.view3d-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .menu-group > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
 .menu-group > summary::-webkit-details-marker { display: none; }
 .group-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 4px 0 12px; }
 .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .slot { position: relative; display: block; }
 .slot > :not(.talla) { width: 100%; min-height: 46px; padding: 0 12px; }
-.slider-row { display: grid; grid-template-columns: 72px 1fr 52px; align-items: center; gap: 10px; min-height: 44px; }
+.slider-row { display: grid; grid-template-columns: 1fr 52px; align-items: center; gap: 10px; min-height: 44px; }
 .log-filters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
 .log { max-height: 340px; overflow-y: auto; }
 .ai-feed-list { max-height: 340px; overflow-y: auto; }
 .ai-feed-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 8px 0; }
-.stats { display: grid; gap: 2px; }
-.stats > div { display: flex; justify-content: space-between; gap: 14px; }
 .budget-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.panel-drawer:not(.two-ais) .only-llm { display: none; }
+.log[data-empty="false"] + .log-empty { display: none; }
 .goals-strip { width: 100%; display: grid; gap: 7px; padding: 4px 0; min-height: 44px; }
 .goals-detail { display: grid; gap: 6px; padding-top: 8px; }
 
@@ -237,23 +234,48 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .setup-card > .poster-bot { mix-blend-mode: lighten; z-index: 1; left: calc(50% + 65 * var(--u)); bottom: calc(14 * var(--u)); height: var(--face); width: var(--face); }
 .poster-foot { display: contents; }
 .poster-foot > .talla { display: none; }
-.poster-menu { position: absolute; z-index: 4; left: max(18px, calc(50% - 633 * var(--u))); top: calc(262 * var(--u)); width: max(calc(300 * var(--u)), 230px); display: grid; gap: 12px; }
-.poster-menu .jugar { width: 100%; min-height: max(56px, calc(96 * var(--u))); }
-.poster-menu .mas-opciones { width: 100%; min-height: 70px; }
+.poster-menu { position: absolute; z-index: 4; left: max(18px, calc(50% - 633 * var(--u))); top: calc(250 * var(--u)); width: max(calc(300 * var(--u)), 250px); display: grid; grid-template-columns: repeat(6, 1fr); gap: 11px 9px; }
+.poster-menu > * { grid-column: 1 / -1; }
+.poster-menu .jugar { min-height: max(56px, calc(96 * var(--u))); }
+.poster-menu :is(.seguir, .mundo) { min-height: max(54px, calc(64 * var(--u))); }
+.poster-menu .menor { grid-column: span 3; min-height: 48px; }
 .setup-outcome { padding: 4px 0; }
+/* Who goes, on the hill. */
+.quien { position: absolute; z-index: 3; left: max(18px, calc(50% - 633 * var(--u))); bottom: calc(18px + var(--safe-b)); display: grid; gap: 7px; }
+.quien-tx { display: flex; align-items: baseline; gap: 10px; max-width: calc(338 * var(--u)); }
+.quien-caras { display: flex; gap: 11px; }
+.quien-btn { position: relative; width: 66px; height: 72px; }
+.quien-btn .cara { position: absolute; left: 3px; bottom: calc(var(--edge, 9px) - var(--sink, 0px) + 1px); height: 0; }
 .rivales { position: absolute; z-index: 3; right: 0; bottom: 0; min-height: 112px; padding: 14px calc(20px + var(--safe-r)) calc(14px + var(--safe-b)) 26px; display: flex; align-items: center; gap: 14px; }
 .rivales-tx { width: 170px; display: flex; flex-direction: column; gap: 5px; }
 .rivales-caras { display: flex; gap: 14px; }
 .rival-btn { width: 70px; height: 70px; display: block; }
 
-.setup-more { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 14px; }
+.setup-more, .hoja { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(14px + var(--safe-b)) calc(14px + var(--safe-l)); touch-action: manipulation; cursor: default; }
 .setup-sheet { width: min(560px, 100%); max-height: 100%; display: flex; }
 .sheet-body { width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 18px 24px 22px; display: grid; gap: 13px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .setup-grid { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 9px 14px; }
 .setup-card:not(.two-ais) .setup-llm-a { display: none; }
 .victory-toggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-.setup-wallet { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; }
+
+/* ---- The pause, the settings and the machine room --------------------------------- */
+.hoja { z-index: 12; }
+.pause-card { width: min(600px, 100%); }
+.pause-match { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; padding-bottom: 14px; }
+.pause-match #btnPauseBack { grid-column: 1 / -1; min-height: 62px; }
+.ajustes { display: grid; grid-template-columns: 118px 1fr; align-items: center; gap: 7px 14px; }
+.opciones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.opciones.dos-op { grid-template-columns: 1fr 1fr; }
+.ajuste-sonido { display: grid; }
+.room-card { width: min(640px, 100%); }
+.room-card .sheet-body { padding: 24px 28px 26px; gap: 18px; }
+.room-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding-top: 14px; }
+.room-seed { display: grid; grid-template-columns: 1fr auto; gap: 9px; align-items: center; }
+.room-fields { display: grid; gap: 7px; }
+.room-list { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; align-items: baseline; }
+.room-list code { display: block; overflow-wrap: anywhere; }
+.hoja:not(.two-ais) .only-llm { display: none; }
 
 /* ---- The end of a match ---------------------------------------------------------- */
 .overlay { position: absolute; inset: 0; z-index: 7; display: none; overflow-y: auto; padding: 70px 14px 20px; }
@@ -286,11 +308,15 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .rival.abierta { top: calc(50px + var(--safe-t)); z-index: 3; }
   .rival.abierta .rival-tx { display: flex; width: 172px; }
   body[data-notebook] .rival { visibility: hidden; }
-  /* Under the bar, so that it hides nothing of it. */
-  .rival.piensa { top: calc(50px + var(--safe-t)); z-index: 3; width: calc(300px + var(--safe-r)); min-height: 0; padding: 12px 10px 14px 12px; gap: 10px 12px; }
-  .rival.piensa .placa { width: 112px; height: 112px; }
-  .rival.piensa .rival-tx { display: flex; width: 150px; gap: 5px; padding-top: 0; }
-  .rival-now { gap: 6px; margin-bottom: 2px; }
+  /* Its turn is one strip under the bar: who, how far it got, and the last thing
+     it was seen doing. The board is what there is to look at. */
+  .rival.piensa { left: 0; top: calc(50px + var(--safe-t)); z-index: 3; width: auto; min-height: 0; padding: 8px calc(12px + var(--safe-r)) 11px calc(12px + var(--safe-l)); display: grid; grid-template-columns: 52px 1fr; gap: 4px 12px; align-items: center; }
+  .rival.piensa .placa { grid-row: 1 / 3; width: 52px; height: 52px; }
+  .rival.piensa .rival-tx { display: flex; flex-direction: row; align-items: center; gap: 12px; width: auto; min-width: 0; padding-top: 0; }
+  .rival.piensa :is(.rival-line, .rival-does) { display: none; }
+  .rival-now { flex-direction: row; gap: 0; margin-bottom: 0; }
+  .rival.piensa .rival-plan { grid-column: 2; min-width: 0; }
+  .rival.piensa .rival-plan > .hecho:not(:only-child) { display: none; }
   .board-alert { top: calc(58px + var(--safe-t)); left: 9px; transform: none; }
   .view-note { top: calc(110px + var(--safe-t)); }
 
@@ -345,15 +371,17 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .panel-drawer { top: calc(51px + var(--safe-t)); }
   .panel { padding: 18px 16px calc(24px + var(--safe-b)) calc(14px + var(--safe-l)); }
 
-  .poster-menu { width: 240px; gap: 9px; }
-  .poster-menu .mas-opciones { min-height: 56px; }
   .rivales { min-height: 84px; padding: 11px calc(14px + var(--safe-r)) 13px 18px; gap: 12px; }
   .rivales-caras { gap: 11px; }
   .rival-btn { width: 56px; height: 56px; }
-  .setup-more { padding: 8px; }
+  .setup-more, .hoja { padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); }
   .sheet-body { padding: 14px 15px 18px; }
   .setup-grid { grid-template-columns: 96px 1fr; gap: 8px 10px; }
   #victoryLabel, .victory-toggles { grid-column: 1 / -1; }
+  .ajustes { grid-template-columns: 88px 1fr; gap: 6px 10px; }
+  .room-card .sheet-body { padding: 18px 16px 20px; }
+  .room-list { grid-template-columns: 1fr; gap: 3px; }
+  .room-list dd { margin-bottom: 7px; }
 
   .overlay { padding: 60px 9px 14px; }
   .end-card .ficha { padding: 16px 16px 18px; gap: 10px; }
@@ -370,23 +398,48 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .alto .poster-b { right: calc(var(--ox) + 9 * var(--u)); top: calc(128 * var(--u)); }
 .alto.setup-card > .poster-human { left: calc(var(--ox) + 144 * var(--u) - var(--face) / 2); bottom: calc(var(--foot) - 16px); }
 .alto.setup-card > .poster-bot { left: calc(var(--ox) + 148 * var(--u)); bottom: calc(var(--foot) - 12px); }
-.alto .poster-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: grid; gap: 11px; padding: 20px 14px calc(14px + var(--safe-b)); }
+.alto .poster-foot { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; padding: 18px 14px calc(12px + var(--safe-b)); }
 .alto .poster-foot > .talla { display: block; }
 .alto .poster-menu { display: contents; }
-.alto .poster-menu .jugar { order: 1; min-height: 80px; }
+.alto .poster-menu .jugar { order: 1; min-height: 76px; grid-column: span 4; }
+.alto .poster-menu .mundo { order: 1; min-height: 76px; grid-column: span 2; }
+.alto .poster-menu .seguir { order: 2; min-height: 58px; }
 .alto .setup-outcome { order: 0; }
-.alto .rivales { order: 2; position: relative; min-height: 0; padding: 10px 10px 11px 13px; gap: 9px; }
+.alto :is(.quien, .rivales) { position: relative; inset: auto; grid-column: 1 / -1; min-height: 0; display: flex; align-items: center; gap: 10px; }
+.alto .quien { order: 3; margin-top: 8px; }
+.alto .quien-tx { flex: 1; min-width: 0; max-width: none; flex-direction: column; align-items: flex-start; gap: 3px; }
+.alto .quien-caras { gap: 9px; padding-right: 10px; }
+.alto .quien-btn { width: 49px; height: 54px; }
+.alto .rivales { order: 4; margin-inline: -14px; padding: 10px 24px 11px 18px; }
 .alto .rivales-tx { flex: 1; width: auto; min-width: 0; }
 .alto .rivales-caras { gap: 11px; }
 .alto .rival-btn { width: 47px; height: 47px; }
-.alto .mas-opciones { order: 3; }
+.alto .poster-menu :is(.menor, .sala) { order: 5; grid-column: span 2; min-height: 48px; }
 
 /* Held sideways: height is scarce. The card goes beside its unit, low, and the
    sun keeps the other corner. */
 @media (max-height: 540px) and (min-width: 541px) {
-  .poster-menu { left: calc(18px + var(--safe-l)); top: calc(232 * var(--u)); }
-  .rivales-tx { width: 150px; }
-  .rival.piensa, .rival.abierta { top: 0; }
+  .poster-menu { left: calc(18px + var(--safe-l)); top: calc(236 * var(--u)); width: 292px; gap: 7px; }
+  .poster-menu .jugar { grid-column: span 4; min-height: 56px; }
+  .poster-menu .mundo { grid-column: span 2; min-height: 56px; }
+  .poster-menu .seguir { min-height: 50px; }
+  .poster-menu :is(.menor, .sala) { grid-column: span 2; min-height: 46px; }
+  .setup-card > .poster-human { left: calc(50% + 14px - var(--face) / 2); }
+  .quien { left: calc(18px + var(--safe-l)); bottom: calc(9px + var(--safe-b)); display: flex; align-items: center; gap: 12px; }
+  .quien-tx { width: 82px; }
+  .quien-tx span { display: none; }
+  .quien-caras { gap: 9px; }
+  .quien-btn { width: 47px; height: 50px; }
+  .rivales { min-height: 74px; padding: 8px calc(12px + var(--safe-r)) 9px 16px; }
+  .rivales-tx { width: 128px; }
+  .rivales-caras { gap: 10px; }
+  .rival-btn { width: 50px; height: 50px; }
+  .ajustes { grid-template-columns: 92px 1fr 92px 1fr; }
+  .pause-card, .room-card { width: 100%; }
+  .pause-match { grid-template-columns: repeat(3, 1fr); }
+  .pause-match #btnPauseBack { grid-column: auto; min-height: 50px; }
+  .rival.abierta { top: 0; }
+  .rival.piensa { top: 0; left: auto; width: calc(480px + var(--safe-r)); }
   /* Everything a city can build, beside its figures. */
   .city-card .todo { width: 620px; grid-template-columns: 296px 1fr; grid-template-rows: auto auto auto 1fr; }
   .city-card .todo .card-tx { grid-area: 1 / 1; }
