@@ -705,7 +705,12 @@ function hear(news, data) {
     if (news === 'world') data.news.filter(ev => ev.type === 'goal').forEach(writeGoal);
     return;
   }
-  HEARD[news]?.(data);
+  // Whatever goes wrong while it is told, the match itself goes on.
+  try {
+    HEARD[news]?.(data);
+  } catch (error) {
+    console.error(`The page could not tell '${news}'`, error);
+  }
 }
 
 function log(text, cls = '', options = {}) {

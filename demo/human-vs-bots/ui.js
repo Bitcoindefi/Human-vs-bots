@@ -1255,17 +1255,17 @@ function svg(tag, attrs = {}) {
 const markText = mark => t(`end.mark.${mark.kind}`, { who: sideLabel(mark.side), era: eraWord(mark.era) });
 
 function renderTimeline() {
-  const t = timelineFrom(state.proofs);
+  const time = timelineFrom(state.proofs);
   const W = 250;
   const H = 118;
   const pad = { l: 26, r: 10, t: 12, b: 20 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
-  const first = t.points[0]?.turn ?? 1;
-  const last = t.points.at(-1)?.turn ?? first;
+  const first = time.points[0]?.turn ?? 1;
+  const last = time.points.at(-1)?.turn ?? first;
   const span = Math.max(1, last - first);
   const x = turn => pad.l + ((turn - first) / span) * plotW;
-  const y = value => pad.t + plotH - (value / t.top) * plotH;
+  const y = value => pad.t + plotH - (value / time.top) * plotH;
   const children = [];
   for (const f of [0, 0.5, 1]) {
     children.push(svg('line', { x1: pad.l, x2: W - pad.r, y1: pad.t + plotH * f, y2: pad.t + plotH * f, class: 'tl-grid' }));
@@ -1275,20 +1275,20 @@ function renderTimeline() {
     node.textContent = text;
     return node;
   };
-  children.push(label(String(t.top), { x: pad.l - 5, y: pad.t + 4, class: 'tl-axis', 'text-anchor': 'end' }));
+  children.push(label(String(time.top), { x: pad.l - 5, y: pad.t + 4, class: 'tl-axis', 'text-anchor': 'end' }));
   children.push(label('0', { x: pad.l - 5, y: pad.t + plotH + 3, class: 'tl-axis', 'text-anchor': 'end' }));
   children.push(label(t('log.turn', { n: first }), { x: pad.l, y: H - 5, class: 'tl-axis', 'text-anchor': 'start' }));
   // The last snapshot is taken as the final turn closes: name that turn.
   const lastTurn = state.victory ? Math.min(last, state.victory.turn) : last;
   children.push(label(t('log.turn', { n: lastTurn }), { x: W - pad.r, y: H - 5, class: 'tl-axis', 'text-anchor': 'end' }));
-  if (t.points.length >= 2) {
+  if (time.points.length >= 2) {
     for (const side of ['bot', 'human']) {
-      const pts = t.points.map(p => `${x(p.turn).toFixed(1)},${y(p[side]).toFixed(1)}`);
+      const pts = time.points.map(p => `${x(p.turn).toFixed(1)},${y(p[side]).toFixed(1)}`);
       children.push(svg('polyline', { points: pts.join(' '), class: `tl-line ${side}`, pathLength: 100 }));
     }
   }
-  for (const mark of t.marks) {
-    const point = t.points.find(p => p.turn === mark.turn);
+  for (const mark of time.marks) {
+    const point = time.points.find(p => p.turn === mark.turn);
     if (!point) continue;
     const dot = svg('circle', { cx: x(mark.turn).toFixed(1), cy: y(point[mark.side]).toFixed(1), r: mark.kind === 'beacon' ? 4.5 : 3.5, class: `tl-mark ${mark.side} ${mark.kind}` });
     const title = svg('title');
@@ -1296,13 +1296,13 @@ function renderTimeline() {
     dot.appendChild(title);
     children.push(dot);
   }
-  if (t.points.length) {
-    const end = t.points.at(-1);
+  if (time.points.length) {
+    const end = time.points.at(-1);
     for (const side of ['human', 'bot']) children.push(svg('circle', { cx: x(end.turn).toFixed(1), cy: y(end[side]).toFixed(1), r: 3, class: `tl-end ${side}` }));
   }
   ui.endTimeline.replaceChildren(...children);
   // One snapshot draws no line: the figure waits for a second turn.
-  ui.endTimeline.closest('figure').hidden = t.points.length < 2;
+  ui.endTimeline.closest('figure').hidden = time.points.length < 2;
   // Room for four: a Beacon and a lost city say more than an era.
   const weight = { beacon: 0, lost: 1, era: 2 };
   const told = [...t.marks].sort((a, b) => weight[a.kind] - weight[b.kind] || a.turn - b.turn).slice(0, 4).sort((a, b) => a.turn - b.turn);
@@ -1310,7 +1310,7 @@ function renderTimeline() {
     const chip = el('span', `tl-chip ${mark.side} ${mark.kind}`, t('end.mark', { n: mark.turn, what: markText(mark) }));
     return chip;
   }));
-  ui.endMarks.hidden = t.marks.length === 0;
+  ui.endMarks.hidden = time.marks.length === 0;
 }
 
 function renderEndCard() {
