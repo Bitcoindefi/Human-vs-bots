@@ -565,6 +565,8 @@ function initializeArena() {
 function forgetEverything() {
   campsSighted.clear();
   placesSighted.clear();
+  herdsSighted.clear();
+  deedsTold.clear();
   forgetOrders();
   state.aiStats = { human: emptyAiStats(), bot: emptyAiStats() };
   aiLastTurn.human = null;
@@ -617,6 +619,33 @@ function tellPlace(ev) {
   if (ev.why !== 'back' || !place || !inSight(ev.q, ev.r)) return;
   placesSighted.add(place.id);
   log(rumourLine(ev), 'ok', { kind: 'place', side: null, at: { q: ev.q, r: ev.r } });
+}
+
+// The first herd of each kind, with what one can do about it, and what the
+// player's own people did beside one (fauna.js). What the others do is theirs.
+const herdsSighted = new Set();
+const deedsTold = new Set();
+const herdName = kind => t(`herd.${kind}`);
+function noteHerdSightings() {
+  if (!state.inMatch) return;
+  for (const herd of state.herds || []) {
+    if (herdsSighted.has(herd.kind) || !inSight(herd.q, herd.r)) continue;
+    herdsSighted.add(herd.kind);
+    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r } });
+  }
+}
+
+function tellHerd(ev) {
+  const lost = ev.type === 'herd_hunted' && ev.from === 'human' && ev.side !== 'human';
+  const deed = ev.type.slice('herd_'.length);
+  if (!ours('human') || (!lost && (ev.side !== 'human' || !['hunted', 'tended', 'tamed'].includes(deed)))) return;
+  const unit = getUnitById(ev.unitId);
+  const vars = { what: herdName(ev.kind), who: unit ? whoIs(unit, { hit: deed === 'tended' }) : '', city: cityName(ev.cityName), food: ev.food, left: ev.left, care: ev.care, need: ev.need };
+  // Once it is known how it goes, it is only for the notebook; what stays or is
+  // lost is always worth saying.
+  const loud = lost || deed === 'tamed' || !deedsTold.has(deed);
+  deedsTold.add(deed);
+  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r } });
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
@@ -696,6 +725,7 @@ const HEARD = {
   fog: () => {
     noteCampSightings();
     notePlaceSightings();
+    noteHerdSightings();
   },
   played: ({ side, events, before }) => queueActionFx(events, side, before),
   rested: ({ side, count }) => log(t('news.rested', { n: count }), '', { toast: false, kind: 'move', side }),
@@ -743,6 +773,7 @@ const HEARD = {
   },
   raider: ({ events, unit }) => queueActionFx(events, BARBARIAN, { q: unit.q, r: unit.r }),
   beacons: ({ cancelled, winners }) => reportBeacons(cancelled, winners),
+  fauna: ({ news }) => news.forEach(tellHerd),
   places: ({ news }) => news.forEach(tellPlace),
   world: ({ news }) => news.forEach(tellWorld),
   turn: () => closeOnPage(),
@@ -2730,8 +2761,9 @@ function openMatchFile(file, photo = null) {
   return null;
 }
 
-// The camps and the places somebody saw before are no news.
+// The camps, the places and the herds somebody saw before are no news.
 function knowCamps() {
+  if (state.turn > 1) for (const herd of state.herds || []) herdsSighted.add(herd.kind);
   for (const place of placesSeen(state, fogViewer() || 'human')) placesSighted.add(place.id);
   for (const camp of Object.values(state.fog[fogViewer() || 'human'].camps)) campsSighted.add(camp.id);
 }
