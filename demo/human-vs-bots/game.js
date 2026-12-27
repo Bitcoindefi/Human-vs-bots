@@ -45,7 +45,6 @@ import {
   requestFor,
   round,
   setUp,
-  settle,
   UNIT_STATS,
 } from './ciclo.js';
 import { bookText, bookTrouble, exportMatch, forgetMatch, importMatch, keepBook, openBook, playBook, resumeMatch, savedMatch, saveMatch, sealNow } from './libro.js';
@@ -1771,20 +1770,11 @@ function feedAnswer(ctx, ask, decision, { applied, from, text }) {
   feedDecision(ctx, decision, { subject: t('do.unit', { who: unitName(unit), id: unit.id }), description: text, applied, hidden, local: ask.local });
 }
 
-export function countTerritory(owner) {
-  return state.mapCells.filter(c => c.owner === owner).length;
-}
-
 export function borderShares() {
   return {
     human: bordersShare(state.mapCells, state.cities, 'human'),
     bot: bordersShare(state.mapCells, state.cities, 'bot'),
   };
-}
-
-// Whether the match is over now, for whoever gives an order.
-export function checkVictory() {
-  return state.inMatch && settle(match);
 }
 
 export function getSelectedCity() {
