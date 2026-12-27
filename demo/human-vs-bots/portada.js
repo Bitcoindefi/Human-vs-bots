@@ -122,10 +122,14 @@ function whereLeft(saved) {
 }
 
 function goOn() {
-  if (state.inMatch || startInFlight) return;
-  if (resumeMatch()) return;
-  dom.where.textContent = t(bookTrouble() === 'rules' ? 'cover.continue.rules' : 'cover.continue.bad');
+  if (state.inMatch || startInFlight || dom.goOn.disabled) return;
+  // Playing it all again takes a moment on a phone: it is said first.
   dom.goOn.disabled = true;
+  dom.where.textContent = t('cover.making');
+  requestAnimationFrame(() => setTimeout(() => {
+    if (resumeMatch()) return;
+    dom.where.textContent = t(bookTrouble() === 'rules' ? 'cover.continue.rules' : 'cover.continue.bad');
+  }));
 }
 
 export function initCover() {
