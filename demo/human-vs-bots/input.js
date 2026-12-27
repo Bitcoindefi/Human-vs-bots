@@ -668,7 +668,7 @@ function cursorText(q, r) {
     case 'attack':
     case 'besiege': return tip;
     case 'claim': return t('cursor.claim', { what: ground });
-    case 'select': return t('cursor.pick', { who: whoIs(mate) });
+    case 'select': return t('cursor.pick', { who: whoIs(mate, { hit: true }) });
     case 'city': return cityName(city.name);
     case 'go': {
       const place = placeFor(unit, { q, r });

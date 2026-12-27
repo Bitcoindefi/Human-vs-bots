@@ -1613,7 +1613,7 @@ function deedOf(action, subject) {
   switch (action.type) {
     case 'attack': {
       const foe = getUnitById(action.targetId);
-      return { deed: 'attack', who, what: !foe ? t('who.camp.hit') : foe.kind === 'human' || foe.kind === 'bot' ? inLine(kindOf(foe)) : t('who.raiders') };
+      return { deed: 'attack', who, what: !foe ? t('who.camp.hit') : foe.kind === 'human' || foe.kind === 'bot' ? PEOPLE[subjectOf(foe)] || thing(foe.unitType, { side: foe.kind, a: true }) : t('who.raiders') };
     }
     case 'conquer': return { deed: 'claim', who, ...placeNear(action.q, action.r) };
     case 'move': return { deed: 'move', who, ...placeNear(action.q, action.r) };
@@ -1841,7 +1841,7 @@ function feedRowNode(row) {
   li.dataset.tag = row.tag;
   li.title = feedLine(row);
   const main = el('span', 'feed-main');
-  main.append(el('b', 'feed-subject', row.subject), document.createTextNode(` ${row.text}`));
+  main.append(el('b', 'feed-subject', `${row.subject}:`), document.createTextNode(` ${row.text}`));
   // The free AI needs no label on every line; a model and its stand-in do.
   if (row.tag !== 'heuristic') main.append(el('span', 'feed-tag', row.tag));
   if (row.note) main.append(el('em', 'feed-note', ` (${row.note})`));

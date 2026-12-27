@@ -191,7 +191,7 @@ test('no module of the page writes a line of its own', () => {
 test('the page has no words of its own: every one is a data-t', () => {
   const html = read('index.html').replace(/<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, '');
   const body = html.slice(html.indexOf('<body'));
-  const names = /^(Human|vs|Bots|\d+%?|LLM|auto|heuristic|MPL-2\.0|3D: three\.js \(MIT\)|Tripo AI|C[A-Z0-9]{55}|[().,\s]*)$/;
+  const names = /^(Human|vs|Bots|\d+%?|LLM|auto|MPL-2\.0|3D: three\.js \(MIT\)|Tripo AI|C[A-Z0-9]{55}|[().,\s]*)$/;
   const loose = [...body.matchAll(/>([^<]+)</g)].map(m => m[1].trim()).filter(text => !names.test(text));
   assert.deepEqual(loose, []);
   for (const attribute of ['title', 'aria-label', 'placeholder', 'alt']) assert.doesNotMatch(body, new RegExp(`\\s${attribute}="`), attribute);

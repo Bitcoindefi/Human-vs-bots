@@ -65,7 +65,7 @@ import {
   timelineFrom,
   turnsLeft,
 } from './victory.js';
-import { capital, cityName, eraWord, givesText, has, listText, t, techName, thing } from './textos.js';
+import { capital, cityName, eraWord, givesText, has, inLine, listText, t, techName, thing } from './textos.js';
 import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
@@ -632,9 +632,10 @@ export function unitName(unit) {
   return thing(unit.unitType, { side: unit.kind, person: unit.person });
 }
 
-// One of the player's own in the news: by name when it has one.
-export function whoIs(unit) {
-  return PEOPLE[unit.person] || unitName(unit);
+// One of the player's own in the news: by name when it has one, else 'Your
+// Car'; hit: further on in the line, 'your Car'.
+export function whoIs(unit, { hit = false } = {}) {
+  return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(unitName(unit)) });
 }
 
 // ---- The news of a match -----------------------------------------------------
