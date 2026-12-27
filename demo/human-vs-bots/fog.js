@@ -14,10 +14,10 @@
 import { hexesInRadius, key } from './hex.js';
 import { decodeWork, workCode } from './terrain-work.js';
 
-export const BASE_SIGHT = 2;
-export const CITY_SIGHT = 2;
+export const BASE_SIGHT = 3;
+export const CITY_SIGHT = 3;
 
-// Sight radius of one unit: 2, plus 1 for a car or tank, plus 1 standing
+// Sight radius of one unit: 3, plus 1 for a car or tank, plus 1 standing
 // on a hill.
 export function sightRadius(unit, mapByKey) {
   let sight = BASE_SIGHT;
