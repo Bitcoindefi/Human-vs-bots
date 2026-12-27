@@ -303,10 +303,10 @@ export function siegeMove(unit, side, moves, view, { bold = false } = {}) {
     const city = (view.cities || []).find(c => c.owner !== side && c.q === action.q && c.r === action.r);
     if (!city) continue;
     const left = siegeLeft(city, view.turn);
-    const mine = soldiersNear(city, side, view);
-    const turnsAtIt = u => (soldiersNear(city, enemyOf(side), view).length ? Math.min(1, blowsLeft(u)) : blowsLeft(u));
-    const pays = left <= mine.reduce((sum, u) => sum + turnsAtIt(u), 0);
-    if (left < pickLeft && (bold || pays)) {
+    const hurried = soldiersNear(city, enemyOf(side), view).length > 0;
+    const attempts = soldiersNear(city, side, view)
+      .reduce((sum, u) => sum + (hurried ? Math.min(1, blowsLeft(u)) : blowsLeft(u)), 0);
+    if (left < pickLeft && (bold || left <= attempts)) {
       pick = action;
       pickLeft = left;
     }
@@ -391,7 +391,7 @@ export function chooseHeuristicAction(unit, side, legalActions, view, { style = 
   if (style === 'defensive') target = postFor(unit, side, ownCities, view);
   if (besieged) target = besieged;
   const steps = moves.filter(action => !enemyCities.some(city => city.q === action.q && city.r === action.r));
-  if (!target || !steps.length) return wait;
+  if (!target || !steps.length || (target.q === unit.q && target.r === unit.r)) return wait;
   return closerOrWait(unit, [...steps].sort(byDistanceTo(target))[0], target, wait);
 }
 
