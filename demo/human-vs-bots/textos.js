@@ -1210,7 +1210,7 @@ const B = {
   'why.queue.island-full': ['The island is full: one of us for every four hexes of land is plenty.', 'La isla está llena: con uno de los nuestros cada cuatro casillas alcanza.'],
   'why.queue.no-land': ['There is no place left on the island for another city.', 'En la isla no queda lugar para otra ciudad.'],
   'why.queue.pioneers-out': ['There is a pioneer out for every city we have. Let one of them settle first.', 'Ya anda una pionera por cada ciudad. Primero, que funde alguna.'],
-  'crowd.says': ['{people} out of the {cap} there is room for', '{people} de los {cap} que entran'],
+  'crowd.says': ['{people} out on the island, room for {cap}', '{people} andando por la isla, y entran {cap}'],
 
   // The Beacon of a world: a light, not a win. And a book with no exam.
   'news.beacon.lit.world': ['{city} lit its Beacon', '{city} prendió su Faro'],
