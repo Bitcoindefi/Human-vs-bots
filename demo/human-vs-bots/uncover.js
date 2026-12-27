@@ -16,22 +16,26 @@ const FEWEST = 10;
 const SLOW = 70;
 const QUICK = 35;
 
-// The frame with only the hexes in `shown` (keys) out of the fog, and nothing on
-// the others but the units in `keep` (ids).
-function partOf(frame, known, shown, keep = null) {
-  const has = item => shown.has(key(item.q, item.r));
+// The fog with only the hexes in `shown` (keys) out of it.
+function fogOf(frame, known, shown) {
   const fog = { ...frame.fog, visible: new Set(), seen: new Set() };
   for (const c of known) {
-    if (!has(c)) continue;
     const k = key(c.q, c.r);
+    if (!shown.has(k)) continue;
     fog.seen.add(k);
     if (fogStatus(frame.fog, c.q, c.r) === 'visible') fog.visible.add(k);
   }
+  return { fog, fogSignature: `part:${fogSignature(fog, frame.cells)}` };
+}
+
+// The frame with only the hexes in `shown` (keys) out of the fog, and nothing on
+// the others but the units in `keep` (ids). fogs: what fogOf gave.
+function partOf(frame, shown, fogs, keep = null) {
+  const has = item => shown.has(key(item.q, item.r));
   const part = `:${shown.size}`;
   return {
     ...frame,
-    fog,
-    fogSignature: `part:${fogSignature(fog, frame.cells)}`,
+    ...fogs,
     cities: frame.cities.filter(has),
     units: frame.units.filter(u => has(u) || keep?.has(u.id)),
     camps: (frame.camps || []).filter(has),
@@ -64,6 +68,7 @@ export function createEscort() {
   let wait = 0;
   let step = FIRST_STEP;
   let going = false;
+  let cut = null; // the fog of the last frame, while nothing new comes out of it
   return {
     // True while there is land left to show, also after the walk.
     get going() { return going; },
@@ -103,7 +108,9 @@ export function createEscort() {
         for (const c of now) shown.add(key(c.q, c.r));
         if (now.length) wait = EVERY;
       }
-      return partOf(frame, known, shown, new Set(walkers.map(w => w.id)));
+      const id = `${frame.fogSignature}:${shown.size}`;
+      if (cut?.id !== id) cut = { id, fogs: fogOf(frame, known, shown) };
+      return partOf(frame, shown, cut.fogs, new Set(walkers.map(w => w.id)));
     },
   };
 }
@@ -144,7 +151,7 @@ export function createUncover() {
       const far = c => (c.x - from.x) ** 2 + (c.y - from.y) ** 2;
       fresh.sort((a, b) => far(a) - far(b));
       for (const c of fresh.slice(0, batch)) shown.add(key(c.q, c.r));
-      return { more: true, frame: partOf(frame, known, shown) };
+      return { more: true, frame: partOf(frame, shown, fogOf(frame, known, shown)) };
     },
   };
 }

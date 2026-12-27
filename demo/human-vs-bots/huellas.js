@@ -104,7 +104,7 @@ export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null,
   const per = scale < SMALL ? 2 : 3;
   if (chosen) {
     const at = foot || spotOf(chosen);
-    marks.push(...ring(`ring:${chosen.id}`, at, around, 12, WIDE.ring, PIGMENT.ochre, 0.76));
+    marks.push(...ring(`ring:${chosen.id}`, at, around, per * 4, WIDE.ring, PIGMENT.ochre, 0.76));
     if (walk) marks.push(...route(walk.path, walk.line, { from: walk.d + CLEAR, last: false, per }));
     const { trail } = frame;
     if (trail?.unitId === chosen.id && trail.path?.length > 1) {
