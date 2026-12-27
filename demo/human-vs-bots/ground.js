@@ -20,6 +20,11 @@ import { riverCourses, riversOf } from './rivers.js';
 // How far from a side the two hexes start to mix.
 export const BLEND = 0.25;
 const SEABED = -0.2;
+// The sides wander this much, and the light at the rim is measured this far out.
+const WANDER = 0.055;
+const RIM_STEP = 0.09;
+// All six sides as bits, and the hex itself.
+const WHOLE = 64;
 // The level spot: relief starts here and is complete there (from the centre).
 // On low land it holds a unit's disc and the ring around it; mountains need the
 // room, and start closer.
@@ -244,11 +249,12 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
     return 0.03 * noise(x * 1.9, z * 1.9, 10) * free;
   }
 
-  // Fills `at` (and `colour`) for a point in or next to a hex.
-  function sample(spot, x, z, wantColour) {
+  // Fills `at` (and `colour`) for a point in or next to a hex. near: the sides
+  // (as bits) with a hex behind them close enough to matter here.
+  function sample(spot, x, z, near, wantColour) {
     // The sides wander a little, so the land does not look cut by a ruler.
-    const wx = x + 0.055 * noise(x * 2.1, z * 2.1, 1);
-    const wz = z + 0.055 * noise(x * 2.1, z * 2.1, 2);
+    const wx = x + WANDER * noise(x * 2.1, z * 2.1, 1);
+    const wz = z + WANDER * noise(x * 2.1, z * 2.1, 2);
     let total = 0;
     let landTotal = 0;
     let height = 0;
@@ -262,6 +268,7 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
     let light = 0;
     const patch = wantColour ? noise(x * 1.3, z * 1.3, 3) * 0.6 + noise(x * 4.1, z * 4.1, 4) * 0.4 : 0;
     for (let i = -1; i < 6; i++) {
+      if (i >= 0 && !(near & (1 << i))) continue;
       const s = i < 0 ? spot : spot.near[i];
       if (!s || !s.known) {
         const c = s || { x: spot.x + EDGE_X[i], z: spot.z + EDGE_Z[i] };
@@ -332,17 +339,21 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
   }
 
   // Shapes one hex: heights, normals and colours of its grid, and the
-  // triangles that reach out of the sea.
-  function shape(spot) {
+  // triangles that reach out of the sea. sides: the ones (as bits) behind which
+  // something changed, or WHOLE when the hex itself did. A hex reaches only a
+  // little way into the next one, so the points further in stay as they were.
+  function shape(spot, sides = WHOLE) {
     const n = grid.count;
-    const mesh = spot.mesh || (spot.mesh = { position: new Float32Array(n * 3), normal: new Float32Array(n * 3), color: new Float32Array(n * 3), triangles: null, peak: 0 });
-    const { position, normal, color } = mesh;
+    const whole = !spot.mesh || sides >= WHOLE;
+    const mesh = spot.mesh || (spot.mesh = { position: new Float32Array(n * 3), normal: new Float32Array(n * 3), color: new Float32Array(n * 3), slope: new Float32Array(grid.rim.length * 2), triangles: null, peak: 0 });
+    const { position, normal, color, slope } = mesh;
     normal.fill(0);
     const water = spot.look?.streams || [];
     for (let i = 0, o = 0; i < n; i++, o += 3) {
+      if (!whole && !(grid.behind[i] & sides)) continue;
       const x = spot.x + grid.x[i];
       const z = spot.z + grid.z[i];
-      sample(spot, x, z, true);
+      sample(spot, x, z, grid.behind[i], true);
       if (water.length) {
         const bank = smooth(0.2, 0.05, nearestRiver(water, x, z));
         if (bank > 0) mixInto(colour, BANK, bank * 0.55 * (1 - smooth(0.02, 0.1, at.sea)));
@@ -360,33 +371,45 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
       const a = grid.triangles[t];
       const b = grid.triangles[t + 1];
       const c = grid.triangles[t + 2];
-      const [ax, ay, az] = [position[a * 3], position[a * 3 + 1], position[a * 3 + 2]];
-      const [bx, by, bz] = [position[b * 3] - ax, position[b * 3 + 1] - ay, position[b * 3 + 2] - az];
-      const [cx, cy, cz] = [position[c * 3] - ax, position[c * 3 + 1] - ay, position[c * 3 + 2] - az];
+      const ax = position[a * 3];
+      const ay = position[a * 3 + 1];
+      const az = position[a * 3 + 2];
+      const bx = position[b * 3] - ax;
+      const by = position[b * 3 + 1] - ay;
+      const bz = position[b * 3 + 2] - az;
+      const cx = position[c * 3] - ax;
+      const cy = position[c * 3 + 1] - ay;
+      const cz = position[c * 3 + 2] - az;
       const nx = by * cz - bz * cy;
       const ny = bz * cx - bx * cz;
       const nz = bx * cy - by * cx;
-      for (const v of [a, b, c]) {
-        normal[v * 3] += nx;
-        normal[v * 3 + 1] += ny;
-        normal[v * 3 + 2] += nz;
+      for (let k = 0; k < 3; k++) {
+        const v = grid.triangles[t + k] * 3;
+        normal[v] += nx;
+        normal[v + 1] += ny;
+        normal[v + 2] += nz;
       }
       const high = Math.max(ay, ay + by, ay + cy);
       if (high > WATER_Y - 0.015) live.push(a, b, c);
       if (high > peak) peak = high;
     }
     // On the rim the neighbours count too: measured, so both hexes agree.
-    const step = 0.09;
-    for (const i of grid.rim) {
-      const x = spot.x + grid.x[i];
-      const z = spot.z + grid.z[i];
-      const h = [[step, 0], [-step, 0], [0, step], [0, -step]].map(([dx, dz]) => {
-        sample(spot, x + dx, z + dz, false);
-        return Math.max(at.height, -0.05);
-      });
-      normal[i * 3] = h[1] - h[0];
-      normal[i * 3 + 1] = step * 2;
-      normal[i * 3 + 2] = h[3] - h[2];
+    const high = (x, z, near) => {
+      sample(spot, x, z, near, false);
+      return Math.max(at.height, -0.05);
+    };
+    for (let k = 0; k < grid.rim.length; k++) {
+      const i = grid.rim[k];
+      if (whole || grid.behind[i] & sides) {
+        const x = spot.x + grid.x[i];
+        const z = spot.z + grid.z[i];
+        const near = grid.behind[i];
+        slope[k * 2] = high(x - RIM_STEP, z, near) - high(x + RIM_STEP, z, near);
+        slope[k * 2 + 1] = high(x, z - RIM_STEP, near) - high(x, z + RIM_STEP, near);
+      }
+      normal[i * 3] = slope[k * 2];
+      normal[i * 3 + 1] = RIM_STEP * 2;
+      normal[i * 3 + 2] = slope[k * 2 + 1];
     }
     for (let o = 0; o < n * 3; o += 3) {
       const l = Math.hypot(normal[o], normal[o + 1], normal[o + 2]) || 1;
@@ -419,8 +442,14 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
         changed.add(s);
       }
       if (!changed.size) return [];
-      const redo = new Set(changed);
-      for (const s of changed) for (const n of s.near) if (n) redo.add(n);
+      // What to shape again: a hex that changed, whole; one next to it, only
+      // behind the side they share.
+      const redo = new Map();
+      const touch = s => {
+        redo.set(s, WHOLE);
+        for (const n of s.near) if (n && redo.get(n) !== WHOLE) redo.set(n, (redo.get(n) || 0) | (1 << n.near.indexOf(s)));
+      };
+      for (const s of changed) touch(s);
       const before = new Map(courses.map(c => [c.id, c]));
       const rivers = riversOf(cells, (q, r) => spots.get(key(q, r)).known);
       const lines = riverCourses(rivers);
@@ -432,17 +461,14 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
         return course;
       });
       for (const { keys } of [...moved, ...before.values()]) {
-        for (const k of keys) {
-          const s = spots.get(k);
-          for (const n of [s, ...s.near]) if (n) redo.add(n);
-        }
+        for (const k of keys) touch(spots.get(k));
       }
-      for (const s of redo) if (s.look) s.look.streams = courses.filter(c => c.keys.has(key(s.q, s.r)));
+      for (const s of redo.keys()) if (s.look) s.look.streams = courses.filter(c => c.keys.has(key(s.q, s.r)));
       const out = [];
-      for (const s of redo) {
+      for (const [s, sides] of redo) {
         const shows = s.known && (s.land || s.near.some(n => n?.land));
         if (!shows && !s.mesh) continue;
-        if (shows) shape(s);
+        if (shows) shape(s, sides);
         else s.mesh = null;
         out.push(s);
       }
@@ -492,6 +518,9 @@ function makeGrid(n) {
     }
   }
   const id = (a, b) => index.get(a * 64 + b);
+  // For each point, the sides (as bits) behind which a change is felt here.
+  const reach = BLEND + WANDER * Math.SQRT2 + RIM_STEP + 1e-6;
+  const behind = Uint8Array.from(x, (_, i) => EDGE_DIRS.reduce((bits, _dir, k) => bits | (hexDistance(x[i] - EDGE_X[k], z[i] - EDGE_Z[k]) < reach ? 1 << k : 0), 0));
   // Just past the rim: the nearest point of the hex.
   const nearest = (a, b) => {
     let k = id(a, b);
@@ -515,6 +544,7 @@ function makeGrid(n) {
     x,
     z,
     rim,
+    behind,
     triangles,
     // The triangle under (dx, dz) from the centre: fills `out` with its three
     // points and their weights.

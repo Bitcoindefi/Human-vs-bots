@@ -137,6 +137,26 @@ test('a discovery touches only the hexes around it, and ends where a fresh start
   assert.equal(ground.update(owned).length, 7, 'a new owner: the hex and its six neighbours');
 });
 
+test('uncovered a few hexes at a time, the land ends exactly as if it had come at once', () => {
+  for (const seed of [21, 37]) {
+    const land = generate(seed, 'small').cells;
+    const seen = new Set();
+    const factsOf = (q, r) => (seen.has(key(q, r)) ? { ...PLAIN, owner: (q + r) % 5 ? 'neutral' : 'human' } : null);
+    const ground = createGround(land);
+    // Not in order: whoever comes later shapes the edge of whoever was there.
+    const order = [...land].sort((a, b) => ((a.q * 31 + a.r * 17) % 23) - ((b.q * 31 + b.r * 17) % 23));
+    for (let i = 0; i < order.length; i += 4) {
+      for (const c of order.slice(i, i + 4)) seen.add(key(c.q, c.r));
+      ground.update(factsOf);
+      if (i % 40 && i + 4 < order.length) continue;
+      const fresh = createGround(land);
+      fresh.update(factsOf);
+      const twins = spotsByKey(fresh);
+      for (const s of ground.spots()) assert.deepEqual(s.mesh, twins.get(key(s.q, s.r)).mesh, `seed ${seed}, ${seen.size} hexes, ${s.q},${s.r}`);
+    }
+  }
+});
+
 test('a hex can be forgotten again: a new view starts from what it knows', () => {
   const ground = built(known(4));
   ground.update(known(1));
