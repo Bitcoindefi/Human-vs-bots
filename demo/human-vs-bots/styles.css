@@ -283,7 +283,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 
   .rival { padding: calc(7px + var(--safe-t)) calc(7px + var(--safe-r)) 9px 9px; }
   .rival .rival-tx { display: none; }
-  .rival.abierta { top: calc(50px + var(--safe-t)); }
+  .rival.abierta { top: calc(50px + var(--safe-t)); z-index: 3; }
   .rival.abierta .rival-tx { display: flex; width: 172px; }
   body[data-notebook] .rival { visibility: hidden; }
   /* Under the bar, so that it hides nothing of it. */
