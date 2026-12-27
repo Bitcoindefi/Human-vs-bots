@@ -33,6 +33,7 @@ import {
   buildProofSnapshot,
   canUnitAttack,
   captureCell,
+  citiesOf,
   DEFAULT_MODEL,
   emitGameEvent,
   endPlayerTurn,
@@ -48,6 +49,7 @@ import {
   handicapRecord,
   humanReach,
   improveReasonText,
+  isIdleHumanCity,
   isUnderWay,
   justHanded,
   knownCityAt,
@@ -402,6 +404,19 @@ function selectNextUnit() {
   selectUnit(next, { center: true });
 }
 
+// The next city, the ones with idle hands first and then round and round. Its
+// card takes the focus: Tab goes into it, and the keys of the board go on.
+function selectNextCity() {
+  if (!canGiveOrders()) return;
+  const own = citiesOf('human').sort((a, b) => Number(isIdleHumanCity(b)) - Number(isIdleHumanCity(a)));
+  if (!own.length) return;
+  const city = own[(own.findIndex(c => c.id === state.cityCardId) + 1) % own.length];
+  dropCursor();
+  centerIfOffscreen(city.q, city.r);
+  selectCity(city);
+  ui.cityCard.focus({ preventScroll: true });
+}
+
 // Wait: the unit skips this turn, and the next one that can act is picked.
 function waitSelected() {
   const selected = getSelectedHuman();
@@ -674,9 +689,9 @@ function moveCursor(dx, dy) {
 function cursorText(q, r) {
   const tip = pathTipText(q, r);
   const unit = getSelectedHuman();
-  const ground = hexSeen(q, r) ? t(`land.${state.mapByKey[key(q, r)].terrain}`) : t('land.unseen');
-  const mate = getCellUnit(q, r, 'human');
   const city = knownCityAt(q, r);
+  const ground = city ? cityName(city.name) : hexSeen(q, r) ? t(`land.${state.mapByKey[key(q, r)].terrain}`) : t('land.unseen');
+  const mate = getCellUnit(q, r, 'human');
   switch (meaningOf(q, r)) {
     case 'attack':
     case 'besiege': return tip;
@@ -706,7 +721,7 @@ let lastMapTouch = null;
 
 // ---- Keyboard ------------------------------------------------------------
 // Enter or E ends the turn, Esc deselects, WASD and arrows pan, G picks a
-// place to go, X explores or stops, B founds a city, + and - zoom, F fits, V
+// place to go, X explores or stops, B founds a city, P opens the next city, + and - zoom, F fits, V
 // toggles 2D/3D, M mutes. With somebody selected the arrows point at a hex and
 // Enter gives the order there (moveCursor). In 3D: Shift +
 // Left/Right or [ ] rotate, Shift + Up/Down or PageUp/PageDown tilt, N
@@ -960,6 +975,10 @@ export function initInput() {
           return;
         }
         if (activeRenderer?.kind === '3d') activeRenderer.camera.north();
+        return;
+      case 'p':
+      case 'P':
+        if (!event.repeat) selectNextCity();
         return;
       case 'v':
       case 'V':

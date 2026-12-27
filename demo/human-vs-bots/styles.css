@@ -139,6 +139,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .city-card .ficha > .cara { grid-area: 1 / 1; align-self: end; height: 0; left: 4px; }
 .city-card .card-tx { grid-area: 1 / 2; padding-right: 10px; min-width: 0; }
 .city-card .card-close { position: absolute; right: 8px; top: 8px; z-index: 2; }
+/* It takes the focus only to hand it to its buttons. */
+.city-card:focus { outline: none; }
 .city-card .card-close:not(:focus-visible) { opacity: 0; pointer-events: none; }
 .city-now { grid-column: 1 / -1; position: relative; min-height: 82px; padding: 0 16px 0 124px; display: flex; align-items: center; gap: 10px; }
 .city-now .cara { position: absolute; left: 12px; bottom: 0; height: 0; }
