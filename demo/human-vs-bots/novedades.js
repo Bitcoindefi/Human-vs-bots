@@ -12,7 +12,8 @@
 import { emitGameEvent, fogViewer, getUnitById, inSight, log, nearText, ours, pushFx, state, whoIs } from './game.js';
 import { placeName, placesSeen, rumourLine } from './lugares.js';
 import { aimText } from './metas.js';
-import { capital, cityName, t, inRow } from './textos.js';
+import { herdSubject, placeSubject } from './retratos.js';
+import { capital, cityName, inRow, t } from './textos.js';
 import { noteBriefing } from './ui.js';
 
 // The first sight of a place, by its name: it is worth going to.
@@ -28,7 +29,7 @@ function notePlaces() {
       log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
       continue;
     }
-    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at });
+    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at, who: placeSubject(place) });
     emitGameEvent('place.sighted', { kind: place.kind, ...at });
   }
 }
@@ -51,7 +52,7 @@ function noteHerds() {
   for (const herd of state.herds || []) {
     if (herdsSighted.has(herd.kind) || !inSight(herd.q, herd.r)) continue;
     herdsSighted.add(herd.kind);
-    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r } });
+    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r }, who: herdSubject(herd) });
   }
 }
 
@@ -65,7 +66,7 @@ export function tellHerd(ev) {
   // lost is always worth saying.
   const loud = lost || deed === 'tamed' || !deedsTold.has(deed);
   deedsTold.add(deed);
-  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r } });
+  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r }, ...(deed === 'tamed' || lost ? { who: herdSubject({ kind: ev.kind, tame: lost ? null : 'human' }) } : {}) });
 }
 
 // Somebody asks for a favour, or got it, or a place turned up (metas.js): one of

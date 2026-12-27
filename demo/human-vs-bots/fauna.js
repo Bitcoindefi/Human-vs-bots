@@ -267,7 +267,8 @@ function wander(state, herd, taken, turn) {
     return taste + along * 1.5 - town;
   };
   const next = bestStep(state, herd, taken, scoreOf);
-  if (next && next.score > scoreOf(herd.q, herd.r) - 0.4) goTo(herd, taken, next);
+  // Good grass holds them a little, not for long.
+  if (next && next.score > scoreOf(herd.q, herd.r) - 1.1) goTo(herd, taken, next);
 }
 
 /** One turn of every herd, in the order of their ids. Changes state.herds and the food of cities; returns the news. */
@@ -332,7 +333,7 @@ export function stepFauna(state) {
       herd.fear -= 1;
       continue;
     }
-    if (!keeper && (turn + herd.id * 2) % MOVES_EVERY === 0) wander(state, herd, taken, turn);
+    if (!(keeper && herd.home == null) && (turn + herd.id * 2) % MOVES_EVERY === 0) wander(state, herd, taken, turn);
     if ((turn + herd.id * 3) % GROWS_EVERY === 0 && tasteOf(state, herd.kind, herd.q, herd.r) > 0.5) herd.size = Math.min(HERDS[herd.kind].most, herd.size + 1);
   }
   partWays(state, taken, turn, news);

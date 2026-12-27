@@ -100,6 +100,8 @@ const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
 const SHADOW_EVERY = 3;
+const SHADOW_SELDOM = 5; // where the frames run a little late
+const LATE = 17.6; // ms from one frame to the next, on average
 // The attack clips take 1.8 s: played this much faster, the blow comes with the
 // damage.
 const STRIKE_PACE = 2.6;
@@ -159,6 +161,7 @@ export function createRenderer3D(deps) {
   let shadowSignature = '';
   let shadowMoving = false; // something walked or fought in the last frame
   let shadowWait = 0; // frames since the shadows were last drawn
+  let rhythm = 16.7; // ms from one frame to the next, of late
   const brakes = createBrakes();
   let worked = 0; // ms the last frame took to work out
   const unitObjects = new Map();
@@ -435,6 +438,15 @@ export function createRenderer3D(deps) {
     return Math.max(0.001, easeOutBack(Math.max(0, t)));
   }
 
+  // Whether a point of the ground can be on screen, with room for whoever stands
+  // there and its shadow. The rigged figures cannot be culled by their bounds.
+  let eye = null; // { pose, room } of this frame
+  function onScreen(x, z, y = GROUND_Y) {
+    if (!eye) return true;
+    const p = projectPoint(eye.pose, viewport, { x, y, z });
+    return p.depth > 0 && p.x > -eye.room && p.y > -eye.room && p.x < viewport.width + eye.room && p.y < viewport.height + eye.room * 1.6;
+  }
+
   // True while someone is still turning, leaning or stepping into place.
   let settling = false;
   let frames = 0;
@@ -606,6 +618,7 @@ export function createRenderer3D(deps) {
       entry.group.position.set(px, py, pz);
       entry.group.rotation.y = entry.yaw;
       entry.group.scale.setScalar(on ? spawnScale(`u${u.id}`) : 1);
+      entry.group.visible = onScreen(px, pz, py);
       entry.body.rotation.set(entry.pitch, 0, entry.roll);
       entry.moving = moving;
 
@@ -634,7 +647,7 @@ export function createRenderer3D(deps) {
           // While others walk, whoever just stands there breathes in every few
           // frames, one after the other, and in between nothing of it is worked out.
           entry.saved += ms;
-          const rests = fx.walks.size > 0 && now > entry.busy && (frames + u.id) % (tierName === 'high' ? 2 : 4) !== 0;
+          const rests = !entry.group.visible || fx.walks.size > 0 && now > entry.busy && (frames + u.id) % (tierName === 'high' ? 2 : 4) !== 0;
           entry.still(rests);
           if (rests) continue;
           const spent = entry.saved;
@@ -1572,6 +1585,7 @@ export function createRenderer3D(deps) {
     cityKeys = new Set(frame.cities.map(c => key(c.q, c.r)));
     takeFx();
     stepGlide();
+    eye = layout ? { pose: poseOf(currentRig()), room: (hexSize * deps.getCamera().zoom) * 1.7 } : null;
     frame = escort.follow(frame, walkersNow());
     lastFrame = frame;
     if (frame.mapVersion !== mapVersion) {
@@ -1593,7 +1607,7 @@ export function createRenderer3D(deps) {
     places.update(frame, layout, { now, on, statusOf });
     reconcileCities(frame, known, on);
     reconcileUnits(frame);
-    fauna.update(frame, layout, { cellAt, heightAt: (x, z) => groundUnder(x, z, GROUND_Y), statusOf, isLand: (q, r) => !!cellAt(q, r) && cellAt(q, r).terrain !== 'water', now, ms: now - lastNow, on, walkers: walkingNow() });
+    fauna.update(frame, layout, { cellAt, heightAt: (x, z) => groundUnder(x, z, GROUND_Y), statusOf, isLand: (q, r) => !!cellAt(q, r) && cellAt(q, r).terrain !== 'water', now, ms: now - lastNow, on, walkers: walkingNow(), onScreen });
     updateDying();
     updatePulses();
     works.update(frame, layout, { cellAt, heightAt: terrain.heightAt, riverAt: terrain.riverAt, statusOf, cityKeys, now, mode: motionMode, on });
@@ -1609,17 +1623,18 @@ export function createRenderer3D(deps) {
     if (props.update(frame, layout, known, terrain)) shadowSignature = '';
     updateTracks(frame, on);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${towns.version}|${places.version}|${(frame.herds || []).map(h => `${h.id}:${h.q},${h.r}:${h.size}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
-    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0 || towns.growing || places.growing || fauna.moving || (light.moving && tierName === 'high'));
+    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${towns.version}|${places.version}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0 || towns.growing || places.growing || (light.moving && tierName === 'high'));
     const cutting = tracks.tick(now, pixelAtOne());
     const dusty = dust.tick(now);
     const active = on && (moving || escort.going || cutting || settling || dusty || fx.shakes.size > 0
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing || towns.growing || places.growing || fauna.moving || light.moving);
-    // While things move the shadows follow in every third frame, and only where
-    // there is power to spare. Every tier draws them once more when the last one
+    // While things move the shadows follow in every third frame, in every fifth
+    // where the frames run late, and only where there is power to spare. Every tier draws them once more when the last one
     // stands still.
     shadowWait += 1;
-    const follow = tierName === 'high' && !brakes.level && shadowWait >= SHADOW_EVERY && (active || (on && workingInSight(frame)));
+    if (info?.backToBack) rhythm += (Math.min(60, now - lastNow) - rhythm) * 0.04;
+    const follow = tierName === 'high' && !brakes.level && shadowWait >= (rhythm > LATE ? SHADOW_SELDOM : SHADOW_EVERY) && (active || (on && workingInSight(frame)));
     if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || (shadowMoving && !moving) || follow)) {
       renderer.shadowMap.needsUpdate = true;
       shadowSignature = shadowKey;

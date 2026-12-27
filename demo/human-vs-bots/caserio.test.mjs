@@ -75,7 +75,7 @@ test('the plan says when something changed, and nothing else does', () => {
 
 test('a city is one mesh, light enough to have twenty in sight, and it fits its hex', () => {
   for (const owner of ['human', 'bot']) {
-    for (const [pop, most] of [[1, 900], [5, 3000], [12, 7600], [30, 8600]]) {
+    for (const [pop, most] of [[1, 1000], [5, 2600], [12, 7000], [30, 8000]]) {
       const shape = townShape(townPlan(city(pop, { owner, buildings: pop > 5 ? EVERYTHING : pop > 1 ? ['granary'] : [] })));
       const triangles = shape.attributes.position.count / 3;
       assert.ok(triangles < most, `${owner} ${pop}: ${triangles}`);

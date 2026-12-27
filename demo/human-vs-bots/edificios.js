@@ -39,7 +39,7 @@ const BUILDERS = {
   granary(site) { // A wooden silo; a sack goes up and down on the pulley.
     solid(site, [
       piece(tube(0.24, 0.26, 0.5, 12), WOOD, [-0.1, 0.27, 0]),
-      ...[0.12, 0.3, 0.46].map(y => piece(ring(0.262, 0.016, 16), DARK, [-0.1, y, 0], { turn: UPRIGHT })),
+      ...[0.12, 0.3, 0.46].map(y => piece(tube(0.272 - y * 0.04, 0.274 - y * 0.04, 0.032, 12), DARK, [-0.1, y, 0])),
       piece(cone(0.36, 0.34, 12), STRAW, [-0.1, 0.69, 0]),
       piece(box(0.14, 0.2, 0.04), DARK, [-0.02, 0.13, 0.245]),
       piece(box(0.42, 0.035, 0.035), WOOD, [0.22, 0.62, 0.12]),
@@ -105,7 +105,7 @@ const BUILDERS = {
       ...[[-0.36, 0.2], [0.36, 0.2], [-0.36, -0.2], [0.36, -0.2]].map(([x, z]) => piece(box(0.035, 0.5, 0.035), WOOD, [x, 0.25, z])),
       piece(box(0.74, 0.2, 0.28), WOOD, [0, 0.1, 0.04]),
       piece(box(0.78, 0.03, 0.34), WALL, [0, 0.215, 0.04]),
-      ...[[-0.24, RED], [-0.13, STRAW], [-0.02, GREEN]].flatMap(([x, color]) => [0, 1].map(k => piece(ball(0.05, 8, 6), color, [x, 0.27 + k * 0.03, 0.08 + k * 0.08]))),
+      ...[[-0.24, RED], [-0.13, STRAW], [-0.02, GREEN]].flatMap(([x, color]) => [0, 1].map(k => piece(ball(0.05, 7, 5), color, [x, 0.27 + k * 0.03, 0.08 + k * 0.08]))),
       piece(box(0.018, 0.2, 0.018), DARK, [0.23, 0.32, 0.1]),
     ], cut);
     const strips = [0, 1, 2, 3, 4, 5].map(i => {
@@ -192,7 +192,7 @@ const BUILDERS = {
     // Light as a gouge cuts it: rays that open, thinner and shorter toward the edges.
     solid(beam, sides.flatMap(k => [-2, -1, 0, 1, 2].map(i => {
       const long = 0.5 - Math.abs(i) * 0.08 - (i % 2 ? 0.05 : 0);
-      const way = i * 0.2;
+      const way = i * 0.14;
       return piece(tube(0.021 - Math.abs(i) * 0.002, 0.004, long, 4), '#fff0b8', [k * Math.cos(way) * (0.15 + long / 2), Math.sin(way) * (0.15 + long / 2), 0], { turn: [0, 0, k > 0 ? way - Math.PI / 2 : Math.PI / 2 - way] });
     })), lamp).name = 'beam';
     return t => { beam.rotation.y = t * 0.9; };

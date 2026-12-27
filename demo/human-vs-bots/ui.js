@@ -499,7 +499,12 @@ export function clearNotices() {
 }
 
 // What the player calls whoever has that face, while somebody with it is around.
-const calledNow = person => state.humans.find(unit => unit.alive && unit.person === person && unit.name)?.name || PEOPLE[person] || person;
+const calledNow = person => state.humans.find(unit => unit.alive && unit.person === person && unit.name)?.name || PEOPLE[person] || calledThing(person) || person;
+// A herd or a place shows its own face with its news (retratos.js, herdSubject and placeSubject).
+function calledThing(subject) {
+  const [what, kind, tale] = String(subject).split('-');
+  return what === 'herd' ? capital(t(`herd.${kind}`)) : what === 'place' && tale ? t(`place.${kind}.${tale}`) : '';
+}
 
 const liveNotice = () => [...ui.toasts.children].find(node => !node.dataset.gone) || null;
 

@@ -5,6 +5,7 @@
 // render3d.js.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { townPlan } from './caserio.js';
 import { hearthsOf, lampOf, townShape } from './caserio3d.js';
@@ -40,6 +41,8 @@ export function createTownLayer({ scene, dust, pulse }) {
   }
   const beamMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const entries = new Map(); // city id -> entry
+  // Towns out of sight, to put back as they were: they come and go with the paper.
+  const stash = new Map(); // 'q,r|key' -> geometry
   let growing = false;
   let version = 0;
 
@@ -68,7 +71,13 @@ export function createTownLayer({ scene, dust, pulse }) {
     const entry = entries.get(id);
     if (!entry) return;
     scene.remove(entry.group);
-    for (const mesh of [entry.town, entry.old, entry.fresh]) if (mesh) drop(mesh);
+    for (const mesh of [entry.old, entry.fresh]) if (mesh) drop(mesh);
+    stash.set(entry.name, entry.town.geometry);
+    if (stash.size > 24) {
+      const [oldest, geometry] = stash.entries().next().value;
+      geometry.dispose();
+      stash.delete(oldest);
+    }
     entry.smoke.dispose();
     entry.soot.dispose();
     entries.delete(id);
@@ -77,9 +86,11 @@ export function createTownLayer({ scene, dust, pulse }) {
   function make(city, plan) {
     const group = new THREE.Group();
     group.userData.layer = 'cities';
-    const town = solidOf(townShape(plan));
+    const name = `${city.q},${city.r}|${plan.key}`;
+    const town = solidOf(stash.get(name) || townShape(plan));
+    stash.delete(name);
     group.add(town);
-    const entry = { group, town, old: null, fresh: null, plan, start: 0, anchor: null, model: { height: 0.5 }, smoke: puffs(group, 6, smokeMaterial), soot: puffs(group, 12, sootMaterial) };
+    const entry = { name, group, town, old: null, fresh: null, plan, start: 0, anchor: null, model: { height: 0.5 }, smoke: puffs(group, 6, smokeMaterial), soot: puffs(group, 12, sootMaterial) };
     scene.add(group);
     entries.set(city.id, entry);
     return entry;
@@ -96,15 +107,23 @@ export function createTownLayer({ scene, dust, pulse }) {
   function grow(entry, city, plan, now, on) {
     const was = entry.plan;
     entry.plan = plan;
+    entry.name = `${city.q},${city.r}|${plan.key}`;
     version += 1;
     if (entry.old) drop(entry.old);
     if (entry.fresh) drop(entry.fresh);
     entry.old = entry.fresh = null;
     const before = entry.town;
-    entry.town = solidOf(townShape(plan));
+    // The same town and something more: only that is made, and joined to the rest.
+    const same = was.size === plan.size && was.side === plan.side && was.roads === plan.roads && plan.houses.length >= was.houses.length && was.lots.every(lot => plan.lots.some(one => one.id === lot.id)) && !(was.wall && !plan.wall);
+    const news = same ? newsOf(was, plan) : null;
+    const more = same && (news.houses.length || news.lots.length || news.wall) ? townShape(news, { bare: true }) : null;
+    entry.town = solidOf(more ? mergeGeometries([before.geometry, more]) : townShape(plan));
     entry.group.add(entry.town);
     const { x, y, z } = entry.anchor;
-    if (!on) return drop(before);
+    if (!on) {
+      more?.dispose();
+      return drop(before);
+    }
     entry.start = now;
     entry.old = before;
     if (was.size !== plan.size || was.side !== plan.side) {
@@ -114,16 +133,14 @@ export function createTownLayer({ scene, dust, pulse }) {
       for (let i = 0; i < 14; i++) dust(x + Math.cos(i * 0.45) * (0.45 + (i % 3) * 0.14), y, z + Math.sin(i * 0.45) * (0.45 + (i % 3) * 0.14), 1.9);
       return undefined;
     }
-    const news = newsOf(was, plan);
     entry.whole = false;
-    entry.town.visible = false;
-    if (!news.houses.length && !news.lots.length && !news.wall) { // somebody left, or a road came in
+    if (!more) { // somebody left, or a road came in
       drop(before);
       entry.old = null;
-      entry.town.visible = true;
       return undefined;
     }
-    entry.fresh = solidOf(townShape(news, { bare: true }));
+    entry.town.visible = false;
+    entry.fresh = solidOf(more);
     entry.group.add(entry.fresh);
     const spots = [...news.houses, ...news.lots.flatMap(lot => [lot, lot]), ...(news.wall ? [0, 1, 2, 3, 4, 5].map(i => ({ x: Math.cos(i) * 0.75, z: Math.sin(i) * 0.75 })) : [])];
     spots.forEach((spot, i) => { for (const k of [-1, 1]) dust(x + spot.x + k * 0.08, y, z + spot.z + (i % 2 ? 0.07 : -0.05) * k, 1.5); });
@@ -229,9 +246,11 @@ export function createTownLayer({ scene, dust, pulse }) {
         const stamp = `${city.owner}|${city.pop}|${(city.buildings || []).join()}|${roads.join()}`;
         const at = cityAnchor(city.q, city.r, ctx.cellAt(city.q, city.r)?.terrain || 'plains');
         // One town is made in a frame, so four that grew on the same day are no hitch.
-        if (entry && entry.stamp !== stamp && made && ctx.on) waiting = true;
-        else if (!entry || entry.stamp !== stamp) {
-          made = !!entry;
+        if (made && ctx.on && entry?.stamp !== stamp) {
+          waiting = true;
+          if (!entry) continue;
+        } else if (!entry || entry.stamp !== stamp) {
+          made = true;
           const plan = townPlan(city, { roads });
           if (!entry) {
             entry = make(city, plan);
@@ -255,6 +274,7 @@ export function createTownLayer({ scene, dust, pulse }) {
     },
     dispose() {
       for (const id of [...entries.keys()]) remove(id);
+      for (const geometry of stash.values()) geometry.dispose();
       for (const thing of [material, puffGeometry, smokeMaterial, sootMaterial, beamGeometry, beamMaterial]) thing.dispose();
     },
   };
