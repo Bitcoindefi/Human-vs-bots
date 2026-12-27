@@ -1,7 +1,7 @@
 // The four people of the portraits, made of plain shapes: a bust, a hat, one
-// thing of their own and the tool of their trade. The hats are also hung from
-// the heads of the figures on the board (models3d.js), so the face on a card
-// and the figure on the map are the same person.
+// thing of their own and the tool of their trade. The figures of the board wear
+// the same heads (gorros.js), so the face on a card and the figure on the map
+// are the same person.
 
 import * as THREE from 'three';
 import { ball, box, cone, dome, merged, piece, pivot, rad, ring, slab, solid, tube } from './hecho.js';
@@ -32,7 +32,7 @@ const sides = [-1, 1];
 // ---- Hats ----------------------------------------------------------------------
 // In the space of the head: the origin is the base of the neck, the centre of
 // the head is at HEAD.y and its radius is HEAD.radius.
-export const HEAD = Object.freeze({ y: 0.33, radius: 0.27 });
+const HEAD = Object.freeze({ y: 0.33, radius: 0.27 });
 
 const HATS = {
   brim: () => [
@@ -70,12 +70,23 @@ const MARKS = {
   ],
 };
 
-/** What a person wears on the head, for a figure of the board: one geometry around a head of radius 1. */
-export function headwear(name) {
+// The same head as the bust, simpler: seen from far above, on the board.
+const SKIN_SEEN = { fair: '#e6bf96', tan: '#c98f5c', dark: '#8f5838' };
+
+/** The head of a person for a figure of the board: one geometry, its centre at 0 and its radius 1. */
+export function headOf(name) {
   const who = PEOPLE[name];
   if (!who) return null;
-  const pieces = HATS[who.hat]();
-  if (who.mark === 'braids') pieces.push(...MARKS.braids(who.hair));
+  const skin = SKIN_SEEN[who.skin];
+  const pieces = [
+    piece(ball(0.27, 9, 7), skin, [0, 0.33, 0], { size: [0.92, 1, 0.94] }),
+    piece(ball(0.2, 8, 6), skin, [0, 0.2, 0.045]),
+    piece(cone(0.07, 0.2, 4), skin, [0, 0.31, 0.27], { turn: [-0.28, 0.78, 0] }),
+    ...sides.map(k => piece(ball(0.045, 6, 5), INK, [k * 0.1, 0.385, 0.235])),
+    ...HATS[who.hat](),
+    ...MARKS[who.mark](who.hair),
+  ];
+  if (who.hat !== 'helmet') pieces.push(piece(dome(0.28), who.hair, [0, 0.33, -0.03], { turn: [-0.18, 0, 0] }));
   const geometry = merged(pieces);
   geometry.translate(0, -HEAD.y, 0);
   geometry.scale(1 / HEAD.radius, 1 / HEAD.radius, 1 / HEAD.radius);

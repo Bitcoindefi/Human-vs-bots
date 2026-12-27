@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { headBox } from './gorros.js';
 import { box, piece, pivot, rad, relight, smoke, solid, sparks, tube } from './hecho.js';
 import { bump, flicker, glance, shudder, smooth, sweep, swing, wave } from './gestos.js';
 
@@ -33,35 +34,6 @@ function boxOf(object) {
 }
 
 // ---- Bones -----------------------------------------------------------------------
-
-/** The box of the vertices that follow the bone named Head, or null. */
-export function headBox(object) {
-  let skin = null;
-  object.traverse(node => { if (node.isSkinnedMesh && !skin) skin = node; });
-  const head = object.getObjectByName('Head');
-  if (!skin || !head) return null;
-  const inHead = new Set();
-  head.traverse(bone => inHead.add(bone));
-  const counts = skin.skeleton.bones.map(bone => inHead.has(bone));
-  const { skinIndex, skinWeight, position } = skin.geometry.attributes;
-  const bounds = new THREE.Box3();
-  const index = new THREE.Vector4();
-  const weight = new THREE.Vector4();
-  const at = new THREE.Vector3();
-  for (let i = 0; i < position.count; i++) {
-    index.fromBufferAttribute(skinIndex, i);
-    weight.fromBufferAttribute(skinWeight, i);
-    let own = 0;
-    let all = 0;
-    for (let k = 0; k < 4; k++) {
-      const w = weight.getComponent(k);
-      all += w;
-      if (counts[index.getComponent(k)]) own += w;
-    }
-    if (all > 0 && own / all >= 0.6) bounds.expandByPoint(skin.getVertexPosition(i, at).applyMatrix4(skin.matrixWorld));
-  }
-  return bounds.isEmpty() ? null : bounds;
-}
 
 const turnOfParent = new THREE.Quaternion();
 const turnOfBone = new THREE.Quaternion();
