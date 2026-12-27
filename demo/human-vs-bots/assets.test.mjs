@@ -132,7 +132,7 @@ const MILESTONE_FILES = [
   'render2d.js', 'render3d.js', 'models3d.js', 'scene-layout.js', 'camera3d.js', 'pick3d.js',
   'gestures.js', 'frame-scheduler.js', 'model-manifest.js', 'audio-events.js', 'audio.js', 'settings.js',
   'context-actions.js', 'rng.js', 'mapgen.js', 'fog.js', 'proof.js', 'tech-tree.js',
-  'rules.js', 'ai-heuristic.js', 'turn.js', 'ciclo.js', 'libro.js', 'sello.js', 'motion.js', 'chronicle.js',
+  'rules.js', 'ai-heuristic.js', 'turn.js', 'ciclo.js', 'libro.js', 'sello.js', 'foto.js', 'motion.js', 'chronicle.js',
   'terrain-work.js', 'works3d.js', 'fog-field.js', 'fog3d.js',
   'ground.js', 'rivers.js', 'terrain3d.js', 'terrain2d.js',
   'borders.js', 'dressing.js', 'props3d.js', 'props2d.js', 'yields.js', 'yield-marks.js',

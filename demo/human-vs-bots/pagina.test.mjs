@@ -10,7 +10,7 @@ let calls = 0;
 globalThis.HumanVsBotsMcp = { callTool: async (_, { legalActions }) => legalActions[(calls += 1) % legalActions.length] };
 const { kept, node } = fakePage({ search: 'motion=off&view=2d&seed=42&size=small', values: { seedInput: '42' } });
 const { endPlayerTurn, playAction, resetArena, routeTo, sendUnit, startGame, state, stopMatch } = await import('./game.js');
-const { BOOK_KEY, bookTrouble, exportMatch, importMatch, playBook, readBook, resumeMatch, savedMatch } = await import('./libro.js');
+const { BOOK_KEY, PHOTO_KEY, bookTrouble, exportMatch, importMatch, playBook, readBook, resumeMatch, savedMatch } = await import('./libro.js');
 const { canonicalJson, fnv1a } = await import('./proof.js');
 const { boardProblems, playPerson } = await import('./turn.js');
 const page = globalThis.HumanVsBotsDebug;
@@ -59,6 +59,20 @@ test('a match keeps itself: Continue finds the same board, the same seal and the
   assert.deepEqual(where(), before);
   assert.equal(state.proofs.length, 4);
   assert.ok(page.getChronicle().length > 10, 'the event log has its last turns');
+  // Without the photo of the turn it plays the orders, and it is the same.
+  assert.ok(kept[PHOTO_KEY]);
+  const { mark } = page.getMatch().book;
+  for (const photo of [undefined, '{"seal":', JSON.stringify({ seal: page.getMatch().book.seals.at(-1), board: {} })]) {
+    reload();
+    if (photo) kept[PHOTO_KEY] = photo;
+    else delete kept[PHOTO_KEY];
+    assert.equal(resumeMatch(), true, bookTrouble());
+    await settled();
+    assert.deepEqual(where(), before);
+    assert.equal(state.proofs.length, 4);
+    assert.deepEqual([state.proofs[3].stateHash, page.getMatch().book.mark], [mark, mark]);
+    assert.ok(page.getChronicle().length > 10);
+  }
   await turns(1);
   assert.equal(state.turn, before.turn + 1);
   assert.deepEqual(boardProblems(state), []);
@@ -132,6 +146,7 @@ test('a match that is over is not there to go on with, and can still be exported
   await settled();
   assert.equal(state.victory.reason, 'ended');
   assert.equal(savedMatch(), null);
+  assert.equal(kept[PHOTO_KEY], undefined);
   assert.equal(resumeMatch(), false);
   const text = exportMatch();
   assert.equal(readBook(text).file.end.reason, 'ended');

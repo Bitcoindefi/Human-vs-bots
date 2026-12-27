@@ -5,6 +5,7 @@ import test from 'node:test';
 
 import { createAIOpponentController } from './ai-opponent.js';
 import { endByHand, giveOrder, heuristicAnswer, play, requestFor, round } from './ciclo.js';
+import { layPhoto, photoOf } from './foto.js';
 import { actionFor, bookText, openBook, playBook, readBook, sealNow, wordFor } from './libro.js';
 import { stateHash } from './proof.js';
 import { createSeededRng } from './rng.js';
@@ -141,6 +142,62 @@ test('a match cut anywhere goes on to the same end', () => {
   assert.equal(playBook(fileOf(next.book), { strict: true }).trouble, null, 'and it decided the same');
   assert.deepEqual(boardProblems(next.match.state), []);
   assert.equal(next.book.turns[9].split(';')[1], whole.book.turns[9].split(';')[1]);
+});
+
+test('with the photo of a turn a match opens without playing the ones before, and goes on the same', () => {
+  for (const [seed, choices] of [[91, {}], [5, { mode: 'world' }], [17, { rival: 'swarm', size: 'standard' }]]) {
+    const { match, book } = record(seed, { turns: 24, ...choices });
+    // It goes to the browser and back as text.
+    const photo = JSON.parse(JSON.stringify({ seal: book.seals.at(-1), board: photoOf(match.state) }));
+    playPerson(match);
+    const file = fileOf(book);
+    let heard = 0;
+    const quick = playBook(file, { photo, tell: news => { heard += news === 'turn'; } });
+    const slow = playBook(file);
+    assert.equal(quick.trouble, null);
+    assert.equal(heard, 0, 'no turn was played');
+    assert.equal(stateHash(quick.match.state), stateHash(slow.match.state));
+    assert.deepEqual(boardProblems(quick.match.state), []);
+    assert.equal(sealNow(quick.book), sealNow(slow.book));
+    for (const side of ['human', 'bot']) assert.deepEqual([...quick.match.state.fog[side].visible].sort(), [...slow.match.state.fog[side].visible].sort());
+    // Twelve turns more are the same twelve, and the whole of it adds up.
+    for (const { match: one } of [quick, slow]) {
+      one.hand = createSeededRng('after');
+      one.book.clock = () => 1.9e9;
+      play(one, round(one));
+      for (let t = 0; t < 12 && !one.over; t++) playRound(one);
+    }
+    assert.equal(bookText(quick.book), bookText(slow.book));
+    assert.equal(playBook(fileOf(quick.book), { strict: true }).trouble, null);
+  }
+});
+
+test('a photo of something else is not believed: the orders are played', () => {
+  const { match, book } = record(91, { turns: 9 });
+  const file = fileOf(book);
+  const good = JSON.parse(JSON.stringify({ seal: book.seals.at(-1), board: photoOf(match.state) }));
+  const heardWith = photo => {
+    let turns = 0;
+    const out = playBook(file, { photo, tell: news => { turns += news === 'turn'; } });
+    assert.equal(out.trouble, null);
+    assert.equal(stateHash(out.match.state), stateHash(match.state));
+    return turns;
+  };
+  assert.equal(heardWith(good), 0);
+  const rich = JSON.parse(JSON.stringify(good));
+  rich.board.cities[0].food += 50;
+  const torn = JSON.parse(JSON.stringify(good));
+  torn.board.cells.length = 40;
+  for (const photo of [null, {}, { seal: good.seal }, { ...good, seal: book.seals[3] }, rich, torn, { seal: good.seal, board: { cells: 7 } }]) assert.equal(heardWith(photo), 9);
+  // Whoever checks a match never looks at photos.
+  let turns = 0;
+  playBook(file, { photo: good, strict: true, tell: news => { turns += news === 'turn'; } });
+  assert.equal(turns, 9);
+  // Laying it twice, or over a match that went on, is the same board.
+  playRound(match);
+  layPhoto(match, good.board);
+  layPhoto(match, good.board);
+  assert.equal(stateHash(match.state), book.turns[8].split(';')[1]);
 });
 
 test('a match ended by hand says so, with the side ahead and no winner', () => {
