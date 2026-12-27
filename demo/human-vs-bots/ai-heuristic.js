@@ -3,11 +3,11 @@
 // any randomness comes from the rng the caller passes (seeded per match), so
 // the same seed plays the same game.
 
-import { HEX_DIRS, hexDistance, key } from './hex.js';
+import { costQueue, HEX_DIRS, hexDistance, key } from './hex.js';
 import { beaconTaken, bestMilitaryUnit, bordersShare, canQueueItem, chooseAutoBuild, foundCityBlocker, isCivilian, workersWanted } from './empire.js';
 import { improvementBlocker, stepCost } from './terrain-work.js';
 import { besiegedNow, combatPreview, mpMaxOf, queueContext, SIEGE, siegeLeft, THIRDS } from './rules.js';
-import { atPeace, isCalm, isWorld } from './mundo.js';
+import { atPeace, isCalm, isWorld, landOf } from './mundo.js';
 
 function enemyOf(side) {
   return side === 'human' ? 'bot' : 'human';
@@ -147,11 +147,9 @@ export function travelCosts(view, from, { ignoreUnits = false, mover = null } = 
   blocked.delete(start);
   for (const hex of [from, mover]) if (hex) mates.delete(key(hex.q, hex.r));
   const best = new Map([[start, 0]]);
-  const frontier = [{ q: from.q, r: from.r, cost: 0 }];
-  while (frontier.length) {
-    let pick = 0;
-    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
-    const cur = frontier.splice(pick, 1)[0];
+  const frontier = costQueue();
+  frontier.push({ q: from.q, r: from.r, cost: 0 });
+  for (let cur = frontier.pop(); cur; cur = frontier.pop()) {
     const curKey = key(cur.q, cur.r);
     if (cur.cost > best.get(curKey)) continue;
     const here = view.mapByKey?.[curKey];
@@ -186,11 +184,9 @@ function roadPath(view, from, to) {
   const goal = key(to.q, to.r);
   const best = new Map([[key(from.q, from.r), 0]]);
   const parent = new Map();
-  const frontier = [{ q: from.q, r: from.r, cost: 0 }];
-  while (frontier.length) {
-    let pick = 0;
-    for (let i = 1; i < frontier.length; i++) if (frontier[i].cost < frontier[pick].cost) pick = i;
-    const cur = frontier.splice(pick, 1)[0];
+  const frontier = costQueue();
+  frontier.push({ q: from.q, r: from.r, cost: 0 });
+  for (let cur = frontier.pop(); cur; cur = frontier.pop()) {
     const curKey = key(cur.q, cur.r);
     if (curKey === goal) break;
     if (cur.cost > best.get(curKey)) continue;
@@ -617,13 +613,12 @@ export function cityRests(state, city) {
   return ctx.room <= 0 || WORLD_BUILD_ORDER.every(id => city.buildings.includes(id));
 }
 
-// Whether the side knows of a place for one more city. The calm rival stops at
-// its share of the island and leaves space around the cities of the others.
+// Whether the side knows of a place for one more city that a pioneer can walk
+// to. The calm rival stops at its share of the island and leaves space around
+// the cities of the others.
 export function roomToSettle(state, side) {
   const calm = isCalm(state, side);
   if (calm && bordersShare(state.mapCells, state.cities, side) >= CALM_SHARE) return false;
-  const seen = state.fog?.[side]?.seen;
-  return state.mapCells.some(cell => (!seen || seen.has(key(cell.q, cell.r)))
-    && !foundCityBlocker(state.mapByKey, state.cities, cell.q, cell.r, side)
-    && (!calm || leavesSpace(state, side, cell.q, cell.r)));
+  return landOf(state, side, state.fog?.[side]?.seen).some(({ q, r }) => !foundCityBlocker(state.mapByKey, state.cities, q, r, side)
+    && (!calm || leavesSpace(state, side, q, r)));
 }

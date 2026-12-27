@@ -5,7 +5,7 @@
 // is on its own sheet, and the settings and the machine room are pausa.js.
 
 import { MAP_SIZES, normalizeMapSize } from './mapgen.js';
-import { bookTrouble, savedMatch, resumeMatch } from './libro.js';
+import { BOOK_KEY, bookTrouble, savedMatch, resumeMatch } from './libro.js';
 import { rivalId, rivalOptions, RIVALS } from './rival-labels.js';
 import { SETTINGS_KEYS } from './settings.js';
 import { cityName, inLine, language, t } from './textos.js';
@@ -13,7 +13,7 @@ import { ago, PEOPLE } from './voces.js';
 import { dress, poster } from './piel.js';
 import { turnLimitFor } from './victory.js';
 import { aiName, askedModel, startGame, startInFlight, state, store, usesLlmProvider } from './game.js';
-import { dropFace, el, enter, face, me, readVictoryToggles, syncUi, ui, victoryListText } from './ui.js';
+import { dropFace, el, enter, face, me, readVictoryToggles, resultText, syncUi, ui, victoryListText } from './ui.js';
 import { openPause, openRoom } from './pausa.js';
 
 const by = id => document.getElementById(id);
@@ -258,8 +258,8 @@ export function renderCover() {
   if (!open) return;
   ui.setupCard.classList.toggle('two-ais', ui.modeSelect.value === 'llm-vs-llm');
   // How the last one ended, or why the saved one cannot be opened (libro.js).
-  const trouble = savedMatch() ? null : bookTrouble();
-  const outcome = state.matchOver ? state.outcome : trouble ? t(`saved.${trouble}`) : '';
+  const trouble = !savedMatch() && store.get(BOOK_KEY) ? bookTrouble() : null;
+  const outcome = state.matchOver ? resultText() : trouble ? t(`saved.${trouble}`) : '';
   write(dom.outcome, outcome);
   dom.outcome.hidden = !outcome;
   const saved = savedMatch();
