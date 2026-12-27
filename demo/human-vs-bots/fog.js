@@ -14,10 +14,10 @@
 import { hexesInRadius, key } from './hex.js';
 import { decodeWork, workCode } from './terrain-work.js';
 
-export const BASE_SIGHT = 2;
-export const CITY_SIGHT = 2;
+export const BASE_SIGHT = 3;
+export const CITY_SIGHT = 3;
 
-// Sight radius of one unit: 2, plus 1 for a car or tank, plus 1 standing
+// Sight radius of one unit: 3, plus 1 for a car or tank, plus 1 standing
 // on a hill.
 export function sightRadius(unit, mapByKey) {
   let sight = BASE_SIGHT;
@@ -47,6 +47,33 @@ export function computeVisible(state, side) {
     if (city.owner === side) addCircle(out, mapByKey, city.q, city.r, CITY_SIGHT + bonus);
   }
   return out;
+}
+
+// Keys of every map hex `unit` sees from each hex of `path` (what the moved
+// event of rules.js carries): what it walks past, not only what it sees from
+// where it stops. It counts as seen, never as in sight.
+export function seeAlong(state, side, unit, path) {
+  const out = new Set();
+  const mapByKey = state.mapByKey || {};
+  const bonus = state.sightBonus?.[side] || 0;
+  for (const { q, r } of path || []) {
+    addCircle(out, mapByKey, q, r, sightRadius({ unitType: unit.unitType, q, r }, mapByKey) + bonus);
+  }
+  return out;
+}
+
+// What a side knows after something changed, from what it knew (`prev`, its
+// { visible, seen, works, camps }). along: the hexes it saw in passing
+// (seeAlong), remembered like the ones in sight.
+export function updateFog(state, side, prev = null, along = null) {
+  const visible = computeVisible(state, side);
+  const looked = along?.size ? mergeSeen(along, visible) : visible;
+  return {
+    visible,
+    seen: mergeSeen(prev?.seen, looked),
+    works: rememberWorks(prev?.works, looked, state.mapByKey),
+    camps: rememberCamps(prev?.camps, looked, state.camps),
+  };
 }
 
 // Seen hexes never go back to unknown.

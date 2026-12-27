@@ -33,7 +33,7 @@ import {
   startBeacon,
 } from './empire.js';
 import { advanceResearch, chooseBotResearch, createResearchState, eraIndex, getAvailableTechs, selectResearch, sightBonus } from './tech-tree.js';
-import { computeVisible, fogView, mergeSeen, rememberCamps, rememberWorks } from './fog.js';
+import { fogView, seeAlong, updateFog } from './fog.js';
 import { IMPROVEMENTS, isWorking, tickWork } from './terrain-work.js';
 import {
   chooseCityBuild,
@@ -72,17 +72,19 @@ function occupied(state, q, r) {
   return isOccupied(state, q, r);
 }
 
-export function refreshFog(state) {
-  const next = {};
-  for (const side of SIDES) {
-    const visible = computeVisible(state, side);
-    next[side] = {
-      visible,
-      seen: mergeSeen(state.fog?.[side]?.seen, visible),
-      works: rememberWorks(state.fog?.[side]?.works, visible, state.mapByKey),
-      camps: rememberCamps(state.fog?.[side]?.camps, visible, state.camps),
-    };
+// walked: the events of the action just applied; its side remembers what the
+// unit saw on the way, not only from where it stopped.
+export function refreshFog(state, walked = null) {
+  const along = {};
+  for (const ev of walked || []) {
+    if (ev.type !== 'moved' || !SIDES.includes(ev.side)) continue;
+    const unit = rosterOf(state, ev.side).find(u => u.id === ev.unitId);
+    if (!unit) continue;
+    along[ev.side] ||= new Set();
+    for (const k of seeAlong(state, ev.side, unit, ev.path)) along[ev.side].add(k);
   }
+  const next = {};
+  for (const side of SIDES) next[side] = updateFog(state, side, state.fog?.[side], along[side]);
   state.fog = next;
 }
 
@@ -357,7 +359,7 @@ export function runUnits(match, side) {
       if (!result.ok) break;
       for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
       tallyBarbarianEvents(match, result.events);
-      refreshFog(state);
+      refreshFog(state, result.events);
     }
     if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, side);
   }
@@ -497,7 +499,7 @@ async function controlledUnits(match, side, controller, local) {
       if (!decision.action || !result?.ok) break;
       for (const ev of result.events) if (ev.type === 'founded') match.founded[side] += 1;
       tallyBarbarianEvents(match, result.events);
-      refreshFog(state);
+      refreshFog(state, result.events);
     }
     if (unit.alive && !unit.acted) applyAction(state, { type: 'wait', unitId: unit.id }, side);
   }
