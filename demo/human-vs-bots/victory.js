@@ -48,8 +48,10 @@ export function turnLimitFor(mapSize) {
 }
 
 // Victory toggles through setup-model (its names: domination = Conquest,
-// territory = Dominion, science = Science). Missing keys stay on.
+// territory = Dominion, science = Science). Missing keys stay on. A list
+// (mundo.js MODES) names the ones that are on: [] is none.
 export function victoryToggles(choice = null) {
+  if (Array.isArray(choice)) return Object.fromEntries(VICTORY_IDS.map(id => [id, choice.includes(id)]));
   const picked = {};
   if (choice && typeof choice === 'object') {
     if (choice.conquest !== undefined) picked.domination = !!choice.conquest;
