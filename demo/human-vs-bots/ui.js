@@ -2537,7 +2537,7 @@ function renderBuildFaces({ city, prod, manageable, suggestion }) {
     nodes.splice(FACES_IN_ROW - 1, 0, more);
   }
   ui.cityCardBuild.replaceChildren(...nodes);
-  for (const name of ui.cityCardBuild.querySelectorAll('.obra-name')) fitWords(name, 14);
+  for (const name of ui.cityCardBuild.querySelectorAll('.obra-name')) fitWords(name, 19);
 }
 
 // The figures of the city, for whoever asked for everything.

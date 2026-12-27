@@ -436,10 +436,10 @@ function combatantById(id) {
 }
 
 // Who fought, in the news (voces.js).
-function combatantName(unit, { hit = false } = {}) {
+function combatantName(unit, { hit = false, trade = false } = {}) {
   const of = unit && state.matchMode === 'llm-vs-llm' ? sideLabel(unit.kind) : '';
   const named = ['human', 'bot'].includes(unit?.kind);
-  return fighter(unit, { name: named ? unitName(unit) : '', a: named ? thing(unit.unitType, { side: unit.kind, a: true }) : '', hit, of, neighbour: isWorld(state) });
+  return fighter(unit, { name: named ? unitName(unit) : '', a: named ? thing(unit.unitType, { side: unit.kind, a: true }) : '', hit, trade, of, neighbour: isWorld(state) });
 }
 
 export function humanCapital() {
@@ -815,7 +815,7 @@ function reportEvents(events, source) {
         const mine = !viewer || ev.side === viewer || by?.kind === viewer;
         if (mine || inSight(unit.q, unit.r)) {
           const how = ev.counter ? '.own' : ev.by == null ? '.walls' : '';
-          log(t(`${ev.side === 'human' ? 'news.fell' : 'news.destroyed'}${how}`, { who: capital(combatantName(unit)) }), lossTone(ev.side, by?.kind, viewer || 'human'), { toast: true, kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
+          log(t(`${ev.side === 'human' ? 'news.fell' : 'news.destroyed'}${how}`, { who: capital(combatantName(unit, { trade: true })) }), lossTone(ev.side, by?.kind, viewer || 'human'), { toast: true, kind, side: by?.kind === BARBARIAN ? null : by?.kind || null, rank: ev.side === 'human' ? 2 : 1 });
         }
         emitGameEvent('unit.destroyed', { side: unit.kind === BARBARIAN ? 'bot' : unit.kind });
         break;

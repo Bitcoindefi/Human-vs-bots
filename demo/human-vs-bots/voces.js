@@ -103,9 +103,10 @@ export function seenDoing({ deed = 'wait', who = '', what = '', city = '', into 
  * name: what it is called, and a: the same with its article ('a Robot').
  * hit: the one that takes the blow, further on in the line ('a rival Robot');
  * of: the name of its side, when two AIs play; neighbour: the others are a calm
- * neighbour, not a rival.
+ * neighbour, not a rival. trade: by its trade also when it has a name; whoever
+ * fell is not the one who goes on giving the news.
  */
-export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbour = false } = {}) {
+export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbour = false, trade = false } = {}) {
   if (!unit || unit.unitType === 'camp') return t(hit ? 'who.camp.hit' : 'who.camp');
   if (unit.kind === 'barbarian') return t(hit ? 'who.raider.hit' : 'who.raider');
   if (of) return t('who.of', { what: name, side: of });
@@ -114,7 +115,7 @@ export function fighter(unit, { name = '', a = '', hit = false, of = '', neighbo
     const one = a || inLine(name);
     return t(hit ? `${own}.hit` : own, { what: name, a: one, A: capital(one) });
   }
-  return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
+  return (!trade && PEOPLE[unit.person]) || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }
 
 /** Who brings a piece of news, and on what ground. me: who the player is, who tells whatever is nobody's trade. */

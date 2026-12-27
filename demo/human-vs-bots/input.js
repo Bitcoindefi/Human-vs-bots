@@ -624,12 +624,16 @@ function dropCursor() {
 // line it started from instead of drifting off it.
 function neighbourToward(hex, dx, dy) {
   const from = hexToClient(hex.q, hex.r);
+  if (!from) return null;
   const across = p => (dx ? p.y : p.x);
-  if (!lane || lane.across !== !!dx) lane = { across: !!dx, at: across(from) };
+  // Off its line by more than it sways: somebody moved the map by hand.
+  const moved = lane && Math.abs(across(from) - lane.at) > HEX_SIZE * state.camera.zoom * 1.8;
+  if (!lane || moved || lane.across !== !!dx) lane = { across: !!dx, at: across(from) };
   let pick = null;
   let best = Infinity;
   for (const n of getNeighbors(hex.q, hex.r)) {
     const p = hexToClient(n.q, n.r);
+    if (!p) continue;
     const far = Math.hypot(p.x - from.x, p.y - from.y) || 1;
     const ahead = ((p.x - from.x) * dx + (p.y - from.y) * dy) / far;
     if (ahead < 0.5) continue;
@@ -641,13 +645,17 @@ function neighbourToward(hex, dx, dy) {
 
 function moveCursor(dx, dy) {
   const unit = getSelectedHuman();
-  const next = neighbourToward(cursor || unit, dx, dy);
+  const from = cursor || unit;
+  // The map may have been left far away: it has to be on the screen to tell
+  // which way is up.
+  if (!hexToClient(from.q, from.r)) centerIfOffscreen(from.q, from.r);
+  const next = neighbourToward(from, dx, dy);
   if (!next) return;
   cursor = next;
   hovered = next;
   const before = hexToClient(next.q, next.r);
   centerIfOffscreen(next.q, next.r);
-  const at = hexToClient(next.q, next.r);
+  const at = hexToClient(next.q, next.r) || before;
   // The board moved under it, and its line with it.
   if (lane) lane.at += lane.across ? at.y - before.y : at.x - before.x;
   invalidate();

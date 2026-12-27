@@ -298,6 +298,8 @@ test('a fight is told by whose people they are', () => {
   const warrior = { kind: 'human', unitType: 'warrior' };
   assert.equal(fighter(warrior, { name: 'Warrior' }), 'Your Warrior');
   assert.equal(fighter({ ...warrior, person: 'alba' }, { name: 'Pioneer', hit: true }), 'Alba');
+  // Whoever fell is told by the trade: the people of the notices go on talking.
+  assert.equal(fighter({ ...warrior, person: 'ines' }, { name: 'Worker', trade: true }), 'Your Worker');
   assert.equal(fighter({ kind: 'bot', unitType: 'robot' }, { name: 'Robot' }), 'Rival Robot');
   assert.equal(fighter({ kind: 'bot', unitType: 'robot' }, { name: 'Robot', hit: true }), 'a rival Robot');
   assert.equal(fighter({ kind: 'barbarian', unitType: 'raider' }, { name: 'Raider', hit: true }), 'a raider');
