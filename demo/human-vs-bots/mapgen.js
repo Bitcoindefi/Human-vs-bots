@@ -18,10 +18,12 @@ export const TERRAINS = Object.freeze(['plains', 'forest', 'hill', 'desert', 'wa
 export const CAPITAL_MIN_DISTANCE = 8;
 // Off the coast there is an islet, one hex of water away: nobody walks there
 // until somebody mends the bridge (lugares.js). How many hexes it would like to
-// have, and how far from both capitals the crossing is.
+// have, and how far from both capitals the crossing is: out of sight when the
+// match begins, wherever the coast allows it.
 export const ISLET_HEXES = Object.freeze({ small: 3, standard: 5, large: 6 });
 export const ISLET_LEAST = 3;
 export const CROSSING_CAPITAL_DISTANCE = 4;
+export const CROSSING_OUT_OF_SIGHT = 7;
 export const MAX_ATTEMPTS = 8;
 // Seeds after the first one tried before giving up (never hit in practice).
 const MAX_SEED_STEPS = 64;
@@ -174,11 +176,11 @@ function addIslet(rng, cells, byKey, { cols, rows }, size, capitals) {
   const around = c => HEX_DIRS.map(([dq, dr]) => byKey[key(c.q + dq, c.r + dr)]).filter(Boolean);
   const openSea = c => !isLand(c) && inside(c) && !around(c).some(isLand);
   const main = mainLand(byKey, capitals.human);
-  const far = c => [capitals.human, capitals.bot].every(city => hexDistance(city.q, city.r, c.q, c.r) >= CROSSING_CAPITAL_DISTANCE);
+  const away = c => Math.min(...[capitals.human, capitals.bot].map(city => hexDistance(city.q, city.r, c.q, c.r)));
   const want = ISLET_HEXES[size];
   const options = [];
   for (const bridge of cells) {
-    if (isLand(bridge) || !inside(bridge) || !far(bridge)) continue;
+    if (isLand(bridge) || !inside(bridge) || away(bridge) < CROSSING_CAPITAL_DISTANCE) continue;
     if (!around(bridge).some(c => main.has(key(c.q, c.r)))) continue;
     for (const first of around(bridge)) {
       if (!openSea(first)) continue;
@@ -192,8 +194,10 @@ function addIslet(rng, cells, byKey, { cols, rows }, size, capitals) {
     }
   }
   if (!options.length) return null;
-  const most = Math.max(...options.map(option => option.islet.length));
-  const best = options.filter(option => option.islet.length === most);
+  // Far enough first, and then the biggest.
+  const worth = ({ bridge, islet }) => Math.min(away(bridge), CROSSING_OUT_OF_SIGHT) * 100 + islet.length;
+  const most = Math.max(...options.map(worth));
+  const best = options.filter(option => worth(option) === most);
   const { bridge, islet } = best[Math.floor(rng() * best.length)];
   for (const cell of islet) cell.terrain = ['plains', 'plains', 'forest', 'hill'][Math.floor(rng() * 4)];
   const hexOf = ({ q, r }) => ({ q, r });

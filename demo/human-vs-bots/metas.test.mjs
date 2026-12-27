@@ -5,8 +5,8 @@ import test from 'node:test';
 
 import { createMatch, playRound } from './turn.js';
 import { addCity } from './rules.js';
-import { aimHow, aimText, CAMPS_BACK, closeWorldTurn, GOAL_IDS, IDEA_REST, IDEA_TURNS, roadGroups, worldGoal, worldRecord } from './metas.js';
-import { spawnUnit } from './ciclo.js';
+import { aimHow, aimText, CAMPS_BACK, closeWorldTurn, GOAL_IDS, IDEA_REST, IDEA_TURNS, roadGroups, worldFavour, worldGoal, worldIdea, worldRecord } from './metas.js';
+import { play, round, spawnUnit } from './ciclo.js';
 import { foundCityBlocker } from './empire.js';
 import { hexDistance, key } from './hex.js';
 import { landOf } from './mundo.js';
@@ -100,10 +100,10 @@ test('whoever the player is does not bring news to themselves', () => {
 test('nobody insists: an idea left alone gives way to another, and comes back when there is no other', () => {
   const state = start();
   close(state);
-  const [asked] = [worldGoal(state).id];
+  const [asked] = [worldIdea(state).id];
   const later = [];
   for (let i = 0; i < IDEA_TURNS + IDEA_REST; i++) later.push(...close(state));
-  const next = worldGoal(state).id;
+  const next = worldIdea(state).id;
   assert.notEqual(next, asked);
   assert.deepEqual(ids(later, 'idea'), [next], 'and it is said once, not every turn');
   assert.ok(state.world.shelved.includes(asked));
@@ -152,6 +152,50 @@ test('the whole island, a city of ten, the four trades, the last camp and the Be
   assert.ok(ids(close(state)).includes('camps'));
   state.beacons.human = { cityId: capital.id, turnsLeft: 5 };
   assert.equal(close(state).find(ev => ev.id === 'beacon').place, capital.name);
+});
+
+test('the finds, the bridge, the islet, the lights and the favours count too', () => {
+  const state = start();
+  close(state);
+  state.world.visits = 5;
+  assert.ok(ids(close(state)).includes('finds'));
+  const { bridge, islet } = state.mapInfo.crossing;
+  assert.ok(!worldRecord(state).some(entry => entry.id === 'bridge'));
+  state.mapByKey[key(bridge.q, bridge.r)].road = true;
+  assert.ok(ids(close(state)).includes('bridge'));
+  const city = addCity(state, 'human', islet[0].q, islet[0].r);
+  assert.equal(close(state).find(ev => ev.id === 'islet').place, city.name);
+  for (const place of state.places.slice(0, 3)) Object.assign(place, { state: 'done', by: 'human', lit: true, turn: state.turn });
+  assert.ok(ids(close(state)).includes('lights'));
+  state.world.favoursDone = 10;
+  assert.ok(ids(close(state)).includes('favours'));
+});
+
+test('a world that goes on: never more than twelve turns without something new to do, even for whoever does nothing', () => {
+  for (const [seed, rival, lazy] of [[3, 'none', false], [8, 'calm', false], [12, 'none', true]]) {
+    const match = createMatch(seed, 'small', { mode: 'world', styles: { human: 'balanced', bot: rival } });
+    const { tell, state } = match;
+    const came = [1];
+    const asked = new Set();
+    match.tell = (news, data) => {
+      tell(news, data);
+      for (const ev of news === 'world' ? data.news : []) {
+        const again = ev.type === 'idea' && asked.has(ev.id);
+        if (ev.type === 'idea') asked.add(ev.id);
+        if (['idea', 'favour', 'place', 'camps_back'].includes(ev.type) && !again) came.push(state.turn);
+        assert.doesNotMatch(aimText(ev, ['goal', 'favour_done'].includes(ev.type) ? 'done' : 'ask'), /  |^ | [.,?]|undefined|null|\{/, ev.id);
+      }
+    };
+    for (let i = 0; i < 160; i++) {
+      if (lazy) play(match, round(match));
+      else playRound(match);
+      const favour = worldFavour(state);
+      if (favour) assert.deepEqual(worldGoal(state), favour, 'whoever waits goes first');
+    }
+    const gaps = came.slice(1).map((turn, i) => turn - came[i]);
+    assert.ok(Math.max(...gaps, state.turn - came.at(-1)) <= 12, `seed ${seed}: ${gaps.join()}`);
+    if (!lazy) assert.ok(state.world.favoursDone >= 4, `${state.world.favoursDone}`);
+  }
 });
 
 test('the raiders leave you alone for a while after the last camp, and come back once', () => {

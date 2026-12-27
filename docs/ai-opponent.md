@@ -16,6 +16,7 @@ Each decision is one request to the provider. The request carries a compact, fog
 - current turn, match mode and the deciding `team`
 - what the decision is for: `activeUnit` for a unit decision, `subject` for a city or research decision
 - the living units the side can see, the map cells it has seen (terrain, owner, and roads and improvements it knows of), and the cities it knows: `[{ id, owner, name, q, r, pop, siegeLeft, siegeMax }]` (the siege attempts the city can still take, and how many when it is whole)
+- `places`: the places of the island the side knows and has not seen dealt with (`lugares.js`), `[{ id, kind, tale, q, r, options: [{ choice, cost, gives, blocked? }] }]`. `cost` is in `prod` and `food` of the nearest city, `life` of the unit and `turns` it stays there; `gives` has `prod`, `food`, `sci`, `people`, `heal`, `level`, `show` (hexes around it that are seen once), `watch` (the same, for good), `point` (another place, or where the rival lives), `joins` (who comes along), `wakes` (raiders that come after the unit), `work` (production per turn for some turns), `good` (a resource near the city) and `pass` (the bridge). `blocked: true` marks a way that cannot be paid now
 - an explicit `legalActions` array
 - since M8, when the state has them: `resource` on cells, the neutral `barbarians` (raiders, `kind: "barbarian"`) the side can see and the raider `camps` it knows, and `level` and `fortified` on units. Raiders and camps block their hex and appear as `attack` targets for soldiers; clearing a camp gives the side's nearest city 15 production. A state without them serializes as before.
 - the side's own empire (only its own; never the rival's queues or research):
@@ -86,10 +87,11 @@ A unit decision has `activeUnit` (and no `subject`):
 - `found_city`: `{ "type": "found_city", "unitId": 3 }`. Only a settler gets it, on its own tile, when the tile is land, no city stands within 2 hexes, and the tile is not enemy-owned. The same rule lives in `empire.canFoundCity`, and a shared test keeps the two in step.
 - `wait`: `{ "type": "wait", "unitId": 3 }`
 - `improve`: `{ "type": "improve", "unitId": 3, "improvement": "farm" }`. Only a worker gets it, for `road`, `farm` or `mine` on its own tile when the terrain allows it, the tile has no such work yet, is neither a city tile nor owned by the other side, and the side knows any required tech (Smeltery for a mine). It is offered only when the game state carries `rules.improvements`, so older states and fixtures get exactly the actions they had before.
+- `visit`: `{ "type": "visit", "unitId": 3, "placeId": 41, "choice": "bell" }`. For a unit on the hex of an open place or on the next one, once for each of its two ways that can be paid. It ends the unit's turn, and the place is done for both sides. The calm rival of a world never gets it.
 
 Settlers and workers never get `attack` or `conquer` entries and cannot move into an enemy city. A decision only ever lists actions of its own kind (a city decision lists only `produce` actions), so a unit order sent for a city decision is illegal and falls back.
 
-Replies are normalized per type with a field whitelist: each action keeps `type`, its id (`unitId` for unit orders, `cityId` for `produce`, none for `research`) and only the fields its type lists (`q` and `r` for move and conquer, `targetId` for attack, `improvement` for improve, `itemId` for produce, `techId` for research). Text fields are trimmed and lower-cased; extra fields never reach the legality check.
+Replies are normalized per type with a field whitelist: each action keeps `type`, its id (`unitId` for unit orders, `cityId` for `produce`, none for `research`) and only the fields its type lists (`q` and `r` for move and conquer, `targetId` for attack, `improvement` for improve, `placeId` and `choice` for visit, `itemId` for produce, `techId` for research). Text fields are trimmed and lower-cased; extra fields never reach the legality check.
 
 ### Optional reason
 

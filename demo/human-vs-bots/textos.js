@@ -1532,7 +1532,7 @@ const D = {
   'place.sleeper.postman.open': ['Open the letter', 'Abrir la carta'],
   'place.sleeper.postman.open.done': ['A map with a cross on it, and an apology.', 'Un mapa con una cruz, y un pedido de disculpas.'],
 
-  // What each way costs and gives.
+  // What each way costs and gives. The page says 'Costs' and 'Leaves' before them.
   'deal.free': ['only the turn', 'sólo el día'],
   'deal.life': ['{n} life', '{n} de vida'],
   'deal.prod': ['{n} production of {city}', '{n} de oficio de {city}'],
@@ -1542,19 +1542,19 @@ const D = {
   'deal.work': ['+{prod} production a turn for {city}, {n} turns', '+{prod} de oficio por día para {city}, {n} días'],
   'deal.people': ['one more person in {city}', 'una persona más en {city}'],
   'deal.good': ['something good to work near {city}', 'algo bueno para trabajar cerca de {city}'],
-  'deal.heal': ['heals whoever goes', 'cura al que va'],
-  'deal.level': ['whoever goes gains a level', 'el que va sube un nivel'],
-  'deal.show': ['shows the land, {k} hexes around', 'muestra la tierra, {k} casillas a la redonda'],
-  'deal.watch': ['from then on we see {k} hexes around it', 'desde ahí vemos siempre, {k} casillas a la redonda'],
-  'deal.point.place': ['puts another place on the map', 'pone otro lugar en el mapa'],
-  'deal.point.rival': ['shows where the others live', 'muestra dónde viven los otros'],
-  'deal.joins.car': ['somebody on wheels joins us', 'se suma alguien con ruedas'],
-  'deal.joins.robot': ['a robot joins us', 'se suma un robot'],
-  'deal.joins.worker': ['a worker joins us', 'se suma un obrero'],
-  'deal.pass': ['opens the way to an islet', 'abre el paso a una islita'],
-  'deal.wakes': ['a raider comes after us', 'nos sale un saqueador'],
-  'deal.later.friend': ['she will remember it well', 'se va a acordar, para bien'],
-  'deal.later.cross': ['she will remember that too', 'se va a acordar, para mal'],
+  'deal.heal': ['a cure for whoever goes', 'salud para el que va'],
+  'deal.level': ['one more level for whoever goes', 'un nivel más para el que va'],
+  'deal.show': ['a map of the land, {k} hexes around', 'un mapa de {k} casillas a la redonda'],
+  'deal.watch': ['eyes there for good, {k} hexes around', 'ojos ahí para siempre, {k} casillas a la redonda'],
+  'deal.point.place': ['another place on the map', 'otro lugar en el mapa'],
+  'deal.point.rival': ['on the map, where the others live', 'en el mapa, dónde viven los otros'],
+  'deal.joins.car': ['somebody on wheels who joins us', 'alguien con ruedas que se suma'],
+  'deal.joins.robot': ['a robot that joins us', 'un robot que se suma'],
+  'deal.joins.worker': ['a worker who joins us', 'un obrero que se suma'],
+  'deal.pass': ['the way open to an islet', 'el paso abierto a una islita'],
+  'deal.wakes': ['a raider on our heels', 'un saqueador que nos sigue'],
+  'deal.later.friend': ['a good memory of us', 'un buen recuerdo de nosotros'],
+  'deal.later.cross': ['a bad memory of us', 'un mal recuerdo de nosotros'],
   'deal.why.weak': ['too little life for that', 'le queda poca vida para eso'],
   'deal.why.no-city': ['there is no city to back it', 'no hay ciudad que lo pague'],
   'deal.why.no-prod': ['{city} has not made enough yet', 'en {city} todavía no juntaron tanto'],
@@ -1562,7 +1562,7 @@ const D = {
   'deal.why.no-place': ['somebody was here first', 'alguien pasó antes'],
 
   // In the news (game.js).
-  'news.place.seen': ['{what}{near}', '{what}{near}'],
+  'news.place.seen': ['There is something{near}: {what}', 'Hay algo{near}: {what}'],
   'news.place.other': ['{who} got there first: {what}', '{who} llegó antes: {what}'],
   'news.place.gone': ['Somebody was here before us: {what}', 'Alguien pasó antes que nosotros: {what}'],
   'short.place-here': ['something is here', 'ahí hay algo'],
@@ -1571,16 +1571,22 @@ const D = {
   // Word of a new one, in a world: why nobody had seen it before.
   'place.new.ruin.0': ['The rain took half a hill away{near}, and there were walls underneath.', 'La lluvia se llevó media loma{near} y abajo había paredes.'],
   'place.new.ruin.1': ['Somebody tripped over a cornice{near}. The rest of the house is further down.', 'Alguien tropezó con una cornisa{near}. El resto de la casa está más abajo.'],
+  'place.new.ruin.2': ['The goats dug up a doorstep{near}. Behind it there is the rest.', 'Las cabras desenterraron un umbral{near}. Atrás está todo lo demás.'],
   'place.new.workshop.0': ['A door bangs at night{near}. Nobody knew there was a door there.', 'De noche golpea una puerta{near}. Nadie sabía que ahí hubiera una puerta.'],
   'place.new.workshop.1': ['A tree came down{near}, and there was a shed behind it.', 'Se cayó un árbol{near} y atrás había un galpón.'],
+  'place.new.workshop.2': ['Somebody was hammering{near} all afternoon. When we got there, nobody.', 'Toda la tarde se escuchó un martillo{near}. Cuando fuimos, nadie.'],
   'place.new.hermit.0': ['There is smoke{near}. A thin one, of somebody cooking for one.', 'Hay humo{near}. Finito, de alguien que cocina para uno.'],
   'place.new.hermit.1': ['There is washing on a line{near}. It belongs to nobody we know.', 'Hay ropa tendida{near}. No es de nadie que conozcamos.'],
+  'place.new.hermit.2': ['Somebody has swept the path{near}. Nobody lives there, or did not.', 'Alguien barrió el sendero{near}. Ahí no vive nadie, o no vivía.'],
   'place.new.tower.0': ['A light blinks at night{near}. We counted to seven, and so did it.', 'De noche titila una luz{near}. Contamos hasta siete, y ella también.'],
   'place.new.tower.1': ['Something sticks out above the trees{near}. It was not there yesterday, or nobody looked.', 'Asoma una punta arriba de los árboles{near}. Ayer no estaba, o no miramos.'],
+  'place.new.tower.2': ['The wind has a new note{near}. Something tall is holding it.', 'El viento suena distinto{near}. Algo alto lo está atajando.'],
   'place.new.bridge.0': ['The current has brought planks to the old crossing{near}. It looks like an invitation.', 'El agua trajo tablas al paso viejo{near}. Parece una invitación.'],
   'place.new.bridge.1': ['The old pier still stands{near}. The rest is a matter of wanting to.', 'El pilote del paso viejo sigue firme{near}. Lo demás es cuestión de ganas.'],
+  'place.new.bridge.2': ['There is a rope tied to our side{near}. Nobody knows who tied it.', 'Hay una soga atada de este lado{near}. Nadie sabe quién la ató.'],
   'place.new.sleeper.0': ['The dogs are barking at a heap{near}. The heap does not answer.', 'Los perros le ladran a un bulto{near}. El bulto no contesta.'],
   'place.new.sleeper.1': ['Somebody saw a metal foot in the weeds{near}. It is still, for now.', 'Alguien vio un pie de metal entre los yuyos{near}. Quieto, por ahora.'],
+  'place.new.sleeper.2': ['There is a scarecrow{near} that the birds do not fear. It hums.', 'Hay un espantapájaros{near} que no asusta a nadie. Y zumba.'],
 
   // On a phone.
   'place.new.ruin.brief': ['There are old walls{near}', 'Hay paredes viejas{near}'],
@@ -1737,6 +1743,19 @@ const D = {
   'aim.twohundred': ['Two hundred turns', 'Doscientos días'],
   'aim.twohundred.done': ['Two hundred turns. Nobody asks any more when we are going back.', 'Doscientos días. Ya nadie pregunta cuándo nos volvemos.'],
   'favour.carrier': ['It goes with {who}.', 'Va a cargo de {who}.'],
+
+  // Before a file takes the place of the saved match (pausa.js).
+  'room.import.saved': ['There is a match saved, on turn {n}, and this one would take its place. Press Import again to go on.', 'Hay una partida guardada, en el día {n}, y esta le saca el lugar. Para seguir, apretá Importar otra vez.'],
+
+  // The herds (fauna.js), in the news.
+  'herd.guanaco': ['guanacos', 'guanacos'],
+  'herd.capybara': ['capybaras', 'carpinchos'],
+  'herd.rhea': ['rheas', 'ñandúes'],
+  'news.herd.seen': ['{what}{near}. A soldier beside them hunts. A pioneer or a worker, with patience, wins them over', '{what}{near}. Con un soldado al lado, se caza. Con una pionera o un obrero, y paciencia, se amansan'],
+  'news.herd.hunted': ['{who} came back with meat: +{food} food for {city}. There are {left} left', '{who} volvió con carne: +{food} de comida para {city}. Quedan {left}'],
+  'news.herd.tended': ['The {what} let {who} come closer: {care} of {need}', 'Los {what} dejan que se arrime {who}: {care} de {need}'],
+  'news.herd.tamed': ['The {what} are staying in {city}. Nobody had to ask twice', 'Los {what} se quedan en {city}. No hubo que pedirlo dos veces'],
+  'news.herd.lost': ['Somebody hunted the {what} of {city}', 'Alguien cazó los {what} de {city}'],
 };
 
 export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...O, ...D });
