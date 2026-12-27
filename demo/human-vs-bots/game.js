@@ -2407,6 +2407,7 @@ function pageNotes() {
     rests: [...rests].map(([id, at]) => [id, at.q, at.r, at.dx, at.dz]),
     endpoint: usesLlmProvider() ? state.aiOpponent.endpoint : '',
     budget: { ...state.aiBudget },
+    stats: usesLlmProvider() ? state.aiStats : null,
   };
 }
 
@@ -2435,6 +2436,9 @@ function takeNotes(notes) {
     });
   }
   if (notes?.budget && typeof notes.budget === 'object') state.aiBudget = clampBudget(notes.budget);
+  for (const side of ['human', 'bot']) {
+    for (const name of Object.keys(state.aiStats[side])) state.aiStats[side][name] = Number(notes?.stats?.[side]?.[name]) || 0;
+  }
   state.aiOpponent.endpoint = typeof notes?.endpoint === 'string' ? notes.endpoint : '';
 }
 

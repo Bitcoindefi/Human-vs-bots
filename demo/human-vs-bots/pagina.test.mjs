@@ -163,12 +163,15 @@ test('a language model is not asked again for what it said', async () => {
   assert.ok(calls > 5, `${calls} calls`);
   const before = where();
   const asked = calls;
+  const spent = { ...state.aiStats.bot };
+  assert.ok(spent.calls > 5);
   reload();
   assert.equal(resumeMatch(), true, bookTrouble());
   await settled();
   assert.deepEqual(where(), before);
   assert.equal(calls, asked);
   assert.equal(state.aiOpponent.provider, 'mcp');
+  assert.deepEqual(state.aiStats.bot, spent);
   // And it goes on asking from there.
   await turns(1);
   assert.ok(calls > asked);
