@@ -68,9 +68,11 @@ import { createTerrainLayer } from './terrain3d.js';
 import { createEscort } from './uncover.js';
 import { groundOf } from './ground.js';
 import { createPropsLayer } from './props3d.js';
+import { createDaylight, NOON } from './luz3d.js';
 import { sky } from './vida3d.js';
 import { createWorksLayer } from './works3d.js';
 import { createFaunaLayer } from './fauna3d.js';
+import { createPlacesLayer, DECK } from './parajes3d.js';
 import { createTownLayer } from './pueblos3d.js';
 import { createBarbarianLayer, MARKER_BOX } from './barbarians3d.js';
 import { FLAG_FONT, flagShape, PIGMENT, pullAt, siegeShape, tracksOf } from './huellas.js';
@@ -153,6 +155,7 @@ export function createRenderer3D(deps) {
   let terrain = null; // the land, the sea, the rivers and the borders (terrain3d.js)
   let groundSignature = null;
   let sun = null;
+  let light = null; // the hour of the day (luz3d.js)
   let shadowSignature = '';
   let shadowMoving = false; // something walked or fought in the last frame
   let shadowWait = 0; // frames since the shadows were last drawn
@@ -161,6 +164,7 @@ export function createRenderer3D(deps) {
   const unitObjects = new Map();
   let towns = null; // the cities (pueblos3d.js)
   let fauna = null; // herds and birds (fauna3d.js)
+  let places = null; // what somebody left on the island (parajes3d.js)
   const labelNodes = new Map();
   const hpNodes = new Map();
   let lastFrame = null;
@@ -241,6 +245,9 @@ export function createRenderer3D(deps) {
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
     scene.add(sun.target);
+    // Where there is little power the shadows stand still, and so does the sun.
+    light = createDaylight({ sun, hemi, turns: tierName === 'high' });
+    light.update(NOON, 0, false);
 
     // A hard dark patch where a unit touches the ground. It goes with the unit in
     // every frame, which the shadows of the sun do not.
@@ -257,6 +264,7 @@ export function createRenderer3D(deps) {
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     towns = createTownLayer({ scene, dust: (x, y, z, size) => dust.kick(x, y, z, now, size, '#d9c7a0'), pulse: addPulse });
     fauna = createFaunaLayer({ scene });
+    places = createPlacesLayer({ scene, dress: fogLayer.dress, dust: (x, y, z, size) => dust.kick(x, y, z, now, size, '#d9c7a0'), pulse: addPulse });
     works = createWorksLayer({ scene, dress: fogLayer.dress });
     props = createPropsLayer({ scene, dress: fogLayer.dress });
     barbs = createBarbarianLayer({ scene });
@@ -315,8 +323,7 @@ export function createRenderer3D(deps) {
     const cz = (b.minZ + b.maxZ) / 2;
     const radius = Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + 1;
     sun.target.position.set(cx, 0, cz);
-    const dir = new THREE.Vector3(-0.5, 1, 0.35).normalize();
-    sun.position.set(cx + dir.x * 40, dir.y * 40, cz + dir.z * 40);
+    light.aim();
     const sc = sun.shadow.camera;
     sc.left = -radius;
     sc.right = radius;
@@ -360,6 +367,13 @@ export function createRenderer3D(deps) {
 
   // Where a unit stands in a hex (hex.rest: at which spot of it).
   function anchorAt(hex) {
+    const place = places?.at(hex.q, hex.r);
+    // By the side of what stands there, or on the deck.
+    if (place) {
+      const bridge = place.kind === 'bridge';
+      const at = unitAnchor(hex.q, hex.r, cellAt(hex.q, hex.r)?.terrain || 'plains', { rest: bridge ? null : { dx: (hex.rest?.dx || 0) * 0.5 - 0.06, dz: 0.27 } });
+      return bridge ? { ...at, y: at.y + DECK } : at;
+    }
     return unitAnchor(hex.q, hex.r, cellAt(hex.q, hex.r)?.terrain || 'plains', { onCity: cityKeys.has(key(hex.q, hex.r)), rest: hex.rest });
   }
 
@@ -449,7 +463,7 @@ export function createRenderer3D(deps) {
         foot.renderOrder = 2;
         group.add(foot);
         const body = new THREE.Group();
-        const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person });
+        const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person, unitType: u.unitType });
         measured(model.object);
         const still = model.animator ? stiffen(model.object, body) : null;
         const plinth = u.modelId === 'unit-warrior' && model.source === 'glb' ? offPlinth(model) : 0;
@@ -1512,6 +1526,8 @@ export function createRenderer3D(deps) {
     towns = null;
     fauna?.dispose();
     fauna = null;
+    places?.dispose();
+    places = null;
     terrain?.dispose();
     terrain = null;
     fogLayer = null;
@@ -1573,6 +1589,8 @@ export function createRenderer3D(deps) {
       fogSig = nextFog;
     }
     const on = animOn();
+    light.update(frame.hour ?? NOON, now, on);
+    places.update(frame, layout, { now, on, statusOf });
     reconcileCities(frame, known, on);
     reconcileUnits(frame);
     fauna.update(frame, layout, { cellAt, heightAt: (x, z) => groundUnder(x, z, GROUND_Y), statusOf, isLand: (q, r) => !!cellAt(q, r) && cellAt(q, r).terrain !== 'water', now, ms: now - lastNow, on, walkers: walkingNow() });
@@ -1591,12 +1609,12 @@ export function createRenderer3D(deps) {
     if (props.update(frame, layout, known, terrain)) shadowSignature = '';
     updateTracks(frame, on);
     updateOccupants(frame);
-    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${towns.version}|${(frame.herds || []).map(h => `${h.id}:${h.q},${h.r}:${h.size}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
-    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0 || towns.growing || fauna.moving);
+    const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${towns.version}|${places.version}|${(frame.herds || []).map(h => `${h.id}:${h.q},${h.r}:${h.size}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
+    const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0 || towns.growing || places.growing || fauna.moving || (light.moving && tierName === 'high'));
     const cutting = tracks.tick(now, pixelAtOne());
     const dusty = dust.tick(now);
     const active = on && (moving || escort.going || cutting || settling || dusty || fx.shakes.size > 0
-      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing || towns.growing || fauna.moving);
+      || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing || towns.growing || places.growing || fauna.moving || light.moving);
     // While things move the shadows follow in every third frame, and only where
     // there is power to spare. Every tier draws them once more when the last one
     // stands still.
@@ -1751,6 +1769,7 @@ export function createRenderer3D(deps) {
         works: works ? works.info() : null,
         barbarians: barbs ? barbs.info() : null,
         fauna: fauna ? fauna.info() : null,
+        places: places ? places.info() : null,
       };
     },
     get lastFrame() { return lastFrame; },

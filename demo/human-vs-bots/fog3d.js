@@ -95,9 +95,12 @@ export function createFogLayer() {
     dress(material, { dims = false } = {}) {
       if (dressed.has(material)) return material;
       dressed.add(material);
+      const own = Object.hasOwn(material, 'onBeforeCompile') ? material.onBeforeCompile : null; // it may have a program of its own
+      const ownKey = own ? `+${material.customProgramCacheKey()}` : '';
       material.defines = { ...material.defines };
       if (dims) material.defines.FOG_DIMS = '';
       material.onBeforeCompile = shader => {
+        own?.(shader);
         Object.assign(shader.uniforms, uniforms);
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec2 vFogSpot;')
@@ -106,7 +109,7 @@ export function createFogLayer() {
           .replace('#include <common>', `#include <common>\n${FRAGMENT_HEAD}`)
           .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${FRAGMENT}`);
       };
-      material.customProgramCacheKey = () => 'fog-of-war';
+      material.customProgramCacheKey = () => `fog-of-war${ownKey}`;
       material.needsUpdate = true;
       return material;
     },

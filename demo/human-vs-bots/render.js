@@ -25,6 +25,7 @@ import { DEFAULT_PITCH } from './camera3d.js';
 import { createFrameScheduler } from './frame-scheduler.js';
 import { createRenderer2D } from './render2d.js';
 import { modelIdFor } from './model-manifest.js';
+import { landscapeOf } from './paisaje.js';
 import { saveFallbackFlag, saveRenderer } from './settings.js';
 import { createUncover } from './uncover.js';
 import { shownYields } from './yields.js';
@@ -519,8 +520,8 @@ export function buildFrame() {
     worksSignature: known.signature,
     // M8: raider camps as the viewer knows them (remembered ones dimmed) and
     // resources on every hex it has seen.
-    // The herds in sight. tame: whose, or null.
-    herds: (state.herds || []).filter(herd => !fog || fog.visible.has(key(herd.q, herd.r))).map(herd => ({ ...herd, tame: herd.home == null ? null : herd.by })),
+    // The herds, the places and the hour of the day (paisaje.js).
+    ...landscapeOf(state, viewer, fog),
     camps,
     campsSignature: camps.map(c => `${c.id}:${c.q},${c.r}:${c.remembered ? 'm' : Math.round(c.hpPct * 20)}:${c.guarded ? 1 : 0}`).join(';'),
     resources: resources.list,
