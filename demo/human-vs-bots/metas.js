@@ -181,7 +181,7 @@ const GOALS = [
     id: 'fields', who: 'ines',
     look: s => citiesOf(s).map(city => fieldsOf(s, city)).filter(f => f.need > 2)
       .sort((a, b) => (a.need - a.have) - (b.need - b.have))[0] || { have: 0, need: 6 },
-    ready: s => knows(s, 'smeltery') && s.mapCells.some(c => c.owner === SIDE && c.improvement),
+    ready: s => knows(s, 'smeltery') && s.mapCells.some(c => c.owner === SIDE && c.improvement) && citiesOf(s).some(city => fieldsOf(s, city).need > 2),
   },
   {
     id: 'roads', who: 'bruno',

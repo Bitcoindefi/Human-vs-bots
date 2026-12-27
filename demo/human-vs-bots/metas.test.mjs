@@ -174,6 +174,8 @@ test('the world is plain data, and played along it finds something to do for a l
   };
   for (let t = 0; t < 110; t++) playRound(match);
   assert.deepEqual(JSON.parse(JSON.stringify(match.state.world)), match.state.world);
+  // Every line said on the way has its cities in it.
+  for (const ev of ideas) if (ev.id) assert.doesNotMatch(aimText(ev, ev.type === 'goal' ? 'done' : 'ask'), /  |^ | [.,?]|undefined|\{/, ev.id);
   const done = worldRecord(match.state);
   assert.ok(done.length >= 8, done.map(entry => entry.id).join());
   assert.deepEqual(done.map(entry => entry.turn), done.map(entry => entry.turn).sort((a, b) => a - b));
