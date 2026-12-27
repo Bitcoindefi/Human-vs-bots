@@ -1,8 +1,9 @@
 // The match chronicle behind the Event log: every line the game logs, with
 // its turn, kind and side, grouped by turn (newest first) and filtered by the
-// chips All, Combat, Cities and Research. Pure: no DOM, no clock.
+// chips All, Combat, Cities, Research and, in a world, what you got done. Pure:
+// no DOM, no clock.
 
-export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'turn', 'system']);
+export const LOG_KINDS = Object.freeze(['move', 'combat', 'city', 'work', 'research', 'beacon', 'goal', 'turn', 'system']);
 
 // Which kinds each filter chip shows. The Beacon belongs to both Cities and
 // Research: it is a city project that ends the science race. Roads, farms and
@@ -12,9 +13,12 @@ export const LOG_FILTERS = Object.freeze({
   combat: Object.freeze(['combat']),
   cities: Object.freeze(['city', 'work', 'beacon']),
   research: Object.freeze(['research', 'beacon']),
+  goals: Object.freeze(['goal']),
 });
 
-export const FILTER_LABELS = Object.freeze({ all: 'All', combat: 'Combat', cities: 'Cities', research: 'Research' });
+// Kinds that stay in the log however long the match is: what you got done, with
+// the turn you did it.
+const KEPT = new Set(['goal']);
 
 export function normalizeKind(kind) {
   return LOG_KINDS.includes(kind) ? kind : 'system';
@@ -61,9 +65,10 @@ export function kindForEvent(type) {
 }
 
 // Key events float as a toast while the bot plays (combat, cities, the
-// Beacon, research breakthroughs); moves and system lines do not.
+// Beacon, research breakthroughs, something you got done); moves and system
+// lines do not.
 export function toastWorthy(entry) {
-  return entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
+  return entry.kind === 'goal' || entry.kind === 'combat' || entry.kind === 'city' || entry.kind === 'beacon' || entry.kind === 'research';
 }
 
 // The tone of "a unit was destroyed" for one side: bad news when the unit was
@@ -78,8 +83,8 @@ export function createChronicle({ limit = 160 } = {}) {
   let seq = 0;
   return {
     // side: 'human' | 'bot' | null; tone: '' | 'ok' | 'warn' (the old log
-    // classes, kept for colour).
-    add({ text, kind = 'system', side = null, turn = 0, tone = '' } = {}) {
+    // classes, kept for colour); who: the one of your people who says it.
+    add({ text, kind = 'system', side = null, turn = 0, tone = '', who = null } = {}) {
       seq += 1;
       const entry = {
         id: seq,
@@ -88,9 +93,13 @@ export function createChronicle({ limit = 160 } = {}) {
         side: side === 'human' || side === 'bot' ? side : null,
         turn: Number.isFinite(turn) ? turn : 0,
         tone: tone === 'ok' || tone === 'warn' ? tone : '',
+        ...(who ? { who } : {}),
       };
       entries.unshift(entry);
-      if (entries.length > limit) entries.length = limit;
+      if (entries.length > limit) {
+        const last = entries.findLastIndex(old => !KEPT.has(old.kind));
+        entries.splice(last < 0 ? limit : last, 1);
+      }
       return entry;
     },
     clear() {

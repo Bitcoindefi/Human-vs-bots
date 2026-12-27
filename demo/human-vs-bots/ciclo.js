@@ -39,6 +39,7 @@
  *   'researched' { side, techs, eraBefore }, 'studying' { side, tech, first }
  *   'camps' { events }, 'raider' { action, events, unit }
  *   'beacons' { cancelled, winners }, 'turn', 'over' { result }
+ *   'world' { news }            what metas.closeWorldTurn says, in a world
  */
 
 import { placeResourcesHex, rebuildBarbarianIndex, runBarbarianPhase } from './barbarians.js';
@@ -56,6 +57,8 @@ import {
 import { fogView, seeAlong, updateFog } from './fog.js';
 import { HEX_DIRS, hexDistance, key } from './hex.js';
 import { generate } from './mapgen.js';
+import { closeWorldTurn } from './metas.js';
+import { isWorld, newWorld } from './mundo.js';
 import { createSeededRng } from './rng.js';
 import { addCity, applyAction, getLegalCityActions, getLegalResearchActions, healUnits, isOccupied, legalActionsFor, movePoints, refreshMoves } from './rules.js';
 import { advanceResearch, chooseBotResearch, createResearchState, eraIndex, getAvailableTechs, selectResearch, sightBonus, STYLE_PERSONALITY } from './tech-tree.js';
@@ -98,9 +101,10 @@ const HANDS = ['person', 'ai'];
 /**
  * Every choice a match is made of, with what was left out filled in:
  *   seed, size
- *   mode        'match', or 'world': no rival, no end
+ *   mode        'match', or 'world': no end, and nobody to beat (mundo.js)
  *   human       who plays the human side: 'person' or 'ai'
- *   rival       how the bots play (a style of ai-heuristic.js), or 'none'
+ *   rival       how the bots play (a style of ai-heuristic.js), or 'none'. In a
+ *               world, 'calm' or 'none'
  *   self        how the human side plays when the machine runs it
  *   difficulty  and its handicap, unless one is given
  *   victories, turnLimit   (0 or null: no limit)
@@ -112,13 +116,13 @@ export function choicesFor({
   seed = 0, size = 'standard', mode = 'match', human = 'person', rival = 'balanced', self = 'balanced',
   difficulty = 'normal', handicap = null, victories = null, turnLimit = undefined, asked = null, science = 1, barbarians = true,
 } = {}) {
-  const world = mode === 'world';
+  const world = isWorld({ mode });
   return {
     seed,
     size,
     mode: world ? 'world' : 'match',
     human: HANDS.includes(human) ? human : 'person',
-    rival: world ? 'none' : rival,
+    rival: world ? newWorld({ rival }).rival : rival,
     self,
     difficulty,
     handicap: handicap ?? DIFFICULTY_HANDICAP[difficulty] ?? 1,
@@ -216,6 +220,7 @@ export function newMatch(choices = {}, { state = {}, tell = () => {} } = {}) {
     mapSize: map.size,
     mapInfo: { cols: map.cols, rows: map.rows, capitals: map.capitals, centre },
     mode: picked.mode,
+    world: isWorld(picked) ? newWorld(picked) : null,
     turn: 1,
     mapCells,
     mapByKey,
@@ -544,7 +549,7 @@ export function heuristicAnswer(match, ask, dice = match.dice) {
   if (kind === 'research') return researchActionFor(legal, chooseBotResearch(state.research[side], personalityOf(match, side)));
   if (kind === 'city') {
     const city = ask.city || state.cities.find(c => c.id === ask.id);
-    return produceActionFor(legal, chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons, turn: state.turn }));
+    return produceActionFor(legal, chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons, turn: state.turn, state }));
   }
   const unit = ask.unit || rosterOf(state, side).find(u => u.id === ask.id);
   if (!unit) return null;
@@ -704,6 +709,8 @@ function closeTurn(match) {
   if (step.winners.length && !state.scienceWinner) state.scienceWinner = step.winners.length > 1 ? 'draw' : step.winners[0];
   state.dice = match.dice.save();
   match.tell('beacons', { cancelled: step.cancelled, winners: step.winners });
+  const news = closeWorldTurn(state);
+  if (news.length) match.tell('world', { news });
   match.book?.turn();
   match.tell('turn');
 }
