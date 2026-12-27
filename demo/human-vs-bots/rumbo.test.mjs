@@ -7,7 +7,7 @@ import { computeVisible, fogView, mergeSeen, updateFog } from './fog.js';
 import { createSeededRng } from './rng.js';
 import { generate } from './mapgen.js';
 import { hexDistance, key } from './hex.js';
-import { alarm, arrived, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk, WATCH } from './rumbo.js';
+import { alarm, arrived, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk, WATCH, WATCH_RAIDER, WATCH_WAR } from './rumbo.js';
 
 function world(cells) {
   const mapByKey = {};
@@ -249,9 +249,9 @@ test('brake: raiders, camps and rival cities count as foes; far ones do not', ()
   const s = board(['pppppppppppp']);
   const w = put(s, 'human', 'warrior', 0, 0);
   const order = newOrder(fogView(s, 'human', everything(s)), w, { goal: { q: 9, r: 0 } });
-  const raider = put(s, 'barbarian', 'raider', WATCH + 1, 0);
+  const raider = put(s, 'barbarian', 'raider', WATCH_RAIDER + 1, 0);
   assert.equal(alarm(fogView(s, 'human', everything(s)), w, order), null, 'too far to stop for');
-  raider.q = WATCH;
+  raider.q = WATCH_RAIDER;
   assert.deepEqual([alarm(fogView(s, 'human', everything(s)), w, order).stop, alarm(fogView(s, 'human', everything(s)), w, order).foe.kind], ['enemy', 'raider']);
   s.barbarians = [];
   s.camps = [{ id: 7, q: 3, r: 0, hp: 60, hpMax: 60 }];
@@ -261,6 +261,20 @@ test('brake: raiders, camps and rival cities count as foes; far ones do not', ()
   s.campsByPos = {};
   city(s, 'bot', 4, 0);
   assert.equal(alarm(fogView(s, 'human', everything(s)), w, order).foe.kind, 'city');
+});
+
+test('brake: whoever marches on a rival city stops only for the ones it is about to touch', () => {
+  const s = board(['pppppppppppp']);
+  const w = put(s, 'human', 'warrior', 0, 0);
+  city(s, 'bot', 9, 0);
+  const view = () => fogView(s, 'human', everything(s));
+  const march = newOrder(view(), w, { goal: { q: 9, r: 0 } });
+  const stroll = newOrder(view(), w, { goal: { q: 7, r: 0 } });
+  const robot = put(s, 'bot', 'robot', WATCH, 0);
+  assert.equal(alarm(view(), w, stroll)?.stop, 'enemy');
+  assert.equal(alarm(view(), w, march), null, 'it was sent there to fight');
+  robot.q = WATCH_WAR;
+  assert.equal(alarm(view(), w, march)?.foe.id, robot.id);
 });
 
 test('brake: hit since the last look, and badly hurt', () => {

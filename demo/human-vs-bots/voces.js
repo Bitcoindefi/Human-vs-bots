@@ -92,6 +92,21 @@ export function rivalLine({ line = '', cities = 0, units = 0, beacon = null, str
   return met ? 'Out of sight, for now.' : line || 'Nobody has seen it yet.';
 }
 
+/**
+ * What the rival was seen doing, for the small lines of its plate, from a row
+ * of its decisions: 'Robot attacks raiders', 'Node Prime starts on a Robot'.
+ * The numbers of the units and the way they took stay in the notebook: the city
+ * it is about says more in passing.
+ */
+export function seenDoing({ subject = '', text = '', kind = 'unit' } = {}) {
+  const who = subject.replace(/ #\d+$/, '');
+  const what = text.replace(/ #\d+\b/g, '');
+  if (kind === 'research') return what.replace(/^study /, 'Studying ');
+  if (kind === 'produce') return `${who} starts on ${what.replace(/^produce /, '')}`;
+  const [verb, ...rest] = what.replace(/^claim (the|its) hex/, 'claim land').split(' ');
+  return [who, `${verb}s`, ...rest].join(' ').replace(/ (\d+ hex(es)? )?(north|south|east|west)\w* (near|toward|at) /, ' $4 ');
+}
+
 /** Who brings a piece of news, and on what ground. */
 export function speaker({ kind = 'system', side = null, cls = '' } = {}) {
   const bad = cls === 'warn';

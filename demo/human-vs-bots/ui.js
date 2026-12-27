@@ -74,7 +74,7 @@ import {
 import { cells, dress, dressAll, INKS, marks, point, poster, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
 import {
   aiName,
   aiPacing,
@@ -1764,7 +1764,7 @@ function renderPlan(said) {
   hudBoxes = null;
   ui.rivalPlan.replaceChildren(...rows.map((row, i) => {
     const line = el('span', i === rows.length - 1 ? 'va' : 'hecho');
-    line.append(icon(PLAN_ICON[row.kind] || 'advance', 22), el('span', '', `${row.subject}: ${row.text}`));
+    line.append(icon(PLAN_ICON[row.kind] || 'advance', 22), el('span', '', seenDoing(row)));
     return line;
   }));
 }

@@ -12,7 +12,7 @@ import { iconMarkup, ICONS } from './iconos.js';
 import { ordersShown } from './phone-hud.js';
 import { BUTTON_STATES, BUTTON_TONES, cells, drawing, INKS, marks, poster } from './piel.js';
 import { RIVALS } from './rival-labels.js';
-import { cityLine, eta, etaShort, fightLine, firstTask, PEOPLE, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const css = { 'styles.css': read('./styles.css'), 'piel.css': read('./piel.css') };
@@ -260,6 +260,18 @@ test('the plate of the rival says the most urgent thing first', () => {
   assert.equal(rivalLine({ cities: 2 }), 'You know two of its cities.');
   assert.equal(rivalLine({ line: 'Comes straight at you.' }), 'Comes straight at you.');
   assert.equal(rivalLine({ met: true }), 'Out of sight, for now.');
+});
+
+test('what the rival was seen doing is told in passing, with no numbers of units', () => {
+  assert.equal(seenDoing({ subject: 'Research', text: 'study Seed Saving', kind: 'research' }), 'Studying Seed Saving');
+  assert.equal(seenDoing({ subject: 'Node Prime', text: 'produce Robot', kind: 'produce' }), 'Node Prime starts on Robot');
+  assert.equal(seenDoing({ subject: 'Robot #34', text: 'attack raiders #39' }), 'Robot attacks raiders');
+  assert.equal(seenDoing({ subject: 'Robot #8', text: 'attack Warrior #12' }), 'Robot attacks Warrior');
+  assert.equal(seenDoing({ subject: 'Robot #8', text: 'claim the hex northeast near Relay Seven' }), 'Robot claims land near Relay Seven');
+  assert.equal(seenDoing({ subject: 'Robot #8', text: 'move 2 hexes northeast toward Kestrel Point' }), 'Robot moves toward Kestrel Point');
+  assert.equal(seenDoing({ subject: 'Robot #8', text: 'move 1 hex west' }), 'Robot moves 1 hex west');
+  assert.equal(seenDoing({ subject: 'Seeder #8', text: 'found a city' }), 'Seeder founds a city');
+  assert.equal(seenDoing({ subject: 'Robot #8', text: 'wait' }), 'Robot waits');
 });
 
 test('bad news of a fight comes on the ground of danger', () => {

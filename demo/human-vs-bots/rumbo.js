@@ -24,6 +24,10 @@ import { sightRadius } from './fog.js';
 export const WEAK = 0.35;
 /** A foe that comes into view this close stops the walk. */
 export const WATCH = 5;
+/** Raiders walk two hexes a turn: further than this they are no danger yet. */
+export const WATCH_RAIDER = 3;
+/** Whoever was sent at a rival city or at a foe expects company on the way: only the ones about to be touched stop it. */
+export const WATCH_WAR = 2;
 /** Somebody out of sight for longer than this is news again; a city or a camp never is. */
 const FORGET_TURNS = 2;
 const STAYS = new Set(['city', 'camp']);
@@ -241,12 +245,15 @@ export function alarm(view, unit, order) {
   }
   let near = null;
   let dist = Infinity;
-  for (const foe of foesIn(view, unit.kind)) {
+  const foes = foesIn(view, unit.kind);
+  const war = !!order.goal && foes.some(foe => foe.q === order.goal.q && foe.r === order.goal.r);
+  for (const foe of foes) {
     if (order.foes && foe.key in order.foes) continue;
     // What it was sent to is no surprise.
     if (STAYS.has(foe.kind) && foe.q === order.goal?.q && foe.r === order.goal?.r) continue;
     const d = hexDistance(foe.q, foe.r, unit.q, unit.r);
-    if (d <= WATCH && d < dist) { near = foe; dist = d; }
+    const watch = war ? WATCH_WAR : foe.kind === 'raider' ? WATCH_RAIDER : WATCH;
+    if (d <= watch && d < dist) { near = foe; dist = d; }
   }
   return near ? { stop: 'enemy', foe: near } : null;
 }

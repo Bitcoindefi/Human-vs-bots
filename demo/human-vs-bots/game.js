@@ -673,6 +673,13 @@ function refreshFog(walked = null) {
   noteCampSightings();
 }
 
+// ' near Haven', or nothing when no city of the player's is close: nobody counts
+// hexes to know where something is.
+function nearText(q, r) {
+  const city = nearestOwnCityName(q, r);
+  return city ? ` near ${city}` : '';
+}
+
 // The first time the board's viewer sees a raider camp, the log says where.
 const campsSighted = new Set();
 function noteCampSightings() {
@@ -682,7 +689,7 @@ function noteCampSightings() {
     if (campsSighted.has(camp.id)) continue;
     if (viewer && !state.fog?.[viewer]?.visible.has(key(camp.q, camp.r))) continue;
     campsSighted.add(camp.id);
-    log(`Raider camp sighted at ${camp.q},${camp.r}: clear it for +${CAMP_REWARD} production`, 'warn', { kind: 'combat', side: null });
+    log(`Raider camp sighted${nearText(camp.q, camp.r)}: clear it for +${CAMP_REWARD} production`, 'warn', { kind: 'combat', side: null, at: { q: camp.q, r: camp.r } });
     emitGameEvent('camp.sighted', { q: camp.q, r: camp.r });
   }
 }
@@ -922,32 +929,32 @@ function reportEvents(events, source) {
         if (ev.side === 'human') state.selectedCityId = ev.cityId;
         // A rival city founded under the fog is not news yet: no name, place or sound.
         if (seenBy(viewer, ev.side, ev.q, ev.r)) {
-          log(`${sideLabel(ev.side)} founded ${ev.cityName} at ${ev.q},${ev.r}`, ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side });
+          log(`${sideLabel(ev.side)} founded ${ev.cityName}${ev.side === 'human' ? '' : nearText(ev.q, ev.r)}`, ev.side === 'human' ? 'ok' : 'warn', { kind, side: ev.side, at: ev.side === 'human' ? null : { q: ev.q, r: ev.r } });
           emitGameEvent('city.founded', { side: ev.side });
         }
         break;
       case 'conquered':
-        if (source === 'player') log(`${whoIs(unit)} claimed the land at ${ev.q},${ev.r}`, 'ok', { kind, side: ev.side, rank: 0 });
-        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} claimed ${ev.q},${ev.r}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
+        if (source === 'player') log(`${whoIs(unit)} claimed the land`, 'ok', { kind, side: ev.side, rank: 0 });
+        else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(`${kindLabel(ev.side)} ${unitName(unit)} claimed land${nearText(ev.q, ev.r)}`, ev.side === 'bot' ? 'warn' : 'ok', { kind, side: ev.side, rank: 0 });
         break;
       case 'work_started': {
         const label = IMPROVEMENTS[ev.improvement].label.toLowerCase();
         if (source === 'player' || seenBy(viewer, ev.side, ev.q, ev.r)) {
-          log(`${sideLabel(ev.side)} Worker started a ${label} at ${ev.q},${ev.r} (${ev.turns} turns)`, '', { toast: false, kind, side: ev.side });
+          log(`${sideLabel(ev.side)} Worker started a ${label}${nearText(ev.q, ev.r)} (${ev.turns} turns)`, '', { toast: false, kind, side: ev.side });
         }
         break;
       }
       case 'work_stopped':
         if (ev.side === 'human' || !viewer) {
           const why = ev.reason === 'moved' ? 'it moved away' : 'the hex can no longer take it';
-          log(`${sideLabel(ev.side)} Worker stopped the ${IMPROVEMENTS[ev.improvement].label.toLowerCase()} at ${ev.q},${ev.r}: ${why}`, '', { toast: false, kind, side: ev.side });
+          log(`${sideLabel(ev.side)} Worker stopped the ${IMPROVEMENTS[ev.improvement].label.toLowerCase()}${nearText(ev.q, ev.r)}: ${why}`, '', { toast: false, kind, side: ev.side });
         }
         break;
       case 'improved': {
         const extra = yieldText(ev.improvement);
         if (seenBy(viewer, ev.side, ev.q, ev.r)) {
           const mine = !viewer || ev.side === viewer;
-          log(`${sideLabel(ev.side)} finished a ${IMPROVEMENTS[ev.improvement].label.toLowerCase()} at ${ev.q},${ev.r}${extra ? `: ${extra}` : ': faster moves'}`, mine ? 'ok' : '', { toast: mine, kind, side: ev.side });
+          log(`${sideLabel(ev.side)} finished a ${IMPROVEMENTS[ev.improvement].label.toLowerCase()}${nearText(ev.q, ev.r)}${extra ? `: ${extra}` : ': faster moves'}`, mine ? 'ok' : '', { toast: mine, kind, side: ev.side });
         }
         emitGameEvent('work.done', { side: ev.side });
         break;
@@ -1456,7 +1463,8 @@ function tellStop(unit, order, stop, foe, source) {
     weak: 'it is badly hurt',
     blocked: 'the way is blocked',
   }[stop];
-  log(`${name} stopped: ${why}`, 'warn', { kind: stop === 'blocked' ? 'move' : 'combat', side: 'human', rank: 2, at: { q: unit.q, r: unit.r } });
+  // Never before the news of a city under siege.
+  log(`${name} stopped: ${why}`, 'warn', { kind: stop === 'blocked' ? 'move' : 'combat', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
   noteBriefing({ kind: 'halted', text: `${name} stopped: ${why}`, id: unit.id, q: unit.q, r: unit.r });
 }
 
@@ -2391,8 +2399,12 @@ async function runBotTurn(walkMs = 0) {
 
   const since = performance.now();
   state.phase = 'bot';
+  // The board is the rival's now: no card of ours stays over it.
   state.captureMode = false;
   state.goTo = false;
+  state.selectedUnitId = null;
+  state.cityCardId = null;
+  for (const unit of state.humans) unit.selected = false;
   syncUi();
   log(`Opponent turn: ${inSentence(aiName({ style: true }))}`, '', { kind: 'turn', side: 'bot' });
   showTurnBanner('Bots are moving', 'bot');
@@ -2434,7 +2446,7 @@ function runBarbarianTurn() {
         if (ev.type !== 'raider_spawned' || !inSight(ev.q, ev.r)) continue;
         pushFx({ type: 'spawn', unitId: ev.unitId });
         pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'hit', size: 0.9 });
-        log(`Raiders ride out of a camp at ${ev.q},${ev.r}`, 'warn', { kind: 'combat', side: null });
+        log(`Raiders ride out of a camp${nearText(ev.q, ev.r)}`, 'warn', { kind: 'combat', side: null, at: { q: ev.q, r: ev.r } });
       }
     },
     onAction: (action, events, unit) => {
