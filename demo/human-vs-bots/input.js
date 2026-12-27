@@ -85,6 +85,7 @@ import {
   arenaWrap,
   centerOnSelection,
   fitCamera,
+  HEX_SIZE,
   hexAtClient,
   hexToClient,
   invalidate,
@@ -651,7 +652,8 @@ function moveCursor(dx, dy) {
   if (lane) lane.at += lane.across ? at.y - before.y : at.x - before.x;
   invalidate();
   pathTip?.setAttribute('role', 'status');
-  showPathTip(cursorText(next.q, next.r), at.x, at.y);
+  // Under the hex, so what is on it stays in view.
+  showPathTip(cursorText(next.q, next.r), at.x - 70, at.y + HEX_SIZE * state.camera.zoom + 36);
 }
 
 // What Enter would do, always in words: whoever plays with the keyboard may not
