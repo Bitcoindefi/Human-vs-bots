@@ -26,7 +26,8 @@
  *                      Answer with next(action), null for none.
  *   { before, action } the action is about to be applied (a page can look there)
  *   { after, action, ok, events } it was (a page can wait a little)
- *   { plate }          a side is done and the board is about to change hands
+ *   { turnOf }         a side the machine runs is about to play
+ *   { plate }          everybody has played and the turn is about to close
  * play() drives it to the end with the built-in AI and never waits.
  *
  * match.tell(news, data) hears everything that happens on the way:
