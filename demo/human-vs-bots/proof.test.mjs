@@ -97,7 +97,7 @@ test('the snapshot keeps the legacy fields, antiFarm, and adds seed, rules versi
   assert.equal(snap.seed, 42);
   assert.equal(snap.mapSize, 'standard');
   assert.equal(snap.rulesVersion, RULES_VERSION);
-  assert.equal(RULES_VERSION, '0.10');
+  assert.equal(RULES_VERSION, '0.11');
   assert.equal(snap.stateHash, stateHash(state));
   assert.equal(snap.timestamp, '2026-12-13T00:00:00.000Z');
   assert.equal(snap.humansAlive, 1);
@@ -132,6 +132,35 @@ test('M8: raiders, camps, resources, promotions, fortify and a camp reward are i
   assert.notEqual(tweak(s => { s.cities[0].prodBonus = 15; }), base);
   // Dead raiders and empty lists hash like no raiders at all.
   assert.equal(tweak(s => { s.barbarians = [{ id: 90, q: 0, r: 0, hp: 0, alive: false }]; s.camps = []; }), base);
+});
+
+test('0.11: what shapes the next turns is in the hash too: queues, stores, moves, the dice, the next id, the mode and what was seen', () => {
+  const full = () => Object.assign(sampleState(), {
+    dice: 7,
+    nextId: 6,
+    fog: { human: { visible: new Set(['1,0']), seen: new Set(['1,0']), works: {}, camps: {} }, bot: { visible: new Set(), seen: new Set(), works: {}, camps: {} } },
+  });
+  const base = stateHash(full());
+  assert.equal(stateHash(full()), base);
+  for (const change of [
+    s => { s.dice = 8; },
+    s => { s.nextId = 7; },
+    s => { s.mode = 'world'; },
+    s => { s.barbarianInfo = { planted: true }; },
+    s => { s.scienceCarry = { human: 0, bot: 0.5 }; },
+    s => { s.cities[0].food = 3; },
+    s => { s.cities[0].prodCarry = 0.25; },
+    s => { s.cities[0].queue = { items: [{ id: 'warrior' }], progress: 0 }; },
+    s => { s.cities[0].queue = { items: [], progress: 2 }; },
+    s => { s.bots[0].movesLeft = 3; },
+    s => { s.fog.human.seen.add('2,0'); },
+    s => { s.fog.human.works = { '1,0': 'r' }; },
+    s => { s.fog.human.camps = { '1,0': { id: 9, q: 1, r: 0 } }; },
+  ]) {
+    const state = full();
+    change(state);
+    assert.notEqual(stateHash(state), base, change.toString());
+  }
 });
 
 test('research, era and a transmitting Beacon are in the hash and the snapshot', () => {
@@ -214,7 +243,7 @@ test('M9: snapshots carry both scores, the turn limit and the result; the hash c
 });
 
 test('M9: victory.js, briefing.js and turn.js never read Math.random or Date.now', () => {
-  for (const file of ['victory.js', 'briefing.js', 'turn.js']) {
+  for (const file of ['victory.js', 'briefing.js', 'turn.js', 'ciclo.js', 'sello.js']) {
     const src = readFileSync(new URL(file, here), 'utf8');
     assert.ok(!src.includes('Math.random'), `Math.random in ${file}`);
     assert.ok(!src.includes('Date.now'), `Date.now in ${file}`);

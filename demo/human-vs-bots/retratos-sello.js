@@ -5,6 +5,7 @@
  */
 
 import { chance, smooth } from './gestos.js';
+import { t as say } from './textos.js';
 
 /** When a fall and its stamp have finished, in seconds. */
 export const SEAL_SECONDS = 1.9;
@@ -20,9 +21,21 @@ const LETTERS = {
   C: [[3.6, 0.9, 2.8, 0, 0.8, 0, 0, 0.9, 0, 5.1, 0.8, 6, 2.8, 6, 3.6, 5.1]],
   R: [[0, 6, 0, 0, 2.8, 0, 3.6, 0.9, 3.6, 2.4, 2.8, 3.3, 0, 3.3], [1.9, 3.3, 3.6, 6]],
   P: [[0, 6, 0, 0, 2.8, 0, 3.6, 0.9, 3.6, 2.5, 2.8, 3.4, 0, 3.4]],
+  H: [[0, 0, 0, 6], [3.6, 0, 3.6, 6], [0, 3, 3.6, 3]],
+  T: [[0, 0, 3.6, 0], [1.8, 0, 1.8, 6]],
+  Y: [[0, 0, 0, 1.4, 1.8, 3.3, 3.6, 1.4, 3.6, 0], [1.8, 3.3, 1.8, 6]],
+  O: [[0.8, 0, 2.8, 0, 3.6, 0.9, 3.6, 5.1, 2.8, 6, 0.8, 6, 0, 5.1, 0, 0.9, 0.8, 0]],
 };
+LETTERS['\u00d3'] = [...LETTERS.O, [1.3, -0.9, 2.7, -2.1]];
 
-const WORDS = { people: 'FALLEN', machine: 'SCRAP' };
+/** The word of the stamp, in the language of now: 'FALLEN' for people, 'SCRAP' for machines. */
+export const sealWord = machine => say(machine ? 'seal.machine' : 'seal.people');
+
+/** Whether the stamp can write a word. */
+export const canStamp = word => [...word].every(letter => LETTERS[letter]);
+
+// A longer word is set smaller, so the frame never leaves the picture.
+const WIDEST = 40;
 
 /**
  * Stamps a side x side canvas. machine: whose words and ink; low: over the feet,
@@ -31,10 +44,10 @@ const WORDS = { people: 'FALLEN', machine: 'SCRAP' };
 export function drawSeal(ctx, side, { machine = false, low = false }, age) {
   const t = (age - STAMPED_AT) / 0.12;
   if (t <= 0) return;
-  const word = machine ? WORDS.machine : WORDS.people;
-  const unit = side / 50;
+  const word = sealWord(machine);
   const step = 5.1;
   const wide = word.length * step - (step - 3.6);
+  const unit = (side / 50) * Math.min(1, WIDEST / (wide + 5.2));
   const press = 1 + (1 - smooth(t)) * 0.7;
   ctx.save();
   ctx.translate(side * 0.5, side * (low ? 0.83 : 0.44));

@@ -2,17 +2,21 @@
 // playing with a name and a face, never a brand: a model name is shown only
 // when a language model really is configured as the provider.
 
-export const BUILT_IN = 'Built-in AI';
+import { language, t, TEXTS } from './textos.js';
+
+// The name in English, which is the one the event log and the tests know.
+export const BUILT_IN = TEXTS['ai.builtin'][0];
+const builtIn = () => t('ai.builtin');
 
 // The four rivals of the built-in AI, by how they play. The id is what the
 // setup keeps, what the proofs carry and what the heuristic reads as a style;
-// line says how it plays, for the player who is picking.
-export const RIVALS = Object.freeze({
-  balanced: Object.freeze({ id: 'balanced', name: 'Ballast', line: 'A bit of everything, and never in a hurry.' }),
-  aggressive: Object.freeze({ id: 'aggressive', name: 'Ram', line: 'Comes straight at you and waits for nobody.' }),
-  defensive: Object.freeze({ id: 'defensive', name: 'Deadbolt', line: 'Shuts the door, studies and lets you come.' }),
-  swarm: Object.freeze({ id: 'swarm', name: 'Swarm', line: 'Many cities, many hands, on every side at once.' }),
+// name and line (how it plays, for whoever is picking) are in the language of now.
+const rivalNamed = id => Object.freeze({
+  id,
+  get name() { return t(`rival.${id}`); },
+  get line() { return t(`rival.${id}.line`); },
 });
+export const RIVALS = Object.freeze(Object.fromEntries(['balanced', 'aggressive', 'defensive', 'swarm'].map(id => [id, rivalNamed(id)])));
 
 export const DEFAULT_RIVAL = 'balanced';
 
@@ -48,10 +52,10 @@ export function requestedModel({ provider = 'heuristic', model = '', selected = 
 // stats: the side's calls and fallbacks so far: when every call failed, the
 // built-in AI played and the label says so.
 export function aiPlayerName({ provider = 'heuristic', model = '', names = {}, style = '', stats = null } = {}) {
-  if (!provider || provider === 'heuristic') return RIVALS[style]?.name || BUILT_IN;
+  if (!provider || provider === 'heuristic') return RIVALS[style]?.name || builtIn();
   const asked = String(model || '').trim();
-  const name = provider === 'mcp' ? (asked ? `MCP tool ${asked}` : 'MCP tool') : names[asked] || asked || 'Language model';
-  return allCallsFailed(stats) ? `${BUILT_IN} (${name} did not answer)` : name;
+  const name = provider === 'mcp' ? (asked ? t('ai.mcp.named', { name: asked }) : t('ai.mcp')) : names[asked] || asked || t('ai.model');
+  return allCallsFailed(stats) ? t('ai.silent', { ai: builtIn(), name }) : name;
 }
 
 export function allCallsFailed(stats) {
@@ -60,14 +64,17 @@ export function allCallsFailed(stats) {
 
 // "vs built-in AI" in the middle of a sentence; model names keep their case.
 export function inSentence(name) {
-  return name.startsWith(BUILT_IN) ? `b${name.slice(1)}` : name;
+  return language() === 'en' && name.startsWith(BUILT_IN) ? `b${name.slice(1)}` : name;
 }
 
 // The options of a rival select: the four rivals, by name and by how they
 // play. A provider with its own model does not change them: the model is
 // picked in the provider panel.
 export function rivalOptions() {
-  return Object.values(RIVALS).map(({ id, name }) => ({ value: id, label: name.toLowerCase() === id ? name : `${name} (${id})` }));
+  return Object.values(RIVALS).map(({ id, name }) => {
+    const style = t(`rival.${id}.style`);
+    return { value: id, label: name.toLowerCase() === style ? name : `${name} (${style})` };
+  });
 }
 
 // The models the provider panel suggests, { id: name }.
@@ -77,10 +84,10 @@ export function modelOptions(models) {
 
 // The names of the two sides when nobody plays by hand.
 export function spectatedSides(llm) {
-  return llm ? { human: 'LLM A', bot: 'Opponent LLM' } : { human: 'AI A', bot: 'Opponent AI' };
+  return llm ? { human: t('side.llm.a'), bot: t('side.llm.b') } : { human: t('side.a'), bot: t('side.b') };
 }
 
 export function modeName(matchMode, llm) {
-  const ai = llm ? 'LLM' : 'AI';
-  return matchMode === 'llm-vs-llm' ? `${ai} vs ${ai}` : `Human vs ${ai}`;
+  const ai = llm ? 'LLM' : t('ai.short');
+  return t(matchMode === 'llm-vs-llm' ? 'mode.watch' : 'mode.play', { ai });
 }
