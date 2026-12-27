@@ -223,8 +223,8 @@ export function createWorksLayer({ scene, dress = m => m }) {
       links.push({ dx: (p.x - x) / len, dz: (p.z - z) / len });
     }
     // A lone piece of road that is only remembered leads nowhere: the city or
-    // the road it belonged to is out of sight.
-    if (!links.length && dim) return;
+    // the road it belonged to is out of sight. In a city there are streets already.
+    if (!links.length && (dim || ctx.cityKeys.has(`${q},${r}`))) return;
     if (!links.length) {
       const a = cellHash(q, r, 91) * Math.PI;
       links.push({ dx: Math.cos(a), dz: Math.sin(a), stub: 0.36 });

@@ -1,0 +1,295 @@
+// Villages, towns and cities in 3D, from their plan (caserio.js): one geometry
+// each. People's are built by hand, thatch first and tile later, and the oldest
+// houses stay; the machine's are bolted down square to the grid. What a city has
+// built is the very same thing its portrait shows (edificios.js). For the board
+// (render3d.js) and for the portrait of the city (nucleo.js).
+
+import * as THREE from 'three';
+
+import { LOTS, SQUARE, WALL_AT } from './caserio.js';
+import { alive, baked, ball, box, cone, gable, merged, piece, tube } from './hecho.js';
+import { siteOf } from './edificios.js';
+
+const DEG = Math.PI / 180;
+const WINDOW = '#ffb84a'; // what shines through it after dark
+const HOT = '#ff3a1c';
+
+const HUMAN = {
+  adobe: ['#c39a63', '#b98e58', '#cda772'],
+  thatch: ['#d9b04a', '#cda23f', '#e0bb5c'],
+  lime: ['#eee3c8', '#e2d4b2', '#f3ead4'],
+  tile: ['#3b6fb5', '#305d9c', '#4b82c6'],
+  wood: '#7a5230', dark: '#2a211a', glass: '#4a4238', stone: '#a9a294', pale: '#d8cbae', earth: '#b48f5c', paving: '#c2b594', lane: '#a99a78', gold: '#d9b04a', flag: '#2f6fd6',
+};
+const BOT = {
+  body: ['#69737b', '#5b656d', '#77828a'],
+  lid: '#3a4147', red: '#d23c2f', dark: '#23282c', plate: '#4c555c', lane: '#3d454b', steel: '#a3adb4', flag: '#dc3c3c',
+};
+// The same buildings, bolted instead of built.
+const BOT_SITE = {
+  '#d8cbae': '#77828a', '#a9a294': '#5b656d', '#8a5a34': '#4c555c', '#3b6fb5': '#d23c2f', '#2a211a': '#23282c',
+  '#d9b04a': '#a3adb4', '#efe6d0': '#8b969d', '#c8452b': '#3a4147', '#4f8a5c': '#d23c2f', '#dcc49a': '#a3adb4', '#ffe28a': '#ff7a5c', '#fff0b8': '#ff7a5c',
+};
+// A lamp that is on is no brown window: it is dark by day.
+const HUMAN_SITE = { '#ffe28a': '#e9c878' };
+
+// ---- Putting things in their place ---------------------------------------------------
+
+const matrix = new THREE.Matrix4();
+const turnTo = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
+
+function placed(parts, { x = 0, y = 0, z = 0, yaw = 0, scale = 1 }) {
+  matrix.compose(new THREE.Vector3(x, y, z), turnTo.setFromAxisAngle(UP, yaw), new THREE.Vector3(scale, scale, scale));
+  for (const part of parts) part.applyMatrix4(matrix);
+  return parts;
+}
+
+const lit = (geometry, color, spot, lamp, extra) => alive(piece(geometry, color, spot, extra), { lamp });
+
+const sites = new Map(); // building, side -> its geometry, to be copied
+function siteShape(id, side) {
+  const name = `${side}:${id}`;
+  if (!sites.has(name)) sites.set(name, baked(siteOf(id), { skip: mesh => mesh.name === 'air', recolor: side === 'bot' ? BOT_SITE : HUMAN_SITE, lamp: side === 'bot' ? HOT : WINDOW }));
+  return sites.get(name).clone();
+}
+
+// ---- Of people --------------------------------------------------------------------------
+
+function hut({ w, d, h, tone }) {
+  const wall = HUMAN.adobe[tone];
+  return [
+    piece(box(w, h, d), wall, [0, h / 2, 0]),
+    piece(gable(w + 0.055, 0.085, d + 0.075), HUMAN.thatch[tone], [0, h - 0.008, 0]),
+    piece(box(w + 0.05, 0.014, 0.02), HUMAN.wood, [0, h + 0.075, 0]),
+    piece(box(0.036, h * 0.72, 0.012), HUMAN.dark, [w * 0.16, h * 0.36, d / 2]),
+    lit(box(0.026, 0.028, 0.012), HUMAN.glass, [-w * 0.24, h * 0.55, d / 2], WINDOW),
+  ];
+}
+
+function house({ w, d, h, tone }) {
+  const floors = Math.max(1, Math.round((h - 0.02) / 0.08));
+  const step = h / floors;
+  const parts = [
+    piece(box(w, h, d), HUMAN.lime[tone], [0, h / 2, 0]),
+    piece(gable(w + 0.03, 0.075, d + 0.045), HUMAN.tile[tone], [0, h, 0]),
+    piece(box(0.03, 0.075, 0.03), HUMAN.stone, [w * 0.28, h + 0.05, -d * 0.18]),
+    piece(box(0.034, Math.min(0.06, h * 0.6), 0.01), HUMAN.dark, [w * 0.05, Math.min(0.06, h * 0.6) / 2, d / 2]),
+  ];
+  for (let f = 0; f < floors; f++) {
+    const y = step * (f + 0.58);
+    for (const x of f ? [-0.27, 0, 0.27] : [-0.27, 0.31]) parts.push(lit(box(0.024, 0.032, 0.01), HUMAN.glass, [w * x, y, d / 2], WINDOW), lit(box(0.024, 0.032, 0.01), HUMAN.glass, [w * x, y, -d / 2], WINDOW));
+    if (f) parts.push(piece(box(w + 0.012, 0.01, d + 0.012), HUMAN.pale, [0, step * f, 0]));
+  }
+  return parts;
+}
+
+function cloth(color, [x, y, z], long, tall) {
+  const flag = new THREE.BoxGeometry(long, tall, 0.007, 6, 1, 1);
+  flag.translate(long / 2, 0, 0);
+  return alive(piece(flag, color, [x, y, z]), { wave: px => Math.max(0, (px - x) / long) });
+}
+
+// In the middle: a well and a mast; a church with its bell; a tower with a clock.
+const HEARTS = {
+  human: [
+    () => [
+      piece(tube(0.075, 0.08, 0.07, 9), HUMAN.stone, [0, 0.035, 0]),
+      piece(tube(0.052, 0.052, 0.074, 9), '#33475a', [0, 0.036, 0]),
+      ...[-1, 1].map(k => piece(box(0.014, 0.19, 0.014), HUMAN.wood, [k * 0.075, 0.1, 0])),
+      piece(gable(0.2, 0.06, 0.13), HUMAN.thatch[1], [0, 0.185, 0]),
+      piece(tube(0.009, 0.012, 0.62, 5), HUMAN.wood, [-0.15, 0.31, -0.05]),
+      cloth(HUMAN.flag, [-0.145, 0.55, -0.05], 0.21, 0.125),
+    ],
+    () => [
+      piece(box(0.15, 0.34, 0.15), HUMAN.lime[2], [0, 0.17, 0]),
+      piece(box(0.17, 0.02, 0.17), HUMAN.pale, [0, 0.235, 0]),
+      ...[0, 1, 2, 3].map(i => { const a = i * Math.PI / 2; return piece(box(0.06, 0.075, 0.01), HUMAN.dark, [Math.sin(a) * 0.076, 0.29, Math.cos(a) * 0.076], { turn: [0, a, 0] }); }),
+      piece(ball(0.024, 7, 5), HUMAN.gold, [0, 0.285, 0.068]),
+      piece(cone(0.135, 0.17, 4), HUMAN.tile[0], [0, 0.425, 0], { turn: [0, Math.PI / 4, 0] }),
+      piece(box(0.16, 0.12, 0.2), HUMAN.lime[1], [-0.02, 0.06, -0.15]),
+      piece(gable(0.21, 0.09, 0.19), HUMAN.tile[1], [-0.02, 0.12, -0.15], { turn: [0, Math.PI / 2, 0] }),
+      piece(box(0.05, 0.085, 0.01), HUMAN.dark, [0, 0.043, 0.077]),
+      piece(tube(0.007, 0.009, 0.26, 5), HUMAN.wood, [0, 0.6, 0]),
+      cloth(HUMAN.flag, [0.004, 0.665, 0], 0.2, 0.115),
+    ],
+    () => [
+      piece(box(0.27, 0.05, 0.27), HUMAN.stone, [0, 0.025, 0]),
+      piece(box(0.19, 0.5, 0.19), HUMAN.lime[2], [0, 0.28, 0]),
+      ...[0.2, 0.44].map(y => piece(box(0.215, 0.022, 0.215), HUMAN.pale, [0, y, 0])),
+      ...[0, 1, 2, 3].flatMap(i => {
+        const a = i * Math.PI / 2;
+        const out = (x, y, far) => [Math.sin(a) * far + Math.cos(a) * x, y, Math.cos(a) * far - Math.sin(a) * x];
+        return [
+          lit(tube(0.058, 0.058, 0.012, 14), '#f7efdc', out(0, 0.345, 0.097), '#ffd98a', { turn: [Math.PI / 2, 0, 0], ...(i % 2 ? { turn: [Math.PI / 2, 0, Math.PI / 2] } : {}) }),
+          piece(box(0.008, 0.044, 0.006), HUMAN.dark, out(0, 0.363, 0.106), { turn: [0, a, 0] }),
+          piece(box(0.03, 0.008, 0.006), HUMAN.dark, out(0.013, 0.345, 0.106), { turn: [0, a, 0] }),
+          ...[-0.045, 0.045].map(x => lit(box(0.026, 0.055, 0.01), HUMAN.glass, out(x, 0.125, 0.096), WINDOW, { turn: [0, a, 0] })),
+        ];
+      }),
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => piece(cone(0.03, 0.12, 4), HUMAN.tile[1], [x * 0.09, 0.59, z * 0.09])),
+      piece(cone(0.135, 0.3, 8), HUMAN.tile[0], [0, 0.68, 0]),
+      piece(ball(0.022, 7, 5), HUMAN.gold, [0, 0.835, 0]),
+      piece(tube(0.007, 0.009, 0.24, 5), HUMAN.wood, [0, 0.94, 0]),
+      cloth(HUMAN.flag, [0.004, 0.995, 0], 0.23, 0.13),
+    ],
+  ],
+  bot: [
+    () => [
+      piece(tube(0.1, 0.115, 0.05, 6), BOT.lid, [0, 0.025, 0]),
+      piece(tube(0.016, 0.022, 0.5, 4), BOT.steel, [0, 0.3, 0]),
+      ...[0.28, 0.4].map(y => piece(box(0.13, 0.014, 0.014), BOT.steel, [0, y, 0])),
+      ...[0, 1, 2].map(i => piece(box(0.012, 0.27, 0.012), BOT.plate, [Math.sin(i * 2.09) * 0.075, 0.13, Math.cos(i * 2.09) * 0.075], { turn: [-Math.cos(i * 2.09) * 0.5, 0, Math.sin(i * 2.09) * 0.5] })),
+      lit(ball(0.028, 7, 5), '#e8503a', [0, 0.565, 0], HOT),
+      cloth(BOT.flag, [0.02, 0.47, 0], 0.18, 0.1),
+    ],
+    () => [
+      piece(tube(0.15, 0.17, 0.06, 6), BOT.lid, [0, 0.03, 0]),
+      piece(tube(0.115, 0.13, 0.34, 6), BOT.body[2], [0, 0.22, 0]),
+      ...[0.15, 0.31].map(y => piece(tube(0.133, 0.133, 0.03, 6), BOT.red, [0, y, 0])),
+      piece(tube(0.05, 0.115, 0.075, 6), BOT.plate, [0, 0.425, 0]),
+      ...[0, 1, 2].map(i => lit(box(0.055, 0.02, 0.01), '#e8503a', [Math.sin(i * 2.09) * 0.112, 0.235, Math.cos(i * 2.09) * 0.112], HOT, { turn: [0, i * 2.09, 0] })),
+      piece(tube(0.03, 0.03, 0.2, 6), BOT.steel, [0.15, 0.1, -0.09]),
+      piece(box(0.1, 0.024, 0.024), BOT.steel, [0.1, 0.19, -0.06], { turn: [0, 0.6, 0] }),
+      piece(tube(0.009, 0.012, 0.24, 4), BOT.steel, [0, 0.57, 0]),
+      lit(ball(0.024, 7, 5), '#e8503a', [0, 0.7, 0], HOT),
+      cloth(BOT.flag, [0.008, 0.61, 0], 0.18, 0.1),
+    ],
+    () => [
+      piece(tube(0.2, 0.22, 0.07, 6), BOT.lid, [0, 0.035, 0]),
+      piece(tube(0.13, 0.17, 0.3, 6), BOT.body[1], [0, 0.21, 0]),
+      piece(tube(0.15, 0.13, 0.05, 6), BOT.red, [0, 0.37, 0]),
+      piece(tube(0.095, 0.115, 0.26, 6), BOT.body[2], [0, 0.52, 0]),
+      piece(tube(0.12, 0.095, 0.045, 6), BOT.red, [0, 0.665, 0]),
+      piece(tube(0.05, 0.085, 0.14, 6), BOT.plate, [0, 0.75, 0]),
+      ...[0, 1, 2, 3, 4, 5].flatMap(i => {
+        const a = (i + 0.5) * Math.PI / 3;
+        return [
+          lit(box(0.06, 0.02, 0.012), '#e8503a', [Math.sin(a) * 0.128, 0.24, Math.cos(a) * 0.128], HOT, { turn: [0, a, 0] }),
+          lit(box(0.012, 0.13, 0.012), '#e8503a', [Math.sin(a) * 0.09, 0.52, Math.cos(a) * 0.09], HOT, { turn: [0, a, 0] }),
+        ];
+      }),
+      ...[-1, 1].map(k => piece(tube(0.05, 0.05, 0.24, 6), BOT.steel, [k * 0.19, 0.12, -0.07])),
+      ...[-1, 1].map(k => piece(tube(0.054, 0.054, 0.02, 6), BOT.red, [k * 0.19, 0.2, -0.07])),
+      piece(tube(0.009, 0.013, 0.24, 4), BOT.steel, [0, 0.93, 0]),
+      lit(ball(0.028, 7, 5), '#e8503a', [0, 1.06, 0], HOT),
+      cloth(BOT.flag, [0.008, 0.97, 0], 0.2, 0.11),
+    ],
+  ],
+};
+const HEART_AT = { x: -0.03, z: -0.08 };
+
+// ---- Of the machine -----------------------------------------------------------------------
+
+function module({ w, d, h, tone }, i) {
+  if (i % 4 === 3) { // every fourth one is a tank
+    return [
+      piece(tube(0.062, 0.062, h + 0.05, 8), BOT.steel, [0, (h + 0.05) / 2, 0]),
+      piece(tube(0.066, 0.066, 0.018, 8), BOT.red, [0, h * 0.8, 0]),
+      piece(tube(0.03, 0.062, 0.025, 8), BOT.lid, [0, h + 0.062, 0]),
+    ];
+  }
+  return [
+    piece(box(w, h, d), BOT.body[tone], [0, h / 2, 0]),
+    piece(box(w + 0.016, 0.018, d + 0.016), BOT.lid, [0, h + 0.009, 0]),
+    piece(box(w * 0.34, 0.022, d * 0.4), tone ? BOT.red : BOT.steel, [w * 0.2, h + 0.028, 0]),
+    piece(box(w + 0.006, 0.014, d + 0.006), BOT.red, [0, h * 0.3, 0]),
+    lit(box(w * 0.6, 0.018, 0.01), '#e8503a', [0, h * 0.66, d / 2], HOT),
+    lit(box(w * 0.6, 0.018, 0.01), '#e8503a', [0, h * 0.66, -d / 2], HOT),
+  ];
+}
+
+// ---- Ground and wall --------------------------------------------------------------------------
+
+// Trodden earth with no even edge, then paving; the machine lays a plate.
+function groundOf(plan) {
+  const { size, side } = plan;
+  const flat = (radius, sides, color, y, rough = 0, turn = Math.PI / 6) => {
+    const g = tube(radius, radius, 0.02, sides);
+    if (sides === 6) turn = 0;
+    if (rough) {
+      const { position } = g.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const [x, z] = [position.getX(i), position.getZ(i)];
+        if (Math.hypot(x, z) < 0.01) continue;
+        const k = 1 + rough * Math.sin(Math.atan2(z, x) * 3 + 1.3) + rough * 0.7 * Math.sin(Math.atan2(z, x) * 5);
+        position.setX(i, x * k);
+        position.setZ(i, z * k);
+      }
+    }
+    return piece(g, color, [0, y, 0], { turn: [0, turn, 0] });
+  };
+  if (side === 'bot') return [flat([0.62, 0.78, 0.9][size], 6, BOT.plate, 0.002), flat([0.3, 0.36, 0.42][size], 6, BOT.lane, 0.006)];
+  if (size === 0) return [flat(0.5, 16, HUMAN.earth, 0.0, 0.09)];
+  if (size === 1) return [flat(0.7, 18, HUMAN.earth, 0.0, 0.055), flat(0.33, 12, HUMAN.paving, 0.004, 0.03)];
+  return [flat(0.88, 6, HUMAN.paving, 0.0), flat(0.47, 18, HUMAN.lane, 0.003), flat(0.4, 18, HUMAN.paving, 0.006)];
+}
+
+function wallOf(plan) {
+  const { stone, gates } = plan.wall;
+  const bot = plan.side === 'bot';
+  const half = WALL_AT / Math.sqrt(3); // of a side
+  const parts = [];
+  const run = (side, from, to) => {
+    const long = to - from;
+    const add = pieces => parts.push(...placed(pieces, { x: Math.cos(side * 60 * DEG) * WALL_AT - Math.sin(side * 60 * DEG) * (from + to) / 2, z: Math.sin(side * 60 * DEG) * WALL_AT + Math.cos(side * 60 * DEG) * (from + to) / 2, yaw: -(side * 60 + 90) * DEG }));
+    if (bot) return add([piece(box(long, 0.12, 0.035), BOT.body[1], [0, 0.06, 0]), piece(box(long, 0.018, 0.05), BOT.red, [0, 0.125, 0])]);
+    if (!stone) {
+      const n = Math.max(2, Math.round(long / 0.075));
+      return add([
+        ...Array.from({ length: n }, (_, i) => piece(tube(0.004, 0.02, 0.15 + (i % 3) * 0.012, 4), i % 2 ? HUMAN.wood : '#8d6640', [-long / 2 + long * (i + 0.5) / n, 0.07, 0])),
+        piece(box(long, 0.016, 0.014), HUMAN.dark, [0, 0.07, 0.018]),
+      ]);
+    }
+    const teeth = Math.max(1, Math.round(long / 0.13));
+    return add([
+      piece(box(long, 0.13, 0.055), HUMAN.stone, [0, 0.065, 0]),
+      piece(box(long, 0.016, 0.075), HUMAN.pale, [0, 0.13, 0]),
+      ...Array.from({ length: teeth }, (_, i) => piece(box(0.05, 0.032, 0.06), HUMAN.pale, [-long / 2 + long * (i + 0.5) / teeth, 0.152, 0])),
+    ]);
+  };
+  for (let side = 0; side < 6; side++) {
+    if (gates.includes(side)) {
+      run(side, -half, -0.17);
+      run(side, 0.17, half);
+      for (const k of [-1, 1]) parts.push(...placed(bot ? [piece(box(0.05, 0.2, 0.06), BOT.lid, [0, 0.1, 0]), lit(box(0.02, 0.05, 0.066), '#e8503a', [0, 0.15, 0], HOT)] : [piece(box(0.06, 0.2, 0.08), stone ? HUMAN.pale : HUMAN.wood, [0, 0.1, 0]), piece(cone(0.055, 0.06, 4), stone ? HUMAN.tile[1] : HUMAN.thatch[0], [0, 0.23, 0], { turn: [0, Math.PI / 4, 0] })],
+        { x: Math.cos(side * 60 * DEG) * WALL_AT - Math.sin(side * 60 * DEG) * k * 0.17, z: Math.sin(side * 60 * DEG) * WALL_AT + Math.cos(side * 60 * DEG) * k * 0.17, yaw: -(side * 60 + 90) * DEG }));
+    } else run(side, -half, half);
+    if (!stone && !bot) continue;
+    const corner = { x: Math.cos((side * 60 + 30) * DEG) * WALL_AT / Math.cos(30 * DEG), z: Math.sin((side * 60 + 30) * DEG) * WALL_AT / Math.cos(30 * DEG) };
+    parts.push(...placed(bot ? [piece(tube(0.055, 0.065, 0.19, 6), BOT.lid, [0, 0.095, 0]), piece(tube(0.06, 0.06, 0.02, 6), BOT.red, [0, 0.17, 0])] : [
+      piece(tube(0.062, 0.075, 0.2, 8), HUMAN.stone, [0, 0.1, 0]),
+      piece(tube(0.078, 0.066, 0.03, 8), HUMAN.pale, [0, 0.21, 0]),
+      piece(cone(0.075, 0.09, 8), HUMAN.tile[0], [0, 0.27, 0]),
+    ], corner));
+  }
+  return parts;
+}
+
+// ---- The whole --------------------------------------------------------------------------------
+
+const born = part => (part.attributes.life ? part : alive(part));
+
+/**
+ * A plan as one geometry, standing on y = 0. flag: false leaves the one on the
+ * mast out (the portrait hangs its own). bare: only its houses, buildings and
+ * wall (what a town has just got, coming up on its own).
+ */
+export function townShape(plan, { flag = true, bare = false } = {}) {
+  const { side, size, houses, lots, wall, first = 0 } = plan;
+  const parts = [];
+  if (!bare) {
+    const heart = HEARTS[side][size]();
+    if (!flag) heart.splice(heart.length - 1, 1)[0].dispose();
+    parts.push(...groundOf(plan), ...placed(heart, HEART_AT));
+  }
+  houses.forEach((spot, i) => parts.push(...placed(side === 'bot' ? module(spot, first + i) : spot.old ? hut(spot) : house(spot), spot)));
+  for (const lot of lots) parts.push(...placed([siteShape(lot.id, side)], lot));
+  if (wall) parts.push(...wallOf(plan));
+  return merged(parts.map(born));
+}
+
+/** Where smoke comes out, for a plan of people: over the first hearths. */
+export const hearthsOf = plan => plan.houses.slice(0, 2).map(({ x, z, h }) => ({ x: x + 0.03, y: h + 0.1, z: z - 0.02 }));
+
+export { HEART_AT, LOTS, SQUARE };
