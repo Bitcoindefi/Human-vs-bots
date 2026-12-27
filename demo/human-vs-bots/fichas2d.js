@@ -179,7 +179,7 @@ export function createPieces({ ctx, invalidate }) {
       const image = sheetOf(mine ? 'city-human' : 'city-bot');
       if (mine) {
         // Its ground: a sheet of paper cut to the shape of the place.
-        const land = grow => [[-27, 4], [-13, 14], [2, 19], [17, 15], [28, 6], [22, -6], [0, -10], [-22, -5]].map(([dx, dy], i) => [x + dx * grow + wobble(city.id, i) * 1.6, y + 3 + dy * grow]);
+        const land = grow => [[-28, 6], [-14, 15], [2, 19], [17, 15], [29, 7], [25, -1], [1, -5], [-24, 0]].map(([dx, dy], i) => [x + dx * grow + wobble(city.id, i) * 1.6, y + 3 + dy * grow]);
         paint(land(1.09), INK.ink);
         paint(land(1), INK.calm);
         if (!image) return;
