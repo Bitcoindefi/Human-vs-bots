@@ -8,6 +8,7 @@ import { CHIP, MAX_MARKS, PIGMENT } from './huellas.js';
 // How far off the ground a mark lies, and the ink around it in CSS px: thinner
 // around the marks narrower than RIM_FROM.
 const LIFT = 0.018;
+const SLOPE = 0.07;
 const RIM = 1.7;
 const RIM_THIN = 1.3;
 const RIM_FROM = 0.1;
@@ -133,8 +134,11 @@ export function createTracks() {
         const at = cutAt.get(m.key) ?? (on ? now - start + m.order * NEXT_MS : -1e6);
         next.set(m.key, at);
         ends = Math.max(ends, at + CUT_MS);
-        tipA.setXYZ(i, m.x0, heightAt(m.x0, m.z0) + LIFT, m.z0);
-        tipB.setXYZ(i, m.x1, heightAt(m.x1, m.z1) + LIFT, m.z1);
+        // A ring does not climb the mountain its unit stands by.
+        const level = m.about ? heightAt(m.about.x, m.about.z) : null;
+        const ground = (x, z) => (level === null ? heightAt(x, z) : Math.min(level + SLOPE, Math.max(level - SLOPE, heightAt(x, z)))) + LIFT;
+        tipA.setXYZ(i, m.x0, ground(m.x0, m.z0), m.z0);
+        tipB.setXYZ(i, m.x1, ground(m.x1, m.z1), m.z1);
         look.setXYZW(i, m.wide, seedOf(m.key), at, m.over);
         const c = colorOf(m.tone);
         tone.setXYZ(i, c.r, c.g, c.b);

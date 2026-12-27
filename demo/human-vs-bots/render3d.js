@@ -243,7 +243,7 @@ export function createRenderer3D(deps) {
     // A hard dark patch where a unit touches the ground. It goes with the unit in
     // every frame, which the shadows of the sun do not.
     footGeometry = track(flatGeometry(new THREE.CircleGeometry(0.25, 12)));
-    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     footMaterials = { human: foot('#12203a'), bot: foot('#33120c'), barbarian: foot('#33220a') };
 
     terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
@@ -1171,10 +1171,12 @@ export function createRenderer3D(deps) {
       el.className = 'map-flag';
       el.style.cssText = `position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-transform:uppercase;font:${FLAG_FONT};line-height:1;color:${PIGMENT.ink}`;
       labels.appendChild(el);
-      flag = { el, text: null, transform: '', left: null, wide: 0 };
+      flag = { el, said: null, transform: '', left: null, wide: 0 };
     }
-    if (flag.text !== want.text) {
-      flag.text = want.text;
+    // Measured again once its letters have come.
+    const said = `${want.text}|${document.fonts?.status}`;
+    if (flag.said !== said) {
+      flag.said = said;
       flag.left = null;
       flag.el.innerHTML = '<svg style="position:absolute;overflow:visible;left:0;top:0" width="1" height="1" aria-hidden="true"></svg><span style="position:absolute;transform:translateY(-100%)"></span>';
       const [svg, words] = flag.el.children;

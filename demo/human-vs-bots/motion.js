@@ -207,12 +207,20 @@ export function pointOn({ points }, d) {
   return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, yaw: a.yaw + angleGap(a.yaw, b.yaw) * t };
 }
 
-// Which hex of the path a unit is in after `d` of way, as an index.
+// Which hex of the path a unit is in after `d` of way, as an index. A path may
+// come through the same hex twice: the visit nearest to that point of the way.
 export function hexOn(path, line, d) {
   const p = pointOn(line, d);
   const h = hexAtPoint(p.x, p.z);
-  const i = path.findIndex(x => x.q === h.q && x.r === h.r);
-  return i < 0 ? 0 : i;
+  let best = 0;
+  let gap = Infinity;
+  path.forEach((x, i) => {
+    const off = Math.abs(line.middle[i] - d);
+    if (x.q !== h.q || x.r !== h.r || off >= gap) return;
+    best = i;
+    gap = off;
+  });
+  return best;
 }
 
 // A walk from its first moment to the last. yaw: where the unit faces before it
