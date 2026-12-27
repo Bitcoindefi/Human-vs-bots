@@ -1,0 +1,288 @@
+// The cover: a poster split by a seam, wood and your people on the left, metal
+// and the rival on the right. One big button plays with what is already picked;
+// Continue takes up the match that was left (libro.js), World opens one with no
+// rival. Who goes and who is against change the big faces. The rest of the match
+// is on its own sheet, and the settings and the machine room are pausa.js.
+
+import { MAP_SIZES, normalizeMapSize } from './mapgen.js';
+import { MODES } from './mundo.js';
+import { bookTrouble, savedMatch, resumeMatch } from './libro.js';
+import { rivalId, rivalOptions, RIVALS } from './rival-labels.js';
+import { SETTINGS_KEYS } from './settings.js';
+import { cityName, inLine, language, t } from './textos.js';
+import { ago, PEOPLE } from './voces.js';
+import { dress, poster } from './piel.js';
+import { turnLimitFor } from './victory.js';
+import { aiName, askedModel, startGame, startInFlight, state, store, usesLlmProvider } from './game.js';
+import { dropFace, el, enter, face, me, readVictoryToggles, syncUi, ui, victoryListText } from './ui.js';
+import { openPause, openRoom } from './pausa.js';
+
+const by = id => document.getElementById(id);
+const dom = {
+  art: by('posterArt'),
+  human: by('posterHuman'),
+  bot: by('posterBot'),
+  foot: by('posterFoot'),
+  outcome: by('setupOutcome'),
+  goOn: by('btnContinue'),
+  where: by('continueWhere'),
+  world: by('btnWorld'),
+  options: by('btnMoreOptions'),
+  sheet: by('setupMore'),
+  sheetClose: by('btnMoreClose'),
+  ways: by('setupWays'),
+  who: by('whoPickFaces'),
+  rivalName: by('rivalPickName'),
+  rivalLine: by('rivalPickLine'),
+  rivals: by('rivalPickFaces'),
+  says: by('posterSays'),
+};
+
+// ---- Who plays, in the lists and in the notebook ------------------------------
+
+let namesSignature = '';
+
+function renderNames() {
+  const watching = state.matchMode === 'llm-vs-llm';
+  const world = state.mode === 'world' && (state.inMatch || state.matchOver);
+  const line = world ? t('status.world')
+    : watching ? t('status.watch', { a: aiName({ side: 'human', style: true }), b: aiName({ style: true }) })
+      : t('status.against', { name: aiName({ style: true }) });
+  if (ui.matchupLine.textContent !== line) ui.matchupLine.textContent = line;
+  const signature = JSON.stringify([usesLlmProvider(), askedModel(), state.selectedAI, state.selectedHumanModel, language()]);
+  if (signature === namesSignature) return;
+  namesSignature = signature;
+  const fill = (select, selected) => select.replaceChildren(...rivalOptions().map(({ value, label }) => new Option(label, value, false, value === selected)));
+  fill(ui.aiSelect, rivalId(state.selectedAI));
+  fill(ui.llmHumanSelect, rivalId(state.selectedHumanModel));
+}
+
+// ---- The sheet of the match -----------------------------------------------------
+
+let sheetOpen = false;
+
+function openSheet(open) {
+  sheetOpen = open;
+  dom.sheet.hidden = !open;
+  dom.options.setAttribute('aria-expanded', String(open));
+  if (open) {
+    enter(dom.sheet.firstElementChild);
+    dom.sheetClose.focus({ preventScroll: true });
+  } else dom.options.focus({ preventScroll: true });
+}
+
+// ---- Who goes, and against whom ----------------------------------------------------
+
+function pickFaces(host, ids, { name, line, className, mark }) {
+  host.replaceChildren(...ids.map(id => {
+    const button = el('button', className);
+    button.type = 'button';
+    button.dataset[mark] = id;
+    const slot = el('span', 'cara');
+    slot.setAttribute('aria-hidden', 'true');
+    button.append(slot);
+    return button;
+  }));
+  sayFaces(host, { name, line, mark });
+}
+
+// The words of the faces, again after a change of language.
+function sayFaces(host, { name, line, mark }) {
+  for (const button of host.children) {
+    const id = button.dataset[mark];
+    button.setAttribute('aria-label', `${name(id)}. ${line(id)}`);
+    button.title = name(id);
+  }
+}
+
+const WHO = { name: id => PEOPLE[id], line: id => t(`person.${id}.line`), className: 'quien-btn', mark: 'person' };
+const AGAINST = { name: id => RIVALS[id].name, line: id => RIVALS[id].line, className: 'placa rival-btn', mark: 'rival' };
+
+// On a phone there is one line for both: what the last one picked is like.
+let lastPicked = 'rival';
+
+function pickPerson(id) {
+  if (!PEOPLE[id] || state.inMatch) return;
+  state.person = id;
+  store.set(SETTINGS_KEYS.person, id);
+  lastPicked = 'person';
+  syncUi();
+}
+
+function pickRival(id) {
+  if (state.inMatch) return;
+  lastPicked = 'rival';
+  ui.aiSelect.value = id;
+  ui.aiSelect.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+// ---- The buttons -----------------------------------------------------------------------
+
+function play(mode) {
+  if (state.inMatch || startInFlight) return;
+  state.mode = mode;
+  startGame();
+}
+
+// Where and when the match was left: 'Haven, turn 14, yesterday'.
+function whereLeft(saved) {
+  const when = ago(Date.parse(saved.savedAt) || Number(saved.savedAt) || Date.now());
+  return t(saved.city ? 'cover.continue.where' : 'cover.continue.nowhere', { city: cityName(saved.city), n: saved.turn, when });
+}
+
+function goOn() {
+  if (state.inMatch || startInFlight) return;
+  if (resumeMatch()) return;
+  dom.where.textContent = t(bookTrouble() === 'rules' ? 'cover.continue.rules' : 'cover.continue.bad');
+  dom.goOn.disabled = true;
+}
+
+export function initCover() {
+  const kept = store.get(SETTINGS_KEYS.person);
+  state.person = PEOPLE[kept] ? kept : PEOPLE[state.person] ? state.person : 'alba';
+  // Before input.js, which starts whatever the page says: the big button is
+  // always a match.
+  ui.btnStart.addEventListener('click', () => { state.mode = 'match'; }, { capture: true });
+  dom.goOn.addEventListener('click', goOn);
+  dom.world.addEventListener('click', () => play('world'));
+  dom.options.addEventListener('click', () => openSheet(!sheetOpen));
+  dom.sheetClose.addEventListener('click', () => openSheet(false));
+  by('btnSettings').addEventListener('click', event => openPause(event.currentTarget));
+  by('btnMachine').addEventListener('click', event => openRoom(event.currentTarget));
+  ui.setupCard.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !sheetOpen) return;
+    event.stopPropagation();
+    openSheet(false);
+  });
+  pickFaces(dom.who, Object.keys(PEOPLE), WHO);
+  pickFaces(dom.rivals, Object.keys(RIVALS), AGAINST);
+  for (const button of dom.who.children) dress(button, { kind: 'button', smooth: true, seed: `who ${button.dataset.person}` });
+  for (const [host, mark, pick] of [[dom.who, 'person', pickPerson], [dom.rivals, 'rival', pickRival]]) {
+    host.addEventListener('click', event => {
+      const button = event.target instanceof Element ? event.target.closest(`[data-${mark}]`) : null;
+      if (button) pick(button.dataset[mark]);
+    });
+  }
+}
+
+// ---- The drawing ----------------------------------------------------------------------------
+
+const POSTER = { w: 1366, h: 820, tallW: 390, tallH: 520 };
+let coverSignature = '';
+
+/** The poster is drawn again only when the room or somebody on it changes. */
+export function drawCover({ again = false } = {}) {
+  if (again) coverSignature = '';
+  if (ui.setupCard.hidden) return;
+  const w = ui.setupCard.clientWidth;
+  const h = ui.setupCard.clientHeight;
+  if (!w || !h) return;
+  const tall = w <= 760 && h > w;
+  ui.setupCard.classList.toggle('alto', tall);
+  ui.setupCard.classList.toggle('bajo', !tall && h <= 540);
+  dress(ui.rivalPick, { kind: 'plate', bleed: 'right bottom' });
+  const foot = tall ? dom.foot.offsetHeight : 0;
+  const u = tall ? Math.min(w / POSTER.tallW, (h - foot) / POSTER.tallH) : Math.min(w / POSTER.w, h / POSTER.h);
+  const rival = rivalId(state.selectedAI);
+  const signature = `${w}x${h}/${foot}/${rival}/${me()}`;
+  if (signature === coverSignature) return;
+  const same = coverSignature.startsWith(`${w}x${h}/${foot}/`);
+  coverSignature = signature;
+  let seam = [];
+  if (!same) {
+    const { style } = ui.setupCard;
+    style.setProperty('--u', `${u}px`);
+    style.setProperty('--ox', `${tall ? (w - POSTER.tallW * u) / 2 : 0}px`);
+    style.setProperty('--foot', `${foot}px`);
+    const { svg: art, metal } = poster(w, h, { u, tall, floor: foot });
+    dom.art.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    dom.art.innerHTML = art.replaceAll('@', 'afiche-');
+    seam = metal;
+    if (tall) dress(dom.foot, { kind: 'card', tone: 'calm', seed: 'foot', bleed: 'left right bottom', hatch: null, line: 6 });
+  }
+  // A hat may brush the title, never cover it. The title ends at 207 of the
+  // sheet, 212 with BOTS on an upright phone, and the picture has some air
+  // over the hat.
+  const room = tall ? h - foot + 16 - 212 * u : h - 178 * u;
+  face(dom.human, { subject: me(), mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
+  face(dom.bot, { subject: rival, mood: 'chosen', px: Math.round(tall ? 330 * u : Math.min(Math.max(618 * u, w / 2 - 65 * u), 720 * u)), live: true });
+  if (same) return;
+  // The machine never crosses the seam.
+  const at = dom.bot.getBoundingClientRect();
+  const own = ui.setupCard.getBoundingClientRect();
+  dom.bot.style.clipPath = `polygon(${seam.map(([x, y]) => `${Math.round(x - at.left + own.left)}px ${Math.round(y - at.top + own.top)}px`).join(',')})`;
+}
+
+const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+
+function renderPlay(saved) {
+  const label = startInFlight ? t('cover.making') : t(state.matchOver ? 'cover.again' : 'cover.play');
+  const small = saved && !startInFlight ? t('cover.replace') : '';
+  const says = `${label}/${small}`;
+  if (ui.btnStart.dataset.says === says) return;
+  ui.btnStart.dataset.says = says;
+  const words = el('span', 'dos');
+  words.append(el('span', 'jugar-tx', label));
+  if (small) words.append(el('small', '', small));
+  ui.btnStart.replaceChildren(words);
+  ui.btnStart.classList.toggle('largo', label.length > 6);
+}
+
+function renderSheet() {
+  const size = normalizeMapSize(ui.mapSizeSelect.value);
+  const limit = turnLimitFor(size);
+  const ways = victoryListText(readVictoryToggles());
+  write(dom.ways, t(ways ? 'more.note' : 'more.note.score', { limit, ways }));
+}
+
+let spoken = '';
+
+export function renderCover() {
+  const open = !state.inMatch && state.setupOpen;
+  if (ui.setupCard.hidden === open) {
+    ui.setupCard.hidden = !open;
+    if (!open && sheetOpen) {
+      sheetOpen = false;
+      dom.sheet.hidden = true;
+      dom.options.setAttribute('aria-expanded', 'false');
+    }
+    dom.goOn.disabled = false;
+    // The big faces give their place back to the board.
+    if (!open) {
+      dropFace(dom.human);
+      dropFace(dom.bot);
+      coverSignature = '';
+    }
+  }
+  renderNames();
+  if (!open) return;
+  ui.setupCard.classList.toggle('two-ais', ui.modeSelect.value === 'llm-vs-llm');
+  const outcome = state.matchOver ? state.outcome : '';
+  write(dom.outcome, outcome);
+  dom.outcome.hidden = !outcome;
+  const saved = savedMatch();
+  dom.goOn.hidden = !saved;
+  dom.world.hidden = !MODES.world;
+  if (saved && !dom.goOn.disabled) {
+    write(dom.where, whereLeft(saved));
+    dom.goOn.title = saved.mode === 'world' ? t('cover.continue.world') : t('cover.continue.says', { rival: RIVALS[rivalId(saved.rival)].name });
+  }
+  ui.setupCard.classList.toggle('sigue', !!saved);
+  renderPlay(saved);
+  renderSheet();
+  const rival = RIVALS[rivalId(state.selectedAI)];
+  write(dom.rivalName, rival.name);
+  write(dom.rivalLine, rival.line);
+  write(dom.says, lastPicked === 'person' ? `${PEOPLE[me()]}. ${WHO.line(me())}` : `${rival.name}. ${rival.line}`);
+  if (spoken !== language()) {
+    spoken = language();
+    sayFaces(dom.who, WHO);
+    sayFaces(dom.rivals, AGAINST);
+  }
+  for (const button of dom.who.children) button.setAttribute('aria-pressed', String(button.dataset.person === me()));
+  for (const button of dom.rivals.children) button.setAttribute('aria-pressed', String(button.dataset.rival === rival.id));
+  drawCover();
+  // After the cover, which says how much room each one has.
+  for (const button of dom.who.children) face(button.querySelector('.cara'), { subject: button.dataset.person, mood: 'calm', px: Math.max(40, button.clientWidth - 6) });
+  for (const button of dom.rivals.children) face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: button.clientWidth || 70 });
+}

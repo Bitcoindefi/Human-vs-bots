@@ -207,13 +207,14 @@ export function readBook(text) {
 
 /**
  * Plays a file again from its first turn. state, tell: as in ciclo.newMatch.
- * before(turn, left): called as each turn is about to be played, with how many
- * are left. Returns { trouble, turn } when it does not play out the way it
+ * begin(match): called once, before the first order. before(turn, left): called
+ * as each turn is about to be played; left counts the whole ones still to play,
+ * that one included (0: the turn under way). Returns { trouble, turn } when it does not play out the way it
  * says, or { match, book, waiting }: the match as it was left, with its book
  * ready to go on. waiting: null, or a round that was under way and needs a
  * language model for its next decision, as { moves, step }.
  */
-export function playBook(file, { state = {}, tell = () => {}, before = () => {} } = {}) {
+export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, before = () => {} } = {}) {
   const lines = file.turns;
   const { person, walletless } = file.start;
   let match = null;
@@ -224,6 +225,7 @@ export function playBook(file, { state = {}, tell = () => {}, before = () => {} 
     const book = openBook(match, { person, walletless, clock: () => (at < lines.length ? lineTime(lines[at]) : 0) });
     // The start in the file is the start it was played with, with nothing more.
     if (canonicalJson(book.start) !== canonicalJson(file.start)) return wrong();
+    begin(match);
     beginMatch(match);
     let waiting = null;
     for (; at < lines.length; at++) {
