@@ -58,8 +58,11 @@ export function gouge(x1, y1, x2, y2, width) {
 
 let masks = 0;
 
-/** The markup of an icon, or '' when it does not exist. It takes the colour of the text around it. */
-export function iconMarkup(name, size = 24, color = 'currentColor') {
+/**
+ * The markup of an icon, or '' when it does not exist. It takes the colour of
+ * the text around it; halo: a rim of another colour, to read on any ground.
+ */
+export function iconMarkup(name, size = 24, color = 'currentColor', halo = '') {
   const sign = Object.hasOwn(ICONS, name) ? ICONS[name] : null;
   if (!sign) return '';
   const id = `ico${masks += 1}`;
@@ -70,8 +73,9 @@ export function iconMarkup(name, size = 24, color = 'currentColor') {
     ? (sign.b || []).map(([a, b, c, d]) => `M${a},${b}H${c}V${d}H${a}Z`).join('')
     : shapes(sign.h) + sign.c.map(line => gouge(...line)).join('');
   const over = sign.o ? `<path fill="${color}" d="${shapes(sign.o)}"/>` : '';
-  return `<svg class="ico" xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">`
+  return `<svg class="ico" xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${halo ? '-4 -4 56 56' : '0 0 48 48'}" aria-hidden="true" focusable="false">`
     + `<mask id="${id}" maskUnits="userSpaceOnUse" x="-2" y="-2" width="52" height="52"><path fill="#fff" d="M-2,-2H50V50H-2Z"/><path d="${cut}"/></mask>`
+    + (halo ? `<g stroke="${halo}" stroke-width="9" fill="${halo}">${solid}</g>` : '')
     + `<g mask="url(#${id})" fill="${color}">${solid}</g>${over}</svg>`;
 }
 
@@ -85,6 +89,6 @@ export function icon(name, size = 24) {
 }
 
 /** The same icon as a CSS image, for the marks the board draws by the dozen. */
-export function iconImage(name, color) {
-  return `url("data:image/svg+xml,${encodeURIComponent(iconMarkup(name, 48, color))}")`;
+export function iconImage(name, color, halo = '') {
+  return `url("data:image/svg+xml,${encodeURIComponent(iconMarkup(name, 48, color, halo))}")`;
 }

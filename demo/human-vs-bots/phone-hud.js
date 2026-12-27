@@ -195,10 +195,11 @@ function pointTo(side, x, y, { w, h, foot, body }) {
 // A place for a card of w x h beside its foot on the board, or the least bad
 // one. rise: how far its figure stands out over the top; body: the box of the
 // unit or city itself; keep: other boxes to leave in sight (the hexes around,
-// the goal of the trip); blocked: the controls, which it never covers; order:
-// the sides to try; last: the side it is on, which it keeps while it can.
+// the goal of the trip); mind: what it would rather not hide, among sides that
+// are as good; blocked: the controls, which it never covers; order: the sides
+// to try; last: the side it is on, which it keeps while it can.
 // { x, y, side, point, fallback }: fallback when it covers something of keep.
-export function placeSheet({ w, h, rise = 0, foot, body, keep = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14 }) {
+export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14 }) {
   const minX = margin;
   const maxX = Math.max(minX, boxW - w - margin);
   const minY = margin + rise;
@@ -214,7 +215,9 @@ export function placeSheet({ w, h, rise = 0, foot, body, keep = [], blocked = []
   // The figure leans over the top left of the card.
   const boxes = (x, y) => [{ x, y, w, h }, ...(rise ? [{ x, y: y - rise, w: w * 0.5, h: rise }] : [])];
   const covers = (x, y, list, pad) => boxes(x, y).some(box => list.some(b => hits(box, b, pad)));
+  const hides = (x, y) => mind.filter(b => boxes(x, y).some(box => hits(box, b))).length;
   let spare = null;
+  let clean = null;
   for (const side of sides) {
     const flat = side === 'below' || side === 'above';
     // Along the side: first with its head at the foot's height, then sliding.
@@ -233,11 +236,17 @@ export function placeSheet({ w, h, rise = 0, foot, body, keep = [], blocked = []
         const y = Math.round(flat ? across : along);
         if (covers(x, y, blocked, 4) || covers(x, y, [body], 0)) continue;
         const spot = { x, y, side, point: pointTo(side, x, y, { w, h, foot, body }) };
-        if (!close && !covers(x, y, keep, 0)) return spot;
-        spare ||= { ...spot, fallback: true };
+        if (close || covers(x, y, keep, 0)) {
+          spare ||= { ...spot, fallback: true };
+          continue;
+        }
+        const cost = hides(x, y);
+        if (!cost || (side === last && cost <= 1)) return spot;
+        if (!clean || cost < clean.cost) clean = { cost, spot };
       }
     }
   }
+  if (clean) return clean.spot;
   if (spare) return spare;
   // Nowhere beside it: the corner of the board that covers least.
   let best = null;
@@ -264,7 +273,7 @@ export function roomFor(args, { step = 24, reach = 480 } = {}) {
     const body = move(args.body, dx, dy);
     if (body.x < 0 || body.x + body.w > args.boxW || body.y < 0 || body.y + body.h > args.boxH) continue;
     if (args.blocked.some(box => hits(body, box))) continue;
-    const spot = placeSheet({ ...args, foot: move(args.foot, dx, dy), body, keep: args.keep.map(box => move(box, dx, dy)), last: '' });
+    const spot = placeSheet({ ...args, foot: move(args.foot, dx, dy), body, keep: args.keep.map(box => move(box, dx, dy)), mind: [], last: '' });
     if (!spot.fallback) return { dx, dy };
   }
   return null;

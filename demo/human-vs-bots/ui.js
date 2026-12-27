@@ -71,7 +71,7 @@ import {
   normalizeFilter,
   toastWorthy,
 } from './chronicle.js';
-import { cells, dress, dressAll, marks, point, poster, sizeOf, watchSkin } from './piel.js';
+import { cells, dress, dressAll, INKS, marks, point, poster, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
 import { cityLine, count as inWords, eta, etaShort, firstTask, newsGround, PEOPLE, plural, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
@@ -350,7 +350,7 @@ function face(slot, { subject, mood = 'calm', px, live = false, progress } = {})
   if (subject) faces.set(slot, { subject, px, live, handle: mount(slot, { subject, mood, px, live, progress }) });
 }
 
-const FACE_PX = { unit: [200, 170], city: [220, 158], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };
+const FACE_PX = { unit: [182, 154], city: [220, 146], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };
 const facePx = where => FACE_PX[where][compactHud() ? 1 : 0];
 
 // The event log is a chronicle (chronicle.js): entries grouped by turn,
@@ -516,12 +516,16 @@ function mountNotice(item) {
 
 // at: the hex the news is about, for a Look button; go: what that button does.
 function notice(text, cls = '', { kind = '', side = null, title = text, rank = 1, at = null, go = null, look = '', who = '', ground = '' } = {}) {
-  if (!ui.toasts) return;
+  // Nobody speaks over the cover: the event log keeps it.
+  if (!ui.toasts || (state.setupOpen && !state.inMatch)) return;
   const now = performance.now();
+  // One at a time: the small print of the page does not wait its turn.
+  if (kind === 'system' && rank <= 1 && liveNotice()) return;
   const teller = speaker({ kind, side, cls });
   const person = who || teller.who;
   const item = {
-    text, title, kind, side, rank, at: now,
+    text: text.split(' | ')[0],
+    title, kind, side, rank, at: now,
     who: person,
     name: PEOPLE[person] || person,
     ground: ground || teller.ground,
@@ -694,12 +698,10 @@ export function initPhoneLayout() {
   watchSkin();
   for (const node of document.querySelectorAll('[data-ico]')) node.replaceChildren(icon(node.dataset.ico, Number(node.dataset.size || 24)));
   const root = document.documentElement.style;
-  root.setProperty('--ico-food', iconImage('food', '#1D1A15'));
-  root.setProperty('--ico-prod', iconImage('craft', '#1D1A15'));
-  root.setProperty('--ico-sci', iconImage('learning', '#1D1A15'));
+  for (const [id, name] of [['food', 'food'], ['prod', 'craft'], ['sci', 'learning']]) root.setProperty(`--ico-${id}`, iconImage(name, INKS.ink, INKS.paper));
   dress(ui.unitSheet, { kind: 'card', tone: 'chosen', seed: 'unit', hatch: [14, 60] });
   dress(ui.citySheet, { kind: 'card', tone: 'calm', seed: 'city', hatch: [12, 44] });
-  dress(ui.panelDrawer, { kind: 'card', tone: 'calm', seed: 'notebook', bleed: 'left top bottom', hatch: [14, 60] });
+  dress(ui.panelDrawer, { kind: 'card', tone: 'calm', seed: 'notebook', bleed: 'left bottom', hatch: [14, 60] });
   dress(ui.btnTurn, { kind: 'sun', left: 0, total: 7, radius: 92 });
   initCover();
   // Holding the button does in one go what two taps do (input.js confirmTap).
@@ -2371,7 +2373,7 @@ function renderBench({ city, head, prod, manageable, idle, mine }) {
     nodes.push(cancel);
   }
   band.replaceChildren(...nodes);
-  dress(band, { kind: 'band', seed: 'now', tone: idle ? 'red' : 'indigo' });
+  dress(band, { kind: 'band', seed: 'now', tone: idle ? 'ochre' : 'indigo' });
 }
 
 const FACES_IN_ROW = 4;
@@ -2709,6 +2711,7 @@ function cardJob(kind, r) {
   const scale = foot.scale || 30;
   const phone = compactHud();
   const keep = [];
+  const mind = [];
   const around = (q, rr, share) => {
     const at = r.anchorClient(q, rr, 0);
     if (at && Number.isFinite(at.x)) keep.push({ x: at.x - scale * share, y: at.y - scale * share * 0.7, w: scale * share * 2, h: scale * share * 1.4 });
@@ -2718,7 +2721,16 @@ function cardJob(kind, r) {
     const goal = orderOf(target)?.goal;
     if (goal) around(goal.q, goal.r, 0.8);
   }
-  const body = { x: foot.x - scale * 0.8, y: Math.min(top.y, foot.y - scale) - 4, w: scale * 1.6, h: 0 };
+  // What it would rather not hide: the player's other people and cities, and the
+  // land of the first task.
+  for (const thing of [...state.humans.filter(unit => unit.alive), ...citiesOf('human'), siteShown].filter(Boolean)) {
+    if (thing === target) continue;
+    const at = r.anchorClient(thing.q, thing.r, 0);
+    if (at && Number.isFinite(at.x)) mind.push({ x: at.x - scale * 0.6, y: at.y - scale * 1.1, w: scale * 1.2, h: scale * 1.5 });
+  }
+  // A city is wider than its hex: its name is on a tag.
+  const half = kind === 'unit' ? scale * 0.8 : Math.max(scale * 1.15, 58);
+  const body = { x: foot.x - half, y: Math.min(top.y, foot.y - scale) - 4, w: half * 2, h: 0 };
   body.h = foot.y + scale * 0.55 - body.y;
   const sheet = kind === 'unit' ? ui.unitSheet : ui.citySheet;
   const { w, h } = sizeOf(sheet);
@@ -2730,10 +2742,11 @@ function cardJob(kind, r) {
       w,
       h,
       // How far the figure stands out over the card.
-      rise: kind === 'unit' ? (phone ? 50 : 54) : (phone ? 56 : 8),
+      rise: kind === 'unit' ? (phone ? 50 : 54) : (phone ? 88 : 62),
       foot: { x: foot.x, y: foot.y },
       body,
       keep,
+      mind,
       blocked: hud.fixed,
       boxW: hud.w,
       boxH: hud.h,

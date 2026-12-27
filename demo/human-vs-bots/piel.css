@@ -110,12 +110,13 @@ a { color: inherit; }
 .city-card .card-title { font-size: 35px; }
 .city-card .card-title.largo { font-size: 27px; }
 .city-now { color: var(--paper); }
+.city-now.idle { color: var(--ink); }
 .now-label { font: 22px/1 var(--cut); text-transform: uppercase; }
 .now-line { font-size: 16px; }
 .now-x { min-height: 44px; font-size: 17px; }
 .city-next { font: 19px/1 var(--cut); text-transform: uppercase; }
 .obra-btn { width: 100%; }
-.city-build [data-skinned="button"] { min-height: 118px; padding-inline: 0; padding-top: calc(4px + var(--sink, 0px)); flex-direction: column; justify-content: flex-end; gap: 2px; font-size: 15.5px; line-height: .95; text-align: center; }
+.city-build [data-skinned="button"] { min-height: 122px; padding: calc(4px + var(--sink, 0px)) 0 calc(var(--edge, 9px) - var(--sink, 0px) + 5px); flex-direction: column; justify-content: flex-end; gap: 2px; font-size: 15.5px; line-height: .95; text-align: center; }
 .city-build .cara { width: 70px; height: 70px; }
 .obra-name.largo { font-size: 14px; letter-spacing: -.02em; }
 .obra-more { justify-content: center !important; }
@@ -133,7 +134,7 @@ a { color: inherit; }
 .dock-chips .aviso:hover { color: var(--ink); }
 
 /* ---- The sun ------------------------------------------------------------------------- */
-.sol { color: var(--letter, var(--ink)); font: 23px/.92 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
+.sol { color: var(--letter, var(--ink)); font: 27px/.92 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
 .sol .talla { z-index: 0; }
 .turn-label { z-index: 1; }
 
@@ -151,7 +152,7 @@ a { color: inherit; }
 .panel-drawer.open { animation: llega 180ms cubic-bezier(.2, 1.4, .4, 1) both; }
 .panel [data-skinned="button"] { width: 100%; font-size: 17px; min-height: 48px; padding-inline: 6px; text-align: center; }
 .panel [data-skinned="switch"] { width: 100%; font-size: 17px; padding-inline: 8px; }
-.panel .briefing-list [data-skinned="button"] { justify-content: flex-start; padding-inline: 14px; font: 17px/1.15 var(--text); text-transform: none; text-align: left; }
+.panel .briefing-list [data-skinned="button"] { justify-content: flex-start; padding: calc(8px + var(--sink, 0px)) 14px calc(8px + var(--edge, 6px) - var(--sink, 0px)); font: 17px/1.15 var(--text); text-transform: none; text-align: left; }
 .drawer-lines { font-size: 16px; }
 .drawer-lines p:first-child { font: 21px/1 var(--cut); text-transform: uppercase; margin-bottom: 4px; }
 #hudBot { color: var(--red); }
@@ -185,14 +186,14 @@ input[type="range"]::-moz-range-thumb { width: 16px; height: 26px; background: v
 input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow: 0 0 0 6px var(--ink); }
 
 .goals-strip { text-align: left; }
-.goal { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; }
+.goal { display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 2px 10px; }
 .goal-icon { display: none; }
-.goal-name { font: 17px/1 var(--cut); text-transform: uppercase; }
-.goal-vals { display: flex; gap: 8px; font: 17px/1 var(--cut); }
+.goal-name { grid-row: 1 / 3; font: 17px/1 var(--cut); text-transform: uppercase; }
+.goal-vals { grid-area: 1 / 2; display: flex; justify-content: space-between; font: 17px/1 var(--cut); }
 .gv.human { color: var(--indigo); }
 .gv.bot { color: var(--red); }
 .goal-sub { display: none; }
-.goal-bars { grid-column: 1 / -1; display: grid; gap: 2px; }
+.goal-bars { grid-area: 2 / 2; display: grid; gap: 2px; }
 .gb { display: block; height: 7px; border: 2px solid var(--ink); background: var(--paper); }
 .gb > span { display: block; height: 100%; background: var(--indigo); }
 .gb.bot > span { background: var(--red); }
@@ -307,8 +308,9 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .site-flag span { position: absolute; left: 2px; bottom: 30px; padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
 .site-flag span::before { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--ink); }
 .turn-banner { padding: 9px 26px 11px; background: var(--ink); color: var(--paper); font: 27px/1 var(--cut); text-transform: uppercase; clip-path: polygon(1% 8%, 99% 0, 100% 92%, 0 100%); }
-.turn-banner[data-side="bot"] { background: var(--metal); color: var(--watching); font-family: var(--punched); letter-spacing: .02em; clip-path: none; box-shadow: 0 0 0 2px var(--rivet); }
 @keyframes cartel { from { opacity: 0; transform: translateX(-50%) rotate(-1.5deg); } 12% { opacity: 1; transform: translateX(-50%); } 85% { opacity: 1; } to { opacity: 0; transform: translateX(-50%); } }
+/* The plate of the rival says it already. */
+.turn-banner[data-side="bot"] { display: none; }
 .turn-banner.show { animation: cartel 1.5s both; }
 
 /* ---- Phones --------------------------------------------------------------------------------------- */
@@ -330,10 +332,10 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .city-card .card-state { margin-top: 2px; font-size: 15.5px; }
   .city-card .card-title.largo { font-size: 22px; }
   .now-label { font-size: 18px; }
-  .city-build [data-skinned="button"] { min-height: 84px; min-width: 0; padding-top: calc(1px + var(--sink, 0px)); gap: 1px; font-size: 14px; }
+  .city-build [data-skinned="button"] { min-height: 86px; min-width: 0; padding: calc(1px + var(--sink, 0px)) 0 calc(var(--edge, 9px) - var(--sink, 0px) + 4px); gap: 1px; font-size: 14px; }
   .city-build .cara { width: 46px; height: 46px; }
   .obra-name.largo { letter-spacing: -.05em; }
-  .sol { font-size: 19px; }
+  .sol { font-size: 22px; }
   .toasts .aviso { font-size: 16px; line-height: 1.14; }
   .toasts .aviso-btn { min-height: 46px; font-size: 18px; padding-inline: 9px; }
   .rivales { font-size: 15px; }
