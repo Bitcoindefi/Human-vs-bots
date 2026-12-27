@@ -111,6 +111,8 @@ function under(layout, ray, t) {
   const p = pointAt(ray, t);
   const { cell } = hexAt(layout, p);
   if (!cell) return { p, cell, below: false };
+  // Over the highest point of its hex there is no need to look closer.
+  if (layout.peakOf && p.y > Math.max(cell.top, layout.peakOf(cell.q, cell.r))) return { p, cell, below: false };
   return { p, cell, below: p.y <= (layout.heightAt ? layout.heightAt(p.x, p.z) : cell.top) };
 }
 

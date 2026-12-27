@@ -614,6 +614,7 @@ export function createRenderer2D(deps) {
         return { x: x / hexSize, z: y / hexSize };
       },
       around: 0.63, // clear of the disc of the unit
+      scale: hexSize * cam.zoom,
     });
     // The ink around a mark has the same width at any zoom.
     ctx.lineWidth = 3 / cam.zoom;
@@ -639,13 +640,18 @@ export function createRenderer2D(deps) {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     const words = flag.text.toUpperCase();
-    const { ink, face, text } = flagShape(ctx.measureText(words).width);
+    const wide = ctx.measureText(words).width;
+    const { width, ink, face, text } = flagShape(wide);
+    const x = worldToScreen({ x: flag.x * hexSize, y: flag.z * hexSize }, cam, viewport).x / viewport.dpr;
+    const left = x + width > viewport.width - 4;
+    if (left) ctx.scale(-1, 1);
     ctx.fillStyle = PIGMENT.ink;
     for (const d of ink) ctx.fill(new Path2D(d));
     ctx.fillStyle = PIGMENT.ochre;
     ctx.fill(new Path2D(face));
     ctx.fillStyle = PIGMENT.ink;
-    ctx.fillText(words, text.x, text.y);
+    if (left) ctx.scale(-1, 1);
+    ctx.fillText(words, left ? -text.x - wide : text.x, text.y);
     ctx.restore();
   }
 

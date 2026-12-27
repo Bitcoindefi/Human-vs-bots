@@ -5,9 +5,12 @@
 import * as THREE from 'three';
 import { CHIP, MAX_MARKS, PIGMENT } from './huellas.js';
 
-// How far off the ground a mark lies, and the ink around it in CSS px.
+// How far off the ground a mark lies, and the ink around it in CSS px: thinner
+// around the marks narrower than RIM_FROM.
 const LIFT = 0.018;
 const RIM = 1.7;
+const RIM_THIN = 1.3;
+const RIM_FROM = 0.1;
 // How long one cut takes, and how long after the one before it, in ms.
 const CUT_MS = 110;
 const NEXT_MS = 16;
@@ -39,7 +42,8 @@ const VERTEX = `
     float t = spot.x + body * ( chance( look.y + spot.x * 3.1 + spot.y ) - 0.5 ) * 0.12;
     float s = spot.y * ( 0.82 + 0.3 * chance( look.y * 1.7 + spot.x - spot.y ) );
     vec3 at = tipA + along * ( t * reach * grown ) + across * ( s * wide * 0.5 * min( 1.0, grown * 2.0 ) );
-    at += ( 1.0 - face ) * step( 0.001, grown ) * ${RIM.toFixed(2)} * px * ( along * rim.x + across * rim.y );
+    float rimmed = look.x > ${RIM_FROM.toFixed(2)} ? ${RIM.toFixed(2)} : ${RIM_THIN.toFixed(2)};
+    at += ( 1.0 - face ) * step( 0.001, grown ) * rimmed * px * ( along * rim.x + across * rim.y );
     vec4 eye = viewMatrix * vec4( at, 1.0 );
     gl_Position = projectionMatrix * eye;
     // Drawn where it lies, but as deep as if it stood nearer the eye: grass and

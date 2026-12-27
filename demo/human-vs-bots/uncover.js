@@ -46,9 +46,12 @@ function partOf(frame, known, shown, keep = null) {
 // While somebody walks: the rules see all of the way at once, but the land comes
 // out of the fog as the walkers get to it. The ground of every new hex, and of those
 // around it, is shaped again, so they come a few at a time, side by side, and not in
-// every frame.
-export const PER_STEP = 3;
+// every frame: fewer when the last ones took long (mountains do), more when not.
+export const PER_STEP = 4;
+const FIRST_STEP = 3;
 const EVERY = 2;
+const LONG = 20; // ms
+const SHORT = 9;
 const EYES = 3; // how far around a walker, in hexes
 // More than this at once is not the doing of a walk (createUncover takes care).
 const TOO_MANY = 90;
@@ -59,10 +62,16 @@ export function createEscort() {
   let signature = null;
   let been = new Map(); // the hexes the walkers were seen in, while land is waiting
   let wait = 0;
+  let step = FIRST_STEP;
   let going = false;
   return {
     // True while there is land left to show, also after the walk.
     get going() { return going; },
+    // How long it took to draw what was new in the last frame.
+    took(ms) {
+      if (ms > LONG) step = Math.max(1, step - 1);
+      else if (ms < SHORT) step = Math.min(PER_STEP, step + 1);
+    },
     // walkers: [{ id, q, r }], where each one is drawn right now. Returns the frame
     // to draw: as it is when nobody walks.
     follow(frame, walkers) {
@@ -89,7 +98,7 @@ export function createEscort() {
         const far = c => Math.min(...eyes.map(w => hexDistance(c.q, c.r, w.q, w.r)));
         const near = fresh.map(c => ({ c, d: far(c) })).filter(({ d }) => !walkers.length || d <= EYES).sort((a, b) => a.d - b.d).map(({ c }) => c);
         const [first] = near;
-        const now = near.sort((a, b) => hexDistance(a.q, a.r, first.q, first.r) - hexDistance(b.q, b.r, first.q, first.r)).slice(0, PER_STEP);
+        const now = near.sort((a, b) => hexDistance(a.q, a.r, first.q, first.r) - hexDistance(b.q, b.r, first.q, first.r)).slice(0, step);
         if (now.length === fresh.length) return all();
         for (const c of now) shown.add(key(c.q, c.r));
         if (now.length) wait = EVERY;
@@ -102,6 +111,7 @@ export function createEscort() {
 export function createUncover() {
   let shown = new Set();
   let mapVersion = null;
+  let signature = null; // of the last fog that was shown whole
   let batch = FIRST;
 
   return {
@@ -109,10 +119,12 @@ export function createUncover() {
     // like the cells of the frame. lastMs: how long the last frame took.
     // Returns { frame, more }: more is true while there is land to uncover.
     slice(frame, { from = { x: 0, y: 0 }, lastMs = 0 } = {}) {
+      if (frame.mapVersion === mapVersion && frame.fogSignature === signature) return { frame, more: false };
       const known = frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown');
       const fresh = known.filter(c => !shown.has(key(c.q, c.r)));
       const all = () => {
         shown = new Set(known.map(c => key(c.q, c.r)));
+        signature = frame.fogSignature;
         batch = FIRST;
         return { frame, more: false };
       };

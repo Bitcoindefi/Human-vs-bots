@@ -10,7 +10,7 @@ for (let q = 0; q < 20; q++) for (let r = 0; r < 12; r++) cells.push({ q, r, ter
 const all = cells.map(c => key(c.q, c.r));
 const fogOf = keys => ({ visible: new Set(keys), seen: new Set(keys) });
 const frameOf = (fog, more = {}) => ({
-  mapVersion: 1, cells, fog, fogSignature: 'x',
+  mapVersion: 1, cells, fog, fogSignature: fog ? `${fog.seen.size}` : '',
   cities: [{ q: 19, r: 11 }], units: [{ q: 0, r: 0 }, { q: 18, r: 11 }],
   camps: [{ q: 17, r: 11 }], campsSignature: 'c', resources: [{ q: 16, r: 11 }], resourcesSignature: 'r',
   works: new Map([['19,10', 'f']]), worksSignature: 'w', ...more,
@@ -94,6 +94,14 @@ test('while somebody walks the land opens around it, a few hexes per frame', () 
   assert.equal(shownIn(e.follow(after, [at(1, 5)])), near);
   for (let i = 0; i < 3; i++) known = shownIn(e.follow(after, [at(5, 5)]));
   assert.ok(known > near);
+  // Slow land comes one hex at a time.
+  for (let i = 0; i < 5; i++) e.took(60);
+  known = shownIn(e.follow(after, [at(6, 5)]));
+  for (let i = 0; i < 9; i++) {
+    const now = shownIn(e.follow(after, [at(6, 5)]));
+    assert.ok(now - known <= 1);
+    known = now;
+  }
   // When it gets there the rest follows, still bit by bit, and ends as it is.
   let left = 0;
   while (e.follow(after, []) !== after) {
