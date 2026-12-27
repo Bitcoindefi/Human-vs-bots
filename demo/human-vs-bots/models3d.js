@@ -5,9 +5,9 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { merged, part } from './hecho.js';
 import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
 
 const HUMAN = '#3b82f6';
@@ -16,37 +16,6 @@ const BOT = '#dc3c3c';
 const GRAPHITE = '#3a3f47';
 const CREAM = '#e3d3b0';
 const TIRE = '#222222';
-
-// One primitive, moved into place and painted with a vertex colour.
-function part(geometry, color, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = {}) {
-  let g = geometry.index ? geometry.toNonIndexed() : geometry;
-  if (g !== geometry) geometry.dispose();
-  g.deleteAttribute('uv');
-  const m = new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(sx, sy, sz),
-  );
-  g.applyMatrix4(m);
-  const c = new THREE.Color(color);
-  const count = g.attributes.position.count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g;
-}
-
-function merged(parts) {
-  const g = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
-}
 
 const R90 = Math.PI / 2;
 
@@ -270,6 +239,9 @@ function createAnimator(object, clips) {
       action.setLoop(THREE.LoopOnce, 1);
       action.clampWhenFinished = true;
     }
+    // The idle clips do not end where they begin (the forearm is 5.5 degrees
+    // away): there and back, so nobody jumps every few seconds.
+    if (role === 'idle') action.setLoop(THREE.LoopPingPong, Infinity);
     actions[role] = action;
   }
   let current = null;
@@ -322,6 +294,11 @@ function createAnimator(object, clips) {
     dispose() { mixer.stopAllAction(); mixer.uncacheRoot(object); },
   };
 }
+
+// The library of the board on screen: the portraits (nucleo.js) copy the models
+// it has loaded instead of loading their own.
+let onBoard = null;
+export const boardModels = () => onBoard;
 
 export function createModelLibrary({ baseUrl = '../assets/models/', onChange = () => {}, warn = (...a) => console.warn(...a) } = {}) {
   const geometries = new Set();
@@ -527,12 +504,14 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     });
   }
 
-  return {
+  const library = {
     loadManifest,
     startLoading,
     createObject,
     setActed,
     hasTemplate: id => templates.has(id),
+    // A loaded GLB as { object, height, clips }, to be copied, or null.
+    template: id => templates.get(id) || null,
     // Debug: loaded GLB ids and their fitted heights (hex units).
     templateHeights: () => Object.fromEntries([...templates].map(([id, t]) => [id, t.height])),
     placeholderHeight: id => placeholderGeometry(id).height,
@@ -540,6 +519,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     get version() { return version; },
     dispose() {
       disposed = true;
+      if (onBoard === library) onBoard = null;
       for (const g of geometries) g.dispose();
       for (const m of materialsSet) m.dispose();
       for (const t of textures) t.dispose();
@@ -552,4 +532,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       actedVariants.clear();
     },
   };
+  onBoard = library;
+  return library;
 }

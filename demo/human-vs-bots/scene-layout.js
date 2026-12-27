@@ -171,14 +171,28 @@ export function markerSpot(cell, heightAt, slope) {
   return best;
 }
 
-// Where a unit stands. A unit on a city hex is offset toward the south-east
-// so the unit and the city both stay visible.
+// Where a unit stands: at the spot of its hex the player tapped, up to
+// REST_REACH from the centre. This is only how it looks; the rules know hexes.
+// A unit on a city hex is offset toward the south-east instead, so the unit and
+// the city both stay visible.
+export const REST_REACH = 0.28;
 export const UNIT_ON_CITY_OFFSET = 0.35;
 
-export function unitAnchor(q, r, terrain, { onCity = false } = {}) {
+export function clampRest(rest) {
+  const dx = Number.isFinite(rest?.dx) ? rest.dx : 0;
+  const dz = Number.isFinite(rest?.dz) ? rest.dz : 0;
+  const far = Math.hypot(dx, dz);
+  const k = far > REST_REACH ? REST_REACH / far : 1;
+  return { dx: dx * k, dz: dz * k };
+}
+
+export function unitAnchor(q, r, terrain, { onCity = false, rest = null } = {}) {
   const { x, z } = cellPosition3d(q, r);
   const y = topHeight(terrain);
-  if (!onCity) return { x, y, z };
+  if (!onCity) {
+    const { dx, dz } = clampRest(rest);
+    return { x: x + dx, y, z: z + dz };
+  }
   const d = UNIT_ON_CITY_OFFSET / Math.SQRT2;
   return { x: x + d, y, z: z + d };
 }

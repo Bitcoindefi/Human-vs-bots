@@ -36,6 +36,7 @@ export function kindForEvent(type) {
     case 'waited':
       return 'move';
     case 'attacked':
+    case 'besieged':
     case 'destroyed':
     // M8: promotions, raider camps and plunder.
     case 'promoted':

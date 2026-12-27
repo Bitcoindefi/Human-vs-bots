@@ -35,16 +35,30 @@ import {
   easeInOutCubic,
   easeOutBack,
   easeOutCubic,
+  angleGap,
+  bodyLean,
+  clipMsFor,
+  createBrakes,
+  createWalk,
+  GAITS,
+  gaitOf,
+  hexOn,
   hitShake,
   idleBob,
+  LEG_REACH,
+  LEG_TURN,
   lungeImpactAt,
   lungeOffset,
+  machineRock,
   pulseRing,
-  sampleWalk,
+  ROCK_MS,
   stallShift,
-  selectionPulse,
+  stepHop,
   strideSwing,
   timingFor,
+  TURN_RATE,
+  turnToward,
+  walkDuration,
   WORK_DOWN,
   workDust,
   workPhase,
@@ -55,26 +69,30 @@ import { groundOf } from './ground.js';
 import { createPropsLayer } from './props3d.js';
 import { createWorksLayer } from './works3d.js';
 import { createBarbarianLayer, MARKER_BOX } from './barbarians3d.js';
-import { pickHex, projectPoint, screenRay } from './pick3d.js';
+import { FLAG_FONT, flagShape, PIGMENT, pullAt, siegeShape, tracksOf } from './huellas.js';
+import { createDust, createTracks } from './huellas3d.js';
+import { pickHex, pickSpot, projectPoint, screenRay } from './pick3d.js';
+import { paint as paintPortraits } from './retratos3d.js';
 import {
   cellPosition3d,
   cityAnchor,
   createLayout,
-  darken,
   GROUND_Y,
+  hexAtPoint,
   SIDE_COLORS,
-  sideColor,
   unitAnchor,
+  WATER_Y,
 } from './scene-layout.js';
 
-const OVERLAY_Y = 0.015;
 const UNIT_RADIUS = 0.45;
 const UNIT_SCALE = 1.25;
 const CITY_RADIUS = 0.6;
 const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
-const RAIDER_COLOR = '#f59e0b';
+const SHADOW_EVERY = 3;
+// What the legs of a rigged model do more of than their walk clip.
+const LEG_BONES = ['L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Upperarm', 'R_Upperarm'];
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
 function chooseTier(override, viewport) {
@@ -123,6 +141,8 @@ export function createRenderer3D(deps) {
   let sun = null;
   let shadowSignature = '';
   let shadowMoving = false; // something walked or fought in the last frame
+  let shadowWait = 0; // frames since the shadows were last drawn
+  const brakes = createBrakes();
   const unitObjects = new Map();
   const cityObjects = new Map();
   const labelNodes = new Map();
@@ -134,7 +154,9 @@ export function createRenderer3D(deps) {
   // Motion (see motion.js): what is animating right now. Game rules are
   // already applied; these only move models between the old and new state.
   const fx = {
-    walks: new Map(), // unitId -> { path, start }
+    steps: new Map(), // unitId -> path it is about to walk
+    walks: new Map(), // unitId -> { walk, start }
+    rocks: new Map(), // unitId -> when a machine stopped
     lunges: new Map(), // unitId -> { start, to, targetId, dmg, impacted }
     shakes: new Map(), // unitId -> { start, ax, az }
     deaths: new Map(), // unitId -> when its sinking starts
@@ -165,10 +187,14 @@ export function createRenderer3D(deps) {
   let chipMaterial = null;
 
   // Shared geometries and materials.
-  let discGeometry;
-  let discMaterials;
-  let selectedRing = null;
-  let cityMark = null;
+  let footGeometry;
+  let footMaterials;
+  let sootMaterial = null;
+  // The marks on the ground and the dust of the steps (huellas3d.js).
+  let tracks = null;
+  let tracksKey = '';
+  let flag = null;
+  let dust = null;
 
   function disposeObjectTree(object) {
     object.traverse(node => {
@@ -181,20 +207,6 @@ export function createRenderer3D(deps) {
   function flatGeometry(g) {
     g.rotateX(-Math.PI / 2);
     return g;
-  }
-
-  // A see-through mark over the ground.
-  function overlayMaterial(color, opacity) {
-    return track(new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      side: THREE.DoubleSide,
-    }));
   }
 
   function buildStatic() {
@@ -214,32 +226,21 @@ export function createRenderer3D(deps) {
     scene.add(sun);
     scene.add(sun.target);
 
-    discGeometry = track(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 16));
-    discMaterials = {
-      human: track(new THREE.MeshLambertMaterial({ color: SIDE_COLORS.human, emissive: SIDE_COLORS.human, emissiveIntensity: 0.25 })),
-      bot: track(new THREE.MeshLambertMaterial({ color: SIDE_COLORS.bot, emissive: SIDE_COLORS.bot, emissiveIntensity: 0.25 })),
-      humanActed: track(new THREE.MeshLambertMaterial({ color: darken(SIDE_COLORS.human, 0.45) })),
-      botActed: track(new THREE.MeshLambertMaterial({ color: darken(SIDE_COLORS.bot, 0.45) })),
-      // M8: neutral raiders stand on amber.
-      barbarian: track(new THREE.MeshLambertMaterial({ color: RAIDER_COLOR, emissive: RAIDER_COLOR, emissiveIntensity: 0.3 })),
-      barbarianActed: track(new THREE.MeshLambertMaterial({ color: darken(RAIDER_COLOR, 0.45) })),
-    };
+    // A hard dark patch where a unit touches the ground. It goes with the unit in
+    // every frame, which the shadows of the sun do not.
+    footGeometry = track(flatGeometry(new THREE.CircleGeometry(0.3, 14)));
+    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    footMaterials = { human: foot('#12203a'), bot: foot('#33120c'), barbarian: foot('#33220a') };
 
     terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
-    terrain.mark('move', { color: '#a7f3d0', opacity: 0.48, to: 0.84 });
-    terrain.mark('capture', { color: '#fbbf24', opacity: 0.5, to: 0.83 });
-    terrain.mark('attack', { color: '#ff5555', opacity: 1, from: 0.55, to: 0.7, round: true });
-    terrain.mark('conquer', { color: '#fbbf24', opacity: 0.95, from: 0.72, to: 0.84 });
-    cityMark = terrain.mark('city', { color: SIDE_COLORS.human, opacity: 0.95, from: 0.75, to: 0.87, round: true });
-    // The ring of the selected unit follows it while it walks.
-    selectedRing = new THREE.Mesh(track(flatGeometry(new THREE.RingGeometry(0.46, 0.56, 24))), overlayMaterial('#fde68a', 0.95));
-    selectedRing.visible = false;
-    selectedRing.renderOrder = 3;
-    selectedRing.userData.layer = 'highlights';
-    scene.add(selectedRing);
+    tracks = track(createTracks());
+    scene.add(tracks.object);
+    dust = track(createDust());
+    scene.add(dust.object);
     pulseGeometry = track(flatGeometry(new THREE.RingGeometry(0.5, 0.62, 32)));
     smokeGeometry = track(new THREE.IcosahedronGeometry(1, 0));
     smokeMaterial = track(new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
+    sootMaterial = track(new THREE.MeshLambertMaterial({ color: '#2a2420', transparent: true, opacity: 0.86, depthWrite: false, flatShading: true }));
     beaconMaterial = track(new THREE.MeshBasicMaterial({ color: '#ff4d4d' }));
     works = createWorksLayer({ scene, dress: fogLayer.dress });
     props = createPropsLayer({ scene, dress: fogLayer.dress });
@@ -342,12 +343,46 @@ export function createRenderer3D(deps) {
     return animates(motionMode);
   }
 
+  // Where a unit stands in a hex (hex.rest: at which spot of it).
   function anchorAt(hex) {
-    return unitAnchor(hex.q, hex.r, cellAt(hex.q, hex.r)?.terrain || 'plains', { onCity: cityKeys.has(key(hex.q, hex.r)) });
+    return unitAnchor(hex.q, hex.r, cellAt(hex.q, hex.r)?.terrain || 'plains', { onCity: cityKeys.has(key(hex.q, hex.r)), rest: hex.rest });
   }
 
-  function yawBetween(a, b) {
-    return Math.atan2(b.x - a.x, b.z - a.z);
+  const pastCity = hex => pullAt(cityKeys, anchorAt)(hex);
+
+  // Sends a unit along a path. One that is still walking goes on from where it is
+  // and at the pace it has: orders given hex by hex make one walk.
+  function setOff(entry, u, path) {
+    const before = fx.walks.get(u.id);
+    const at = entry.group.position;
+    const start = hexAtPoint(at.x, at.z);
+    let from = start.q === path[0].q && start.r === path[0].r ? { x: at.x, z: at.z } : null;
+    let speed = 0;
+    if (before) {
+      const old = before.walk.path;
+      const end = old[old.length - 1];
+      if (end.q === path[0].q && end.r === path[0].r) {
+        const s = before.walk.at(now - before.start);
+        path = [...old.slice(hexOn(old, before.walk.line, s.d)), ...path.slice(1)];
+        from = { x: s.x, z: s.z };
+        speed = s.speed;
+      }
+    }
+    if (!from) {
+      const a = anchorAt(path[0]);
+      from = { x: a.x, z: a.z };
+    }
+    const end = path[path.length - 1];
+    const to = end.q === u.q && end.r === u.r ? anchorAt(u) : anchorAt(end);
+    fx.rocks.delete(u.id);
+    entry.way = 0;
+    fx.walks.set(u.id, { start: now, walk: createWalk({ path, gait: gaitOf(u), mode: motionMode, from, to, pull: pastCity, yaw: entry.yaw, speed }) });
+  }
+
+  // The ground under a point. Where the viewer knows none, `level`.
+  function groundUnder(x, z, level) {
+    const y = terrain.heightAt(x, z);
+    return y <= WATER_Y + 0.001 ? level : y;
   }
 
   // Scale for something that just appeared: a quick overshoot to full size.
@@ -362,53 +397,58 @@ export function createRenderer3D(deps) {
     return Math.max(0.001, easeOutBack(Math.max(0, t)));
   }
 
-  function discKey(kind) {
-    return kind === 'bot' ? 'bot' : kind === 'barbarian' ? 'barbarian' : 'human';
-  }
+  // True while someone is still turning, leaning or stepping into place.
+  let settling = false;
 
   function reconcileUnits(frame) {
     const seen = new Set();
     const on = animOn();
-    const dt = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
+    const ms = Math.min(100, Math.max(0, now - lastNow));
+    settling = false;
     for (const u of frame.units) {
       seen.add(u.id);
       let entry = unitObjects.get(u.id);
       const wantGlb = lib.hasTemplate(u.modelId);
-      if (entry && (entry.modelId !== u.modelId || (wantGlb && entry.model.source !== 'glb'))) {
-        const keepYaw = entry.restYaw;
+      if (entry && (entry.modelId !== u.modelId || entry.person !== u.person || (wantGlb && entry.model.source !== 'glb'))) {
+        const keepYaw = entry.yaw;
         removeEntry(unitObjects, u.id);
         entry = null;
-        if (keepYaw !== undefined) pendingYaw.set(u.id, keepYaw);
+        pendingYaw.set(u.id, keepYaw);
       }
       if (!entry) {
         const group = new THREE.Group();
         group.userData.layer = 'units';
-        const disc = new THREE.Mesh(discGeometry, discMaterials[discKey(u.kind)]);
-        disc.position.y = 0.02;
-        disc.receiveShadow = true;
-        group.add(disc);
-        const model = lib.createObject(u.modelId, { acted: u.acted });
+        const foot = new THREE.Mesh(footGeometry, footMaterials[u.kind] || footMaterials.human);
+        foot.position.y = 0.012;
+        foot.renderOrder = 2;
+        group.add(foot);
+        const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person });
         // Units read a bit larger than life so sides and types stay clear
         // at the fitted zoom.
         model.object.scale.multiplyScalar(UNIT_SCALE);
         model.height *= UNIT_SCALE;
-        model.object.position.y = 0.04;
-        group.add(model.object);
+        // The body leans over its feet, and a rigged one carries its own turn.
+        const body = new THREE.Group();
+        body.rotation.order = 'YXZ';
+        body.add(model.object);
+        group.add(body);
         // Spawn facing: a three-quarter turn toward the default camera (south)
         // and toward the other side (humans east, bots west).
-        const restYaw = pendingYaw.has(u.id) ? pendingYaw.get(u.id) : (u.kind === 'bot' ? -SPAWN_YAW : SPAWN_YAW);
+        const yaw = pendingYaw.has(u.id) ? pendingYaw.get(u.id) : (u.kind === 'bot' ? -SPAWN_YAW : SPAWN_YAW);
         pendingYaw.delete(u.id);
-        group.rotation.y = restYaw;
+        const a = anchorAt(u);
+        group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, disc, model, modelId: u.modelId, q: u.q, r: u.r, acted: u.acted, restYaw, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
+      const path = on ? fx.steps.get(u.id) : null;
+      if (path) {
+        fx.steps.delete(u.id);
+        setOff(entry, u, path);
+      }
       if (entry.q !== u.q || entry.r !== u.r) {
-        const walk = fx.walks.get(u.id);
-        const path = walk?.path;
-        entry.restYaw = path && path.length > 1
-          ? yawBetween(cellPosition3d(path[path.length - 2].q, path[path.length - 2].r), cellPosition3d(u.q, u.r))
-          : yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r));
+        if (!fx.walks.has(u.id)) entry.restYaw = yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r));
         entry.q = u.q;
         entry.r = u.r;
       }
@@ -416,37 +456,83 @@ export function createRenderer3D(deps) {
         entry.acted = u.acted;
         lib.setActed(entry.model, u.acted);
       }
-      entry.disc.material = discMaterials[discKey(u.kind) + (u.acted ? 'Acted' : '')];
-      const under = cellAt(u.q, u.r)?.terrain || 'plains';
-      const a = unitAnchor(u.q, u.r, under, { onCity: u.onCity });
+      const a = anchorAt(u);
       entry.anchor = a;
+      const gait = gaitOf(u);
+      const rounds = !GAITS[gait].click; // turns bit by bit, not in clicks
 
       // Where the model is drawn this frame: the anchor, or on its way there.
-      let px = a.x;
-      let py = a.y;
-      let pz = a.z;
+      let { x: px, z: pz } = a;
       let yaw = entry.restYaw;
-      let moving = false;
-      let stride = 0;
-      const walk = on ? fx.walks.get(u.id) : null;
-      if (walk) {
-        const s = sampleWalk(walk.path, motionMode, now - walk.start);
-        stride = s.done ? 0 : strideSwing(s.progress, (walk.path.length - 1) * 2);
+      let s = null;
+      const going = on ? fx.walks.get(u.id) : null;
+      if (going) {
+        s = going.walk.at(now - going.start);
+        px = s.x;
+        pz = s.z;
+        yaw = s.yaw;
+        entry.restYaw = s.yaw;
         if (s.done) {
           fx.walks.delete(u.id);
-          addPulse(u.q, u.r, 'dust', 0.6);
-        } else {
-          moving = true;
-          const p0 = anchorAt(walk.path[s.i]);
-          const p1 = anchorAt(walk.path[s.i + 1]);
-          px = p0.x + (p1.x - p0.x) * s.f;
-          pz = p0.z + (p1.z - p0.z) * s.f;
-          py = Math.max(terrain.heightAt(px, pz), Math.min(p0.y, p1.y)) + s.hop;
-          yaw = yawBetween(p0, p1);
+          if (!rounds) {
+            fx.rocks.set(u.id, now);
+            for (let i = 0; i < 5; i++) dust.kick(px + Math.sin(i * 1.26 + yaw) * 0.26, a.y, pz + Math.cos(i * 1.26 + yaw) * 0.26, now, 1.25);
+          }
+        }
+      } else if (on) {
+        // A spot changed without a walk: a step to the side.
+        const at = entry.group.position;
+        const gap = Math.hypot(a.x - at.x, a.z - at.z);
+        if (gap > 0.004 && gap < 0.7) {
+          const k = Math.exp(-ms / 80);
+          px += (at.x - a.x) * k;
+          pz += (at.z - a.z) * k;
+          settling = true;
         }
       }
+      const moving = !!s && !s.done;
+      const way = s ? s.d - entry.way : 0;
+      if (s) entry.way = s.done ? 0 : s.d;
+      const ratio = moving ? Math.min(1, s.speed / going.walk.top) : 0;
+      const before = entry.yaw;
+      entry.yaw = on && rounds ? turnToward(entry.yaw, yaw, ms) : yaw;
+      const turned = angleGap(before, entry.yaw);
+      if (entry.yaw !== yaw) settling = true;
+
+      let py = Math.max(moving ? 0 : a.y, groundUnder(px, pz, a.y));
+      let slope = 0;
+      if (moving) {
+        // Feet find the rock under them, and wheels climb it.
+        const [fx1, fz1] = [Math.sin(yaw) * 0.16, Math.cos(yaw) * 0.16];
+        const ahead = groundUnder(px + fx1, pz + fz1, py);
+        const behind = groundUnder(px - fx1, pz - fz1, py);
+        py = Math.max(py, (ahead + behind) / 2);
+        slope = Math.atan2(ahead - behind, 0.32);
+      }
+
+      // The weight of the body: into the pace, back from it, into the corner.
+      const lean = bodyLean(gait, { push: moving ? s.push : 0, turn: ms > 0 ? ((turned * 180) / Math.PI) * (1000 / ms) : 0, ratio });
+      if (gait === 'wheels') lean.pitch -= slope;
+      if (on && rounds) {
+        const k = 1 - Math.exp(-ms / 70);
+        entry.pitch += (lean.pitch - entry.pitch) * k;
+        entry.roll += (lean.roll - entry.roll) * k;
+        if (!moving && Math.abs(entry.pitch) + Math.abs(entry.roll) > 0.004) settling = true;
+        else if (!moving) entry.pitch = entry.roll = 0;
+      } else {
+        const rock = on ? fx.rocks.get(u.id) : undefined;
+        entry.pitch = rock === undefined ? 0 : machineRock(now - rock);
+        entry.roll = 0;
+        if (rock !== undefined && now - rock >= ROCK_MS) fx.rocks.delete(u.id);
+        else if (rock !== undefined) settling = true;
+      }
+
       const lunge = on && !moving ? fx.lunges.get(u.id) : null;
-      if (lunge) {
+      if (lunge && now >= lunge.start) {
+        if (!lunge.swung) {
+          lunge.swung = true;
+          entry.pendingClip = 'attack';
+        }
         const t = now - lunge.start;
         const target = anchorAt(lunge.to);
         const len = Math.hypot(target.x - a.x, target.z - a.z) || 1;
@@ -455,15 +541,13 @@ export function createRenderer3D(deps) {
         const off = lungeOffset(motionMode, t) * len;
         px += dx * off;
         pz += dz * off;
-        yaw = Math.atan2(dx, dz);
+        entry.restYaw = Math.atan2(dx, dz);
+        entry.yaw = rounds ? turnToward(entry.yaw, entry.restYaw, ms * 2) : entry.restYaw;
         if (!lunge.impacted && t >= lungeImpactAt(motionMode)) {
           lunge.impacted = true;
           impact(lunge, dx, dz);
         }
-        if (t >= timingFor(motionMode).lunge) {
-          fx.lunges.delete(u.id);
-          entry.restYaw = yaw;
-        }
+        if (t >= timingFor(motionMode).lunge) fx.lunges.delete(u.id);
       }
       const shake = on ? fx.shakes.get(u.id) : null;
       if (shake) {
@@ -474,9 +558,21 @@ export function createRenderer3D(deps) {
         if (t >= timingFor(motionMode).hit) fx.shakes.delete(u.id);
       }
       entry.group.position.set(px, py, pz);
-      entry.group.rotation.y = yaw;
+      entry.group.rotation.y = entry.yaw;
       entry.group.scale.setScalar(on ? spawnScale(`u${u.id}`) : 1);
+      entry.body.rotation.set(entry.pitch, 0, entry.roll);
       entry.moving = moving;
+
+      // Dust from under the feet, two steps per turn of the legs.
+      entry.rolled += way;
+      if (moving && ratio > 0.4) {
+        const half = Math.floor(entry.rolled / (LEG_TURN / 2));
+        if (half !== entry.step) {
+          entry.step = half;
+          const side = (half % 2 ? 1 : -1) * (gait === 'person' || gait === 'machine' ? 0.09 : 0.17);
+          dust.kick(px + Math.cos(yaw) * side - Math.sin(yaw) * 0.1, py, pz - Math.sin(yaw) * side - Math.cos(yaw) * 0.1, now, gait === 'person' ? 0.7 : 1);
+        }
+      }
 
       const anim = entry.model.animator;
       if (anim) {
@@ -486,23 +582,30 @@ export function createRenderer3D(deps) {
             entry.pendingClip = null;
           }
           anim.setBase(moving ? 'walk' : 'idle');
-          anim.update(dt);
+          if (entry.legs) relax(entry.legs);
+          // The legs go with the ground: no way, no step.
+          anim.update((moving ? Math.max(ms * 0.2, clipMsFor(u.modelId, way)) : ms) / 1000);
+          if (entry.legs) reachOut(entry, moving ? ratio : 0, ms);
           entry.stilled = false;
         } else if (!entry.stilled) {
+          if (entry.legs) relax(entry.legs);
           anim.still();
           entry.stilled = true;
         }
       } else {
         const hover = u.modelId === 'unit-seeder';
-        entry.model.object.position.y = 0.04 + (on ? idleBob(u.id, now, { hover }) : 0);
-        if (entry.model.rig) animateRig(entry, u, on, moving, stride);
+        const hop = !moving || hover ? 0 : gait === 'wheels' ? stepHop(entry.rolled * 1.7, 0.25 * ratio) : stepHop(entry.rolled, ratio);
+        entry.model.object.position.y = 0.02 + hop + (on ? idleBob(u.id, now, { hover }) : 0);
+        if (entry.model.rig) animateRig(entry, u, on, moving, moving ? strideSwing(entry.rolled, ratio) : 0);
       }
     }
     for (const id of [...unitObjects.keys()]) {
       if (seen.has(id)) continue;
       const entry = unitObjects.get(id);
       if (on && fx.deaths.has(id)) {
-        // A destroyed unit stays a moment to tip over and sink.
+        // A destroyed unit stays a moment to tip over and sink, where it is.
+        entry.anchor = { ...entry.group.position };
+        fx.walks.delete(id);
         fx.dying.push({ entry, start: fx.deaths.get(id), fell: false });
         fx.deaths.delete(id);
         unitObjects.delete(id);
@@ -531,7 +634,7 @@ export function createRenderer3D(deps) {
     if (rig.drill) rig.drill.rotation.y = working && on ? now / 45 : 0;
     if (rig.legL) rig.legL.rotation.x = stride;
     if (rig.legR) rig.legR.rotation.x = -stride;
-    for (const wheel of rig.wheels) wheel.rotation.x = moving ? stride * 6 : 0;
+    for (const wheel of rig.wheels) wheel.rotation.x = entry.rolled / 0.12;
     // The blow lands: a puff of dust and a few chips where the tool hits.
     const d = working && on ? workDust(phase) : null;
     if (d === null) {
@@ -674,7 +777,10 @@ export function createRenderer3D(deps) {
   // Drop every running animation (skip, motion turned off, unmount): models
   // snap to where the rules put them.
   function clearFx() {
+    fx.steps.clear();
     fx.walks.clear();
+    fx.rocks.clear();
+    dust?.clear();
     fx.lunges.clear();
     fx.shakes.clear();
     fx.deaths.clear();
@@ -705,26 +811,39 @@ export function createRenderer3D(deps) {
     for (const [id, at] of fx.deaths) fx.deaths.set(id, at + shift);
   }
 
+  // How long until a unit gets where it is going, in ms.
+  function leftToWalk(id) {
+    const queued = fx.steps.get(id);
+    const at = fx.walks.get(id);
+    const unit = lastFrame.units.find(u => u.id === id);
+    return (at ? Math.max(0, at.walk.duration - (now - at.start)) : 0) + (queued && unit ? walkDuration(queued, motionMode, gaitOf(unit)) : 0);
+  }
+
   // Animation requests from the game (frame.fx), applied once each.
   function takeFx() {
     const list = deps.takeFx ? deps.takeFx() : [];
     if (!animOn()) return;
+    const blows = new Map(); // who is hit -> when
     for (const e of list) {
       switch (e.type) {
         case 'walk':
           if (Array.isArray(e.path) && e.path.length > 1) {
-            fx.walks.set(e.unitId, { path: e.path, start: now });
+            const queued = fx.steps.get(e.unitId);
+            const last = queued?.[queued.length - 1];
+            if (last && last.q === e.path[0].q && last.r === e.path[0].r) queued.push(...e.path.slice(1));
+            else fx.steps.set(e.unitId, [...e.path]);
             fx.lunges.delete(e.unitId);
           }
           break;
         case 'attack': {
-          fx.lunges.set(e.unitId, { start: now, unitId: e.unitId, to: e.to, targetId: e.targetId, dmg: e.dmg, counter: e.counter || 0, killed: !!e.killed, impacted: false });
-          const entry = unitObjects.get(e.unitId);
-          if (entry) entry.pendingClip = 'attack';
+          // Whoever is still on the way strikes when it gets there.
+          const start = now + leftToWalk(e.unitId);
+          fx.lunges.set(e.unitId, { start, unitId: e.unitId, to: e.to, targetId: e.targetId, dmg: e.dmg, counter: e.counter || 0, killed: !!e.killed, impacted: false });
+          blows.set(e.targetId, start + lungeImpactAt(motionMode));
           break;
         }
         case 'die':
-          fx.deaths.set(e.unitId, now + (e.afterHit ? lungeImpactAt(motionMode) : 0));
+          fx.deaths.set(e.unitId, e.afterHit ? blows.get(e.unitId) ?? now + lungeImpactAt(motionMode) : now);
           break;
         case 'spawn':
           fx.spawns.set(e.cityId != null ? `c${e.cityId}` : `u${e.unitId}`, now);
@@ -748,37 +867,54 @@ export function createRenderer3D(deps) {
     }
   }
 
-  // City life: smoke from human cities, a blinking light on bot cities.
+  // City life: smoke from human cities, a blinking light on bot cities, and black
+  // smoke from any city under siege.
   function addCityLife(entry, owner) {
     const top = entry.model.height;
+    const puffs = (n, material) => Array.from({ length: n }, (_, k) => {
+      const puff = new THREE.Mesh(smokeGeometry, material);
+      puff.visible = false;
+      puff.userData.phase = k / n;
+      entry.group.add(puff);
+      return puff;
+    });
+    entry.soot = puffs(7, sootMaterial);
+    entry.smokeBase = { x: -0.12, y: top * 0.82, z: -0.08 };
     if (owner === 'bot') {
       const light = new THREE.Mesh(smokeGeometry, beaconMaterial);
       light.scale.setScalar(0.035);
       light.position.set(0, top + 0.04, 0);
       entry.group.add(light);
       entry.light = light;
-      return;
-    }
-    entry.smoke = [0, 1, 2].map(k => {
-      const puff = new THREE.Mesh(smokeGeometry, smokeMaterial);
-      puff.visible = false;
-      puff.userData.phase = k / 3;
-      entry.group.add(puff);
-      return puff;
-    });
-    entry.smokeBase = { x: -0.12, y: top * 0.82, z: -0.08 };
+    } else entry.smoke = puffs(3, smokeMaterial);
   }
 
-  function updateCityLife(entry, cityId) {
+  // Two columns of soot, one behind each end of the wall.
+  function updateSoot(entry, cityId, siege) {
+    entry.soot.forEach((puff, i) => {
+      puff.visible = !!siege;
+      if (!siege) return;
+      const t = animOn() ? (now / 3100 + puff.userData.phase + cityId * 0.17) % 1 : puff.userData.phase * 0.9 + 0.05;
+      const side = i % 2 ? 1 : -1;
+      // The less the city holds, the more it burns.
+      const hurt = 0.7 + 0.5 * (1 - siege.left / Math.max(1, siege.max));
+      puff.position.set(side * 0.27 + t * t * 0.5 + Math.sin(t * 6 + i) * 0.05, 0.18 + t * 1.15, side * 0.2 - 0.08);
+      puff.scale.setScalar(hurt * (0.06 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.06))));
+    });
+  }
+
+  function updateCityLife(entry, city) {
     const on = animOn();
-    if (entry.light) entry.light.scale.setScalar(on ? 0.03 + 0.012 * (0.5 + 0.5 * Math.sin(now / 260 + cityId)) : 0.035);
+    const siege = city.siege || null;
+    updateSoot(entry, city.id, siege);
+    if (entry.light) entry.light.scale.setScalar(on ? 0.03 + 0.012 * (0.5 + 0.5 * Math.sin(now / 260 + city.id)) : 0.035);
     if (!entry.smoke) return;
     for (const puff of entry.smoke) {
-      puff.visible = on;
-      if (!on) continue;
-      const t = ((now / 2600) + puff.userData.phase + cityId * 0.13) % 1;
+      puff.visible = on && !siege;
+      if (!puff.visible) continue;
+      const t = ((now / 2600) + puff.userData.phase + city.id * 0.13) % 1;
       const b = entry.smokeBase;
-      puff.position.set(b.x + Math.sin(t * 5 + cityId) * 0.04 + t * 0.08, b.y + t * 0.55, b.z);
+      puff.position.set(b.x + Math.sin(t * 5 + city.id) * 0.04 + t * 0.08, b.y + t * 0.55, b.z);
       puff.scale.setScalar(0.035 + 0.075 * Math.sin(Math.PI * t));
     }
   }
@@ -810,29 +946,55 @@ export function createRenderer3D(deps) {
       // Each era makes the city a little larger.
       entry.group.scale.setScalar((1 + 0.08 * (c.era || 0)) * (on ? spawnScale(`c${c.id}`) : 1));
       entry.anchor = a;
-      updateCityLife(entry, c.id);
+      updateCityLife(entry, c);
     }
     for (const id of [...cityObjects.keys()]) if (!seen.has(id)) removeEntry(cityObjects, id);
   }
 
-  function updateHighlights(frame) {
+  // The marks on the ground (huellas.js), worked out again when something about
+  // them changed and in every frame while the chosen unit walks.
+  let flagAt = null;
+  function updateTracks(frame, on) {
     const h = frame.highlights;
-    terrain.setMarks('move', h.move.filter(x => !x.capture));
-    terrain.setMarks('capture', h.move.filter(x => x.capture));
-    terrain.setMarks('attack', h.attack);
-    terrain.setMarks('conquer', h.conquer);
-    const sel = frame.units.find(u => u.selected);
-    terrain.setChoosing(!!sel);
-    selectedRing.visible = !!sel;
-    if (sel) {
-      const e = unitObjects.get(sel.id);
-      // The ring follows the model (also while it walks) and breathes.
-      if (e?.anchor) selectedRing.position.set(e.group.position.x, e.anchor.y + OVERLAY_Y + 0.03, e.group.position.z);
-      selectedRing.scale.setScalar(animOn() ? selectionPulse(now) : 1);
+    const chosen = frame.units.find(u => u.selected);
+    const entry = chosen && unitObjects.get(chosen.id);
+    const going = chosen && on ? fx.walks.get(chosen.id) : null;
+    terrain.setChoosing(!!chosen);
+    const list = l => (l || []).map(x => `${x.q},${x.r}${x.capture ? '!' : ''}`).join(' ');
+    const { trail } = frame;
+    const at = entry?.group.position;
+    const signature = `${groundSignature}|${at ? `${chosen.id}:${at.x.toFixed(3)},${at.z.toFixed(3)}` : ''}|${trail ? `${trail.unitId}:${trail.today}/${trail.turns}:${list(trail.path)}` : ''}|${list(h.move)}|${list(h.attack)}|${list(h.conquer)}|${frame.cities.find(c => c.selected)?.id ?? ''}|${going ? 'w' : ''}`;
+    if (signature === tracksKey) return;
+    tracksKey = signature;
+    const s = going?.walk.at(now - going.start);
+    const made = tracksOf(frame, { spotOf: anchorAt, foot: at, pull: pastCity, walk: going && { path: going.walk.path, line: going.walk.line, d: s.d } });
+    flagAt = made.flag;
+    tracks.set(made.marks, { heightAt: (x, z) => groundUnder(x, z, GROUND_Y), now, on });
+  }
+
+  // How much of the board a CSS pixel covers, one unit away from the eye.
+  function pixelAtOne() {
+    return (2 * Math.tan((FOV_DEG * Math.PI) / 360)) / Math.max(1, viewport.height);
+  }
+
+  // ---- Legs ----
+  // The walk clip takes short steps. While a unit walks its limbs swing further out
+  // from where they hang at rest, so each step covers more ground.
+  function legsOf(object) {
+    return LEG_BONES.map(name => object.getObjectByName(name)).filter(Boolean).map(bone => ({ bone, hang: bone.quaternion.clone(), clip: bone.quaternion.clone(), k: 0 }));
+  }
+
+  // The clips write a bone only when it changes, so they must find their own pose.
+  function relax(legs) {
+    for (const leg of legs) leg.bone.quaternion.copy(leg.clip);
+  }
+
+  function reachOut(entry, ratio, ms) {
+    entry.reach = (entry.reach || 0) + (ratio - (entry.reach || 0)) * (1 - Math.exp(-ms / 60));
+    for (const leg of entry.legs) {
+      leg.clip.copy(leg.bone.quaternion);
+      if (entry.reach > 0.02) leg.bone.quaternion.slerpQuaternions(leg.hang, leg.clip, 1 + (LEG_REACH - 1) * entry.reach);
     }
-    const city = frame.cities.find(c => c.selected);
-    terrain.setMarks('city', city ? [city] : []);
-    if (city) cityMark.color.set(sideColor(city.owner));
   }
 
   function updateOccupants(frame) {
@@ -840,7 +1002,8 @@ export function createRenderer3D(deps) {
     for (const u of frame.units) {
       const e = unitObjects.get(u.id);
       if (!e?.anchor) continue;
-      occupants.push({ q: u.q, r: u.r, x: e.anchor.x, z: e.anchor.z, radius: UNIT_RADIUS, y0: e.anchor.y, y1: e.anchor.y + e.model.height + 0.04 });
+      const { x, y, z } = e.group.position;
+      occupants.push({ q: u.q, r: u.r, x, z, radius: UNIT_RADIUS, y0: y, y1: y + e.model.height + 0.04 });
     }
     for (const c of frame.cities) {
       const e = cityObjects.get(c.id);
@@ -863,12 +1026,53 @@ export function createRenderer3D(deps) {
       const idle = document.createElement('span');
       idle.className = 'idle-tag';
       idle.textContent = 'IDLE';
-      el.append(pop, name, idle);
+      // What it still holds, only while someone besieges it.
+      const siege = document.createElement('span');
+      siege.className = 'siege-cuts';
+      siege.style.cssText = 'display:inline-block;margin-left:5px;vertical-align:middle;line-height:0';
+      siege.hidden = true;
+      el.append(pop, name, siege, idle);
       labels.appendChild(el);
-      node = { el, pop, name, idle, text: '', transform: '', w: 0, h: 0, spot: 'above' };
+      node = { el, pop, name, idle, siege, held: '', text: '', transform: '', w: 0, h: 0, spot: 'above' };
       labelNodes.set(city.id, node);
     }
     return node;
+  }
+
+  function siegeSvg(siege) {
+    const { width, height, plate, cuts } = siegeShape(siege);
+    const paths = cuts.map(({ path, full }) => `<path d="${path}" fill="${full ? PIGMENT.bottle : 'none'}" stroke="${PIGMENT.ink}" stroke-width="${full ? 0.9 : 1}" stroke-linejoin="round" opacity="${full ? 1 : 0.5}"/>`).join('');
+    return `<svg width="${width}" height="${height}" aria-hidden="true"><path d="${plate}" fill="${PIGMENT.paper}"/>${paths}</svg>`;
+  }
+
+  // The flag at the end of the way, with how long it takes.
+  function placeFlag(want, pose) {
+    if (!want) {
+      if (flag) flag.el.hidden = true;
+      return;
+    }
+    if (!flag) {
+      const el = document.createElement('div');
+      el.className = 'map-flag';
+      el.style.cssText = `position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-transform:uppercase;font:${FLAG_FONT};line-height:1;color:${PIGMENT.ink}`;
+      labels.appendChild(el);
+      flag = { el, text: null, transform: '' };
+    }
+    if (flag.text !== want.text) {
+      flag.text = want.text;
+      flag.el.innerHTML = '<svg style="position:absolute;overflow:visible;left:0;top:0" width="1" height="1" aria-hidden="true"></svg><span style="position:absolute;transform:translateY(-100%)"></span>';
+      const [svg, words] = flag.el.children;
+      words.textContent = want.text;
+      flag.el.hidden = false;
+      const { ink, face, text } = flagShape(words.offsetWidth);
+      svg.innerHTML = `${ink.map(d => `<path d="${d}" fill="${PIGMENT.ink}"/>`).join('')}<path d="${face}" fill="${PIGMENT.ochre}"/>`;
+      words.style.left = `${text.x}px`;
+      words.style.top = `${text.y + 4}px`;
+    }
+    const p = projectPoint(pose, viewport, { x: want.x, y: groundUnder(want.x, want.z, GROUND_Y), z: want.z });
+    flag.el.hidden = !p.visible;
+    const t = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+    if (t !== flag.transform) flag.el.style.transform = flag.transform = t;
   }
 
   function hpFor(unit) {
@@ -977,6 +1181,13 @@ export function createRenderer3D(deps) {
         node.w = 0;
       }
       if (node.pop.textContent !== String(c.pop)) node.pop.textContent = String(c.pop);
+      const held = c.siege ? `${c.siege.left}/${c.siege.max}` : '';
+      if (node.held !== held) {
+        node.held = held;
+        node.siege.hidden = !held;
+        node.siege.innerHTML = held ? siegeSvg(c.siege) : '';
+        node.w = 0;
+      }
       if (node.idle.hidden !== !c.idle) node.w = 0;
       node.el.classList.toggle('bot', c.owner === 'bot');
       node.el.classList.toggle('human', c.owner !== 'bot');
@@ -1169,6 +1380,9 @@ export function createRenderer3D(deps) {
 
   function watchdog(info) {
     if (!deps.perfWatchdog || !info?.backToBack) return;
+    // Frames a little slow for long: the shadows stand still, then the picture gets
+    // coarser. (The portraits give way before, on their own: retratos3d.js.)
+    if (brakes.feed(now - lastNow) && brakes.level === 2) renderer.setPixelRatio(Math.min(1, renderer.getPixelRatio()));
     perfSamples.push(info.time - info.requestedAt);
     if (perfSamples.length < 30) return;
     const sorted = [...perfSamples].sort((a, b) => a - b);
@@ -1219,6 +1433,8 @@ export function createRenderer3D(deps) {
   function unmount() {
     mounted = false;
     clearFx();
+    flag?.el.remove();
+    flag = null;
     works?.dispose();
     works = null;
     barbs?.dispose();
@@ -1299,23 +1515,31 @@ export function createRenderer3D(deps) {
     }
     // They follow what is known (not what is visible this turn).
     if (props.update(frame, layout, known, terrain)) shadowSignature = '';
-    updateHighlights(frame);
+    updateTracks(frame, on);
     updateOccupants(frame);
     const shadowKey = `${mapVersion}|${lib.version}|${groundSignature}|${frame.units.map(u => `${u.id}:${u.q},${u.r}:${u.working ? 1 : 0}`).join(';')}|${frame.cities.map(c => `${c.id}:${c.owner}`).join(';')}|${frame.campsSignature || ''}|${frame.resourcesSignature || ''}`;
     const moving = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.dying.length > 0);
-    const active = on && (fx.walks.size > 0 || fx.lunges.size > 0 || fx.shakes.size > 0 || fx.dying.length > 0
+    const cutting = tracks.tick(now, pixelAtOne());
+    const active = on && (moving || cutting || settling || fx.shakes.size > 0 || dust.tick(now)
       || fx.pulses.length > 0 || fx.pops.length > 0 || fx.spawns.size > 0 || fx.deaths.size > 0 || !!glide || worksGrowing);
-    // Every tier draws the shadows once more when the last one stands still.
-    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || (shadowMoving && !moving) || ((active || (on && workingInSight(frame))) && tierName === 'high'))) {
+    // While things move the shadows follow in every third frame, and only where
+    // there is power to spare. Every tier draws them once more when the last one
+    // stands still.
+    shadowWait += 1;
+    const follow = tierName === 'high' && !brakes.level && shadowWait >= SHADOW_EVERY && (active || (on && workingInSight(frame)));
+    if (renderer.shadowMap.enabled && (shadowKey !== shadowSignature || (shadowMoving && !moving) || follow)) {
       renderer.shadowMap.needsUpdate = true;
       shadowSignature = shadowKey;
+      shadowWait = 0;
     }
     shadowMoving = moving;
     const pose = applyPose(currentRig());
     renderer.render(scene, camera);
     updateLabels(frame, pose);
+    placeFlag(flagAt, pose);
     updatePops(pose);
     watchdog(info);
+    paintPortraits(renderer, now);
     if (firstFrame) {
       firstFrame = false;
       lib.startLoading();
@@ -1409,6 +1633,11 @@ export function createRenderer3D(deps) {
         ...(barbs ? barbs.markers() : []).map(spot => standingBox(pose, spot, MARKER_BOX.tall, MARKER_BOX.wide)),
       ].filter(Boolean);
     },
+    // The hex and the spot in it at a point of the page: { q, r, dx, dz } in hex
+    // radii from its centre, no further than a unit may stand from it, or null.
+    pointAt(clientX, clientY) {
+      return canvas && layout ? pickSpot(screenRay(poseOf(currentRig()), viewport, canvasPoint(clientX, clientY)), layout, occupants) : null;
+    },
     // The hex whose ground is drawn at a point of the canvas, or null.
     groundAt(x, y) {
       return canvas ? pickHex(screenRay(poseOf(currentRig()), viewport, { x, y }), layout, []) : null;
@@ -1460,6 +1689,8 @@ export function createRenderer3D(deps) {
       return {
         mode: motionMode,
         walks: fx.walks.size,
+        marks: tracks?.object.geometry.instanceCount || 0,
+        brakes: brakes.level,
         lunges: fx.lunges.size,
         dying: fx.dying.length,
         pulses: fx.pulses.length,

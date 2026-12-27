@@ -6,7 +6,7 @@
 import { conquerTileBlocker, isCivilian } from './empire.js';
 import { eraIndex } from './tech-tree.js';
 import { key } from './hex.js';
-import { BARBARIAN } from './rules.js';
+import { BARBARIAN, besiegedNow, siegeLeft, siegeMax } from './rules.js';
 import { fogSignature } from './fog.js';
 import { IMPROVEMENTS, isWorking, workCode } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
@@ -29,6 +29,7 @@ import { saveFallbackFlag, saveRenderer } from './settings.js';
 import { createUncover } from './uncover.js';
 import { shownYields } from './yields.js';
 import { createYieldMarks } from './yield-marks.js';
+import { turnsToWalk } from './rumbo.js';
 import {
   barbarianTargetAt,
   canUnitAttack,
@@ -46,6 +47,9 @@ import {
   inSight,
   isIdleHumanCity,
   motion,
+  orderOf,
+  restOf,
+  routeTo,
   seenBy,
   state,
   store,
@@ -61,6 +65,8 @@ import {
   ui,
 } from './ui.js';
 import {
+  aimedHex,
+  canGiveOrders,
   gestures,
 } from './input.js';
 
@@ -410,6 +416,17 @@ export function computeHighlights() {
   return h;
 }
 
+// The route the board draws for the selected unit: to the hex the mouse is on
+// while the player chooses, else the trip it is on. null, or { unitId, path,
+// today, turns } as rumbo.trace gives it, turns being the ones still to walk.
+function currentTrail() {
+  const unit = getSelectedHuman();
+  if (!unit || !canGiveOrders() || state.captureMode) return null;
+  const aim = aimedHex(unit);
+  const route = aim ? routeTo(unit, aim) : orderOf(unit)?.route;
+  return route?.turns ? { unitId: unit.id, path: route.path, today: route.today, turns: turnsToWalk(route) } : null;
+}
+
 export function buildFrame() {
   const viewer = fogViewer();
   const fog = viewer ? state.fog[viewer] : null;
@@ -439,6 +456,9 @@ export function buildFrame() {
         : null,
       level: unit.level || 1,
       fortified: !!unit.fortified,
+      // Where inside its hex it stands, and who it is (retratos.js).
+      rest: restOf(unit),
+      person: unit.person || null,
     });
   }
   // M8: raiders the viewer sees (neutral: kind 'barbarian').
@@ -461,6 +481,8 @@ export function buildFrame() {
       working: null,
       level: unit.level || 1,
       fortified: false,
+      rest: restOf(unit),
+      person: null,
     });
   }
   const known = knownWorks(viewer);
@@ -484,6 +506,7 @@ export function buildFrame() {
       era: eraIndex(state.research[city.owner]?.researched || []),
       idle: isIdleHumanCity(city),
       selected: state.selectedCityId === city.id,
+      siege: besiegedNow(city, state.turn) ? { left: siegeLeft(city, state.turn), max: siegeMax(city) } : null,
     })),
     units,
     // Roads, farms and mines as the viewer knows them (fog memory for hexes
@@ -497,12 +520,11 @@ export function buildFrame() {
     resources: resources.list,
     resourcesSignature: resources.signature,
     highlights: computeHighlights(),
+    trail: currentTrail(),
     yields: shownYields({
       playing: state.inMatch && state.phase === 'player' && state.matchMode === 'human-vs-llm',
       unit: getSelectedHuman(),
-      city: state.cities.find(city => city.id === state.cityCardId),
       cells: state.mapCells,
-      mapByKey: state.mapByKey,
       fog,
       works: known.works,
     }),
