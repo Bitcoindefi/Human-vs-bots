@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
 
+import { TEXTS } from './textos.js';
+
 const here = new URL('./', import.meta.url);
 const vendor = new URL('../vendor/three/', import.meta.url);
 const audioDir = new URL('../assets/audio/', import.meta.url);
@@ -130,7 +132,7 @@ const MILESTONE_FILES = [
   'render2d.js', 'render3d.js', 'models3d.js', 'scene-layout.js', 'camera3d.js', 'pick3d.js',
   'gestures.js', 'frame-scheduler.js', 'model-manifest.js', 'audio-events.js', 'audio.js', 'settings.js',
   'context-actions.js', 'rng.js', 'mapgen.js', 'fog.js', 'proof.js', 'tech-tree.js',
-  'rules.js', 'ai-heuristic.js', 'turn.js', 'motion.js', 'chronicle.js',
+  'rules.js', 'ai-heuristic.js', 'turn.js', 'ciclo.js', 'libro.js', 'sello.js', 'motion.js', 'chronicle.js',
   'terrain-work.js', 'works3d.js', 'fog-field.js', 'fog3d.js',
   'ground.js', 'rivers.js', 'terrain3d.js', 'terrain2d.js',
   'borders.js', 'dressing.js', 'props3d.js', 'props2d.js', 'yields.js', 'yield-marks.js',
@@ -149,17 +151,11 @@ test('no em dashes and no non-ASCII glyphs in the milestone files', () => {
   }
 });
 
-test('the page modules\' log strings never say Settler', () => {
-  const src = pageSource();
-  const calls = src.match(/log\((`[^`]*`|'[^']*')/g) || [];
-  assert.ok(calls.length > 20);
-  for (const call of calls) {
-    // The internal id may be passed to unitDisplayName; the text may not say it.
-    const text = call.replace(/unitDisplayName\([^)]*\)/g, '');
-    assert.ok(!/settler/i.test(text), call);
-  }
-  const reasons = src.match(/QUEUE_REASON_TEXT = \{[\s\S]*?\};/)[0];
-  assert.ok(!/A settler/i.test(reasons));
+test('no line of the game says Settler, and the page writes none by hand', () => {
+  for (const [key, lines] of Object.entries(TEXTS)) for (const line of lines) assert.ok(!/settler/i.test(line), key);
+  // What the event log says comes out of textos.js.
+  const byHand = pageSource().match(/\blog\((`[A-Z][^`]*`|'[A-Z][^']*')/g) || [];
+  assert.deepEqual(byHand, []);
 });
 
 test('the page modules never import three.js directly; render.js loads render3d.js lazily', () => {

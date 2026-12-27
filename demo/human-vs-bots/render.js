@@ -30,6 +30,7 @@ import { createUncover } from './uncover.js';
 import { shownYields } from './yields.js';
 import { createYieldMarks } from './yield-marks.js';
 import { turnsToWalk } from './rumbo.js';
+import { cityName, t } from './textos.js';
 import {
   barbarianTargetAt,
   canUnitAttack,
@@ -66,6 +67,7 @@ import {
 } from './ui.js';
 import {
   aimedHex,
+  boardCursor,
   canGiveOrders,
   gestures,
 } from './input.js';
@@ -151,7 +153,7 @@ function rowEnds(cells) {
 }
 
 function updateZoomLabel() {
-  ui.btnFit.title = `Fit what you have explored to the view (F). Zoom now ${Math.round(state.camera.zoom * 100)}%`;
+  ui.btnFit.title = t('tools.fit.why', { n: Math.round(state.camera.zoom * 100) });
 }
 
 // clamp: false is used by the 3D view, which keeps its own limits.
@@ -391,6 +393,7 @@ export function computeHighlights() {
     attack: [],
     conquer: [],
     city: selectedCity ? { q: selectedCity.q, r: selectedCity.r } : null,
+    cursor: boardCursor(),
   };
   const sel = getSelectedHuman();
   if (!sel) return h;
@@ -471,7 +474,7 @@ export function buildFrame() {
       kind: BARBARIAN,
       unitType: 'raider',
       modelId: 'unit-raider',
-      label: 'Raider',
+      label: t('thing.raider'),
       tier: 1,
       hpPct: Math.max(0, unit.hp) / unit.hpMax,
       damaged: unit.hp < unit.hpMax,
@@ -500,7 +503,7 @@ export function buildFrame() {
       q: city.q,
       r: city.r,
       owner: city.owner,
-      name: city.name,
+      name: cityName(city.name),
       capital: !!city.capital,
       pop: city.pop,
       era: eraIndex(state.research[city.owner]?.researched || []),
@@ -652,8 +655,8 @@ export function updateViewControls() {
   ui.btnView3d.setAttribute('aria-pressed', String(is3d));
   ui.btnView3d.disabled = !webgl.ok || contextLosses >= 2;
   ui.btnView3d.title = !webgl.ok
-    ? '3D needs WebGL 2, which this browser does not provide'
-    : contextLosses >= 2 ? '3D lost its graphics context twice; 2D for this session' : 'Show the 3D board (V)';
+    ? t('set.view.no')
+    : t(contextLosses >= 2 ? 'set.view.lost' : 'set.view.3d.why');
   ui.view3dRow.hidden = !is3d;
 }
 
@@ -745,8 +748,8 @@ export async function switchRenderer(next, { persist = false, reason = '' } = {}
     console.warn('3D view could not start; using 2D.', error);
     try { created?.unmount(); } catch { /* nothing to free */ }
     if (token === switchToken) {
-      setViewNote('3D could not start; using 2D.');
-      log('3D could not start; using 2D.', 'warn');
+      setViewNote(t('view.failed'));
+      log(t('view.failed'), 'warn');
       if (activeRenderer !== renderer2d) activate(renderer2d);
     }
     return false;
@@ -757,7 +760,7 @@ export async function switchRenderer(next, { persist = false, reason = '' } = {}
 
 function handleContextLost() {
   contextLosses += 1;
-  const message = '3D view lost its graphics context; switched to 2D.';
+  const message = t(contextLosses >= 2 ? 'view.lost.twice' : 'view.lost');
   console.warn(message);
   log(message, 'warn');
   switchRenderer('2d', { reason: message });
@@ -765,7 +768,7 @@ function handleContextLost() {
 
 function handleSlow() {
   saveFallbackFlag(store, 'slow');
-  const message = '3D was slow on this device; switched to 2D. You can switch back under Map view.';
+  const message = t('view.slow');
   console.warn(message);
   log(message, 'warn');
   switchRenderer('2d', { reason: message });

@@ -34,13 +34,15 @@ test('M10: no id is used twice in index.html', () => {
   assert.deepEqual(twice, []);
 });
 
-test('M10: the page is split into game, render, ui and input over a pure turn.js', () => {
+test('M10: the page is split into game, render, ui and input over a pure ciclo.js', () => {
   const code = Object.fromEntries(sources.map(({ file, code: text }) => [file, text]));
   for (const file of ['game.js', 'render.js', 'ui.js', 'input.js', 'turn.js']) assert.ok(code[file], file);
-  for (const dep of ['./render.js', './ui.js', './input.js', './turn.js']) assert.ok(code['game.js'].includes(`from '${dep}'`), dep);
+  for (const dep of ['./render.js', './ui.js', './input.js', './ciclo.js', './libro.js']) assert.ok(code['game.js'].includes(`from '${dep}'`), dep);
   assert.ok(code['game.js'].split('\n').length < 3000, 'game.js stays the wiring and match flow');
-  // turn.js and the rules it runs touch no browser API and no page module.
-  for (const file of ['turn.js', 'rules.js', 'empire.js', 'victory.js']) {
+  // The cycle of a turn and the rules it runs touch no browser API and no page
+  // module, and the page never plays a turn in some other order of its own.
+  assert.ok(!/\b(advanceCity|runBarbarianPhase|healUnits|applyAction)\b/.test(code['game.js']), 'game.js plays only through ciclo.js');
+  for (const file of ['ciclo.js', 'turn.js', 'sello.js', 'rules.js', 'empire.js', 'victory.js']) {
     assert.ok(!/\b(document|window|localStorage|navigator)\./.test(code[file]), `${file} uses a browser API`);
     assert.ok(!/from '\.\/(game|render|ui|input)\.js'/.test(code[file]), `${file} imports a page module`);
   }

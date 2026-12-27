@@ -1057,6 +1057,17 @@ const A = {
   'saved.touched': ['Somebody changed the saved match and it no longer adds up. Start another one.', 'Alguien tocó la partida guardada y ya no cierra. Empezá otra.'],
   'saved.over': ['That match is over: there is nothing left to play.', 'Esa partida ya terminó: no queda nada por jugar.'],
   'saved.busy': ['Wait until the others have played.', 'Esperá a que terminen de jugar los demás.'],
+  // The cursor of the keyboard: what is there, and what Enter does.
+  'land.plains': ['Plains', 'Llano'],
+  'land.desert': ['Desert', 'Desierto'],
+  'land.forest': ['Forest', 'Monte'],
+  'land.hill': ['Hill', 'Loma'],
+  'land.water': ['Water', 'Agua'],
+  'land.unseen': ['Nobody has seen this yet', 'Esto no lo vio nadie todavía'],
+  'cursor.go': ['{what}: {turns}', '{what}: {turns}'],
+  'cursor.claim': ['{what}: claim it', '{what}: plantar bandera'],
+  'cursor.pick': ['Pick {who}', 'Elegir a {who}'],
+  'why.claim.none': ['No loose land next to this one', 'No hay tierra suelta al lado'],
   'saved.full': ['This browser keeps nothing: the match is lost if you close it.', 'Este navegador no guarda nada: si lo cerrás, la partida se pierde.'],
 };
 

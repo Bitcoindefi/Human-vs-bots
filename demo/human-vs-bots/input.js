@@ -2,8 +2,7 @@
 // path, pointer and touch gestures, the keyboard, and the listeners of every
 // control. initInput() registers the listeners once, at boot.
 
-import { conquerTileBlocker, isCivilian, unitDisplayName } from './empire.js';
-import { findTech, selectResearch } from './tech-tree.js';
+import { conquerTileBlocker, isCivilian } from './empire.js';
 import { hexDistance, key } from './hex.js';
 import {
   BARBARIAN,
@@ -15,14 +14,14 @@ import {
   siegeLeft,
   siegeMax,
 } from './rules.js';
-import { isWorking, resourceYieldText } from './terrain-work.js';
+import { isWorking } from './terrain-work.js';
 import { RESOURCE_DEFS } from '../engine/resource-model.js';
-import { scoreBoard, scoreLeader } from './victory.js';
 import { nextIdleUnit, tapMeaning } from './context-actions.js';
 import { inSentence, modelOptions, modeName, rivalId } from './rival-labels.js';
 import { tapIsStale } from './phone-hud.js';
 import { createGestureRecognizer } from './gestures.js';
 import { toggleFast } from './motion.js';
+import { cityName, givesText, t } from './textos.js';
 import {
   addToQueue,
   aiName,
@@ -31,15 +30,12 @@ import {
   audioSettings,
   autoPlay,
   barbarianTargetAt,
-  borderShares,
   buildProofSnapshot,
   canUnitAttack,
   captureCell,
-  checkVictory,
   DEFAULT_MODEL,
   emitGameEvent,
   endPlayerTurn,
-  finishMatch,
   foundCity,
   getCampAt,
   getCellUnit,
@@ -56,6 +52,7 @@ import {
   justHanded,
   knownCityAt,
   LLM_MODELS,
+  modText,
   motion,
   movesText,
   noWayText,
@@ -76,6 +73,8 @@ import {
   startGame,
   startInFlight,
   state,
+  stopMatch,
+  studyTech,
   StellarGameService,
   unitName,
   usesLlmProvider,
@@ -87,6 +86,7 @@ import {
   centerOnSelection,
   fitCamera,
   hexAtClient,
+  hexToClient,
   invalidate,
   KEY_PAN_PX,
   ROTATE_STEP,
@@ -143,6 +143,7 @@ function closeCityCard() {
 }
 
 export function selectUnit(unit, { center = false } = {}) {
+  dropCursor();
   state.humans.forEach(u => { u.selected = false; });
   unit.selected = true;
   state.selectedUnitId = unit.id;
@@ -215,10 +216,10 @@ function handlePlayerCellClick(cell, spot = null) {
       if (state.goTo) armGoTo(false);
       else deselectAll();
       return;
-    case 'unarmed': log(`${unitName(unit)}s cannot attack`, 'warn'); return;
+    case 'unarmed': log(t('why.unarmed', { who: whoIs(unit) }), 'warn'); return;
     case 'claim': captureCell(unit, cell); break;
     case 'attack':
-      playAction({ type: 'attack', unitId: unit.id, targetId: foeSeenAt(q, r).id }, 'human', 'player');
+      playAction({ type: 'attack', unitId: unit.id, targetId: foeSeenAt(q, r).id });
       buzz();
       break;
     default:
@@ -226,7 +227,6 @@ function handlePlayerCellClick(cell, spot = null) {
       if (state.cityCardId != null) deselectAll();
       return;
   }
-  checkVictory();
   syncUi();
 }
 
@@ -257,15 +257,14 @@ function goWithSelected(cell, spot = null) {
   const out = place ? sendUnit(unit, place, { spot: seen ? spot : null }) : { ok: false };
   if (!out.ok || (out.stop === 'arrived' && out.path.length === 1)) {
     // The order stays open: the next tap can be a better place.
-    log(out.ok ? 'It is already there' : noWayText(unit, cell), 'warn', { kind: 'move', side: 'human' });
+    log(out.ok ? t('why.there') : noWayText(unit, cell), 'warn', { kind: 'move', side: 'human' });
     return;
   }
   state.goTo = false;
   // The board shows the trip now, not where the mouse was left.
   hovered = null;
-  if (!seen) log('Nobody has seen that place yet: it goes as far as you know the land', '', { kind: 'move', side: 'human', toast: true });
+  if (!seen) log(t('why.unseen'), '', { kind: 'move', side: 'human', toast: true });
   buzz();
-  checkVictory();
   syncUi();
 }
 
@@ -277,7 +276,6 @@ function exploreWithSelected() {
   hovered = null;
   sendUnit(unit, null, { kind: 'explore' });
   buzz();
-  checkVictory();
   syncUi();
 }
 
@@ -300,24 +298,22 @@ function besiegeWithSelected(city = null) {
     log(why, 'warn', { kind: 'combat', side: 'human' });
     return;
   }
-  const result = playAction({ type: 'move', unitId: unit.id, q: target.q, r: target.r }, 'human', 'player');
-  if (!result.ok) log('Somebody is defending it', 'warn', { kind: 'combat', side: 'human' });
+  const result = playAction({ type: 'move', unitId: unit.id, q: target.q, r: target.r });
+  if (!result.ok) log(t('why.siege.held'), 'warn', { kind: 'combat', side: 'human' });
   else buzz();
-  checkVictory();
   syncUi();
 }
 
 function foundCityWithSelected() {
   const selected = getSelectedHuman();
   if (!selected || selected.unitType !== 'settler') {
-    log(`Select a ${unitDisplayName('human', 'settler')} first`, 'warn');
+    log(t('why.pick.settler'), 'warn');
     return;
   }
   if (state.matchMode !== 'human-vs-llm' || !state.inMatch || state.phase !== 'player') return;
   // A new city opens its card right away: the next thing to do is pick
   // what it builds.
   if (foundCity(selected)) state.cityCardId = state.selectedCityId;
-  checkVictory();
   syncUi();
 }
 
@@ -326,7 +322,7 @@ function foundCityWithSelected() {
 function improveWithSelected(id) {
   const selected = getSelectedHuman();
   if (!selected || selected.unitType !== 'worker') {
-    log(`Select a ${unitDisplayName('human', 'worker')} first`, 'warn');
+    log(t('why.pick.worker'), 'warn');
     return false;
   }
   if (!canGiveOrders() || selected.acted) return false;
@@ -335,7 +331,7 @@ function improveWithSelected(id) {
     log(improveReasonText(id, reason), 'warn');
     return false;
   }
-  const result = playAction({ type: 'improve', unitId: selected.id, improvement: id }, 'human', 'player');
+  const result = playAction({ type: 'improve', unitId: selected.id, improvement: id });
   if (!result.ok) {
     log(improveReasonText(id, result.reason), 'warn');
     return false;
@@ -366,18 +362,16 @@ export function conquerTargetsFor(unit) {
 function toggleConquer() {
   const selected = getSelectedHuman();
   if (!selected || selected.acted) {
-    log('Select somebody who can still act', 'warn');
+    log(t('why.pick.anyone'), 'warn');
     return;
   }
   if (!state.captureMode && !conquerTargetsFor(selected)) {
-    log('No loose land next to this unit to claim', 'warn');
+    log(t('why.claim.none'), 'warn');
     return;
   }
   state.captureMode = !state.captureMode;
   state.goTo = false;
-  log(state.captureMode
-    ? 'Claim: tap a hex with a gold outline'
-    : 'Claim cancelled');
+  log(t(state.captureMode ? 'news.claiming' : 'news.claiming.off'));
   syncUi();
 }
 
@@ -395,7 +389,7 @@ function selectNextUnit() {
   if (!canGiveOrders()) return;
   const next = nextIdleUnit(state.humans, state.selectedUnitId, isUnderWay);
   if (!next) {
-    log('Every unit has acted this turn');
+    log(t('news.all.acted'));
     deselectAll();
     return;
   }
@@ -406,13 +400,11 @@ function selectNextUnit() {
 function waitSelected() {
   const selected = getSelectedHuman();
   if (!selected || selected.acted || !canGiveOrders()) return;
-  const result = playAction({ type: 'wait', unitId: selected.id }, 'human', 'player');
+  const result = playAction({ type: 'wait', unitId: selected.id });
   state.captureMode = false;
   // M8: waiting with every move left is resting: +25% defence, and it heals.
   const rests = result.events?.some(ev => ev.type === 'waited' && ev.fortified);
-  log(rests
-    ? `${whoIs(selected)} fortifies: +25% defence, heals at the end of the turn`
-    : `${whoIs(selected)} rests this turn`, '', { kind: 'move', side: 'human' });
+  log(t(rests ? 'news.rests' : 'news.rests.short', { who: whoIs(selected) }), '', { kind: 'move', side: 'human' });
   if (idleHumanUnits().length) selectNextUnit();
   else deselectAll();
 }
@@ -515,31 +507,29 @@ function hexInfoText(q, r) {
   if (fog && !fog.seen.has(k)) return '';
   const visible = !fog || fog.visible.has(k);
   const camp = visible ? getCampAt(q, r) : null;
-  if (camp) return `Raider camp, ${Math.max(0, Math.round(camp.hp))}/${camp.hpMax} HP${getRaiderAt(q, r) ? ', guarded' : ''}: clear it for +${CAMP_REWARD} production`;
-  if (!visible && fog?.camps?.[k]) return 'Raider camp (last seen here)';
+  if (camp) return t(getRaiderAt(q, r) ? 'tip.camp.guarded' : 'tip.camp', { hp: Math.max(0, Math.round(camp.hp)), max: camp.hpMax, n: CAMP_REWARD });
+  if (!visible && fog?.camps?.[k]) return t('tip.camp.old');
   const cell = state.mapByKey[k];
   const def = cell?.resource ? RESOURCE_DEFS[cell.resource] : null;
-  if (def) return `${def.name}: ${resourceYieldText(cell.resource)} to a city working it`;
+  if (def) return t('tip.good', { what: t(`good.${cell.resource}`), gives: givesText(def.yields) });
   return '';
 }
 
-// The combat-model preview of `attacker` hitting the target at (q, r):
-// "Attack Robot: Warrior deals 18, counter 9 (Hill defense, City)".
-export function attackPreviewText(attacker, target) {
-  const { text } = combatPreview(state, attacker, target);
-  return `Attack ${foeName(target)}: ${text}`;
+// What `attacker` would do to `target`, before it is done: 'Attack Robot: deals
+// 18, counter 9 (hill, city)'. short: without the reasons, for one of several
+// foes next door; way: on which side it is.
+function previewText(attacker, target, { way = '', short = false } = {}) {
+  const { preview } = combatPreview(state, attacker, target);
+  const back = preview.kills ? t('fight.kills') : preview.defenderDamage > 0 ? t('fight.counter', { n: preview.defenderDamage }) : t('fight.none');
+  const why = short ? '' : preview.modifiers.map(mod => modText(mod.label)).join(', ');
+  return `${t('fight.attack', { foe: `${foeName(target)}${way ? ` (${way})` : ''}`, deal: preview.attackerDamage, back })}${why ? ` (${why})` : ''}`;
 }
 
-// The short form, one per foe when several are next to the unit:
-// "Attack Raider (upper left): deals 16, counter 8".
-export function attackPreviewShort(attacker, target, way = '') {
-  const { preview } = combatPreview(state, attacker, target);
-  const back = preview.kills ? 'destroys it' : preview.defenderDamage > 0 ? `counter ${preview.defenderDamage}` : 'no counter';
-  return `Attack ${foeName(target)}${way ? ` (${way})` : ''}: deals ${preview.attackerDamage}, ${back}`;
-}
+export const attackPreviewText = (attacker, target) => previewText(attacker, target);
+export const attackPreviewShort = (attacker, target, way = '') => previewText(attacker, target, { way, short: true });
 
 function foeName(target) {
-  return target.unitType === 'camp' ? 'raider camp' : target.kind === BARBARIAN ? 'Raider' : unitName(target);
+  return target.unitType === 'camp' ? t('thing.camp') : target.kind === BARBARIAN ? t('thing.raider') : unitName(target);
 }
 
 // A visible enemy, raider or camp on (q, r) for the human side, or null.
@@ -556,14 +546,14 @@ function pathTipText(q, r) {
     case 'attack': return attackPreviewText(sel, foe);
     case 'besiege': {
       const city = knownCityAt(q, r);
-      return siegeBlocker(sel, city) || `Besiege ${city.name}: ${siegeLeft(city, state.turn)} of ${siegeMax(city)} left, costs ${SIEGE.blow} HP`;
+      return siegeBlocker(sel, city) || t('tip.siege', { city: cityName(city.name), left: siegeLeft(city, state.turn), max: siegeMax(city), blow: SIEGE.blow });
     }
     case 'go': {
       const place = placeFor(sel, { q, r });
       const route = place && routeTo(sel, place);
       if (!route) return noWayText(sel, { q, r });
       // The flag on the board says how many turns; this says the rest.
-      const what = !foe ? hexInfoText(q, r) : foe.unitType === 'camp' ? 'Raider camp: go next to it' : `${foeName(foe)}: go next to it`;
+      const what = !foe ? hexInfoText(q, r) : foe.unitType === 'camp' ? t('tip.camp.next') : t('tip.foe.next', { who: foeName(foe) });
       return what || (route.turns === 1 ? stepsText(sel, route) : '');
     }
     default: return hexInfoText(q, r);
@@ -574,11 +564,14 @@ function pathTipText(q, r) {
 function stepsText(unit, route) {
   const end = route.path[route.path.length - 1];
   const hex = humanReach(unit).get(key(end.q, end.r));
-  return hex ? `${movesText(hex.cost)} of ${movesText(movesLeftOf(unit))}` : 'This turn';
+  return hex ? t('tip.moves', { a: movesText(hex.cost), b: movesText(movesLeftOf(unit)) }) : t('tip.today');
 }
 
 function updatePathTip(event) {
   if (!pathTip) return;
+  // A mouse that did not move leaves the cursor of the keyboard alone.
+  if (cursor && !event.movementX && !event.movementY) return;
+  dropCursor();
   if (event.pointerType !== 'mouse' || event.buttons || !activeRenderer || !isMapSurface(event)) {
     hover(null);
     hidePathTip();
@@ -586,7 +579,10 @@ function updatePathTip(event) {
   }
   const hex = hexAtClient(event.clientX, event.clientY);
   hover(hex);
-  const text = hex ? pathTipText(hex.q, hex.r) : '';
+  showPathTip(hex ? pathTipText(hex.q, hex.r) : '', event.clientX, event.clientY);
+}
+
+function showPathTip(text, clientX, clientY) {
   if (!text) {
     hidePathTip();
     return;
@@ -594,10 +590,99 @@ function updatePathTip(event) {
   const box = arenaWrap.getBoundingClientRect();
   pathTip.textContent = text;
   pathTip.hidden = false;
-  const x = Math.min(event.clientX - box.left + 14, box.width - pathTip.offsetWidth - 4);
-  const y = Math.max(4, event.clientY - box.top - 30);
+  const x = Math.min(clientX - box.left + 14, box.width - pathTip.offsetWidth - 4);
+  const y = Math.max(4, clientY - box.top - 30);
   pathTip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 }
+
+// ---- The cursor of the keyboard ------------------------------------------------
+// With somebody selected the arrows point at a hex, starting from where it
+// stands, and Enter does there what a tap would: go, attack, besiege, claim. The
+// board draws the same route and the tip says the same words as for the mouse.
+
+let cursor = null; // the hex, or null
+let lane = null; // { across, at }: the line it keeps to while it goes one way
+
+/** The hex the keyboard points at, or null. */
+export function boardCursor() {
+  return cursor && getSelectedHuman() && canGiveOrders() ? cursor : null;
+}
+
+function dropCursor() {
+  if (!cursor) return;
+  cursor = null;
+  lane = null;
+  hovered = null;
+  pathTip?.removeAttribute('role');
+  hidePathTip();
+  invalidate();
+}
+
+// The neighbour that lies the way the arrow says, on the screen as it is turned
+// now. The rows of the map are not straight up and down: it sways around the
+// line it started from instead of drifting off it.
+function neighbourToward(hex, dx, dy) {
+  const from = hexToClient(hex.q, hex.r);
+  const across = p => (dx ? p.y : p.x);
+  if (!lane || lane.across !== !!dx) lane = { across: !!dx, at: across(from) };
+  let pick = null;
+  let best = Infinity;
+  for (const n of getNeighbors(hex.q, hex.r)) {
+    const p = hexToClient(n.q, n.r);
+    const far = Math.hypot(p.x - from.x, p.y - from.y) || 1;
+    const ahead = ((p.x - from.x) * dx + (p.y - from.y) * dy) / far;
+    if (ahead < 0.5) continue;
+    const off = Math.abs(across(p) - lane.at) / far + (1 - ahead);
+    if (off < best - 1e-6) { best = off; pick = { q: n.q, r: n.r }; }
+  }
+  return pick;
+}
+
+function moveCursor(dx, dy) {
+  const unit = getSelectedHuman();
+  const next = neighbourToward(cursor || unit, dx, dy);
+  if (!next) return;
+  cursor = next;
+  hovered = next;
+  const before = hexToClient(next.q, next.r);
+  centerIfOffscreen(next.q, next.r);
+  const at = hexToClient(next.q, next.r);
+  // The board moved under it, and its line with it.
+  if (lane) lane.at += lane.across ? at.y - before.y : at.x - before.x;
+  invalidate();
+  pathTip?.setAttribute('role', 'status');
+  showPathTip(cursorText(next.q, next.r), at.x, at.y);
+}
+
+// What Enter would do, always in words: whoever plays with the keyboard may not
+// see the board at all.
+function cursorText(q, r) {
+  const tip = pathTipText(q, r);
+  const unit = getSelectedHuman();
+  const ground = hexSeen(q, r) ? t(`land.${state.mapByKey[key(q, r)].terrain}`) : t('land.unseen');
+  const mate = getCellUnit(q, r, 'human');
+  const city = knownCityAt(q, r);
+  switch (meaningOf(q, r)) {
+    case 'attack':
+    case 'besiege': return tip;
+    case 'claim': return t('cursor.claim', { what: ground });
+    case 'select': return t('cursor.pick', { who: whoIs(mate) });
+    case 'city': return cityName(city.name);
+    case 'go': {
+      const place = placeFor(unit, { q, r });
+      const route = place && routeTo(unit, place);
+      return route?.turns ? t('cursor.go', { what: tip && route.turns > 1 ? tip : ground, turns: t('turns', { n: route.turns }) }) : tip || ground;
+    }
+    default: return tip || ground;
+  }
+}
+
+function useCursor() {
+  const cell = state.mapByKey[key(cursor.q, cursor.r)];
+  dropCursor();
+  if (cell) handlePlayerCellClick(cell);
+}
+
 // A touch tap on the map can open a card under the finger (a unit card with
 // a fight preview is tall on a landscape phone); the browser's follow-up
 // click must not press a button on that new card. Such a click comes within
@@ -606,7 +691,9 @@ let lastMapTouch = null;
 
 // ---- Keyboard ------------------------------------------------------------
 // Enter or E ends the turn, Esc deselects, WASD and arrows pan, G picks a
-// place to go, X explores or stops, B founds a city, + and - zoom, F fits, V toggles 2D/3D, M mutes. In 3D: Shift +
+// place to go, X explores or stops, B founds a city, + and - zoom, F fits, V
+// toggles 2D/3D, M mutes. With somebody selected the arrows point at a hex and
+// Enter gives the order there (moveCursor). In 3D: Shift +
 // Left/Right or [ ] rotate, Shift + Up/Down or PageUp/PageDown tilt, N
 // faces north. Never while a form control has focus.
 
@@ -618,6 +705,7 @@ const PAN_KEYS = {
 };
 
 function deselectAll() {
+  dropCursor();
   state.humans.forEach(u => { u.selected = false; });
   state.selectedUnitId = null;
   state.captureMode = false;
@@ -743,6 +831,12 @@ export function initInput() {
       return;
     }
 
+    if (event.key.startsWith('Arrow') && getSelectedHuman() && canGiveOrders()) {
+      moveCursor(...PAN_KEYS[event.key]);
+      event.preventDefault();
+      return;
+    }
+
     if (PAN_KEYS[event.key]) {
       const [dx, dy] = PAN_KEYS[event.key];
       // The world moves opposite to the pan direction.
@@ -757,6 +851,11 @@ export function initInput() {
       case 'E':
         if (event.repeat) return;
         event.preventDefault();
+        if (event.key === 'Enter' && boardCursor()) {
+          useCursor();
+          return;
+        }
+        dropCursor();
         if (ui.btnTurn.dataset.action === 'end' && !ui.btnTurn.disabled && !justHanded()) endPlayerTurn();
         return;
       case ' ':
@@ -767,6 +866,7 @@ export function initInput() {
         // The topmost thing first: the drawer, the end card, a picker, the
         // selection, then the goals details and the briefing.
         if (aiPacing()) skipAnimation();
+        else if (boardCursor()) dropCursor();
         else if (ui.panelDrawer.classList.contains('open')) setDrawerOpen(false);
         else if (endCardOpen) {
           hideBanner();
@@ -883,7 +983,7 @@ export function initInput() {
   ui.aiSelect.addEventListener('change', () => {
     state.selectedAI = rivalId(ui.aiSelect.value, state.selectedAI);
     syncUi();
-    log(`Rival: ${inSentence(aiName({ style: true }))}`, 'warn');
+    log(t('news.rival.pick', { who: inSentence(aiName({ style: true })) }), 'warn');
   });
 
   ui.aiProviderSelect.addEventListener('change', () => {
@@ -898,7 +998,7 @@ export function initInput() {
     }
     suggestModels();
     syncAiProviderConfigFromUi();
-    log(`AI decision provider: ${aiProviderLabel()}`, 'warn');
+    log(t('news.provider', { who: aiProviderLabel() }), 'warn');
   });
 
   ui.aiEndpointInput.addEventListener('change', syncAiProviderConfigFromUi);
@@ -916,7 +1016,7 @@ export function initInput() {
     state.captureMode = false;
     state.goTo = false;
     syncUi();
-    log(`Mode: ${modeName(state.matchMode, usesLlmProvider())}`, 'warn');
+    log(modeName(state.matchMode, usesLlmProvider()), 'warn');
   });
 
   ui.difficultySelect.addEventListener('change', () => {
@@ -927,7 +1027,7 @@ export function initInput() {
     state.selectedDifficulty = ui.difficultySelect.value;
     state.handicap = handicapRecord();
     syncUi();
-    log(`Difficulty selected: ${state.selectedDifficulty}`, 'warn');
+    log(`${t('more.difficulty')}: ${t(`level.${state.selectedDifficulty}`)}`, 'warn');
   });
 
   ui.mapSizeSelect.addEventListener('change', onMapSettingChange);
@@ -945,7 +1045,7 @@ export function initInput() {
     const acc = await StellarGameService.connectWallet();
     state.connected = true;
     syncUi();
-    log(`Wallet connected: ${acc.address}`, 'ok');
+    log(t('news.wallet', { who: acc.address }), 'ok');
   });
 
   ui.btnStart.addEventListener('click', startGame);
@@ -1015,15 +1115,7 @@ export function initInput() {
 
   ui.researchSelect.addEventListener('change', () => {
     const id = ui.researchSelect.value;
-    if (!id || !canPickResearch()) return;
-    try {
-      state.research.human = selectResearch(state.research.human, id);
-    } catch (error) {
-      log(String(error.message || error), 'warn');
-      return;
-    }
-    log(`Research: now studying ${findTech(id).name}`, '', { toast: false, kind: 'research', side: 'human' });
-    syncUi();
+    if (id && canPickResearch()) studyTech(id);
   });
 
   // A mouse click on a card or dock button gives the focus back to the page,
@@ -1037,12 +1129,12 @@ export function initInput() {
   ui.btnProof.addEventListener('click', async () => {
     const payload = buildProofSnapshot('manual');
     if (state.walletless) {
-      log('Proof snapshot stored locally (walletless match, not submitted)', 'warn');
+      log(t('news.proof.kept'), 'warn');
       syncUi();
       return;
     }
     const res = await StellarGameService.submit_zk_proof(payload);
-    log(`ZK proof submitted: ${res.proofId}`, 'ok');
+    log(t('news.proof.sent', { id: res.proofId }), 'ok');
     syncUi();
   });
 
@@ -1078,24 +1170,15 @@ export function initInput() {
     syncUi();
   });
 
-  ui.btnEnd.addEventListener('click', async () => {
+  ui.btnEnd.addEventListener('click', () => {
     if (!state.inMatch || roundInFlight) return;
     // There is no way back into the match, so one stray tap does not end it.
-    if (!confirmTap(ui.btnEnd, 'Tap again to end')) return;
-    // Nobody wins a match ended from the menu. The side ahead is the score
-    // leader with the same tie-break as the turn limit, so the plate agrees
-    // with the end card's score table.
-    const board = scoreBoard(state);
-    const ahead = scoreLeader(board, borderShares());
-    const tally = `score ${board.human.total} to ${board.bot.total}`;
-    const practice = state.walletless ? 'Practice match ended' : 'Match ended';
-    const standing = ahead ? `${sideLabel(ahead)} ahead (${tally})` : `level (${tally})`;
-    // finishMatch stores the 'end' proof and sends end_game (M9).
-    finishMatch(`${practice} at turn ${state.turn}: ${standing}`, { manual: true, reason: 'ended', ahead });
+    // Nobody wins one that is ended from the menu (ciclo.js endByHand).
+    if (!confirmTap(ui.btnEnd, t('pause.end.again'))) return;
+    stopMatch();
     // M10: on a phone the menu drawer covers the map, so it closes to show
     // the end card that just opened (desktop keeps it beside the card).
     if (compactHud()) setDrawerOpen(false);
-    if (state.walletless) log(`Practice match ended (walletless): ${ahead ? `${ahead} ahead` : 'level'}`, 'ok');
   });
 
   ui.btnReset.addEventListener('click', () => {

@@ -19,7 +19,6 @@ import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spec
 import { alarm, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   BEACON_TURNS,
-  beaconTaken,
   bordersShare,
   canQueueItem,
   cityEconomy,
@@ -65,7 +64,7 @@ import {
   timelineFrom,
   turnsLeft,
 } from './victory.js';
-import { capital, cityName, eraWord, givesText, has, inLine, listText, t, techName, thing } from './textos.js';
+import { capital, cityName, eraWord, givesText, has, listText, t, techName, thing } from './textos.js';
 import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
@@ -713,7 +712,7 @@ const ours = side => side === 'human' && state.matchMode !== 'llm-vs-llm';
 
 // The modifiers of a blow in words; combat names some of them its own way.
 const MOD_NAMES = { Counter: 'Type advantage', 'Defender counter': 'Defender type advantage' };
-const modText = label => (has(`mod.${MOD_NAMES[label] || label}`) ? t(`mod.${MOD_NAMES[label] || label}`) : label);
+export const modText = label => (has(`mod.${MOD_NAMES[label] || label}`) ? t(`mod.${MOD_NAMES[label] || label}`) : label);
 
 function blowText(ev) {
   const killed = !ev.counter && (getUnitById(ev.targetId)?.alive === false || !combatantById(ev.targetId));
@@ -2501,17 +2500,6 @@ keepBook({
   text: () => (match?.book ? bookText(match.book, { savedAt: new Date().toISOString() }) : ''),
 });
 
-// Back to the cover with the match put away: Continue picks it up there.
-export function leaveMatch() {
-  if (!state.inMatch || roundInFlight) return false;
-  keepMatch();
-  state.inMatch = false;
-  resetArena({ quiet: true });
-  state.setupOpen = true;
-  syncUi();
-  return true;
-}
-
 // ---- Map view: 2D / 3D ---------------------------------------------------
 // 2D starts at once (instant first paint); 3D is a dynamic import, so any
 // failure (no WebGL 2, no import maps, a broken vendor file) leaves 2D
@@ -2687,7 +2675,8 @@ globalThis.HumanVsBotsDebug = {
   },
   rebuildBarbarianIndex: () => rebuildBarbarianIndex(state),
   refreshView: () => { refreshFog(state); noteCampSightings(); syncUi(); invalidate(); },
-  // The saved match and the seal of the one on the board (libro.js).
+  // The match itself (ciclo.js), and its book and seal (libro.js).
+  getMatch: () => match,
   getBook: () => (match?.book ? { turns: match.book.turns.length, now: match.book.now.join(' '), end: match.book.end, seal: sealNow(match.book) } : null),
   exportMatch: () => exportMatch(),
   importMatch: text => importMatch(text),
