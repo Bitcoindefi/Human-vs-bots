@@ -15,7 +15,7 @@ Each decision is one request to the provider. The request carries a compact, fog
 
 - current turn, match mode and the deciding `team`
 - what the decision is for: `activeUnit` for a unit decision, `subject` for a city or research decision
-- the living units the side can see, the map cells it has seen (terrain, owner, and roads and improvements it knows of), and the cities it knows: `[{ id, owner, name, q, r, pop }]`
+- the living units the side can see, the map cells it has seen (terrain, owner, and roads and improvements it knows of), and the cities it knows: `[{ id, owner, name, q, r, pop, siegeLeft, siegeMax }]` (the siege attempts the city can still take, and how many when it is whole)
 - an explicit `legalActions` array
 - since M8, when the state has them: `resource` on cells, the neutral `barbarians` (raiders, `kind: "barbarian"`) the side can see and the raider `camps` it knows, and `level` and `fortified` on units. Raiders and camps block their hex and appear as `attack` targets for soldiers; clearing a camp gives the side's nearest city 15 production. A state without them serializes as before.
 - the side's own empire (only its own; never the rival's queues or research):
@@ -41,7 +41,7 @@ A city decision (the request body the proxy and the local provider send, shorten
     "subject": { "kind": "city", "id": 12, "name": "Relay Prime" },
     "units": [{ "id": 14, "kind": "bot", "unitType": "robot", "q": 9, "r": 4, "hp": 120, "hpMax": 120 }],
     "cells": [{ "q": 9, "r": 4, "terrain": "plains", "owner": "bot" }],
-    "cities": [{ "id": 12, "owner": "bot", "name": "Relay Prime", "q": 9, "r": 5, "pop": 3 }],
+    "cities": [{ "id": 12, "owner": "bot", "name": "Relay Prime", "q": 9, "r": 5, "pop": 3, "siegeLeft": 7, "siegeMax": 7 }],
     "legalActions": [
       { "type": "produce", "cityId": 12, "itemId": "robot" },
       { "type": "produce", "cityId": 12, "itemId": "settler" },
@@ -79,7 +79,7 @@ A unit decision has `activeUnit` (and no `subject`):
 
 - `produce`: `{ "type": "produce", "cityId": 12, "itemId": "settler" }`. Only for an own city, only for an item its side has unlocked and the city can queue now (a settler needs pop 2, a building is built once, one Beacon per side).
 - `research`: `{ "type": "research", "techId": "surveying" }`. Only for a tech the side can study now (or the one in progress). Progress is kept when the side switches.
-- `move`: `{ "type": "move", "unitId": 3, "q": 5, "r": 4 }`. Moving a military unit into an empty enemy city captures it (the city loses 1 pop and is razed at 0 pop).
+- `move`: `{ "type": "move", "unitId": 3, "q": 5, "r": 4 }`. Moving a soldier onto an empty enemy city lays siege to it: the soldier stops on the next hex and makes one attempt, which takes 1 off `siegeLeft`, costs it 12 HP and ends its turn. At 0 the soldier walks in and captures the city (it loses 1 pop and is razed at 0 pop). After a whole turn without an attempt `siegeLeft` is back at `siegeMax`. A city with an enemy unit inside cannot be besieged.
 - `conquer`: `{ "type": "conquer", "unitId": 3, "q": 5, "r": 4 }`. Only for a loose tile: never a city tile or a hex inside any other side's city borders (cells with a `cityId`). Cities change hands only by capture.
 - `attack`: `{ "type": "attack", "unitId": 3, "targetId": 7 }`
 - `found_city`: `{ "type": "found_city", "unitId": 3 }`. Only a settler gets it, on its own tile, when the tile is land, no city stands within 2 hexes, and the tile is not enemy-owned. The same rule lives in `empire.canFoundCity`, and a shared test keeps the two in step.
