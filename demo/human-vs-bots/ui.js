@@ -2617,9 +2617,10 @@ function drawCover() {
     seam = metal;
     if (tall) dress(ui.posterFoot, { kind: 'card', tone: 'calm', seed: 'foot', bleed: 'left right bottom', hatch: null, line: 6 });
   }
-  // Her hat may brush the title, never cover it: the title ends at 203 of the
-  // sheet (at 212, with BOTS, on an upright phone).
-  const room = tall ? h - foot + 16 - 212 * u : h - 203 * u;
+  // Her hat may brush the title, never cover it. The title ends at 207 of the
+  // sheet, 212 with BOTS on an upright phone, and the picture has some air
+  // over the hat.
+  const room = tall ? h - foot + 16 - 212 * u : h - 178 * u;
   face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
   face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round(tall ? 330 * u : Math.min(Math.max(618 * u, w / 2 - 65 * u), 720 * u)), live: true });
   if (same) return;
