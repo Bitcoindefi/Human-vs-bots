@@ -109,7 +109,7 @@ test('a bridge joins the two banks that are furthest apart', () => {
 test('each animal has its room in the hex, and makes some for whoever comes', () => {
   assert.deepEqual(new Set(BEAST_KINDS), new Set(HERD_KINDS));
   for (const kind of HERD_KINDS) {
-    assert.ok(beastShape(kind).attributes.position.count / 3 < 900, kind);
+    assert.ok(beastShape(kind, { fine: false }).attributes.position.count / 3 < 560, `${kind}: ${beastShape(kind, { fine: false }).attributes.position.count / 3}`);
     for (let id = 1; id < 9; id++) {
       const spots = spotsOf({ id, q: id, r: 2, size: HERDS[kind].most, kind });
       for (const a of spots) {

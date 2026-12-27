@@ -53,7 +53,7 @@ export const MOST_HOUSES = PLACES.length;
 const housesFor = pop => Math.min(MOST_HOUSES, 2 + Math.max(1, Math.floor(pop)));
 
 /**
- * The plan of a city: { size, side, key, houses, lots, wall }.
+ * The plan of a city: { size, side, key, houses, lots, wall, roads }.
  *   houses  [{ x, z, yaw, w, d, h, old, tone }], old: from when it was a village
  *   lots    [{ id, x, z, yaw, scale }], what was built there
  *   wall    null, or { stone, gates: [side, ...] }
@@ -85,5 +85,5 @@ export function townPlan(city, { roads = [] } = {}) {
   const built = city.buildings || [];
   const lots = Object.keys(LOTS).filter(id => built.includes(id)).map(id => ({ id, ...at(LOTS[id], LOT_AT), yaw: LOTS[id] === 90 || square ? 0 : Math.cos(LOTS[id] * DEG) * -0.35, scale: LOT_SIZE[id] }));
   const wall = built.includes('walls') ? { stone: size > 0, gates: [...roads] } : null;
-  return { size, side, houses, lots, wall, key: `${side}${size}:${houses.length}:${lots.map(lot => lot.id[0]).join('')}${wall ? 'W' : ''}:${roads.join('')}` };
+  return { size, side, houses, lots, wall, roads: roads.join(''), key: `${side}${size}:${houses.length}:${lots.map(lot => lot.id[0]).join('')}${wall ? 'W' : ''}:${roads.join('')}` };
 }

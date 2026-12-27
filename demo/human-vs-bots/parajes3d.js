@@ -67,6 +67,8 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
   smoke.userData.layer = 'places';
   scene.add(smoke);
   const entries = new Map(); // id -> { mesh, stamp, start, place }
+  const shapes = new Map(); // stamp -> geometry: a place that goes under the paper comes back as it was
+  let waiting = false;
   const spot = new THREE.Object3D();
   let signature = null;
   let growing = false;
@@ -75,7 +77,6 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
   function remove(id) {
     const { mesh } = entries.get(id);
     scene.remove(mesh);
-    mesh.geometry.dispose();
     entries.delete(id);
     version += 1;
   }
@@ -88,9 +89,17 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
     const stamp = `${place.kind}|${place.tale}|${place.stage}|${place.by}|${banks || ''}`;
     let entry = entries.get(place.id);
     if (entry?.stamp === stamp) return;
+    // One new shape in a frame.
+    if (!shapes.has(stamp)) {
+      if (ctx.made && ctx.on) {
+        waiting = true;
+        return;
+      }
+      ctx.made = true;
+      shapes.set(stamp, shapeOf(place, banks));
+    }
     const fresh = !entry;
-    if (entry) entry.mesh.geometry.dispose();
-    const geometry = shapeOf(place, banks);
+    const geometry = shapes.get(stamp);
     if (fresh) {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -117,16 +126,18 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
     /** The place somebody could stand by, by hex: units keep out of its way. */
     at: (q, r) => [...entries.values()].find(({ place }) => place.q === q && place.r === r)?.place || null,
     // ctx: { now, on }
-    update(frame, layout, ctx) {
+    update(frame, layout, given) {
+      const ctx = { ...given, made: false };
       const next = `${frame.mapVersion}|${frame.placesSignature || ''}`;
-      if (next !== signature) {
+      if (next !== signature || waiting) {
         signature = next;
+        waiting = false;
         const known = frame.places || [];
         const seen = new Set(known.map(place => place.id));
         for (const id of [...entries.keys()]) if (!seen.has(id)) remove(id);
         for (const place of known) put(place, layout, ctx);
       }
-      growing = false;
+      growing = waiting;
       let fires = 0;
       for (const [id, { mesh, place, start }] of entries) {
         const t = start == null || !ctx.on ? 1 : (ctx.now - start) / COMES_UP;
@@ -153,6 +164,8 @@ export function createPlacesLayer({ scene, dress, dust, pulse }) {
     info: () => ({ places: entries.size, fires: smoke.count / PUFFS }),
     dispose() {
       for (const id of [...entries.keys()]) remove(id);
+      for (const shape of shapes.values()) shape.dispose();
+      shapes.clear();
       scene.remove(smoke);
       smoke.geometry.dispose();
       smoke.dispose();

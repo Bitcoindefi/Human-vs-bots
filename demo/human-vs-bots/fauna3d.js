@@ -126,14 +126,12 @@ export function createFaunaLayer({ scene }) {
 
   function meshOf(kind) {
     if (!meshes.has(kind)) {
-      const mesh = new THREE.InstancedMesh(beastShape(kind), beastMaterial(kind), MOST);
+      const mesh = new THREE.InstancedMesh(beastShape(kind, { fine: false }), beastMaterial(kind), MOST);
       const mood = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
       const owned = new THREE.InstancedBufferAttribute(new Float32Array(MOST), 1);
       mesh.geometry.setAttribute('mood', mood);
       mesh.geometry.setAttribute('owned', owned);
       mesh.setColorAt(0, new THREE.Color('#ffffff'));
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.userData.layer = 'herds';
@@ -143,6 +141,14 @@ export function createFaunaLayer({ scene }) {
     return meshes.get(kind);
   }
 
+  // Their shadows are patches that go with them, like the ones under people's feet:
+  // the shadows of the sun are drawn again only when somebody walks.
+  const patches = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#12203a', transparent: true, opacity: 0.27, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MOST);
+  patches.frustumCulled = false;
+  patches.count = 0;
+  patches.renderOrder = 2;
+  patches.userData.layer = 'herds';
+  scene.add(patches);
   const birds = new THREE.InstancedMesh(birdShape(), birdMaterial(), BIRDS);
   const flap = new THREE.InstancedBufferAttribute(new Float32Array(BIRDS), 1);
   birds.geometry.setAttribute('flap', flap);
@@ -252,6 +258,7 @@ export function createFaunaLayer({ scene }) {
 
   function write(now, on) {
     const counts = new Map();
+    let all = 0;
     const put = (kind, beast, owned, sink = 0) => {
       const { mesh, mood, owned: own } = meshOf(kind);
       const i = counts.get(kind) || 0;
@@ -264,12 +271,26 @@ export function createFaunaLayer({ scene }) {
       place.scale.setScalar(beast.size * grown * (1 - Math.max(0, sink - 0.75) * 3.4));
       place.updateMatrix();
       mesh.setMatrixAt(i, place.matrix);
+      if (all < MOST) {
+        // To the side the sun leaves in the shade.
+        const { girth } = BENDS[kind];
+        const wide = beast.size * grown * (1 - Math.max(0, sink - 0.75) * 3.4);
+        place.position.set(beast.x + (beast.aside?.x || 0) + 0.035, beast.y + 0.014, beast.z + (beast.aside?.z || 0) - 0.02);
+        place.rotation.set(0, beast.yaw, 0);
+        place.scale.set(wide * girth * 1.5, 1, wide * girth * 2.7);
+        place.updateMatrix();
+        patches.setMatrixAt(all, place.matrix);
+        all += 1;
+      }
       mesh.setColorAt(i, tint.set(COATS[Math.floor((beast.beat || 0) * COATS.length)]));
       mood.setXYZW(i, beast.beat || 0, beast.gait || 0, beast.stride || 0, sink ? 0 : beast.calm ?? 1);
       own.setX(i, owned);
     };
-    for (const { herd, beasts } of herds.values()) for (const beast of beasts) put(herd.kind, beast, herd.tame === 'human' ? 1 : herd.tame === 'bot' ? 2 : 0);
+    for (const { herd, beasts, inView } of herds.values()) if (inView !== false || beasts.some(beast => beast.path)) for (const beast of beasts) put(herd.kind, beast, herd.tame === 'human' ? 1 : herd.tame === 'bot' ? 2 : 0);
     for (const lost of falling) put(lost.kind, lost, 0, Math.min(1, (now - lost.start) / FALL_MS));
+    patches.count = all;
+    patches.visible = all > 0;
+    patches.instanceMatrix.needsUpdate = true;
     for (const [kind, { mesh, mood, owned }] of meshes) {
       mesh.count = counts.get(kind) || 0;
       mesh.visible = mesh.count > 0;
@@ -301,7 +322,7 @@ export function createFaunaLayer({ scene }) {
     // Something is there, under the paper: they know it before you do.
     for (const { q, r, id } of frame.rumours || []) {
       const { x, z } = cellPosition3d(q, r);
-      circles.push({ x, y: 1.15, z, radius: 0.55, count: 3, speed: 0.6, tint: '#2b2420', size: 0.36, seed: id * 7.3, shadow: true });
+      circles.push({ x, y: 1.15, z, radius: 0.62, count: 4, speed: 0.55, tint: '#2b2420', size: 0.5, seed: id * 7.3 });
     }
   }
 
@@ -394,6 +415,12 @@ export function createFaunaLayer({ scene }) {
       }
       const dt = Math.min(0.1, Math.max(0, ctx.ms / 1000));
       moving = false;
+      for (const entry of herds.values()) {
+        const { x, z } = cellPosition3d(entry.herd.q, entry.herd.r);
+        const inView = ctx.onScreen ? ctx.onScreen(x, z) : true;
+        if (inView !== entry.inView) dirty = true;
+        entry.inView = inView;
+      }
       for (const { beasts } of herds.values()) for (const beast of beasts) {
         const close = on && ctx.walkers.some(walker => Math.abs(walker.x - beast.x) < SHY && Math.abs(walker.z - beast.z) < SHY);
         if (beast.y !== undefined && !beast.path && !close && !beast.gait && !beast.aside.x && !beast.aside.z && Math.abs(angleGap(beast.yaw, beast.rest)) <= 0.02 && !(beast.born != null && now - beast.born < 440) && !dirty) continue;
@@ -422,7 +449,10 @@ export function createFaunaLayer({ scene }) {
       }
       meshes.clear();
       herds.clear();
-      scene.remove(birds);
+      scene.remove(birds, patches);
+      patches.geometry.dispose();
+      patches.material.dispose();
+      patches.dispose();
       birds.geometry.dispose();
       birds.material.dispose();
       birds.dispose();

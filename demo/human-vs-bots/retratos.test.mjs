@@ -22,7 +22,7 @@ const { MODEL_IDS, normalizeFit, parseManifest } = await import('./model-manifes
 const { figureOf, SUBJECTS } = await import('./sujetos.js');
 const { createStudio } = await import('./retratos3d.js');
 const page = await import('./retratos.js');
-const { CELL, poseAt, posesOf, POSTERS } = await import('./retratos-hojas.js');
+const { CELL, poseAt, posesOf, POSTERS, sheetOf } = await import('./retratos-hojas.js');
 const { productionOptionsFor } = await import('./empire.js');
 
 const here = new URL('./', import.meta.url);

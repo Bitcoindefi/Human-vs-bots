@@ -72,7 +72,7 @@ import { capital, cityName, eraWord, givesText, has, inLine, listText, t, techNa
 import { payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
-import { followMotion, subjectOf } from './retratos.js';
+import { followMotion, herdSubject, placeSubject, subjectOf } from './retratos.js';
 import { fighter, nameOf, PEOPLE, workGives } from './voces.js';
 import { normalizeAudioSettings } from './audio-events.js';
 import {
@@ -609,7 +609,7 @@ function notePlaceSightings() {
       log(t('news.place.gone', { what: placeName(place) }), '', { toast: false, kind: 'place', side: null, at });
       continue;
     }
-    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at });
+    log(t('news.place.seen', { what: placeName(place), near: nearText(place.q, place.r) }), 'ok', { kind: 'place', side: null, at, who: placeSubject(place) });
     emitGameEvent('place.sighted', { kind: place.kind, ...at });
   }
 }
@@ -632,7 +632,7 @@ function noteHerdSightings() {
   for (const herd of state.herds || []) {
     if (herdsSighted.has(herd.kind) || !inSight(herd.q, herd.r)) continue;
     herdsSighted.add(herd.kind);
-    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r } });
+    log(t('news.herd.seen', { what: capital(herdName(herd.kind)), near: nearText(herd.q, herd.r) }), 'ok', { kind: 'place', side: null, at: { q: herd.q, r: herd.r }, who: herdSubject(herd) });
   }
 }
 
@@ -646,7 +646,7 @@ function tellHerd(ev) {
   // lost is always worth saying.
   const loud = lost || deed === 'tamed' || !deedsTold.has(deed);
   deedsTold.add(deed);
-  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r } });
+  log(t(`news.herd.${lost ? 'lost' : deed}`, vars), lost ? 'warn' : 'ok', { toast: loud, kind: 'city', side: 'human', at: { q: ev.q, r: ev.r }, ...(deed === 'tamed' || lost ? { who: herdSubject({ kind: ev.kind, tame: lost ? null : 'human' }) } : {}) });
 }
 
 // Whose fog the board shows, or null for the whole map: the human player,
