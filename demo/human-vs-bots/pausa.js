@@ -6,7 +6,7 @@
 
 import { bookTrouble, exportMatch, importMatch, resumeMatch, savedMatch } from './libro.js';
 import { SETTINGS_KEYS } from './settings.js';
-import { language, setLanguage, t } from './textos.js';
+import { language, onLanguage, setLanguage, t } from './textos.js';
 import { RULES_VERSION } from './proof.js';
 import { audioSettings, motion, resetArena, roundInFlight, setAudioSettings, state, store, urlOptions, usesLlmProvider } from './game.js';
 import { activeRenderer, switchRenderer } from './render.js';
@@ -205,6 +205,8 @@ export function renderPause() {
 }
 
 export function initPause() {
+  // The words of the sound buttons are written with the settings (game.js).
+  onLanguage(() => setAudioSettings(audioSettings));
   // What was picked another day, unless the address says otherwise.
   urlOptions.quality ||= ['low', 'high'].find(value => value === store.get(SETTINGS_KEYS.quality)) || null;
   by('btnPause').addEventListener('click', event => openPause(event.currentTarget));
