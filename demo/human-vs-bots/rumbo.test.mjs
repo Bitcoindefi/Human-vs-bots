@@ -7,6 +7,7 @@ import { computeVisible, fogView, mergeSeen, updateFog } from './fog.js';
 import { createSeededRng } from './rng.js';
 import { generate } from './mapgen.js';
 import { hexDistance, key } from './hex.js';
+import { newWorld } from './mundo.js';
 import { alarm, arrived, bestSite, citiesIn, look, newOrder, newsFrom, nextStep, ownInTheWay, routes, scoutGoal, trace, turnsToWalk, WATCH, WATCH_RAIDER, WATCH_WAR } from './rumbo.js';
 
 function world(cells) {
@@ -286,6 +287,23 @@ test('brake: a foe that comes into view stops the walk, one already known does n
   const again = play(s, w, newOrder(seeing(), w, { goal }), { view: seeing });
   assert.equal(again.stop, 'arrived');
   assert.equal(w.q, 9);
+});
+
+test('brake: the people of a neighbour at peace stop nobody, until somebody hits them', () => {
+  const s = board(['pppppppppppp', 'pppppppppppp']);
+  Object.assign(s, { mode: 'world', world: newWorld({ rival: 'calm' }) });
+  const w = put(s, 'human', 'warrior', 0, 0);
+  const view = () => fogView(s, 'human', everything(s));
+  const order = newOrder(view(), w, { goal: { q: 10, r: 0 } });
+  put(s, 'bot', 'robot', 3, 1);
+  assert.equal(alarm(view(), w, order), null);
+  city(s, 'bot', 4, 1);
+  assert.equal(alarm(view(), w, order)?.foe.kind, 'city', 'its city is news, the first time');
+  s.cities = [];
+  s.world.hurt = s.turn;
+  assert.equal(alarm(view(), w, order)?.foe.kind, 'unit');
+  s.world = newWorld({ rival: 'none' });
+  assert.equal(alarm(view(), w, order)?.foe.kind, 'unit');
 });
 
 test('brake: raiders, camps and rival cities count as foes; far ones do not', () => {

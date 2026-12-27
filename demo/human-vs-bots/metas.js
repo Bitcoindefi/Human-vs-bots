@@ -16,8 +16,8 @@
  * q, r: where to look, or null. place, other: the cities it is about, by name,
  * or null.
  *
- * The words are in textos.js: aim.<id> (its name), aim.<id>.ask (the idea) and
- * aim.<id>.done (the news); aimText and aimHow say them.
+ * The words are in textos.js: aim.<id> (its name), aim.<id>.ask (the idea, and
+ * .brief in one line) and aim.<id>.done (the news); aimText and aimHow say them.
  */
 
 import { foundCityBlocker } from './empire.js';
@@ -251,7 +251,7 @@ function news(type, goal, seen, state) {
 
 /**
  * What somebody says about a goal, from a piece of news, worldGoal or a line of
- * the record. part: 'ask', 'done', or '' for its name.
+ * the record. part: 'ask', 'brief', 'done', or '' for its name.
  */
 export function aimText(entry, part = '') {
   if (entry.type === 'camps_back') return t('aim.camps.back');

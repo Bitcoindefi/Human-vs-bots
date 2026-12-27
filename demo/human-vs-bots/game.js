@@ -741,7 +741,7 @@ function tellWorld(ev) {
   const at = ev.q == null ? null : { q: ev.q, r: ev.r };
   noteBriefing({ kind: ev.type, text, who: ev.who, ...at });
   if (ev.type === 'idea') {
-    log(text, '', { toast: true, always: true, kind: 'turn', side: 'human', who: ev.who, at });
+    log(text, '', { toast: true, always: true, kind: 'turn', side: 'human', who: ev.who, at, brief: aimText(ev, 'brief') });
     return;
   }
   log(text, 'ok', { always: true, kind: 'goal', side: 'human', who: ev.who, rank: 2, at });
