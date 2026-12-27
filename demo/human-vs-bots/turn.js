@@ -83,12 +83,6 @@ export function playRound(match, { keepPlaying = false } = {}) {
   return match.over ? match.winner : null;
 }
 
-export function runMatch(seed, turns, size = 'standard') {
-  const match = createMatch(seed, size);
-  for (let t = 0; t < turns && !match.over; t++) playRound(match);
-  return match;
-}
-
 // ---- Rounds with an AI controller (ai-opponent.js) ----------------------------
 // Every decision of both sides comes from a controller, as in the browser when
 // a language model plays. match.ai counts decisions by source and every

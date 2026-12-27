@@ -45,7 +45,6 @@ import {
   requestFor,
   round,
   setUp,
-  settle,
   UNIT_STATS,
 } from './ciclo.js';
 import { bookText, bookTrouble, exportMatch, forgetMatch, importMatch, keepBook, openBook, playBook, resumeMatch, savedMatch, saveMatch, sealNow } from './libro.js';
@@ -1771,20 +1770,11 @@ function feedAnswer(ctx, ask, decision, { applied, from, text }) {
   feedDecision(ctx, decision, { subject: t('do.unit', { who: unitName(unit), id: unit.id }), description: text, applied, hidden, local: ask.local });
 }
 
-export function countTerritory(owner) {
-  return state.mapCells.filter(c => c.owner === owner).length;
-}
-
 export function borderShares() {
   return {
     human: bordersShare(state.mapCells, state.cities, 'human'),
     bot: bordersShare(state.mapCells, state.cities, 'bot'),
   };
-}
-
-// Whether the match is over now, for whoever gives an order.
-export function checkVictory() {
-  return state.inMatch && settle(match);
 }
 
 export function getSelectedCity() {
@@ -2407,6 +2397,7 @@ function pageNotes() {
     rests: [...rests].map(([id, at]) => [id, at.q, at.r, at.dx, at.dz]),
     endpoint: usesLlmProvider() ? state.aiOpponent.endpoint : '',
     budget: { ...state.aiBudget },
+    stats: usesLlmProvider() ? state.aiStats : null,
   };
 }
 
@@ -2435,6 +2426,9 @@ function takeNotes(notes) {
     });
   }
   if (notes?.budget && typeof notes.budget === 'object') state.aiBudget = clampBudget(notes.budget);
+  for (const side of ['human', 'bot']) {
+    for (const name of Object.keys(state.aiStats[side])) state.aiStats[side][name] = Number(notes?.stats?.[side]?.[name]) || 0;
+  }
   state.aiOpponent.endpoint = typeof notes?.endpoint === 'string' ? notes.endpoint : '';
 }
 

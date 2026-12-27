@@ -8,6 +8,9 @@
 // Barbarians are always this heuristic: they never use an LLM call. Every
 // raider move and attack goes through rules.applyAction with side
 // 'barbarian', so the same occupancy and combat rules hold for everyone.
+//
+// There are no dice to put away with a match: where the camps go comes from the
+// map seed and the turn they appear in (planCampsHex), and the raiders never roll.
 
 import { createBarbarianUnit, planBarbarianCamps, shouldSpawnFromCamp } from '../engine/barbarian-model.js';
 import { generateResourceMap, RESOURCE_DEFS } from '../engine/resource-model.js';

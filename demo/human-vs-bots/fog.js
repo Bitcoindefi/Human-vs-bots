@@ -30,7 +30,7 @@ export function sightRadius(unit, mapByKey) {
 // circles thousands of times.
 const circles = new WeakMap(); // mapByKey -> { 'q,r,radius': [hex keys] }
 
-function addCircle(out, mapByKey, q, r, radius) {
+function circleOf(mapByKey, q, r, radius) {
   let known = circles.get(mapByKey);
   if (!known) circles.set(mapByKey, known = new Map());
   const id = `${q},${r},${radius}`;
@@ -39,23 +39,29 @@ function addCircle(out, mapByKey, q, r, radius) {
     circle = hexesInRadius(q, r, radius).map(hex => key(hex.q, hex.r)).filter(k => mapByKey[k]);
     known.set(id, circle);
   }
-  for (const k of circle) out.add(k);
+  return circle;
+}
+
+function addCircle(out, mapByKey, q, r, radius) {
+  for (const k of circleOf(mapByKey, q, r, radius)) out.add(k);
 }
 
 // Keys of every map hex that `side` sees this moment. state.sightBonus
 // (optional, per side) adds research sight (Lenscraft) to every unit and city.
 export function computeVisible(state, side) {
   const out = new Set();
-  const mapByKey = state.mapByKey || {};
-  const bonus = state.sightBonus?.[side] || 0;
-  const roster = side === 'human' ? state.humans : state.bots;
-  for (const unit of roster || []) {
-    if (unit.alive) addCircle(out, mapByKey, unit.q, unit.r, sightRadius(unit, mapByKey) + bonus);
-  }
-  for (const city of state.cities || []) {
-    if (city.owner === side) addCircle(out, mapByKey, city.q, city.r, CITY_SIGHT + bonus);
-  }
+  for (const [q, r, radius] of eyesOf(state, side)) addCircle(out, state.mapByKey || {}, q, r, radius);
   return out;
+}
+
+// Everybody of a side who looks: [q, r, how far].
+function eyesOf(state, side) {
+  const bonus = state.sightBonus?.[side] || 0;
+  const roster = (side === 'human' ? state.humans : state.bots) || [];
+  return [
+    ...roster.filter(unit => unit.alive).map(unit => [unit.q, unit.r, sightRadius(unit, state.mapByKey) + bonus]),
+    ...(state.cities || []).filter(city => city.owner === side).map(city => [city.q, city.r, CITY_SIGHT + bonus]),
+  ];
 }
 
 // Keys of every map hex `unit` sees from each hex of `path` (what the moved
@@ -74,15 +80,57 @@ export function seeAlong(state, side, unit, path) {
 // What a side knows after something changed, from what it knew (`prev`, its
 // { visible, seen, works, camps }). along: the hexes it saw in passing
 // (seeAlong), remembered like the ones in sight.
-export function updateFog(state, side, prev = null, along = null) {
-  const visible = computeVisible(state, side);
-  const looked = along?.size ? mergeSeen(along, visible) : visible;
+// walker: { unit, from } when all that happened is that one of its units walked.
+export function updateFog(state, side, prev = null, along = null, walker = null) {
+  const moved = walker?.unit && along?.size ? walkedSight(state, side, prev.visible, walker) : null;
+  const visible = moved || countedSight(state, side);
+  const looked = moved ? along : along?.size ? mergeSeen(along, visible) : visible;
   return {
     visible,
     seen: mergeSeen(prev?.seen, looked),
     works: rememberWorks(prev?.works, looked, state.mapByKey),
     camps: rememberCamps(prev?.camps, looked, state.camps),
   };
+}
+
+// How many of a side's units and cities see each hex in sight. When one of them
+// walks only its own circle is counted again: with thirty people about, that is
+// most of the work of a step.
+const watchers = new WeakMap(); // visible -> Map key -> how many
+
+function countedSight(state, side) {
+  const counts = new Map();
+  const mapByKey = state.mapByKey || {};
+  for (const [q, r, radius] of eyesOf(state, side)) {
+    for (const k of circleOf(mapByKey, q, r, radius)) counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const visible = new Set(counts.keys());
+  watchers.set(visible, counts);
+  return visible;
+}
+
+function walkedSight(state, side, before, { unit, from }) {
+  const counts = watchers.get(before);
+  if (!counts) return null;
+  // The counts go with the new sight: the old one is only looked at from now on.
+  watchers.delete(before);
+  const bonus = state.sightBonus?.[side] || 0;
+  const sees = ({ q, r }) => circleOf(state.mapByKey, q, r, sightRadius({ unitType: unit.unitType, q, r }, state.mapByKey) + bonus);
+  const visible = new Set(before);
+  for (const k of sees(unit)) {
+    counts.set(k, (counts.get(k) || 0) + 1);
+    visible.add(k);
+  }
+  for (const k of sees(from)) {
+    const left = counts.get(k) - 1;
+    counts.set(k, left);
+    if (!(left > 0)) {
+      counts.delete(k);
+      visible.delete(k);
+    }
+  }
+  watchers.set(visible, counts);
+  return visible;
 }
 
 // Seen hexes never go back to unknown. With nothing new it is the same set.

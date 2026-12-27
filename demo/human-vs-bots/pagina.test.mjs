@@ -140,6 +140,7 @@ test('a match that is over is not there to go on with, and can still be exported
 
 test('World: no rival and no end, and it is taken up again as a world', async () => {
   await startGame({ mode: 'world', person: 'ines' });
+  assert.equal(state.humans.find(unit => unit.unitType === 'settler').person, 'ines', 'the first pioneer is the player');
   await turns(6);
   assert.equal(state.bots.length, 0);
   assert.equal(state.turnLimit, null);
@@ -149,7 +150,7 @@ test('World: no rival and no end, and it is taken up again as a world', async ()
   assert.equal(resumeMatch(), true, bookTrouble());
   await settled();
   assert.deepEqual(where(), before);
-  assert.equal(state.humans.find(unit => unit.unitType === 'settler').person, 'ines');
+  assert.equal(state.person, 'ines');
   stopMatch();
 });
 
@@ -162,12 +163,15 @@ test('a language model is not asked again for what it said', async () => {
   assert.ok(calls > 5, `${calls} calls`);
   const before = where();
   const asked = calls;
+  const spent = { ...state.aiStats.bot };
+  assert.ok(spent.calls > 5);
   reload();
   assert.equal(resumeMatch(), true, bookTrouble());
   await settled();
   assert.deepEqual(where(), before);
   assert.equal(calls, asked);
   assert.equal(state.aiOpponent.provider, 'mcp');
+  assert.deepEqual(state.aiStats.bot, spent);
   // And it goes on asking from there.
   await turns(1);
   assert.ok(calls > asked);

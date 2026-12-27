@@ -1,5 +1,4 @@
-// Victory and pacing (M9). Pure: no DOM, no clock, no randomness. The game
-// (game.js checkVictory) and the headless simulator (turn.js) both ask
+// Victory and pacing (M9). Pure: no DOM, no clock, no randomness. ciclo.js asks
 // evaluateVictory after every action and when a turn closes.
 //
 // Four ways a match ends:

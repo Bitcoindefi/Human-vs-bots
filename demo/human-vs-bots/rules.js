@@ -207,10 +207,11 @@ export function matesAt(state, side, q, r) {
 // `capture` marks it, and a move there is a siege (see besiege), made from a
 // hex the soldier can stand on; settlers and workers never get one. Hexes
 // missing from state.mapByKey (never seen, in a fogView) are not entered.
-export function reachable(state, unit) {
+// until: a hex key: the search may stop once the way there is known for good.
+export function reachable(state, unit, { until = null } = {}) {
   const budget = movesLeftOf(unit);
   if (budget <= 0) return new Map();
-  return walk(state, unit, { budget, full: budget >= mpMaxOf(unit) });
+  return walk(state, unit, { budget, full: budget >= mpMaxOf(unit), until });
 }
 
 // The hexes of `reach` (what reachable gave) a unit crosses to get to `hex`,
@@ -240,7 +241,7 @@ export function cheapestPath(view, unit, to) {
 
 // The search behind both (Dijkstra). full: a unit with all its moves can
 // always take one step. goal: stop once this hex is settled.
-function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
+function walk(state, unit, { budget = Infinity, full = false, goal = null, until = goal }) {
   const out = new Map();
   const through = new Map();
   out.through = through;
@@ -253,7 +254,7 @@ function walk(state, unit, { budget = Infinity, full = false, goal = null }) {
   frontier.push({ q: unit.q, r: unit.r, cost: 0 });
   for (let cur = frontier.pop(); cur; cur = frontier.pop()) {
     const curKey = key(cur.q, cur.r);
-    if (curKey === goal) break;
+    if (curKey === until) break;
     if (cur.cost > best.get(curKey)) continue;
     const here = cellAt(state, cur.q, cur.r);
     const crossing = through.has(curKey);
@@ -840,7 +841,7 @@ export function applyAction(state, action, side) {
   if (movesLeftOf(unit) <= 0) return fail('no-moves');
 
   if (action.type === 'move') {
-    const reach = reachable(state, unit);
+    const reach = reachable(state, unit, { until: key(action.q, action.r) });
     const dest = reach.get(key(action.q, action.r));
     if (!dest) return fail('unreachable');
     if (dest.capture) {
