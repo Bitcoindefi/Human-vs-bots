@@ -2373,9 +2373,9 @@ function renderUnitCard() {
     // A drawn work, cut by cut: a long one, by tenths.
     if (along) {
       const cuts = Math.min(along.total, 10);
-      ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.floor((along.done / along.total) * cuts), cuts, { tone: 'ochre', step: 10, height: 21 }));
+      ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.floor((along.done / along.total) * cuts), cuts, { tone: 'ochre', step: cuts > 6 ? 8 : 10, height: 21 }));
     } else if (!task && !unit.stays) ui.unitCardSteps.insertAdjacentHTML('beforeend', marks(Math.min(total, Math.ceil(left)), total, { tone: 'indigo', step: total > 3 ? 11 : 13, height: 21 }));
-    ui.unitCardSteps.append(el('span', '', says));
+    ui.unitCardSteps.append(el('span', task || unit.stays ? '' : 'junto', says));
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || find || unit.stays || state.captureMode || (unit.acted && canGiveOrders()));

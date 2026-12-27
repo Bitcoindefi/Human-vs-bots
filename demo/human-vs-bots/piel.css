@@ -111,6 +111,7 @@ a { color: inherit; }
 .card-hint { margin-top: 5px; font-size: 16px; line-height: 1.16; white-space: pre-line; }
 .unit-card .card-hint.combat { font-weight: 700; }
 .card-steps { font-size: 16px; }
+.card-steps .junto { white-space: nowrap; }
 .unit-card .taco { width: 100%; padding-inline: 6px; }
 /* The strip of somebody who is being sent to a place. */
 .unit-card .ficha.tira .card-title { font-size: 22px; }
