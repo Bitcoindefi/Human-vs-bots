@@ -2,10 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nextIdleUnit,
-  nearestPlace,
-  placeCard,
   screenWay,
-  slideForCard,
   tapMeaning,
   turnButtonModel,
   turnsLabel,
@@ -161,78 +158,6 @@ test('turnsToBuild and turnsLabel', () => {
   assert.equal(turnsLabel(4), '4 turns');
 });
 
-test('placeCard: above when it fits, below near the top, always inside the box', () => {
-  const above = placeCard({ anchorX: 200, anchorY: 300, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
-  assert.deepEqual(above, { x: 150, y: 230, side: 'above' });
-
-  const below = placeCard({ anchorX: 200, anchorY: 40, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
-  assert.equal(below.side, 'below');
-  assert.equal(below.y, 64);
-
-  const edge = placeCard({ anchorX: 5, anchorY: 300, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
-  assert.equal(edge.x, 8);
-  const right = placeCard({ anchorX: 799, anchorY: 300, cardW: 100, cardH: 60, boxW: 800, boxH: 600 });
-  assert.equal(right.x, 692);
-
-  const reserved = placeCard({ anchorX: 200, anchorY: 100, cardW: 100, cardH: 60, boxW: 800, boxH: 600, top: 50 });
-  assert.equal(reserved.side, 'below');
-});
-
-test('placeCard: keeps the avoid area clear, above first', () => {
-  const ring = { top: 240, bottom: 360, left: 340, right: 460 };
-  const p = placeCard({ anchorX: 400, anchorY: 300, avoid: ring, cardW: 200, cardH: 100, boxW: 800, boxH: 600 });
-  assert.deepEqual(p, { x: 300, y: 130, side: 'above' });
-  assert.ok(p.y + 100 <= ring.top);
-});
-
-test('placeCard: a short map puts the card beside the area', () => {
-  const right = placeCard({
-    anchorX: 400, anchorY: 150, avoid: { top: 90, bottom: 210, left: 340, right: 460 },
-    cardW: 200, cardH: 100, boxW: 800, boxH: 300,
-  });
-  assert.deepEqual(right, { x: 470, y: 100, side: 'right' });
-  const left = placeCard({
-    anchorX: 700, anchorY: 150, avoid: { top: 90, bottom: 210, left: 640, right: 760 },
-    cardW: 200, cardH: 100, boxW: 800, boxH: 300,
-  });
-  assert.equal(left.side, 'left');
-  assert.equal(left.x, 430);
-});
-
-test('placeCard: prefer side tries right then left first', () => {
-  const city = { top: 270, bottom: 330, left: 270, right: 330 };
-  const p = placeCard({ anchorX: 300, anchorY: 300, avoid: city, prefer: 'side', cardW: 320, cardH: 400, boxW: 1000, boxH: 700 });
-  assert.deepEqual(p, { x: 340, y: 100, side: 'right' });
-  const nearRight = placeCard({ anchorX: 900, anchorY: 300, avoid: { top: 270, bottom: 330, left: 870, right: 930 }, prefer: 'side', cardW: 320, cardH: 400, boxW: 1000, boxH: 700 });
-  assert.equal(nearRight.side, 'left');
-  assert.equal(nearRight.x, 870 - 10 - 320);
-});
-
-test('placeCard: skips sides that would cover a blocked box', () => {
-  const ring = { top: 240, bottom: 360, left: 140, right: 260 };
-  // Below is free of the ring but the turn button sits there.
-  const dock = { x: 100, y: 380, w: 300, h: 200 };
-  const p = placeCard({ anchorX: 200, anchorY: 300, avoid: ring, blocked: [dock], cardW: 200, cardH: 150, boxW: 800, boxH: 600, top: 120 });
-  assert.equal(p.side, 'right');
-  assert.equal(p.x, 270);
-});
-
-test('placeCard: a free corner when every side is taken', () => {
-  const ring = { top: 200, bottom: 380, left: 60, right: 330 };
-  const dock = { x: 200, y: 420, w: 190, h: 170 };
-  const p = placeCard({ anchorX: 195, anchorY: 290, avoid: ring, blocked: [dock], cardW: 260, cardH: 150, boxW: 390, boxH: 600, top: 40 });
-  assert.equal(p.side, 'corner');
-  assert.ok(!(p.x < 200 + 190 && p.x + 260 > 200 && p.y < 420 + 170 && p.y + 150 > 420), JSON.stringify(p));
-  assert.ok(p.y >= 48 && p.y + 150 <= 592);
-});
-
-test('placeCard: no room anywhere still stays inside the box', () => {
-  const p = placeCard({ anchorX: 150, anchorY: 100, avoid: { top: 40, bottom: 160, left: 60, right: 240 }, cardW: 280, cardH: 180, boxW: 300, boxH: 200 });
-  assert.ok(p.x >= 8 && p.x + 280 <= 300 - 8 + 1);
-  assert.ok(p.y >= 8 && p.y + 180 <= 200);
-  assert.ok(p.side === 'above' || p.side === 'below');
-});
-
 const workerUnit = { name: 'Worker', kind: 'human', unitType: 'worker', acted: false, hpPct: 1 };
 const offers = [
   { id: 'farm', label: 'Farm', turns: 3, reason: null, effect: '+1 food for the city working this hex' },
@@ -351,38 +276,4 @@ test('with Go to pressed the tap is the place, whatever is on it', () => {
 test('screenWay names the side of the screen', () => {
   assert.deepEqual([[10, 0], [8, 8], [0, 9], [-8, 8], [-5, 0], [-8, -8], [0, -9], [8, -8]].map(p => screenWay(...p)),
     ['right', 'lower right', 'below', 'lower left', 'left', 'upper left', 'above', 'upper right']);
-});
-
-test('a card stands beside its anchor, not in a far corner of the map, when it can', () => {
-  const beside = { placed: { side: 'right' } };
-  const corner = { placed: { side: 'corner' } };
-  const over = { placed: { side: 'above', fallback: true } };
-  assert.equal(nearestPlace([beside, over]), beside);
-  assert.equal(nearestPlace([corner, beside]), beside);
-  assert.equal(nearestPlace([over, corner]), corner, 'the last one asks for least');
-  assert.equal(nearestPlace([{ placed: null }, over]), over);
-  assert.equal(nearestPlace([]), null);
-  // Keeping off the moves of a unit in the middle of a wide map, its card is
-  // never more than those moves away from it.
-  const args = { anchorX: 640, anchorY: 360, avoid: { left: 500, right: 780, top: 230, bottom: 490 }, cardW: 260, cardH: 120, boxW: 1366, boxH: 760 };
-  const { placed } = nearestPlace([{ placed: placeCard(args) }]);
-  assert.equal(placed.side, 'above');
-  assert.ok(360 - (placed.y + 120) <= 360 - 230 + 10);
-});
-
-test('slideForCard finds the least slide that gives the card a clean side', () => {
-  const args = {
-    anchorX: 600, anchorY: 400, avoid: { left: 540, right: 660, top: 340, bottom: 460 },
-    cardW: 320, cardH: 600, boxW: 1366, boxH: 760, prefer: 'side',
-    blocked: [{ x: 900, y: 600, w: 466, h: 160 }, { x: 0, y: 0, w: 300, h: 200 }],
-  };
-  assert.ok(placeCard(args).fallback);
-  const by = slideForCard(args);
-  assert.ok(by && Math.hypot(by.dx, by.dy) < 200, JSON.stringify(by));
-  const avoid = { left: 540 + by.dx, right: 660 + by.dx, top: 340 + by.dy, bottom: 460 + by.dy };
-  const spot = placeCard({ ...args, anchorX: 600 + by.dx, anchorY: 400 + by.dy, avoid });
-  assert.ok(!spot.fallback);
-  assert.ok(spot.x >= avoid.right || spot.x + 320 <= avoid.left);
-  // No room for it anywhere: leave the map alone.
-  assert.equal(slideForCard({ ...args, cardW: 1300 }), null);
 });

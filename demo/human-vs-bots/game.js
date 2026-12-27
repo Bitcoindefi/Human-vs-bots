@@ -161,7 +161,6 @@ import {
   aiLastTurn,
   aiThinking,
   beginBriefingRound,
-  briefingOpen,
   chronicle,
   cityWorks,
   clearThinking,
@@ -2008,12 +2007,8 @@ export function idleHumanCities() {
 function logIdleCities() {
   const idle = idleHumanCities();
   if (!idle.length) return;
-  // An open briefing that already points at an idle city (the turn 1 card)
-  // says the same thing: the message goes to the log only, so no toast
-  // stacks over the map under the card.
-  const asked = briefingOpen && (state.briefing || []).some(item => item.focus === 'city' && idle.some(city => city.id === item.id));
   // On a phone the bottom bar and the city's own tag say it.
-  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', toast: !asked, phone: false });
+  log(`Idle production: ${idle.map(city => city.name).join(', ')}. Tap the city to pick what it builds.`, 'warn', { kind: 'city', side: 'human', phone: false });
 }
 
 function queueSuggestion(cityId) {

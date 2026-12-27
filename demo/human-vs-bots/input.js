@@ -94,10 +94,7 @@ import {
 } from './render.js';
 import {
   applyBudgetFromUi,
-  briefingOpen,
   canPickResearch,
-  closeBriefing,
-  closeFeed,
   closeSetup,
   compactHud,
   dockShownAt,
@@ -113,7 +110,6 @@ import {
   openResearchMenu,
   openSetup,
   pickFeedSide,
-  positionFeedPanel,
   readVictoryToggles,
   setGoalsExpanded,
   setLogFilter,
@@ -134,7 +130,6 @@ export function selectCity(city) {
     state.selectedUnitId = null;
     state.captureMode = false;
     state.goTo = false;
-    closeFeed();
     log(`Selected ${city.name} (${sideLabel(city.owner)})`);
   }
   syncUi();
@@ -155,7 +150,6 @@ export function selectUnit(unit, { center = false } = {}) {
   state.cityCardId = null;
   const cityThere = getCityAt(unit.q, unit.r);
   state.selectedCityId = cityThere ? cityThere.id : null;
-  closeFeed();
   log(`Selected ${whoIs(unit)}`);
   emitGameEvent('unit.selected', { side: 'human' });
   syncUi();
@@ -687,13 +681,6 @@ function confirmTap(button, ask, ms = 4000) {
 export function initInput() {
 
   arenaWrap.addEventListener('pointerdown', event => {
-    // A press anywhere outside the open feed closes it. On the map itself that
-    // press only closes the feed, so a dismissing tap never moves a unit.
-    // (On a phone the feed is a section of the menu, not a panel over the map.)
-    if (ui.aiFeed.open && !compactHud() && !(event.target instanceof Element && event.target.closest('#aiFeed'))) {
-      closeFeed();
-      if (isMapSurface(event)) return;
-    }
     if (!isMapSurface(event)) return;
     try { arenaWrap.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
     applyIntents(gestures.down(gestureEvent(event)));
@@ -742,12 +729,6 @@ export function initInput() {
 
   document.addEventListener('keydown', event => {
     const target = event.target;
-    // Escape closes an open feed first, wherever the focus is.
-    if (event.key === 'Escape' && ui.aiFeed?.open) {
-      event.preventDefault();
-      closeFeed({ focusPill: !!(target instanceof Element && target.closest('#aiFeed')) });
-      return;
-    }
     if (target instanceof Element && target.closest('input,select,textarea,button,summary,a,[contenteditable]')) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
@@ -794,7 +775,6 @@ export function initInput() {
         else if (state.goTo) armGoTo(false);
         else if (getSelectedHuman() || state.cityCardId != null) deselectAll();
         else if (goalsExpanded) setGoalsExpanded(false);
-        else if (briefingOpen && !ui.briefing.hidden) closeBriefing();
         return;
       case 'g':
       case 'G':
@@ -1003,8 +983,6 @@ export function initInput() {
 
   // The Opponent feed (M7): opening it marks lines read; tabs pick a side.
   ui.aiFeed.addEventListener('toggle', () => onFeedToggle());
-  ui.aiFeedClose?.addEventListener('click', event => closeFeed({ focusPill: event.detail === 0 }));
-  window.addEventListener('resize', () => positionFeedPanel());
   ui.aiFeedTabs.addEventListener('click', event => {
     const tab = event.target instanceof Element ? event.target.closest('[data-feed-side]') : null;
     if (!tab) return;
@@ -1077,7 +1055,6 @@ export function initInput() {
     setDrawerOpen(true);
     ui.goalsStrip.scrollIntoView({ block: 'nearest' });
   });
-  ui.btnBriefingClose.addEventListener('click', () => closeBriefing());
   ui.briefingList.addEventListener('click', event => {
     const item = event.target instanceof Element ? event.target.closest('[data-brief]') : null;
     if (!item) return;

@@ -264,7 +264,6 @@ export const ui = {
   briefing: document.getElementById('briefing'),
   briefingTitle: document.getElementById('briefingTitle'),
   briefingList: document.getElementById('briefingList'),
-  btnBriefingClose: document.getElementById('btnBriefingClose'),
   researchGroup: document.getElementById('researchGroup'),
   researchSelect: document.getElementById('researchSelect'),
   researchBar: document.getElementById('researchBar'),
@@ -595,8 +594,6 @@ export function hideBanner() {
 
 let uxState = createUxState();
 export let goalsExpanded = false;
-// Kept for the Escape key (input.js): the briefing never covers the board.
-export const briefingOpen = false;
 // This many lines of the briefing are new, and the turn shows a mark until the
 // player opens the notebook.
 let briefingNew = 0;
@@ -1017,8 +1014,6 @@ export function introBriefing() {
   });
   return buildBriefing(events);
 }
-
-export function closeBriefing() { /* it lives in the notebook, which closes by itself */ }
 
 // ---- The first thing to do ----
 // Until there is a second city: found it here, or walk to the nearest land
@@ -1660,11 +1655,6 @@ function feedNowText(on) {
   }
   return spectating ? 'Both sides\' decisions, newest first' : 'Its decisions, newest first';
 }
-
-// Nothing to put away: the feed is a page of the notebook (input.js asks for
-// it before it opens a card).
-export function closeFeed() {}
-export function positionFeedPanel() {}
 
 function scheduleFeedRender() {
   if (feedTimer) return;
