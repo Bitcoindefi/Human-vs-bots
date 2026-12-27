@@ -255,6 +255,20 @@ test('with no way there, the one of ours who shuts it is named, and only when it
   assert.equal(ownInTheWay(view(), car, { q: 9, r: 9 }), null, 'off the map');
 });
 
+test('whoever stands by the road shuts nothing: the one at the gates is named', () => {
+  // A corridor to a rival city: one of ours half way, and another on the only
+  // hex next to it.
+  const state = board(['ppppppp']);
+  const tank = put(state, 'human', 'tank', 0, 0);
+  city(state, 'human', 2, 0);
+  put(state, 'human', 'warrior', 2, 0);
+  const gate = put(state, 'human', 'tank', 5, 0);
+  const place = city(state, 'bot', 6, 0);
+  const view = fogView(state, 'human', everything(state));
+  assert.equal(trace(view, tank, place), null);
+  assert.equal(ownInTheWay(view, tank, place)?.id, gate.id);
+});
+
 test('a goal with somebody on it, or a rival city, is reached from the next hex', () => {
   const s = board(['pppppp', 'pppppp']);
   const w = put(s, 'human', 'warrior', 0, 0);

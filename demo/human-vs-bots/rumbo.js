@@ -201,18 +201,21 @@ export function trace(view, unit, goal, { tree = routes(view, unit), keep = null
 
 /**
  * When there is no way to a goal, the first of the unit's own people who shuts
- * it, or null: with them out of the way there would be one.
+ * it, or null: with them out of the way there would be one. Everybody walks past
+ * their own, so whoever only stands by the road shuts nothing; when it takes
+ * moving more than one, it is the one closest to the goal.
  */
 export function ownInTheWay(view, unit, goal) {
   const mine = unit.kind === 'human' ? 'humansByPos' : 'botsByPos';
   const open = { ...view, [mine]: {} };
   const way = trace(open, unit, goal);
   if (!way) return null;
-  for (const hex of way.path.slice(1)) {
-    const mate = unitAt(view, hex.q, hex.r, unit.kind);
-    if (mate && mate.id !== unit.id) return mate;
-  }
-  return null;
+  const mates = way.path.slice(1).map(hex => unitAt(view, hex.q, hex.r, unit.kind)).filter(mate => mate && mate.id !== unit.id);
+  return mates.find(mate => {
+    const without = { ...view[mine] };
+    delete without[key(mate.q, mate.r)];
+    return trace({ ...view, [mine]: without }, unit, goal);
+  }) || mates.at(-1) || null;
 }
 
 /**
