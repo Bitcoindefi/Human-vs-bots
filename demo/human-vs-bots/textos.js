@@ -400,7 +400,7 @@ const C = {
   'city.change': ['Change', 'Cambiar'],
   'city.change.why': ['Pick what your people study', 'Elegir qué estudia tu gente'],
   'eta.none': ['nobody works on it', 'nadie lo trabaja'],
-  'eta.more': ['{n} turn more|{n} turns more', '{n} día más|{n} días más'],
+  'eta.more': ['{count} turn more|{count} turns more', '{count} día más|{count} días más'],
   'eta.short.none': ['no hands', 'sin manos'],
   'eta.production.none': ['no production', 'sin oficio'],
 

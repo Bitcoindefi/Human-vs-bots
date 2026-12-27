@@ -12,7 +12,8 @@ import { iconMarkup, ICONS } from './iconos.js';
 import { ordersShown } from './phone-hud.js';
 import { BUTTON_STATES, BUTTON_TONES, cells, drawing, INKS, marks, poster } from './piel.js';
 import { RIVALS } from './rival-labels.js';
-import { cityLine, eta, etaShort, fighter, fightLine, firstTask, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
+import { setLanguage } from './textos.js';
+import { ago, cityLine, eta, etaShort, fighter, fightLine, firstTask, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const css = { 'styles.css': read('./styles.css'), 'piel.css': read('./piel.css') };
@@ -263,16 +264,40 @@ test('the plate of the rival says the most urgent thing first', () => {
 });
 
 test('what the rival was seen doing is told in passing, with no numbers of units', () => {
-  assert.equal(seenDoing({ subject: 'Research', text: 'study Seed Saving', kind: 'research' }), 'Studying Seed Saving');
-  assert.equal(seenDoing({ subject: 'Node Prime', text: 'produce Robot', kind: 'produce' }), 'Node Prime starts on Robot');
-  assert.equal(seenDoing({ subject: 'Robot #34', text: 'attack raiders #39' }), 'Robot attacks raiders');
-  assert.equal(seenDoing({ subject: 'Robot #8', text: 'attack Warrior #12' }), 'Robot attacks Warrior');
-  assert.equal(seenDoing({ subject: 'Robot #8', text: 'claim the hex northeast near Relay Seven' }), 'Robot claims land near Relay Seven');
-  assert.equal(seenDoing({ subject: 'Robot #8', text: 'move 2 hexes northeast toward Kestrel Point' }), 'Robot moves toward Kestrel Point');
-  assert.equal(seenDoing({ subject: 'Robot #8', text: 'move 1 hex west' }), 'Robot moves 1 hex west');
-  assert.equal(seenDoing({ subject: 'Robot #8', text: 'move 2 hexes east at Relay Seven' }), 'Robot moves into Relay Seven');
-  assert.equal(seenDoing({ subject: 'Seeder #8', text: 'found a city' }), 'Seeder founds a city');
-  assert.equal(seenDoing({ subject: 'Robot #8', text: 'wait' }), 'Robot waits');
+  assert.equal(seenDoing({ deed: 'research', what: 'Seed Saving' }), 'Studying Seed Saving');
+  assert.equal(seenDoing({ deed: 'produce', who: 'Node Prime', what: 'Robot' }), 'Node Prime starts on Robot');
+  assert.equal(seenDoing({ deed: 'attack', who: 'Robot', what: 'raiders' }), 'Robot attacks raiders');
+  assert.equal(seenDoing({ deed: 'claim', who: 'Robot', city: 'Relay Seven' }), 'Robot claims land near Relay Seven');
+  assert.equal(seenDoing({ deed: 'move', who: 'Robot', city: 'Kestrel Point' }), 'Robot moves near Kestrel Point');
+  assert.equal(seenDoing({ deed: 'move', who: 'Robot' }), 'Robot moves on');
+  assert.equal(seenDoing({ deed: 'move', who: 'Robot', city: 'Relay Seven', into: true }), 'Robot moves into Relay Seven');
+  assert.equal(seenDoing({ deed: 'found', who: 'Seeder' }), 'Seeder founds a city');
+  assert.equal(seenDoing({ who: 'Robot' }), 'Robot waits');
+});
+
+test('in Spanish the pieces agree with who says them, and count days', () => {
+  setLanguage('es');
+  try {
+    assert.equal(unitLine({ trade: 'Pionera', hp: 40, hpMax: 40, person: 'alba' }), 'Pionera, entera.');
+    assert.equal(unitLine({ trade: 'Obrero', hp: 10, hpMax: 40, person: 'bruno' }), 'Obrero, malherido: 10 de 40.');
+    assert.equal(cityLine({ pop: 3, food: 9, need: 10, gain: 5 }), 'Son tres. Mañana, cuatro.');
+    assert.equal(cityLine({ pop: 3, food: 0, need: 10, gain: 5 }), 'Son tres. Cuatro en 2 días.');
+    assert.equal(eta(2), 'dos días más');
+    assert.equal(fighter({ kind: 'human', unitType: 'warrior' }, { name: 'Guerrero' }), 'Tu guerrero');
+    assert.equal(fighter({ kind: 'bot', unitType: 'settler' }, { name: 'Sembradora', a: 'una sembradora', hit: true }), 'una sembradora rival');
+    assert.equal(rivalLine({ units: 2 }), 'Se ven dos máquinas suyas.');
+    assert.equal(rivalLine({ beacon: 3 }), 'Su Faro está llamando. Quedan tres días.');
+    assert.equal(firstTask({ here: false, steps: 1 }).text, 'Muy cerca de casa. Hay buena tierra a un paso: la marqué.');
+    for (const reason of ['too-close-to-city', 'water', 'needs-tech', 'enemy-territory', 'already-built']) assert.ok(shortWhy('found', reason).length <= 22, reason);
+  } finally {
+    setLanguage('en');
+  }
+});
+
+test('how long ago a match was left', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z');
+  const said = minutes => ago(now - minutes * 60000, now);
+  assert.deepEqual([0, 1, 5, 60, 180, 60 * 26, 60 * 24 * 4].map(said), ['just now', 'just now', '5 minutes ago', '1 hour ago', '3 hours ago', 'yesterday', '4 days ago']);
 });
 
 test('a fight is told by whose people they are', () => {

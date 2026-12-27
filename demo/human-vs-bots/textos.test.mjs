@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { CITY_NAMES, productionOptionsFor } from './empire.js';
+import { canStamp, sealWord } from './retratos-sello.js';
 import { ERAS, TECHS } from './tech-tree.js';
 import { IMPROVEMENT_IDS } from './terrain-work.js';
 import { BLOCKS, capital, cityName, eraWord, firstLanguage, givesText, language, listText, setLanguage, t, techName, TEXTS, thing } from './textos.js';
@@ -89,4 +90,15 @@ test('names in a row, and what the land gives', () => {
   assert.equal(in_('es', () => listText(['Alba', 'Inés'])), 'Alba e Inés');
   assert.equal(givesText({ food: 1, sci: 2 }), '+1 food, +2 science');
   assert.equal(capital('a rival'), 'A rival');
+});
+
+test('the stamp over the fallen can write its word in both languages', () => {
+  for (const lang of ['en', 'es']) {
+    for (const machine of [false, true]) {
+      const word = in_(lang, () => sealWord(machine));
+      assert.ok(canStamp(word), word);
+      assert.ok(word.length <= 9, word);
+    }
+  }
+  assert.equal(sealWord(false), 'FALLEN');
 });

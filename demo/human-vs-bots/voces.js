@@ -1,82 +1,69 @@
 /**
  * What the pieces of the skin say, and who says it. Pure: node tests cover it.
- * The lines talk about the world ("Too close to another city"), never about
- * the program, and every order has one name everywhere.
+ * The words are in textos.js, in both languages; here is which one goes.
  */
 
-/** The people with a face. */
-export const PEOPLE = Object.freeze({ alba: 'Alba', bruno: 'Bruno', ines: 'In\u00e9s', tomas: 'Tom\u00e1s' });
+import { capital, genderOf, has, inLine, t } from './textos.js';
 
-const SMALL = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
-const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
+const PEOPLE_IDS = ['alba', 'bruno', 'ines', 'tomas'];
+
+/** The people with a face. */
+export const PEOPLE = Object.freeze(Object.fromEntries(PEOPLE_IDS.map(id => [id, t(`person.${id}`)])));
 
 /** 3 is 'Three'; past twelve, the figure. */
 export function count(n) {
-  return SMALL[n] || String(n);
+  return has(`num.${n}`) ? t(`num.${n}`) : String(n);
 }
 
-export function plural(n, one, many = `${one}s`) {
-  return n === 1 ? one : many;
-}
+// The same, in the middle of a line in either language.
+const small = n => count(n).toLowerCase();
 
 /** 'two turns more', 'next turn', or why it does not move. */
 export function eta(turns) {
-  if (turns == null) return 'nobody works on it';
-  if (turns <= 1) return 'next turn';
-  return `${count(turns).toLowerCase()} turns more`;
+  if (turns == null) return t('eta.none');
+  return turns <= 1 ? t('turn.next') : t('eta.more', { n: turns, count: small(turns) });
 }
 
 /** The short form under a face to build: '4 turns'. */
 export function etaShort(turns) {
-  if (turns == null) return 'no hands';
-  return turns <= 1 ? 'next turn' : `${turns} turns`;
+  if (turns == null) return t('eta.short.none');
+  return turns <= 1 ? t('turn.next') : t('turns', { n: turns });
 }
 
 /**
  * How somebody is: 'Pioneer, unhurt.' or 'Warrior, badly hurt: 28 of 95.'
  * Without a trade, when the title says it already: 'Badly hurt: 28 of 95.'
+ * person and unitType: who it is, for the lines that agree with it.
  */
-export function unitLine({ trade = '', hp, hpMax, level = 1, dug = false }) {
+export function unitLine({ trade = '', hp, hpMax, level = 1, dug = false, person = '', unitType = '' }) {
+  const own = genderOf({ person, unitType });
   const share = hpMax ? hp / hpMax : 1;
-  const how = share >= 1 ? 'unhurt' : share > 0.66 ? 'scratched' : share >= 0.35 ? 'hurt' : 'badly hurt';
-  const rest = capital([level > 1 ? `level ${level}` : '', dug ? 'dug in' : ''].filter(Boolean).join(', '));
-  return `${trade ? `${trade}, ${how}` : capital(how)}${share >= 1 ? '' : `: ${Math.max(0, Math.round(hp))} of ${hpMax}`}.${rest ? ` ${rest}.` : ''}`;
+  const how = t(`state.${share >= 1 ? 'unhurt' : share > 0.66 ? 'scratched' : share >= 0.35 ? 'hurt' : 'bad'}.${own}`);
+  const rest = capital([level > 1 ? t('state.level', { n: level }) : '', dug ? t(`state.dug.${own}`) : ''].filter(Boolean).join(', '));
+  return `${trade ? `${trade}, ${how}` : capital(how)}${share >= 1 ? '' : `: ${t('state.life', { hp: Math.max(0, Math.round(hp)), max: hpMax })}`}.${rest ? ` ${rest}.` : ''}`;
 }
 
 /** One of several fights next door, short: 'Upper right: deal 15, take 11'. */
 export function fightLine(way, { kills = false, attackerDamage = 0, defenderDamage = 0 } = {}) {
-  const back = kills ? 'and it falls' : defenderDamage > 0 ? `take ${defenderDamage}` : 'take nothing';
-  return `${capital(way || 'here')}: deal ${attackerDamage}, ${back}`;
+  const back = kills ? t('fight.falls') : defenderDamage > 0 ? t('fight.take', { n: defenderDamage }) : t('fight.nothing');
+  return t('fight.line', { way: capital(way || t('way.here')), deal: attackerDamage, back });
 }
 
 /** 'Three people. Four next turn.' */
 export function cityLine({ pop, food = 0, need = 0, gain = 0 }) {
-  const who = pop === 1 ? 'One soul.' : `${count(pop)} people.`;
+  const who = pop === 1 ? t('city.one') : t('city.many', { n: inLine(count(pop)) });
   if (!(need > 0)) return who;
-  if (!(gain > 0)) return `${who} No food to spare.`;
+  if (!(gain > 0)) return `${who} ${t('city.full')}`;
   const turns = Math.max(1, Math.ceil((need - food) / gain));
-  return `${who} ${count(pop + 1)} ${turns === 1 ? 'next turn' : `in ${turns} turns`}.`;
+  return `${who} ${turns === 1 ? t('city.grows', { n: inLine(count(pop + 1)) }) : t('city.grows.in', { n: count(pop + 1), turns: t('turns', { n: turns }) })}`;
 }
 
 /** Why an order cannot be given here, in the four words that fit its button. */
-const SHORT_WHY = Object.freeze({
-  'too-close-to-city': 'too near a city',
-  'enemy-territory': 'this land is theirs',
-  water: 'nothing but water',
-  'off-map': 'nothing out there',
-  'already-built': 'there is one already',
-  'city-tile': 'the city stands here',
-  'needs-tech': 'nobody knows how yet',
-  'not-a-worker': 'it takes a worker',
-  'settler-needs-pop-2': 'it takes two people',
-  'already-queued': 'already on the list',
-  'beacon-taken': 'one is enough',
-});
 export function shortWhy(id, reason) {
   if (!reason) return '';
-  if (reason === 'wrong-terrain') return { farm: 'it takes flat land', mine: 'it takes a hill' }[id] || 'not on this ground';
-  if (id === 'conquer') return 'no loose land near';
-  return SHORT_WHY[reason] || 'not here';
+  if (reason === 'wrong-terrain') return t(['farm', 'mine'].includes(id) ? `short.${id}` : 'short.ground');
+  if (id === 'conquer') return t('short.conquer');
+  return t(has(`short.${reason}`) ? `short.${reason}` : 'short.no');
 }
 
 /**
@@ -84,40 +71,45 @@ export function shortWhy(id, reason) {
  * thing the player knows about it. Everything here is in sight or public.
  */
 export function rivalLine({ line = '', cities = 0, units = 0, beacon = null, streak = 0, hold = 3, siege = '', met = false } = {}) {
-  if (beacon != null) return beacon > 0 ? `Its Beacon is sending. ${count(beacon)} ${plural(beacon, 'turn')} left.` : 'Its Beacon got through.';
-  if (siege) return `It is at the gates of ${siege}.`;
-  if (streak > 0) return `It holds most of the land. ${count(Math.max(1, hold - streak))} ${plural(hold - streak, 'turn')} more.`;
-  if (units > 0) return `${count(units)} of its machines ${units === 1 ? 'is' : 'are'} in sight.`;
-  if (cities > 0) return `You know ${cities === 1 ? 'one of its cities' : `${count(cities).toLowerCase()} of its cities`}.`;
-  return met ? 'Out of sight, for now.' : line || 'Nobody has seen it yet.';
+  if (beacon != null) return beacon > 0 ? t('plate.beacon', { n: beacon, left: inLine(count(beacon)) }) : t('plate.beacon.done');
+  if (siege) return t('plate.siege', { city: siege });
+  if (streak > 0) return t('plate.streak', { n: Math.max(1, hold - streak), left: inLine(count(Math.max(1, hold - streak))) });
+  if (units > 0) return t('plate.units', { n: units, count: inLine(count(units)) });
+  if (cities > 0) return t('plate.cities', { n: cities, count: small(cities) });
+  return met ? t('plate.met') : line || t('plate.unmet');
 }
 
 /**
- * What the rival was seen doing, for the small lines of its plate, from a row
- * of its decisions: 'Robot attacks raiders', 'Node Prime starts on Robot'.
- * The numbers of the units and the way they took stay in the notebook: the city
- * it is about says more in passing.
+ * What the rival was seen doing, for the small lines of its plate: 'Robot
+ * attacks: raiders', 'Node Prime starts on Robot'. deed: 'research', 'produce',
+ * 'attack', 'claim', 'found', 'improve', 'move' or 'wait'; who does it; what it
+ * is about; city: the one it is near to, and into: whether it goes in.
  */
-export function seenDoing({ subject = '', text = '', kind = 'unit' } = {}) {
-  const who = subject.replace(/ #\d+$/, '');
-  const what = text.replace(/ #\d+\b/g, '');
-  if (kind === 'research') return what.replace(/^study /, 'Studying ');
-  if (kind === 'produce') return `${who} starts on ${what.replace(/^produce /, '')}`;
-  const [verb, ...rest] = what.replace(/^claim (the|its) hex/, 'claim land').split(' ');
-  return [who, `${verb}s`, ...rest].join(' ').replace(/ (\d+ hex(es)? )?(north|south|east|west)\w* (near|toward|at) /, ' $4 ').replace(/ moves at /, ' moves into ');
+export function seenDoing({ deed = 'wait', who = '', what = '', city = '', into = false } = {}) {
+  switch (deed) {
+    case 'research': return t('seen.research', { what });
+    case 'produce': return t('seen.produce', { city: who, what: inLine(what) });
+    case 'attack': return t('seen.attack', { who, foe: what });
+    case 'improve': return t('seen.improve', { who, what });
+    case 'claim': return t(city ? 'seen.claim.near' : 'seen.claim', { who, city });
+    case 'found': return t('seen.found', { who });
+    case 'move': return t(!city ? 'seen.move' : into ? 'seen.move.into' : 'seen.move.near', { who, city });
+    default: return t('seen.wait', { who });
+  }
 }
 
 /**
  * Who fought, in the news: 'Your Warrior', 'Alba', 'Rival Robot', 'Raider'.
+ * name: what it is called, and a: the same with its article ('a Robot').
  * hit: the one that takes the blow, further on in the line ('a rival Robot');
  * of: the name of its side, when two AIs play.
  */
-export function fighter(unit, { name = '', hit = false, of = '' } = {}) {
-  if (!unit || unit.unitType === 'camp') return hit ? 'a raider camp' : 'Raider camp';
-  if (unit.kind === 'barbarian') return hit ? 'a raider' : 'Raider';
-  if (of) return `${name} of ${of}`;
-  if (unit.kind === 'bot') return hit ? `a rival ${name}` : `Rival ${name}`;
-  return PEOPLE[unit.person] || `${hit ? 'your' : 'Your'} ${name}`;
+export function fighter(unit, { name = '', a = '', hit = false, of = '' } = {}) {
+  if (!unit || unit.unitType === 'camp') return t(hit ? 'who.camp.hit' : 'who.camp');
+  if (unit.kind === 'barbarian') return t(hit ? 'who.raider.hit' : 'who.raider');
+  if (of) return t('who.of', { what: name, side: of });
+  if (unit.kind === 'bot') return t(hit ? 'who.rival.hit' : 'who.rival', { what: name, a: a || inLine(name) });
+  return PEOPLE[unit.person] || t(hit ? 'who.yours.hit' : 'who.yours', { what: inLine(name) });
 }
 
 /** Who brings a piece of news, and on what ground. */
@@ -140,7 +132,20 @@ export function newsGround(kind) {
  * steps: how far the good land is, or null when there is none in reach.
  */
 export function firstTask({ here, steps = null, turns = 1 }) {
-  if (here) return { text: 'Good land. Let us settle right here.', look: 'Look' };
-  if (steps == null) return { text: 'Too close to home. I will look for land further on.', look: 'Look' };
-  return { text: `Too close to home. There is good land ${steps === 1 ? 'one step' : `${count(steps).toLowerCase()} steps`} away${turns > 1 ? `, ${count(turns).toLowerCase()} turns` : ''}: I marked it.`, look: 'Look' };
+  const look = t('look');
+  if (here) return { text: t('first.here'), look };
+  if (steps == null) return { text: t('first.far'), look };
+  if (turns > 1) return { text: t('first.steps.turns', { steps: small(steps), turns: small(turns) }), look };
+  return { text: t('first.steps', { n: steps, steps: small(steps) }), look };
+}
+
+/** How long ago the match was left: 'just now', '3 hours ago', 'yesterday'. */
+export function ago(then, now = Date.now()) {
+  const minutes = Math.max(0, Math.round((now - then) / 60000));
+  if (minutes < 2) return t('ago.now');
+  if (minutes < 60) return t('ago.minutes', { n: minutes });
+  const hours = Math.round(minutes / 60);
+  if (hours < 20) return t('ago.hours', { n: hours });
+  const days = Math.max(1, Math.round(hours / 24));
+  return days === 1 ? t('ago.yesterday') : t('ago.days', { n: days });
 }
