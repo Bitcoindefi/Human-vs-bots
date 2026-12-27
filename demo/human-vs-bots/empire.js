@@ -18,8 +18,10 @@ export const DOMINION_SHARE = 0.6;
 export const DOMINION_HOLD_TURNS = 3;
 
 export const CITY_NAMES = {
-  human: ['Haven', 'Brightwater', 'Kestrel Point', 'Emberfield', 'Lowmarsh', 'Copperhill', 'Sunreach', 'Mossgate', 'Larkspur', 'Tidewell'],
-  bot: ['Node Prime', 'Relay Seven', 'Kernel', 'Vector Bay', 'Cache Hollow', 'Daemon Ridge', 'Socket', 'Array Nine', 'Loopback', 'Checksum'],
+  human: ['Haven', 'Brightwater', 'Kestrel Point', 'Emberfield', 'Lowmarsh', 'Copperhill', 'Sunreach', 'Mossgate', 'Larkspur', 'Tidewell',
+    'Quietwater', 'Lanternhill', 'Fernhollow', 'Oxbow', 'Longfurrow', 'Gull Rock', 'Thistledown', 'Windrow', 'Cinderbrook', 'Saltmarket'],
+  bot: ['Node Prime', 'Relay Seven', 'Kernel', 'Vector Bay', 'Cache Hollow', 'Daemon Ridge', 'Socket', 'Array Nine', 'Loopback', 'Checksum',
+    'Gate Four', 'Patch Harbor', 'Null Point', 'Cron Hill', 'Stack Yard', 'Bitfall'],
 };
 
 const BUILDING_LABELS = {
