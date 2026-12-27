@@ -12,7 +12,7 @@ import {
 } from './camera.js';
 import { fogStatus } from './fog.js';
 import { hexToPixelRaw, pixelToHex } from './hex.js';
-import { buildFogField, FOG_TILE, fogCoverPixels, fogNoise, fogSheetTile, SEEN_WASH } from './fog-field.js';
+import { buildFogField, FOG_TILE, fogCoverPixels, fogNoise, fogSheetTile, SEEN_FADE, SEEN_WASH } from './fog-field.js';
 import { groundOf } from './ground.js';
 import { createGroundPicture, OPEN_SEA } from './terrain2d.js';
 import { DASH_SHARE, DASHES } from './borders.js';
@@ -348,12 +348,24 @@ export function createRenderer2D(deps) {
       c.stroke();
     }
     if (dim) {
-      c.fillStyle = SEEN_WASH;
       c.beginPath();
       c.arc(x, y, rad + 0.9, 0, Math.PI * 2);
-      c.fill();
+      wash(c);
     }
     c.restore();
+  }
+
+  // Land seen and not in sight: fills the current outline so what is under it loses
+  // its colour and a little of its light, as the shader of the 3D board does.
+  function wash(c) {
+    c.save();
+    c.globalCompositeOperation = 'saturation';
+    c.globalAlpha = SEEN_FADE;
+    c.fillStyle = '#808080';
+    c.fill();
+    c.restore();
+    c.fillStyle = SEEN_WASH;
+    c.fill();
   }
 
   // ---- What lies on the ground ---------------------------------------------
@@ -436,11 +448,10 @@ export function createRenderer2D(deps) {
       if (peaks.length) drawPeaks(c, cell.x, cell.y, peaks, hexSize);
       if (pieces.length) drawPieces(c, cell.x, cell.y, pieces, hexSize, hexSize * px);
     }
-    c.fillStyle = SEEN_WASH;
     for (const { cell, seen } of cells) {
       if (!seen) continue;
       hexPath(c, cell.x, cell.y);
-      c.fill();
+      wash(c);
     }
     // As on the 3D board: a quiet line, dark on land and pale on the sea.
     c.lineWidth = 1;
@@ -602,6 +613,7 @@ export function createRenderer2D(deps) {
         const { x, y } = standsAt(hex);
         return { x: x / hexSize, z: y / hexSize };
       },
+      around: 0.63, // clear of the disc of the unit
     });
     // The ink around a mark has the same width at any zoom.
     ctx.lineWidth = 3 / cam.zoom;

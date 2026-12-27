@@ -953,8 +953,8 @@ function reportEvents(events, source) {
 }
 
 // A blow in a siege. The player's own is a receipt with what the city has left;
-// a rival at the gates of one of the player's cities is news: the first blow of
-// each turn floats up, and the turn briefing says how long the city still holds.
+// a rival at the gates of one of the player's cities is news: it floats up once
+// a turn, and the turn briefing says how long the city still holds.
 const siegeTold = new Map(); // city id -> the turn it was last said
 function reportSiege(ev, unit, viewer, kind) {
   const city = getCityById(ev.cityId);
@@ -967,10 +967,10 @@ function reportSiege(ev, unit, viewer, kind) {
     log(`${kindLabel(ev.side)} ${unitName(unit)} besieges ${city.name}: ${left}, -${ev.dmg} HP`, ev.side === 'human' ? 'ok' : '', { kind, side: ev.side });
     return;
   }
-  const first = siegeTold.get(city.id) !== state.turn;
+  if (siegeTold.get(city.id) !== state.turn) log(`${city.name} is under siege`, 'warn', { kind, side: ev.side, rank: 2 });
   siegeTold.set(city.id, state.turn);
   noteBriefing({ kind: 'besieged', city: city.name, left: ev.left, max: ev.max, q: ev.q, r: ev.r });
-  log(`${city.name} is under siege: ${left}`, 'warn', { kind, side: ev.side, toast: first, rank: 2 });
+  log(`${kindLabel(ev.side)} ${unitName(unit)} strikes at ${city.name}: ${left}`, 'warn', { kind, side: ev.side, toast: false });
 }
 
 // ---- Motion ----------------------------------------------------------------
@@ -1330,6 +1330,7 @@ export function sendUnit(unit, goal, { kind = 'go', spot = null } = {}) {
   if (kind === 'go') {
     const route = routeTo(unit, goal);
     if (!route) return { ok: false, stop: 'blocked', turns: null };
+    rests.delete(unit.id);
     if (spot) {
       const far = Math.hypot(spot.dx, spot.dz);
       const k = far > REST_REACH ? REST_REACH / far : 1;

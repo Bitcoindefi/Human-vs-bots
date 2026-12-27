@@ -6,10 +6,12 @@ import { key, pixelToHex } from './hex.js';
 import {
   cellColor,
   cellPosition3d,
+  clampRest,
   createLayout,
   layoutCells,
   markerSpot,
   mixColor,
+  REST_REACH,
   topHeight,
   unitAnchor,
 } from './scene-layout.js';
@@ -93,4 +95,16 @@ test('a resource marker takes the front right corner, unless high ground hides i
   // Hidden from every corner: still inside the hex, at the least hidden one.
   const wall = markerSpot(cell, (x, z) => (z > 6.7 ? 9 : 0.25), 1.4);
   assert.ok(Math.hypot(wall.x - 4, wall.z - 6) < 0.7);
+});
+
+test('a unit stands where the player tapped, near the middle; in a city it has its own spot', () => {
+  const centre = cellPosition3d(3, 2);
+  const at = unitAnchor(3, 2, 'plains', { rest: { dx: 0.1, dz: -0.2 } });
+  close(at.x, centre.x + 0.1);
+  close(at.z, centre.z - 0.2);
+  const far = clampRest({ dx: 3, dz: 4 });
+  close(Math.hypot(far.dx, far.dz), REST_REACH);
+  close(far.dx / far.dz, 0.75);
+  for (const none of [null, undefined, {}, { dx: NaN, dz: 1 / 0 }]) assert.deepEqual(clampRest(none), { dx: 0, dz: 0 });
+  assert.deepEqual(unitAnchor(3, 2, 'plains', { onCity: true, rest: { dx: 0.1, dz: 0 } }), unitAnchor(3, 2, 'plains', { onCity: true }));
 });

@@ -1,7 +1,6 @@
 // The ground of the 3D board: the land as one surface (ground.js), the sea,
-// the rivers, the borders, and the marks that lie on the land. Draw calls: the
-// low land, the high land (it alone casts shadows), the sea, the rivers, one per
-// side with land, and one per kind of mark in use. Imported only by render3d.js.
+// the rivers and the borders. Draw calls: the low land, the high land (it alone
+// casts shadows), the sea, the rivers, and one per side with land. Imported only by render3d.js.
 
 import * as THREE from 'three';
 import { createGround, createSeaField, SEA_REACH } from './ground.js';
@@ -132,9 +131,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
 
   let board = null;
   let river = null;
-  // Drawn over the land, each a list of its triangles: the kinds of mark, and
-  // the borders of each side.
-  const marks = new Map();
+  // Drawn over the land, each a list of its triangles: the borders of each side.
   const borders = new Map();
 
   function clearBoard() {
@@ -146,7 +143,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     }
     river = null;
     board.seaTexture.dispose();
-    for (const over of [...marks.values(), ...borders.values(), through]) {
+    for (const over of [...borders.values(), through]) {
       over.mesh.geometry.dispose();
       over.mesh.geometry = new THREE.BufferGeometry();
       scene.remove(over.mesh);
@@ -303,33 +300,6 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     scene.add(river);
   }
 
-  // A kind of mark that lies on the land, hex by hex: the part of each hex
-  // between `from` and `to` hex radii from its centre, measured to its sides
-  // (hex) or as a circle.
-  function mark(id, { color, opacity, from = 0, to, round = false }) {
-    const material = own(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
-    material.onBeforeCompile = shader => {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vMarkSpot;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvMarkSpot = transformed.xz;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', `varying vec2 vMarkSpot;\n${HEX_SPOT}\nvoid main() {`)
-        .replace('#include <color_fragment>', `
-          float markAt = ${round ? 'length( hexSpot( vMarkSpot ) )' : 'hexOut( vMarkSpot ) / 0.8660254'};
-          float markSoft = max( fwidth( vMarkSpot.x ), fwidth( vMarkSpot.y ) );
-          diffuseColor.a *= smoothstep( ${from.toFixed(3)} - markSoft, ${from.toFixed(3)}, markAt + ${from > 0 ? '0.0' : '1.0'} ) * ( 1.0 - smoothstep( ${to.toFixed(3)} - markSoft, ${to.toFixed(3)}, markAt ) );
-          if ( diffuseColor.a < 0.004 ) discard;
-        `);
-    };
-    material.customProgramCacheKey = () => `mark-${from}-${to}-${round}`;
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
-    mesh.userData.layer = 'highlights';
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 3;
-    marks.set(id, { mesh, signature: '' });
-    return material;
-  }
-
   // Shows these triangles in a mesh over the land; without any it leaves.
   function showOver({ mesh }, index, extra) {
     if (!index.length) {
@@ -348,22 +318,6 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     mesh.geometry.index.addUpdateRange(0, index.length);
     mesh.geometry.index.needsUpdate = true;
     mesh.geometry.setDrawRange(0, index.length);
-  }
-
-  // Puts a kind of mark on these hexes ([{ q, r }]).
-  function setMarks(id, list) {
-    const m = marks.get(id);
-    const signature = list.length ? `${board.version}:${list.map(h => key(h.q, h.r)).join(';')}` : '';
-    if (signature === m.signature) return;
-    m.signature = signature;
-    const { count, triangles } = board.ground.grid;
-    const index = [];
-    for (const h of list) {
-      const slot = board.slots.get(key(h.q, h.r));
-      if (slot === undefined) continue;
-      for (const i of triangles) index.push(slot * count + i);
-    }
-    showOver(m, index);
   }
 
   // ---- Borders ----
@@ -479,8 +433,6 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
   return {
     build,
     update,
-    mark,
-    setMarks,
     setBorders,
     riverAt: (x, z) => (board ? board.ground.riverAt(x, z) : Infinity),
     heightAt: (x, z) => (board ? board.ground.heightAt(x, z) : GROUND_Y),
@@ -497,8 +449,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     dispose() {
       clearBoard();
       scene.remove(seaMesh);
-      for (const { mesh } of [...marks.values(), ...borders.values(), through]) scene.remove(mesh);
-      marks.clear();
+      for (const { mesh } of [...borders.values(), through]) scene.remove(mesh);
       borders.clear();
       for (const thing of track) thing.dispose();
       track.length = 0;
