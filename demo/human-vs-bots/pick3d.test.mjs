@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { poseOf, rigFrom2D } from './camera3d.js';
-import { pickHex, projectPoint, rayCylinder, rayPlaneY, screenRay } from './pick3d.js';
-import { cellPosition3d, createLayout, topHeight } from './scene-layout.js';
+import { pickHex, pickSpot, projectPoint, rayCylinder, rayPlaneY, screenRay } from './pick3d.js';
+import { cellPosition3d, createLayout, REST_REACH, topHeight } from './scene-layout.js';
 
 const DEG = Math.PI / 180;
 const HEX = 34;
@@ -112,6 +112,22 @@ test('at low tilt a ray brushing the edge of a unit cylinder picks the hex behin
   // Straight down at the same offset the unit still wins.
   const down = { origin: { x: unitCell.x + 0.35, y: 10, z: unitCell.z }, dir: { x: 0, y: -1, z: 0 } };
   assert.deepEqual(pickHex(down, layout, [occupant]), { q: 2, r: 3, via: 'occupant' });
+});
+
+test('the spot of a tap: where in the hex, as far as a unit may stand; the centre on a unit', () => {
+  const layout = island();
+  const cell = layout.cells.find(c => c.terrain === 'plains');
+  const down = (dx, dz) => ({ origin: { x: cell.x + dx, y: 10, z: cell.z + dz }, dir: { x: 0, y: -1, z: 0 } });
+  const near = pickSpot(down(0.1, -0.15), layout);
+  assert.deepEqual([near.q, near.r], [cell.q, cell.r]);
+  close(near.dx, 0.1);
+  close(near.dz, -0.15);
+  const far = pickSpot(down(0.6, 0), layout);
+  close(far.dx, REST_REACH);
+  close(far.dz, 0);
+  const occupant = { q: cell.q, r: cell.r, x: cell.x, z: cell.z, radius: 0.45, y0: cell.top, y1: cell.top + 0.9 };
+  assert.deepEqual(pickSpot(down(0.1, 0.1), layout, [occupant]), { q: cell.q, r: cell.r, dx: 0, dz: 0 });
+  assert.equal(pickSpot({ origin: { x: -40, y: 3, z: -40 }, dir: { x: 0, y: -1, z: 0 } }, layout), null);
 });
 
 test('rays that miss return null', () => {

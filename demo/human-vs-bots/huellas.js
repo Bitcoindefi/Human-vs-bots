@@ -87,11 +87,12 @@ const steps = n => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 
 // Everything to draw for a frame.
 // spotOf(hex): where a unit stands in a hex, { x, z }. foot: where the chosen unit
-// is drawn right now. walk: { path, line, d } while it is on its way.
+// is drawn right now, and around: how far off its ring lies. walk: { path, line,
+// d } while it is on its way.
 // Returns { marks, flag }: marks as { key, order, tone, wide, over, x0, z0, x1, z1 }
 // in hex radii (over: how much of what stands in front of it a mark ignores), and
 // flag as { x, z, text } or null.
-export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null }) {
+export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null, around = RING }) {
   const h = frame.highlights || {};
   const chosen = frame.units.find(u => u.selected);
   const city = frame.cities.find(c => c.selected);
@@ -99,7 +100,7 @@ export function tracksOf(frame, { spotOf, foot = null, walk = null, pull = null 
   let flag = null;
   if (chosen) {
     const at = foot || spotOf(chosen);
-    marks.push(...ring(`ring:${chosen.id}`, at, RING, 12, WIDE.ring, PIGMENT.ochre, 0.76));
+    marks.push(...ring(`ring:${chosen.id}`, at, around, 12, WIDE.ring, PIGMENT.ochre, 0.76));
     if (walk) marks.push(...route(walk.path, walk.line, { from: walk.d + CLEAR, last: false }));
     const { trail } = frame;
     if (trail?.unitId === chosen.id && trail.path?.length > 1) {

@@ -459,11 +459,6 @@ export function buildGrow(mode, elapsed) {
   return { k: Math.max(0.001, easeOutBack(elapsed / total, 1.2)), done: false };
 }
 
-// The pulsing selection ring: scale factor at time t.
-export function selectionPulse(t) {
-  return 1 + Math.sin((t / 700) * Math.PI * 2) * 0.07;
-}
-
 // ---- Bot turn pacing -----------------------------------------------------------
 // After each AI action the game waits for pauseFor(...) ms so the human can
 // follow it. Only actions the viewer can see are paced; unseen ones are
