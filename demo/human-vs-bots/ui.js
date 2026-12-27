@@ -2242,9 +2242,10 @@ function renderUnitCard() {
 
   const subject = subjectOf(unit);
   const mood = moodOf({ ...unit, selected: !unit.acted, siege: null });
-  // On a phone the whole board is needed to pick a place: the card folds into
-  // a strip under the bar, with what to do and the way out.
-  const strip = compactHud() && !!state.goTo;
+  // The whole board is needed to pick a place, and the good one may be right
+  // behind the card: it folds into a strip under the bar, with what to do and
+  // the way out.
+  const strip = !!state.goTo;
   ui.unitSheet.classList.toggle('tira', strip);
   face(ui.unitFace, { subject, mood, px: strip ? STRIP_FACE_PX : facePx('unit'), live: true });
   ui.unitSheet.dataset.tone = { weak: 'hurt', hit: 'danger', work: 'work', chosen: 'chosen' }[mood] || 'calm';
@@ -2747,7 +2748,7 @@ const NOTICE_CORNER = () => ({ x: 18, y: arenaWrap.clientHeight - 98, w: 420, h:
 
 // Under the bar and the face of the rival, or in the free corner of a phone
 // held sideways.
-const stripSpot = ({ h, boxW, boxH }) => ({ x: 9, y: boxW > boxH ? boxH - h - 9 : 94, side: 'strip', point: { side: null } });
+const stripSpot = ({ h, boxW, boxH }) => ({ x: 9, y: compactHud() && boxW > boxH ? boxH - h - 9 : 94, side: 'strip', point: { side: null } });
 
 function applyPlace(job, spot) {
   const { node, sheet, args } = job;
