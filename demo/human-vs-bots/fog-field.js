@@ -10,10 +10,11 @@
 import { key } from './hex.js';
 import { EDGE_DIRS, HEX_INRADIUS, SQRT3 } from './scene-layout.js';
 
-// Two tones the sheet wanders between. It runs on past the edge of the map,
-// so the view has one look for everything unknown.
-export const FOG_SHEET = '#4a3d2b';
-export const FOG_SHEET_DEEP = '#3b3022';
+// Paper nobody has drawn on yet, in two tones the sheet wanders between. It
+// runs on past the edge of the map, so the view has one look for everything
+// unknown.
+export const FOG_SHEET = '#c9d6d8';
+export const FOG_SHEET_DEEP = '#b7c6c9';
 // Shape of the sheet, in noise tiles per hex radius. The broad wash is turned
 // a little so the noise grid never lines up with the screen, and faint
 // contour lines run over it, as on a survey nobody has filled in.
@@ -24,7 +25,8 @@ export const FOG_TILE = 2 / FOG_LINE_SCALE;
 export const FOG_TONE_AXIS = Object.freeze([3 / FOG_TILE, 2 / FOG_TILE]);
 export const FOG_LINE_OFFSET = 0.37;
 export const FOG_LINE_LEVELS = 11;
-export const FOG_LINE_LIGHT = 0.28;
+// Under zero: the lines are drawn darker than the paper.
+export const FOG_LINE_LIGHT = -0.42;
 // How rough the edge is, and where the cover starts and is complete.
 export const FOG_ROUGH_SCALE = 0.31;
 export const FOG_ROUGH = 3.2;
@@ -38,8 +40,8 @@ const FIELD_PAD = 0.5;
 
 // Seen, not in sight: light kept (linear), colour lost, and the cool grey it
 // fades to.
-export const SEEN_LIGHT = 0.34;
-export const SEEN_FADE = 0.4;
+export const SEEN_LIGHT = 0.86;
+export const SEEN_FADE = 0.72;
 export const SEEN_GREY = Object.freeze([0.92, 1, 1.12]);
 // The same look as one flat wash over the 2D tiles.
 export const SEEN_WASH = 'rgba(24, 30, 40, 0.52)';
