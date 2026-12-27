@@ -370,7 +370,7 @@ const C = {
   'city.idle': ['Idle hands', 'Manos quietas'],
   'city.idle.do': ['Pick something to build.', 'Elegí algo para hacer.'],
   'city.empty': ['Nothing on the bench', 'La mesa está vacía'],
-  'city.idle.tag': ['IDLE', 'NADA'],
+  'city.idle.tag': ['IDLE', 'QUIETA'],
   'city.drop': ['Drop it', 'Dejarlo'],
   'city.drop.why': ['Stop building {what} (what was done is lost)', 'Dejar de hacer {what} (lo hecho se pierde)'],
   'city.next.off': ['{what} is next in line: tap to take it off', '{what} es lo que sigue: tocá para sacarlo'],

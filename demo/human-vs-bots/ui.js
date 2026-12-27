@@ -2791,6 +2791,8 @@ function positionSite(r) {
   if (ui.siteFlag.style.transform !== transform) ui.siteFlag.style.transform = transform;
 }
 
+const OVER_SKIP = 76; // px from the bottom, clear of the button that hurries the rival
+
 // A phone shows the news at the top of the board. placeToast keeps it off the
 // bar, the open card and the selected unit or city; with no room left it is
 // not shown (the event log has it). It runs with every frame, since the board
@@ -2809,6 +2811,14 @@ function placeMessages() {
     if (ui.toasts.style.cssText) ui.toasts.style.cssText = '';
     return;
   }
+  const { style } = ui.toasts;
+  if (aiTurnRunning()) {
+    // The top is the rival's strip now, and the middle is what there is to see.
+    const up = arenaWrap.clientWidth > arenaWrap.clientHeight ? 9 : OVER_SKIP;
+    style.visibility = '';
+    style.transform = `translate(9px, ${arenaWrap.clientHeight - node.offsetHeight - up}px)`;
+    return;
+  }
   const jobs = ['unit', 'city'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
   const cards = jobs.map(job => boxOf(job.node)).filter(Boolean).map((box, i) => ({ ...box, y: box.y - jobs[i].args.rise, h: box.h + jobs[i].args.rise }));
   const spot = placeToast({
@@ -2818,7 +2828,6 @@ function placeMessages() {
     h: node.offsetHeight,
     avoid: [...measureHud().fixed, ...cards, ...jobs.map(job => job.args.body), boxOf(ui.setupCard)],
   });
-  const style = ui.toasts.style;
   style.visibility = spot ? '' : 'hidden';
   if (spot) style.transform = `translate(${spot.x}px, ${spot.y}px)`;
 }
