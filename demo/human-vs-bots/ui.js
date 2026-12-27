@@ -121,6 +121,7 @@ import {
   sideIntel,
   updateViewControls,
   viewport,
+  updateZoomLabel,
 } from './render.js';
 import {
   attackPreviewShort,
@@ -762,6 +763,7 @@ export function initPhoneLayout() {
     // The lines of a first turn have nothing old in them: they are said again.
     if (state.inMatch && state.turn <= 1 && state.briefing?.length) state.briefing = introBriefing();
     ui.barRes.dataset.sig = '';
+    updateZoomLabel();
     renderLog();
     again();
   });

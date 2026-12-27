@@ -152,7 +152,7 @@ function rowEnds(cells) {
   return [...rows.values()].flatMap(row => [row.minX - half, row.maxX + half].flatMap(x => [-HEX_SIZE, HEX_SIZE].map(dy => ({ x, y: row.y + dy }))));
 }
 
-function updateZoomLabel() {
+export function updateZoomLabel() {
   ui.btnFit.title = t('tools.fit.why', { n: Math.round(state.camera.zoom * 100) });
 }
 
