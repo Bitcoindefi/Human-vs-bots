@@ -302,7 +302,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .city-now.idle { padding-left: 14px; }
   .now-tx { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
   .city-next { display: none; }
-  .city-card [data-tone="danger"] .city-next, .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
+  .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
   .city-build { margin: 5px 9px 0; gap: 6px; }
   .city-more { margin: 8px 12px 0; }
   .city-card .todo .city-build { max-height: calc(100dvh - 400px); min-height: 90px; margin: 6px 7px 0; }
@@ -371,7 +371,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .todo .city-now { grid-area: 2 / 1; padding-right: 8px; }
   .todo .city-more { grid-area: 3 / 1 / 5 / 2; }
   .city-card .todo .city-next { grid-area: 1 / 2; margin-top: 0; }
-  .city-card .todo .city-build { grid-area: 2 / 2 / 5 / 3; max-height: 246px; align-content: start; margin-top: 0; }
+  .city-card .todo .city-build { grid-area: 2 / 2 / 5 / 3; max-height: 238px; align-content: start; margin-top: 0; }
+  .todo .city-more { align-content: start; }
   .overlay { padding-top: 36px; }
   .end-card .ficha { padding: 12px 16px 14px; gap: 7px; }
   .end-body { grid-template-columns: 1fr 240px; }

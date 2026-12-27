@@ -462,8 +462,9 @@ function syncNews() {
 
 const liveNotice = () => [...ui.toasts.children].find(node => !node.dataset.gone) || null;
 
-// On a phone the card has the screen: news waits, and the event log has it.
-const cardHasTheScreen = () => compactHud() && (!ui.unitCard.hidden || !ui.cityCard.hidden);
+// A city card, and any card on a phone, has the screen: news waits, and the
+// event log has it.
+const cardHasTheScreen = () => !ui.cityCard.hidden || (compactHud() && !ui.unitCard.hidden);
 
 function showQueuedNotice() {
   if (liveNotice() || cardHasTheScreen()) return;
@@ -722,13 +723,18 @@ export function initPhoneLayout() {
   ui.unitCardActions.addEventListener('click', event => {
     if (event.target instanceof Element && event.target.closest('[data-more]')) turnOrdersPage();
   });
+  const again = () => {
+    dockSignature = '';
+    unitCardSignature = '';
+    cityCardSignature = '';
+    coverSignature = '';
+    syncUi();
+  };
+  // The names are set to fit with the letters of the page, not with the ones
+  // that stand in for them.
+  document.fonts?.ready.then(again);
   try {
-    window.matchMedia(PHONE_QUERY).addEventListener('change', () => {
-      dockSignature = '';
-      unitCardSignature = '';
-      cityCardSignature = '';
-      syncUi();
-    });
+    window.matchMedia(PHONE_QUERY).addEventListener('change', again);
   } catch { /* no media query events: the layout of the first view stays */ }
   window.addEventListener('resize', () => {
     hudBoxes = null;
@@ -2324,8 +2330,9 @@ function renderCityCard() {
   face(ui.cityFace, { subject: subjectOf({ type: 'city', owner: city.owner }), mood: sieged ? 'hit' : 'calm', px: facePx(mine ? 'city' : 'rivalCity'), live: true });
   ui.cityCardTitle.textContent = city.name;
   fitWords(ui.cityCardTitle);
-  ui.cityCardState.textContent = mine
-    ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
+  ui.cityCardState.textContent = mine && sieged
+    ? `Under siege: it stands ${left} more ${plural(left, 'blow')}.`
+    : mine ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
     : `${cityLine({ pop: city.pop })} ${city.capital ? 'Their first city.' : 'Theirs.'}`;
 
   renderBench({ city, head, prod, manageable, idle, mine });
@@ -2607,7 +2614,7 @@ function drawCover() {
   // sheet (at 212, with BOTS, on an upright phone).
   const room = tall ? h - foot + 16 - 212 * u : h - 203 * u;
   face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
-  face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round((tall ? 330 : 618) * u), live: true });
+  face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round(tall ? 330 * u : Math.min(Math.max(618 * u, w / 2 - 65 * u), 720 * u)), live: true });
   if (same) return;
   // The machine never crosses the seam.
   const at = ui.posterBot.getBoundingClientRect();
@@ -2744,7 +2751,9 @@ function cardJob(kind, r) {
   if (kind === 'unit') {
     for (const [dq, dr] of HEX_DIRS) around(target.q + dq, target.r + dr, 0.45);
     const goal = orderOf(target)?.goal;
-    if (goal) around(goal.q, goal.r, 0.8);
+    const flag = goal && r.anchorClient(goal.q, goal.r, 0);
+    // The flag of the trip stands up from its hex, with its turns to the right.
+    if (flag && Number.isFinite(flag.x)) keep.push({ x: flag.x - 12, y: flag.y - 74, w: 112, h: 80 });
   }
   // What it would rather not hide: the player's other people and cities, and the
   // land of the first task.
@@ -2767,7 +2776,7 @@ function cardJob(kind, r) {
       w,
       h,
       // How far the figure stands out over the card.
-      rise: kind === 'unit' ? (phone ? 50 : 54) : (phone ? 88 : 62),
+      rise: kind === 'unit' ? (phone ? 50 : 54) : cityAll || target.owner !== 'human' ? 0 : (phone ? 88 : 62),
       foot: { x: foot.x, y: foot.y },
       body,
       keep,
@@ -2853,10 +2862,6 @@ function positionSite(r) {
 // not shown (the event log has it). It runs with every frame, since the board
 // moves under the message.
 function placeMessages() {
-  if (!compactHud()) {
-    if (ui.toasts.style.cssText) ui.toasts.style.cssText = '';
-    return;
-  }
   const node = liveNotice();
   if (!node) {
     if (noticeQueue.length) showQueuedNotice();
@@ -2864,6 +2869,10 @@ function placeMessages() {
   }
   if (cardHasTheScreen()) {
     dismissNotice(node);
+    return;
+  }
+  if (!compactHud()) {
+    if (ui.toasts.style.cssText) ui.toasts.style.cssText = '';
     return;
   }
   const jobs = ['unit', 'city'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
