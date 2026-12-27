@@ -651,6 +651,9 @@ export function whoIs(unit, { hit = false } = {}) {
 // lines of the event log, sounds, animation and the briefing of the turn. Each
 // `news` is explained at the top of ciclo.js.
 
+// What a rival raises is worth a warning; a neighbour's walls are its own business.
+const toneOf = side => (side === 'human' ? 'ok' : isWorld(state) ? '' : 'warn');
+
 const HEARD = {
   events: ({ events, by }) => reportEvents(events, by),
   fog: () => noteCampSightings(),
@@ -665,12 +668,12 @@ const HEARD = {
   built: ({ side, city, item }) => {
     if (side === 'human') noteBriefing({ kind: 'built', city: city.name, item: item.id, q: city.q, r: city.r });
     if (item.kind === 'unit') return;
-    if (item.kind !== 'project' && cityNewsVisible(city)) log(t(ours(side) ? 'news.built' : 'news.built.other', { city: cityName(city.name), what: thing(item.id, { side, a: true }), who: doer(side) }), side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
+    if (item.kind !== 'project' && cityNewsVisible(city)) log(t(ours(side) ? 'news.built' : 'news.built.other', { city: cityName(city.name), what: thing(item.id, { side, a: true }), who: doer(side) }), toneOf(side), { kind: 'city', side });
     emitGameEvent('production.building', { side });
   },
   trained: ({ side, city, item, unit }) => {
     if (inSight(unit.q, unit.r)) pushFx({ type: 'spawn', unitId: unit.id });
-    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.trained' : 'news.trained.other', { city: cityName(city.name), what: thing(item.unitType, { side, a: true }), who: doer(side) }), side === 'human' ? 'ok' : 'warn', { kind: 'city', side });
+    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.trained' : 'news.trained.other', { city: cityName(city.name), what: thing(item.unitType, { side, a: true }), who: doer(side) }), toneOf(side), { kind: 'city', side });
     emitGameEvent('production.unit', { side });
   },
   crowded: ({ side, city, item }) => {
