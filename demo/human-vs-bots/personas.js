@@ -1,0 +1,274 @@
+// The four people of the portraits, made of plain shapes: a bust, a hat, one
+// thing of their own and the tool of their trade. The hats are also hung from
+// the heads of the figures on the board (models3d.js), so the face on a card
+// and the figure on the map are the same person.
+
+import * as THREE from 'three';
+import { ball, box, cone, dome, merged, piece, pivot, rad, ring, slab, solid, tube } from './hecho.js';
+import { blink, bump, chance, glance, shudder, smooth, swing, wave } from './gestos.js';
+
+// Skin is painted in a colour nothing else uses; the filter (filtro.js) prints
+// it with the ink of each person.
+export const SKIN = '#e070c0';
+
+const COAT = '#3b6fb5';
+const STRAW = '#d9b04a';
+const STEEL = '#9aa4ab';
+const PAPER = '#efe6d0';
+const RED = '#c8452b';
+const WOOD = '#8a5a34';
+const INK = '#1f1812';
+const EYE = '#fffaf0';
+
+export const PEOPLE = Object.freeze({
+  alba: { skin: 'tan', hair: '#3a2a1c', hat: 'brim', mark: 'braids', tool: 'spyglass' },
+  tomas: { skin: 'fair', hair: '#e9e2d2', hat: 'cap', mark: 'beard', tool: 'spyglass' },
+  ines: { skin: 'dark', hair: '#241a14', hat: 'scarf', mark: 'hoops', tool: 'pick' },
+  bruno: { skin: 'fair', hair: '#2a211a', hat: 'helmet', mark: 'moustache', tool: 'pick' },
+});
+
+const sides = [-1, 1];
+
+// ---- Hats ----------------------------------------------------------------------
+// In the space of the head: the origin is the base of the neck, the centre of
+// the head is at HEAD.y and its radius is HEAD.radius.
+export const HEAD = Object.freeze({ y: 0.33, radius: 0.27 });
+
+const HATS = {
+  brim: () => [
+    piece(tube(0.4, 0.4, 0.026, 18), STRAW, [0, 0.525, -0.03], { turn: [-0.2, 0, 0.04], size: [1.05, 1, 0.92] }),
+    piece(tube(0.19, 0.25, 0.19, 14), STRAW, [0, 0.615, -0.045], { turn: [-0.2, 0, 0.04] }),
+    piece(tube(0.247, 0.26, 0.05, 14), COAT, [0, 0.555, -0.035], { turn: [-0.2, 0, 0.04] }),
+  ],
+  helmet: () => [
+    piece(dome(0.305), STEEL, [0, 0.41, -0.01]),
+    piece(tube(0.325, 0.335, 0.045, 16), STEEL, [0, 0.42, 0]),
+    piece(box(0.045, 0.12, 0.42), COAT, [0, 0.69, -0.02]),
+  ],
+  cap: () => [
+    piece(tube(0.3, 0.27, 0.12, 14), COAT, [0, 0.55, -0.01]),
+    piece(tube(0.2, 0.2, 0.02, 12), INK, [0, 0.5, 0.17], { turn: [0.18, 0, 0], size: [1, 1, 0.75] }),
+    piece(ball(0.035, 8, 6), STRAW, [0, 0.56, 0.275]),
+  ],
+  scarf: () => [
+    piece(dome(0.295), RED, [0, 0.38, -0.02], { turn: [-0.3, 0, 0] }),
+    piece(cone(0.07, 0.2, 6), RED, [0.24, 0.4, -0.18], { turn: [0.4, 0, -2.2] }),
+    ...[[-0.1, 0.62], [0.09, 0.64], [0, 0.55]].map(([x, y]) => piece(ball(0.022, 6, 5), PAPER, [x, y, 0.19 - (y - 0.55) * 0.9])),
+  ],
+};
+
+const MARKS = {
+  braids: hair => sides.flatMap(k => [0, 1, 2, 3].map(i => piece(ball(0.062 - i * 0.007, 8, 6), hair, [k * (0.25 + i * 0.012), 0.24 - i * 0.085, 0.06 + i * 0.035]))),
+  moustache: hair => sides.map(k => piece(cone(0.036, 0.17, 7), hair, [k * 0.075, 0.212, 0.245], { turn: [0, 0, -k * 1.85] })),
+  beard: hair => [
+    piece(ball(0.215, 14, 8), hair, [0, 0.13, 0.03], { size: [0.95, 0.85, 0.9] }),
+    ...sides.map(k => piece(cone(0.04, 0.16, 7), hair, [k * 0.07, 0.215, 0.248], { turn: [0, 0, -k * 1.95] })),
+  ],
+  hoops: hair => [
+    ...sides.map(k => piece(ring(0.045, 0.012, 12), STRAW, [k * 0.262, 0.225, 0.01])),
+    piece(ball(0.12, 8, 6), hair, [0, 0.3, -0.26]),
+  ],
+};
+
+/** What a person wears on the head, for a figure of the board: one geometry around a head of radius 1. */
+export function headwear(name) {
+  const who = PEOPLE[name];
+  if (!who) return null;
+  const pieces = HATS[who.hat]();
+  if (who.mark === 'braids') pieces.push(...MARKS.braids(who.hair));
+  const geometry = merged(pieces);
+  geometry.translate(0, -HEAD.y, 0);
+  geometry.scale(1 / HEAD.radius, 1 / HEAD.radius, 1 / HEAD.radius);
+  return geometry;
+}
+
+// ---- The bust ------------------------------------------------------------------
+
+function buildBody(group) {
+  const body = pivot(group);
+  solid(body, [
+    piece(tube(0.3, 0.5, 0.42, 14), COAT, [0, 0.02, 0], { size: [1, 1, 0.72] }),
+    ...sides.map(k => piece(ball(0.17, 10, 8), COAT, [k * 0.36, 0.08, 0])),
+    piece(ring(0.17, 0.065, 16), STRAW, [0, 0.25, 0.01], { turn: [Math.PI / 2, 0, 0], size: [1, 0.9, 1] }),
+    piece(box(0.09, 0.26, 0.05), STRAW, [0.07, 0.1, 0.3], { turn: [-0.35, 0, 0.12] }),
+    ...[-0.02, 0.1].map(y => piece(ball(0.022, 6, 5), PAPER, [-0.08, y, 0.35 - y * 0.3])),
+  ]);
+  return body;
+}
+
+// The open mouth of a laugh: dark, with the teeth and the tongue.
+function laughPieces() {
+  const lips = new THREE.Shape();
+  lips.moveTo(-0.085, 0);
+  lips.quadraticCurveTo(0, -0.02, 0.085, 0);
+  lips.quadraticCurveTo(0.055, -0.1, 0, -0.105);
+  lips.quadraticCurveTo(-0.055, -0.1, -0.085, 0);
+  return [
+    piece(slab(lips, 0.02), INK),
+    piece(box(0.115, 0.018, 0.012), EYE, [0, -0.022, 0.018]),
+    piece(ball(0.034, 8, 6), RED, [0, -0.078, 0.012], { size: [1.1, 0.55, 0.5] }),
+  ];
+}
+
+function buildHead(group, who) {
+  const head = pivot(group, 0, 0.3, 0);
+  const pieces = [
+    piece(tube(0.11, 0.13, 0.16, 10), SKIN, [0, 0.03, -0.01]),
+    piece(ball(0.27, 18, 14), SKIN, [0, 0.33, 0], { size: [0.9, 1.05, 0.93] }),
+    piece(ball(0.2, 14, 10), SKIN, [0, 0.2, 0.045], { size: [0.95, 0.85, 0.95] }),
+    piece(cone(0.062, 0.19, 5), SKIN, [0, 0.315, 0.27], { turn: [-0.28, 0.63, 0] }),
+    ...sides.map(k => piece(ball(0.055, 8, 6), SKIN, [k * 0.245, 0.31, 0], { size: [0.6, 1, 0.8] })),
+    ...MARKS[who.mark](who.hair),
+  ];
+  if (who.hat !== 'helmet') pieces.push(piece(dome(0.283), who.hair, [0, 0.36, -0.025], { turn: [-0.18, 0, 0], size: [0.94, 1, 0.98] }));
+  solid(head, pieces);
+
+  const eyes = sides.map(k => {
+    const open = pivot(head, k * 0.098, 0.375, 0.218);
+    solid(open, [piece(ball(0.056, 12, 8), EYE, [0, 0, 0], { size: [1, 0.86, 0.5] })]);
+    const pupil = solid(open, [piece(ball(0.031, 10, 8), INK, [0, 0, 0], { size: [1, 1, 0.5] })], { at: [0, 0, 0.024] });
+    const lid = solid(head, [piece(box(0.1, 0.015, 0.02), INK)], { at: [k * 0.098, 0.37, 0.245] });
+    const brow = solid(head, [piece(box(0.115, 0.03, 0.035), who.mark === 'beard' ? '#8b8272' : INK)], { at: [k * 0.1, 0.45, 0.235] });
+    return { side: k, open, pupil, lid, brow };
+  });
+  const lipsAt = who.mark === 'beard' ? 0.245 : 0.232;
+  const mouth = {
+    flat: solid(head, [piece(box(0.115, 0.022, 0.03), INK)], { at: [0, 0.165, lipsAt] }),
+    open: solid(head, [piece(ball(0.05, 12, 8), INK)], { at: [0, 0.16, lipsAt - 0.004] }),
+    laugh: solid(head, laughPieces(), { at: [0, 0.19, 0.225] }),
+  };
+  const bandage = solid(head, [piece(tube(0.262, 0.262, 0.07, 14), PAPER, [0, 0, 0], { turn: [0, 0, 0.22] })], { at: [0, 0.455, 0] });
+  const hat = solid(head, HATS[who.hat]());
+  return { head, eyes, mouth, bandage, hat };
+}
+
+// ---- Tools ---------------------------------------------------------------------
+
+const TOOLS = {
+  // A brass spyglass at the right eye, held by a fist: it turns with the head.
+  spyglass(head) {
+    const tool = pivot(head, 0.098, 0.375, 0.25);
+    solid(tool, [
+      piece(tube(0.05, 0.042, 0.24, 12), STRAW, [0, 0, 0.12], { turn: [Math.PI / 2, 0, 0] }),
+      piece(tube(0.072, 0.06, 0.24, 12), WOOD, [0, 0, 0.34], { turn: [Math.PI / 2, 0, 0] }),
+      piece(tube(0.08, 0.08, 0.035, 12), STRAW, [0, 0, 0.235], { turn: [Math.PI / 2, 0, 0] }),
+      piece(tube(0.088, 0.088, 0.04, 12), STRAW, [0, 0, 0.46], { turn: [Math.PI / 2, 0, 0] }),
+      piece(ball(0.082, 10, 8), SKIN, [0.01, -0.05, 0.2]),
+      piece(tube(0.075, 0.12, 0.4, 10), COAT, [0.07, -0.25, 0.1], { turn: [0.35, 0, 0.35] }),
+    ]);
+    return () => {};
+  },
+  // A pickaxe over the shoulder that comes down in front.
+  pick(group) {
+    const tool = pivot(group, 0.38, 0.06, 0.24);
+    const arm = pivot(tool);
+    solid(arm, [
+      piece(tube(0.075, 0.11, 0.34, 10), COAT, [0, 0.14, 0]),
+      piece(ball(0.085, 10, 8), SKIN, [0, 0.34, 0.02]),
+      piece(tube(0.024, 0.028, 0.66, 7), WOOD, [0, 0.52, 0.03]),
+      piece(ring(0.26, 0.04, 12, 1.9), STEEL, [0, 0.62, 0.03], { turn: [0, 0, 0.62], size: [1, 0.85, 1] }),
+      piece(box(0.09, 0.11, 0.09), INK, [0, 0.84, 0.03]),
+    ]);
+    const chips = [0, 1, 2, 3].map(i => solid(group, [piece(box(0.05, 0.05, 0.05), i % 2 ? STRAW : INK, [0, 0, 0], { turn: [i, i, 0] })]));
+    return blow => {
+      arm.rotation.z = -0.28 + (1 - blow.lift) * 1.5;
+      arm.rotation.x = (1 - blow.lift) * 0.5;
+      chips.forEach((chip, i) => {
+        const out = 1 - blow.hit;
+        chip.visible = blow.hit > 0.05 && blow.lift === 0;
+        chip.position.set(-0.16 - out * (0.12 + i * 0.07), 0.05 + Math.sin(out * Math.PI) * (0.18 + (i % 2) * 0.12), 0.42);
+      });
+    };
+  },
+};
+
+// ---- Gestures ------------------------------------------------------------------
+// Each mood says where the head turns (yaw, nod, tilt), where the eyes go, how
+// shut they are and what the mouth does. Whatever it leaves out is at rest.
+
+const REST = { yaw: 0, nod: 0, tilt: 0, look: 0, shut: 0, wink: 0, brow: 0, frown: 0, mouth: 'flat', open: 0, up: 0, side: 0, breath: 0, hatUp: 0, bandage: false, tool: false };
+const TO_YOU = rad(20); // the camera stands 20 degrees to the side
+
+const MOODS = {
+  calm(t, seed) {
+    const look = glance(t, seed);
+    return { yaw: glance(t - 0.16, seed) * 0.24, look: look * 0.5, nod: wave(t, 5.1, 0.2) * 0.03, shut: blink(t, seed), brow: Math.abs(look) > 0.8 ? 0.012 : 0, breath: wave(t, 3.2) };
+  },
+  chosen(t, seed) {
+    const nod = bump(t, 0.35, 0.36) * 0.2 + bump(t, 0.72, 0.3) * 0.1;
+    return { yaw: TO_YOU * smooth(t / 0.25), nod, shut: t < 0.3 ? 0 : blink(t, seed + 2), brow: 0.02 + bump(t, 0, 0.5) * 0.02, mouth: 'smile', breath: wave(t, 3) };
+  },
+  spyglass(t, seed) {
+    const far = glance(t * 0.7, seed + 4);
+    return { yaw: -0.72 + far * 0.3, nod: -0.05 + wave(t, 4) * 0.02, tilt: 0.05, wink: 1, brow: 0.015, breath: wave(t, 3.4), tool: true };
+  },
+  pick(t) {
+    const blow = swing(t);
+    return { yaw: 0.1 - blow.lift * 0.12, nod: 0.12 + (1 - blow.lift) * 0.22 + blow.hit * 0.06, tilt: blow.lift * -0.1, up: blow.lift * 0.03 - blow.hit * 0.03, shut: blow.hit > 0.5 ? 1 : 0, frown: 0.2, mouth: blow.hit > 0.2 ? 'open' : 'flat', open: 0.35, breath: blow.lift, tool: true, blow };
+  },
+  hit(t, seed) {
+    const hard = 1 - smooth(t / 0.8);
+    return { yaw: 0.1 + shudder(t) * 0.35, nod: -0.22 * hard, tilt: shudder(t) * 0.3, side: shudder(t) * 0.09, shut: t < 0.55 ? 1 : blink(t, seed), frown: 0.35, brow: -0.02, mouth: 'open', open: 0.3 + hard * 0.6, hatUp: bump(t, 0, 0.42) * 0.12, breath: wave(t, 1.4) };
+  },
+  weak(t, seed) {
+    const breath = wave(t, 1.5);
+    const raise = bump(t % 7, 4.2, 1.7); // now and then looks up, and cannot hold it
+    return { yaw: 0.12 + raise * 0.16, nod: 0.26 - raise * 0.2 + breath * 0.03, tilt: 0.13, look: -0.2, shut: Math.max(blink(t, seed), 0.35), wink: 1, frown: -0.32, brow: -0.012, mouth: 'crooked', breath: breath * 2, bandage: true };
+  },
+  fallen(t) {
+    const down = smooth(t / 0.7);
+    return { nod: 0.3 * down, tilt: 0.3 * down, yaw: 0.1, up: -0.78 * down * down, shut: 1, mouth: 'flat', hatUp: 0.62 * down * down * (1 - smooth((t - 0.6) / 0.32)) };
+  },
+  talk(t, seed) {
+    const speaking = chance(Math.floor(t / 0.9), seed + 6) > 0.2;
+    const open = speaking ? Math.max(0, wave(t, 0.43) * 0.6 + wave(t, 1.03) * 0.5) : 0;
+    return { yaw: 0.26 + glance(t, seed) * 0.06, nod: wave(t, 1.1) * 0.05, brow: 0.015 * Math.max(0, wave(t, 2.1)), shut: blink(t, seed), mouth: open > 0.12 ? 'open' : 'flat', open, breath: wave(t, 3) };
+  },
+  cheer(t) {
+    const hop = Math.abs(wave(t, 0.9));
+    return { yaw: 0.24, nod: -0.16, tilt: wave(t, 0.9) * 0.1, up: hop * 0.05, shut: wave(t, 0.9) > 0.2 ? 1 : 0, brow: 0.035, mouth: 'laugh', open: hop, breath: hop, hatUp: hop > 0.8 ? 0.02 : 0 };
+  },
+};
+
+/** The portrait of a person: { group, frame, skin, pose(mood, seconds) }. */
+export function person(name, seed = 0) {
+  const who = PEOPLE[name];
+  const group = new THREE.Group();
+  const body = buildBody(group);
+  const { head, eyes, mouth, bandage, hat } = buildHead(group, who);
+  const holding = pivot(who.tool === 'spyglass' ? head : group);
+  const work = TOOLS[who.tool](holding);
+
+  return {
+    group,
+    skin: who.skin,
+    frame: { at: [0, 0.5, 0.02], half: 0.55, fov: 20, yaw: 20, pitch: 2 },
+    pose(mood, t) {
+      const gesture = MOODS[mood === 'work' ? who.tool : mood] || MOODS.calm;
+      const face = { ...REST, ...gesture(t, seed) };
+      body.scale.y = 1 + face.breath * 0.028;
+      group.position.set(face.side, face.up, 0);
+      head.position.y = 0.3 + face.breath * 0.01;
+      head.rotation.set(face.nod, face.yaw, face.tilt);
+      for (const eye of eyes) {
+        const shut = face.wink && eye.side < 0 ? 1 : face.shut;
+        eye.open.visible = shut < 0.85;
+        eye.lid.visible = shut >= 0.85;
+        eye.open.scale.y = 1 - Math.min(shut, 0.85);
+        eye.pupil.position.x = face.look * 0.05;
+        eye.brow.position.y = 0.45 + face.brow;
+        eye.brow.rotation.z = eye.side * face.frown;
+      }
+      const lips = face.mouth === 'open' || face.mouth === 'laugh' ? face.mouth : 'flat';
+      for (const [kind, mesh] of Object.entries(mouth)) mesh.visible = kind === lips;
+      mouth.flat.rotation.z = face.mouth === 'crooked' ? -0.16 : face.mouth === 'smile' ? 0.06 : 0;
+      mouth.open.scale.set(1.05 - face.open * 0.25, 0.3 + face.open * 0.8, 0.45);
+      mouth.laugh.scale.y = 0.85 + face.open * 0.25;
+      bandage.visible = face.bandage;
+      hat.position.y = face.hatUp;
+      hat.rotation.z = mood === 'fallen' ? -0.22 * smooth((t - 0.5) / 0.4) : 0;
+      holding.visible = face.tool;
+      if (face.tool) work(face.blow);
+    },
+  };
+}
