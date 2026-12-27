@@ -23,8 +23,9 @@
  *   start  what ciclo.choicesFor takes, the rules version, who plays and
  *          whether there was a wallet
  *   head   what savedMatch() says
- *   turns  one line per turn: "orders;mark;time". The mark is proof.stateHash of
- *          the board the turn left and the time is in seconds, in base 36
+ *   turns  one line per turn: "orders;mark;time;dice". The mark is
+ *          proof.stateHash of the board the turn left; the time, in seconds, and
+ *          where the dice of the match were left are in base 36
  *   now    the orders of the turn under way
  *   end    null, or { winner, reason, turn, ahead? }
  *   seal   of the start and every line
@@ -37,14 +38,16 @@
  *   i12:farm improve   w12 wait   p5:warrior build in city 5
  *   u5:0 take the first thing out of the queue of city 5   r:smeltery study
  *   .  the person is done and the others play   x  the match was ended by hand
- *   >m12:3,4 what a language model decided (">-": nothing). The built-in AI is
- *   never written down: it decides the same again. A language model would not,
- *   so what it said is kept and it is not asked twice.
+ *   >m12:3,4 what the machine decided (">-": nothing). A language model is not
+ *   asked twice: what it said is all there is. The built-in AI would decide the
+ *   same again, and scripts/rejugar.mjs makes it; to go on with a match nobody
+ *   needs to think it all over, which is most of the time a turn takes.
  */
 
 import { beginMatch, endByHand, giveOrder, heuristicAnswer, newMatch, round } from './ciclo.js';
 import { MAP_SIZES } from './mapgen.js';
 import { canonicalJson, fnv1a, RULES_VERSION, stateHash } from './proof.js';
+import { createSeededRng } from './rng.js';
 import { firstSeal, nextSeal } from './sello.js';
 import { safeStorage } from './settings.js';
 
@@ -98,7 +101,9 @@ export function actionFor(word) {
 
 // ---- Writing ------------------------------------------------------------------------------
 
-const lineTime = line => parseInt(line.slice(line.lastIndexOf(';') + 1), 36) || 0;
+const partOf = (line, i) => parseInt(line.split(';')[i], 36) || 0;
+const lineTime = line => partOf(line, 2);
+const lineDice = line => partOf(line, 3);
 
 /**
  * Starts the book of a match that is about to begin and hands it to it. who:
@@ -118,7 +123,8 @@ export function openBook(match, { person = 'alba', walletless = true, clock = ()
     decision: action => { book.now.push(action ? `>${wordFor(action)}` : '>-'); },
     endTurn: () => { book.now.push('.'); },
     turn: () => {
-      const line = `${book.now.join(' ')};${book.mark = stateHash(match.state)};${Math.floor(book.clock()).toString(36)}`;
+      const time = Math.floor(book.clock()).toString(36);
+      const line = `${book.now.join(' ')};${book.mark = stateHash(match.state)};${time};${match.dice.save().toString(36)}`;
       book.turns.push(line);
       book.seals.push(nextSeal(book.seals.at(-1), line));
       book.now = [];
@@ -133,10 +139,18 @@ export function openBook(match, { person = 'alba', walletless = true, clock = ()
   return book;
 }
 
+// The turn under way, as it is written. What the built-in AI has done of its turn
+// is left out: it starts it over, with the dice where they were.
+function nowText({ match, now }) {
+  const done = match.choices.asked ? -1 : now.indexOf('.');
+  return (done < 0 ? now : now.slice(0, done + 1)).join(' ');
+}
+
 /** The seal of everything written so far, the turn under way included. */
 export function sealNow(book) {
   const last = book.seals.at(-1);
-  return book.now.length ? nextSeal(last, book.now.join(' ')) : last;
+  const now = nowText(book);
+  return now ? nextSeal(last, now) : last;
 }
 
 const sumOf = ({ sum, ...rest }) => fnv1a(canonicalJson(rest));
@@ -159,7 +173,7 @@ export function bookText(book, { page = null, savedAt = null } = {}) {
       savedAt,
     },
     turns: book.turns,
-    now: book.now.join(' '),
+    now: nowText(book),
     end: book.end,
     seal: sealNow(book),
     ...(page ? { page } : {}),
@@ -206,7 +220,8 @@ export function readBook(text) {
 }
 
 /**
- * Plays a file again from its first turn. state, tell: as in ciclo.newMatch.
+ * Plays a file again from its first turn. strict: the built-in AI thinks it all
+ * over, and what it decides has to be what the file says. state, tell: as in ciclo.newMatch.
  * begin(match): called once, before the first order. before(turn, left): called
  * as each turn is about to be played; left counts the whole ones still to play,
  * that one included (0: the turn under way). Returns { trouble, turn } when it does not play out the way it
@@ -214,7 +229,7 @@ export function readBook(text) {
  * ready to go on. waiting: null, or a round that was under way and needs a
  * language model for its next decision, as { moves, step }.
  */
-export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, before = () => {} } = {}) {
+export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, before = () => {}, strict = false } = {}) {
   const lines = file.turns;
   const { person, walletless } = file.start;
   let match = null;
@@ -230,15 +245,16 @@ export function playBook(file, { state = {}, tell = () => {}, begin = () => {}, 
     let waiting = null;
     for (; at < lines.length; at++) {
       before(at + 1, lines.length - at);
-      if (feed(match, lines[at].slice(0, lines[at].indexOf(';')))) return wrong();
+      if (!strict) match.dice = createSeededRng(null, lineDice(lines[at]));
+      if (feed(match, lines[at].slice(0, lines[at].indexOf(';')), { strict, whole: true })) return wrong();
       if (book.turns[at] !== lines[at]) return wrong();
     }
     if (file.now) {
       before(at + 1, 0);
-      waiting = feed(match, file.now);
+      waiting = feed(match, file.now, { strict });
       if (waiting?.lost) return wrong();
-      // The others had started to play, and what the built-in AI does needs
-      // nobody: the turn is played to its end, past what the file says.
+      // Closed while the built-in AI was playing: it needs nobody, and the turn
+      // is played to its end, past what the file says.
       if (!waiting && book.now.length && book.now.join(' ') !== file.now) return wrong();
     }
     if (canonicalJson(book.end) !== canonicalJson(file.end) && file.end) return wrong();
@@ -256,9 +272,10 @@ function sealAt(book, file) {
   return file.now ? nextSeal(last, file.now) : last;
 }
 
-// Plays the words of one turn. Returns nothing when they fit, { lost } when one
-// cannot be done, or the round that needs somebody to decide.
-function feed(match, text) {
+// Plays the words of one turn. whole: they are all there. Returns nothing when
+// they fit, { lost } when one cannot be done, or the round that needs somebody to
+// decide.
+function feed(match, text, { strict = false, whole = false } = {}) {
   const words = text ? text.split(' ') : [];
   for (let i = 0; i < words.length; i++) {
     if (words[i] === 'x') endByHand(match);
@@ -267,16 +284,26 @@ function feed(match, text) {
       const moves = round(match);
       let step = moves.next();
       while (!step.done) {
-        if (!step.value.ask) step = moves.next();
-        else if (!match.choices.asked) step = moves.next(heuristicAnswer(match, step.value.ask));
-        else {
-          if (!said.length) return { moves, step };
-          const word = said.shift();
-          if (word === 'x') return { lost: true };
-          const action = word === '>-' ? null : word[0] === '>' ? actionFor(word.slice(1)) : undefined;
-          if (action === undefined || (word !== '>-' && !action)) return { lost: true };
-          step = moves.next(action);
+        const { ask } = step.value;
+        if (!ask) {
+          step = moves.next();
+          continue;
         }
+        const built = match.choices.asked ? null : () => heuristicAnswer(match, ask);
+        if (!said.length) {
+          if (whole) return { lost: true };
+          if (!built) return { moves, step };
+          step = moves.next(built());
+          continue;
+        }
+        const word = said.shift();
+        const action = word[0] === '>' && word !== '>-' ? actionFor(word.slice(1)) : null;
+        if (!action && word !== '>-') return { lost: true };
+        if (strict && built) {
+          const own = built();
+          if (word !== (own ? `>${wordFor(own)}` : '>-')) return { lost: true };
+        }
+        step = moves.next(action);
       }
       return said.length ? { lost: true } : null;
     } else {

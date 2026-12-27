@@ -36,7 +36,7 @@ export function check(text) {
     return { ok: false, trouble: read.trouble, why: TROUBLE[read.trouble](file, 0) };
   }
   const { file } = read;
-  const played = playBook(file);
+  const played = playBook(file, { strict: true });
   if (played.trouble) return { ok: false, trouble: played.trouble, why: TROUBLE[played.trouble](file, played.turn) };
   const { match, book } = played;
   const { start } = book;

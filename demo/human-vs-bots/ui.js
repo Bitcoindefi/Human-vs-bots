@@ -1305,7 +1305,7 @@ function renderTimeline() {
   ui.endTimeline.closest('figure').hidden = time.points.length < 2;
   // Room for four: a Beacon and a lost city say more than an era.
   const weight = { beacon: 0, lost: 1, era: 2 };
-  const told = [...t.marks].sort((a, b) => weight[a.kind] - weight[b.kind] || a.turn - b.turn).slice(0, 4).sort((a, b) => a.turn - b.turn);
+  const told = [...time.marks].sort((a, b) => weight[a.kind] - weight[b.kind] || a.turn - b.turn).slice(0, 4).sort((a, b) => a.turn - b.turn);
   ui.endMarks.replaceChildren(...told.map(mark => {
     const chip = el('span', `tl-chip ${mark.side} ${mark.kind}`, t('end.mark', { n: mark.turn, what: markText(mark) }));
     return chip;

@@ -21,8 +21,9 @@
  *
  * round() is a generator. It stops where somebody outside has to do something:
  *   { ask }            a decision: { side, kind: 'unit' | 'city' | 'research',
- *                      id, unit?, city?, view, legal, local }. Answer with
- *                      next(action), null for none.
+ *                      id, unit?, city?, legal, view?, explore?, local }. The
+ *                      last ones are worked out when somebody reads them.
+ *                      Answer with next(action), null for none.
  *   { before, action } the action is about to be applied (a page can look there)
  *   { after, action, ok, events } it was (a page can wait a little)
  *   { plate }          a side is done and the board is about to change hands
@@ -546,6 +547,7 @@ export function runCities(match, side, { pick = true } = {}) {
 export function heuristicAnswer(match, ask, dice = match.dice) {
   const { state } = match;
   const { side, kind, legal } = ask;
+  if (!legal.length) return null;
   if (kind === 'research') return researchActionFor(legal, chooseBotResearch(state.research[side], personalityOf(match, side)));
   if (kind === 'city') {
     const city = ask.city || state.cities.find(c => c.id === ask.id);
@@ -564,11 +566,10 @@ export function heuristicAnswer(match, ask, dice = match.dice) {
 // One decision, from the question to what it did. asPerson: the orders are a
 // person's, and the book keeps them as such.
 function* decide(match, ask, { asPerson = false } = {}) {
-  if (!ask.legal.length) return false;
   const action = (yield { ask }) || null;
   if (stopped(match)) return false;
   if (asPerson) return !!action && giveOrder(match, action, { side: ask.side }).ok;
-  if (match.choices.asked) match.book?.decision(action);
+  match.book?.decision(action);
   yield { before: ask, action };
   const result = action ? act(match, action, ask.side, 'ai') : { ok: false, events: [] };
   yield { after: ask, action, ok: result.ok, events: result.events };
@@ -581,8 +582,8 @@ export function* pickResearch(match, side, how) {
   const eraBefore = eraIndex(state.research[side].researched);
   const done = [];
   for (let guard = 0; guard < 20 && !state.research[side].current; guard++) {
-    const legal = getLegalResearchActions(state, side);
-    const ok = yield* decide(match, { side, kind: 'research', id: side, legal }, how);
+    if (!getAvailableTechs(state.research[side]).length) break;
+    const ok = yield* decide(match, { side, kind: 'research', id: side, get legal() { return getLegalResearchActions(state, side); } }, how);
     if (!ok) break;
     const step = advanceResearch(state.research[side], 0);
     state.research[side] = step.state;
@@ -596,8 +597,26 @@ export function* pickBuilds(match, side, how) {
   const { state } = match;
   for (const city of citiesOf(state, side)) {
     if (city.queue.items.length) continue;
-    yield* decide(match, { side, kind: 'city', id: city.id, city, legal: getLegalCityActions(state, city) }, how);
+    yield* decide(match, { side, kind: 'city', id: city.id, city, get legal() { return getLegalCityActions(state, city); } }, how);
   }
+}
+
+// What a unit may do, from what its side sees. A match that is played again from
+// its book reads none of it, and it is most of the work.
+function unitAsk(match, unit, local) {
+  const { state } = match;
+  const side = unit.kind;
+  const once = {};
+  return {
+    side,
+    kind: 'unit',
+    id: unit.id,
+    unit,
+    local,
+    get view() { return (once.view ||= viewOf(match, side)); },
+    get explore() { return (once.explore ??= nearestUnseenHex(unit, state.mapCells, state.fog[side].seen)); },
+    get legal() { return (once.legal ||= legalActionsFor(this.view, unit, side, { goals: this.explore ? [this.explore] : [] })); },
+  };
 }
 
 /**
@@ -611,11 +630,8 @@ export function* moveUnits(match, side, how) {
   const roster = rosterOf(state, side).filter(unit => unit.alive);
   for (const unit of orderUnitsForAi(roster, side, viewOf(match, side))) {
     for (let step = 0; step < STEPS_PER_UNIT && unit.alive && !unit.acted; step++) {
-      const view = viewOf(match, side);
-      const explore = nearestUnseenHex(unit, state.mapCells, state.fog[side].seen);
-      const legal = legalActionsFor(view, unit, side, { goals: explore ? [explore] : [] });
       const local = isWorking(unit) ? 'work' : step >= PROVIDER_CALLS_PER_UNIT ? 'cap' : false;
-      const ok = yield* decide(match, { side, kind: 'unit', id: unit.id, unit, view, explore, legal, local }, how);
+      const ok = yield* decide(match, unitAsk(match, unit, local), how);
       settle(match);
       if (stopped(match)) return;
       if (!ok) break;

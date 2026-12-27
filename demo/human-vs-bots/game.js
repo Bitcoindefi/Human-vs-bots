@@ -153,6 +153,7 @@ import {
   uxReset,
   uxStart,
   victoryListText,
+  winLabels,
 } from './ui.js';
 import {
   attackPreviewText,
@@ -2183,7 +2184,7 @@ function outcomeText({ winner, reason, turn, ahead }) {
     return t('end.stopped', { n: turn, how: ahead ? t('end.stopped.ahead', { who: sideLabel(ahead), ...points }) : t('end.stopped.level', points) });
   }
   const how = t(`goal.${reason}`);
-  if (winner) return state.matchMode === 'llm-vs-llm' ? t('end.head.side', { who: sideLabel(winner), how }) : t(`end.head.${winner}`, { how });
+  if (winner) return t('end.head.by', { win: winLabels()[winner], how });
   return reason === 'conquest' ? t('end.head.draw') : t('end.head.draw.by', { how });
 }
 
