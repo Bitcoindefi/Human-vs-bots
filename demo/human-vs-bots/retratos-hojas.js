@@ -14,7 +14,7 @@ const BASE = new URL('../assets/portraits/', import.meta.url);
 export const CELL = 200;
 
 /** The big faces of the cover have a drawing of their own size too. */
-export const POSTERS = Object.freeze({ side: 640, from: 300, subjects: ['alba', 'balanced', 'aggressive', 'defensive', 'swarm'] });
+export const POSTERS = Object.freeze({ side: 640, from: 300, subjects: ['alba', 'bruno', 'ines', 'tomas', 'balanced', 'aggressive', 'defensive', 'swarm'] });
 
 const PEOPLE = ['alba', 'tomas', 'ines', 'bruno'];
 const LOOKS = ['calm', 'left', 'right', 'blink', 'chosen', 'weak', 'hit', 'fallen'];

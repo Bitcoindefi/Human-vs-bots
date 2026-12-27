@@ -558,13 +558,9 @@ export function showBanner(text, winner = null) {
   const won = full && state.victory.reason === 'ended' ? 'none' : winner || 'none';
   ui.endCard.dataset.winner = won;
   ui.endCard.dataset.reason = full ? state.victory.reason : '';
-  if (full) renderEndCard();
-  // Ended by hand: the turn, the score and the why are on the card already.
-  if (full && state.victory.reason !== 'ended') ui.resultPlate.textContent = headline(state.victory);
-  else if (full) {
-    const { ahead } = state.victory;
-    const yours = state.matchMode === 'human-vs-llm';
-    ui.resultPlate.textContent = !ahead ? t('end.level') : yours ? t(`end.ahead.${ahead}`) : t('end.ahead', { who: sideLabel(ahead) });
+  if (full) {
+    renderEndCard();
+    ui.resultPlate.textContent = resultText();
   }
   // The machine's win comes on its own metal; anything else, on paper.
   dress(ui.endSheet, won === 'bot' ? { kind: 'plate', notch: 0.12 } : { kind: 'card', tone: won === 'human' ? 'chosen' : 'calm', seed: 'end', hatch: [14, 60] });
@@ -622,6 +618,16 @@ function headline({ winner, reason }) {
   const how = t(`goal.${reason}`);
   if (winner) return t('end.head.by', { win: winLabels()[winner], how });
   return reason === 'conquest' ? t('end.head.draw') : t('end.head.draw.by', { how });
+}
+
+/** How the last match ended, in the language of now: who won and how, or who was ahead when it was cut short. */
+export function resultText() {
+  const { victory } = state;
+  if (!victory) return state.outcome;
+  if (isWorld(state)) return t('end.world');
+  if (victory.reason !== 'ended') return headline(victory);
+  if (!victory.ahead) return t('end.level');
+  return state.matchMode === 'human-vs-llm' ? t(`end.ahead.${victory.ahead}`) : t('end.ahead', { who: sideLabel(victory.ahead) });
 }
 
 export function matchTurnLimit() {
@@ -1232,7 +1238,7 @@ function endReasonText(victory) {
       return a !== b ? t('end.why.score', { n, who: inLine(who), a, b }) : t('end.why.score.tie', { n, a });
     }
     case 'ended':
-      return t('end.why.ended');
+      return t(isWorld(state) ? 'end.world.why' : 'end.why.ended');
     default:
       return '';
   }
@@ -1324,7 +1330,7 @@ function renderEndCard() {
   const thead = el('thead');
   thead.appendChild(head);
   const tbody = el('tbody');
-  for (const side of ['human', 'bot']) {
+  for (const side of hasRival(state) ? ['human', 'bot'] : ['human']) {
     const s = scores[side];
     const row = el('tr', side);
     if (victory.winner === side && victory.reason !== 'ended') row.classList.add('won');
@@ -2791,6 +2797,8 @@ function positionSite(r) {
   if (ui.siteFlag.style.transform !== transform) ui.siteFlag.style.transform = transform;
 }
 
+const OVER_SKIP = 76; // px from the bottom, clear of the button that hurries the rival
+
 // A phone shows the news at the top of the board. placeToast keeps it off the
 // bar, the open card and the selected unit or city; with no room left it is
 // not shown (the event log has it). It runs with every frame, since the board
@@ -2809,6 +2817,14 @@ function placeMessages() {
     if (ui.toasts.style.cssText) ui.toasts.style.cssText = '';
     return;
   }
+  const { style } = ui.toasts;
+  if (aiTurnRunning()) {
+    // The top is the rival's strip now, and the middle is what there is to see.
+    const up = arenaWrap.clientWidth > arenaWrap.clientHeight ? 9 : OVER_SKIP;
+    style.visibility = '';
+    style.transform = `translate(9px, ${arenaWrap.clientHeight - node.offsetHeight - up}px)`;
+    return;
+  }
   const jobs = ['unit', 'city'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);
   const cards = jobs.map(job => boxOf(job.node)).filter(Boolean).map((box, i) => ({ ...box, y: box.y - jobs[i].args.rise, h: box.h + jobs[i].args.rise }));
   const spot = placeToast({
@@ -2818,7 +2834,6 @@ function placeMessages() {
     h: node.offsetHeight,
     avoid: [...measureHud().fixed, ...cards, ...jobs.map(job => job.args.body), boxOf(ui.setupCard)],
   });
-  const style = ui.toasts.style;
   style.visibility = spot ? '' : 'hidden';
   if (spot) style.transform = `translate(${spot.x}px, ${spot.y}px)`;
 }
