@@ -1258,6 +1258,11 @@ const O = {
   'news.stop.taken': ['{foe} is standing on the last hex', '{foe} está justo en la casilla que falta'],
   'why.draw.none': ['There is nothing to build along there', 'Por ahí no hay nada que hacer'],
 
+  // The page of the World, when somebody asks for a favour (encargos.js).
+  'favour.now': ['{who} asks a favour', '{who} te pide algo'],
+  'favour.now.why': ['A favour, not a duty: if nobody goes, it sorts itself out.', 'Es un favor, no una obligación: si no va nadie, se arregla solo.'],
+  'aim.also': ['{who} still has this in mind. {what}', '{who} sigue con esto en la cabeza. {what}'],
+
   // The card of a place (hallazgo.js).
   'order.visit': ['Look in', 'Asomarse'],
   'order.visit.why': ['{what} is right here.', '{what} está acá nomás.'],

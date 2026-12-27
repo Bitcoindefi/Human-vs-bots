@@ -373,18 +373,24 @@ export function createMap(canvas, { go = () => {} } = {}) {
   let printed = null;
   let landKey = '';
   let shownKey = '';
+  let fitted = null; // the cells the sheet was laid for
+  let [w, h] = [0, 0];
+
+  // Asking a node for its size costs a layout, and this runs with every frame: the
+  // canvas says when it changes.
+  const measure = () => { [w, h, fitted] = [canvas.clientWidth, canvas.clientHeight, null]; };
+  if (typeof ResizeObserver === 'function') new ResizeObserver(measure).observe(canvas);
 
   function fit(cells) {
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    if (!w || !h) measure();
     if (!w || !h) return false;
+    if (fitted === cells) return true;
+    fitted = cells;
     const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      landKey = '';
-      shownKey = '';
-    }
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    landKey = '';
+    shownKey = '';
     sheet = { ...sheetFor(cells, w, h), dpr };
     return true;
   }
@@ -411,7 +417,7 @@ export function createMap(canvas, { go = () => {} } = {}) {
   return {
     draw(frame, view, stamp) {
       if (!fit(frame.cells)) return;
-      const { dpr, w, h } = sheet;
+      const { dpr } = sheet;
       const nextLand = `${stamp}|${w}x${h}@${dpr}`;
       if (nextLand !== landKey) {
         landKey = nextLand;
@@ -434,11 +440,6 @@ export function createMap(canvas, { go = () => {} } = {}) {
       c.drawImage(printed, 0, 0);
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
       paintMarks(c, sheet, marks, view);
-    },
-    /** It has to be printed again, whatever it says. */
-    forget() {
-      landKey = '';
-      shownKey = '';
     },
   };
 }

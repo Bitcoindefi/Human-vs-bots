@@ -74,7 +74,7 @@ import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, 
 import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
 import { safeStorage, SETTINGS_KEYS } from './settings.js';
 import { atPeace, crowdOf, hasRival, isHurt, isWorld } from './mundo.js';
-import { aimHow, aimText, worldGoal, worldRecord } from './metas.js';
+import { aimHow, aimText, worldGoal, worldIdea, worldRecord } from './metas.js';
 import { drawCover, initCover, renderCover } from './portada.js';
 import { initPause, renderPause } from './pausa.js';
 import {
@@ -999,17 +999,20 @@ function renderWorldPage() {
     return;
   }
   const goal = worldGoal(state);
+  // Whoever had an idea goes on with it while somebody else asks for a favour.
+  const also = goal?.favour ? worldIdea(state) : null;
   const record = worldRecord(state);
-  const signature = JSON.stringify([goal, record, language()]);
+  const signature = JSON.stringify([goal, also, record, language()]);
   if (signature === worldSignature) return;
   worldSignature = signature;
   face(ui.worldFace, { subject: goal?.who || me(), mood: goal ? 'talk' : 'calm', px: 104 });
-  ui.worldWho.textContent = goal ? t('aim.now', { who: PEOPLE[goal.who] }) : t('aim.now.none');
+  ui.worldWho.textContent = goal ? t(goal.favour ? 'favour.now' : 'aim.now', { who: calledNow(goal.who) }) : t('aim.now.none');
   ui.worldSays.textContent = goal ? aimText(goal, 'ask') : '';
   const how = goal ? aimHow(goal) : '';
   ui.worldHow.textContent = how;
   ui.worldHow.hidden = !how;
   ui.worldNote.hidden = !goal;
+  ui.worldNote.textContent = also ? t('aim.also', { who: calledNow(also.who), what: aimText(also, 'ask') }) : t(goal?.favour ? 'favour.now.why' : 'aim.now.why');
   ui.worldLook.hidden = goal?.q == null;
   const lines = record.length
     ? [...record].reverse().map(entry => t('aim.record.line', { turn: entry.turn, what: aimText(entry) }))
@@ -2793,12 +2796,14 @@ function renderMapPage() {
 
 /** Both maps, from the frame the board has just drawn. */
 export function drawMaps(frame, { hexSize }) {
-  if (!maps || !(state.inMatch || state.matchOver)) return;
+  const corner = !ui.btnLittleMap.hidden;
+  const book = menuOpen();
+  if (!maps || !(corner || book) || !(state.inMatch || state.matchOver)) return;
   const stamp = `${frame.mapVersion}|${frame.ownerSignature}|${frame.fogSignature}|${frame.worksSignature}`;
   const raised = activeRenderer?.kind === '3d';
   const view = viewOnMap({ camera: state.camera, view: viewport, hexSize, ...(raised ? state.view3d : {}) });
-  if (!ui.btnLittleMap.hidden) maps.corner.draw(frame, view, stamp);
-  if (menuOpen()) maps.book.draw(frame, compactHud() ? null : view, stamp);
+  if (corner) maps.corner.draw(frame, view, stamp);
+  if (book) maps.book.draw(frame, compactHud() ? null : view, stamp);
 }
 
 // Every place on the map that has a name, nearest to home first.
