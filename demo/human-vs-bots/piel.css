@@ -97,8 +97,10 @@ a { color: inherit; }
 .rival:focus-visible { outline: 3px solid var(--thinking); outline-offset: -6px; }
 
 /* ---- Cards ------------------------------------------------------------------------ */
-.card-title { display: block; font: 42px/.92 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; letter-spacing: .005em; overflow-wrap: anywhere; }
-.card-title.largo { font-size: 31px; }
+.card-title { display: block; font: 42px/.92 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; letter-spacing: .005em; }
+/* Narrower, never smaller, when a name does not fit (ui.js fitWords). */
+.card-title, .obra-name { transform: scaleX(var(--narrow, 1)); transform-origin: 0 50%; white-space: nowrap; }
+.obra-name { transform-origin: 50% 50%; }
 .card-state { margin-top: 5px; }
 .card-hint { margin-top: 5px; font-size: 16px; line-height: 1.16; white-space: pre-line; }
 .unit-card .card-hint.combat { font-weight: 700; }
@@ -108,7 +110,6 @@ a { color: inherit; }
 .btn-label:has(small) { font-size: 18px; line-height: .9; }
 
 .city-card .card-title { font-size: 35px; }
-.city-card .card-title.largo { font-size: 27px; }
 .city-now { color: var(--paper); }
 .city-now.idle { color: var(--ink); }
 .now-label { font: 22px/1 var(--cut); text-transform: uppercase; }
@@ -118,13 +119,11 @@ a { color: inherit; }
 .obra-btn { width: 100%; }
 .city-build [data-skinned="button"] { min-height: 122px; padding: calc(4px + var(--sink, 0px)) 0 calc(var(--edge, 9px) - var(--sink, 0px) + 5px); flex-direction: column; justify-content: flex-end; gap: 2px; font-size: 15.5px; line-height: .95; text-align: center; }
 .city-build .cara { width: 70px; height: 70px; }
-.obra-name.largo { font-size: 14px; letter-spacing: -.02em; }
 .obra-more { justify-content: center !important; }
 .city-stats { font-size: 16px; line-height: 1.2; }
-.city-queue { counter-reset: next; font-size: 16px; }
-.city-queue li::before { counter-increment: next; content: counter(next) ". "; font: 15px/1 var(--cut); }
 .research-change { min-height: 44px; font-size: 17px; }
 .ajena { color: var(--glow); }
+.ajena > .cara { background: #0D1012; box-shadow: 0 0 0 2px var(--rivet), 0 0 0 5px #05080A; }
 .ajena .card-title { font-family: var(--punched); color: var(--watching); }
 .ajena .city-next { font-family: var(--punched); color: var(--glow); }
 
@@ -238,7 +237,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .jugar[data-skinned] { justify-content: flex-start; padding-inline: 20px; font-size: max(34px, calc(62 * var(--u))); }
 .alto .jugar[data-skinned] { font-size: 56px; }
 .mas-opciones[data-skinned] { justify-content: flex-start; padding-inline: 18px; font-size: 24px; gap: 13px; }
-.mas-opciones small { font-size: 16px; }
+.mas-opciones small { font-size: 16px; white-space: nowrap; }
 .setup-outcome { font: 21px/1.05 var(--cut); text-transform: uppercase; }
 .rivales { color: var(--glow); font-size: 16.5px; line-height: 1.14; }
 .rivales-tx strong { font: 30px/.95 var(--punched); text-transform: uppercase; letter-spacing: .02em; color: var(--thinking); }
@@ -252,6 +251,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 
 /* ---- The end of a match --------------------------------------------------------------------- */
 .overlay { background: rgb(29 26 21 / .5); }
+/* The end has the word: the controls wait under it. */
+.arena-wrap:has(.overlay.show) .hud { visibility: hidden; }
 .result-plate { font: 42px/.95 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
 .end-kicker { font: 21px/1 var(--cut); text-transform: uppercase; }
 [data-winner="bot"] .ficha { color: var(--glow); }
@@ -265,16 +266,15 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .end-scores .total { font: 24px/1 var(--cut); }
 .tl-grid { stroke: currentColor; stroke-width: 1; opacity: .3; }
 .tl-axis { font: 14px var(--text); fill: currentColor; }
-.tl-area { opacity: .28; stroke: none; }
-.tl-area.human, .tl-mark.human, .tl-end.human { fill: var(--indigo); }
-.tl-area.bot, .tl-mark.bot, .tl-end.bot { fill: var(--red); }
+.tl-mark.human, .tl-end.human { fill: var(--indigo); }
+.tl-mark.bot, .tl-end.bot { fill: var(--red); }
 .tl-line { fill: none; stroke-width: 3; stroke-linejoin: miter; }
 .tl-line.human { stroke: var(--indigo); }
 .tl-line.bot { stroke: var(--red); }
 [data-winner="bot"] .tl-line.bot { stroke: var(--watching); }
 [data-winner="bot"] .tl-line.human { stroke: var(--calm); }
-[data-winner="bot"] :is(.tl-mark, .tl-end, .tl-area).bot { fill: var(--watching); }
-[data-winner="bot"] :is(.tl-mark, .tl-end, .tl-area).human { fill: var(--calm); }
+[data-winner="bot"] :is(.tl-mark, .tl-end).bot { fill: var(--watching); }
+[data-winner="bot"] :is(.tl-mark, .tl-end).human { fill: var(--calm); }
 .end-marks, .tl-chip { font-size: 14px; }
 
 /* ---- On the board ------------------------------------------------------------------------------ */
@@ -294,7 +294,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 /* What a hex gives: a sign over a figure. yield-marks.js knows these sizes. */
 .yield-mark { display: flex; gap: 0; color: var(--ink); font: calc(var(--yield-icon, 13px) + 1px)/.95 var(--cut); text-align: center; -webkit-text-stroke: 3px var(--paper); paint-order: stroke fill; }
 /* The ones further off speak lower: the route and the flag come first. */
-.yield-mark:not(.strong) { opacity: .62; }
+.yield-mark:not(.strong) { opacity: .7; }
 .yield-mark span { display: block; width: calc(var(--yield-icon, 13px) + 1px); }
 .yield-mark span::before { content: ""; display: block; width: var(--yield-icon, 13px); height: var(--yield-icon, 13px); background: center / contain no-repeat; }
 .yield-mark .yield-food::before { background-image: var(--ico-food); }
@@ -323,7 +323,6 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .piensa .rival-name { font-size: 30px; }
   .piensa { font-size: 15.5px; }
   .card-title { font-size: 34px; }
-  .card-title.largo { font-size: 27px; }
   .card-state, .unit-card .card-hint { margin-top: 3px; font-size: 16px; line-height: 1.14; }
   .unit-card .card-hint.combat { font-size: 15px; }
   /* The sign over the word, 62 high, four in a row. */
@@ -333,11 +332,11 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .unit-card .btn-label.largo { font-size: 14px; letter-spacing: -.03em; }
   .city-card .card-title { font-size: 27px; }
   .city-card .card-state { margin-top: 2px; font-size: 15.5px; }
-  .city-card .card-title.largo { font-size: 22px; }
   .now-label { font-size: 18px; }
+  /* On small hexes only the ones that count. */
+  .yield-mark:not(.strong) { display: none; }
   .city-build [data-skinned="button"] { min-height: 86px; min-width: 0; padding: calc(1px + var(--sink, 0px)) 0 calc(var(--edge, 9px) - var(--sink, 0px) + 4px); gap: 1px; font-size: 14px; }
   .city-build .cara { width: 46px; height: 46px; }
-  .obra-name.largo { letter-spacing: -.05em; }
   .sol { font-size: 22px; }
   .toasts .aviso { font-size: 16px; line-height: 1.14; }
   .toasts .aviso-btn { min-height: 46px; font-size: 18px; padding-inline: 9px; }

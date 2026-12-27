@@ -12,7 +12,7 @@ import { iconMarkup, ICONS } from './iconos.js';
 import { ordersShown } from './phone-hud.js';
 import { BUTTON_STATES, BUTTON_TONES, cells, drawing, INKS, marks, poster } from './piel.js';
 import { RIVALS } from './rival-labels.js';
-import { cityLine, eta, etaShort, firstTask, PEOPLE, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, PEOPLE, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const css = { 'styles.css': read('./styles.css'), 'piel.css': read('./piel.css') };
@@ -232,12 +232,15 @@ test('the letters of people and of the machine can write every label', () => {
 test('a unit, a city and a wait are told in words', () => {
   assert.equal(unitLine({ trade: 'Pioneer', hp: 40, hpMax: 40 }), 'Pioneer, unhurt.');
   assert.equal(unitLine({ trade: 'Warrior', hp: 28, hpMax: 95, level: 2, dug: true }), 'Warrior, badly hurt: 28 of 95. Level 2, dug in.');
+  assert.equal(unitLine({ hp: 74, hpMax: 130 }), 'Hurt: 74 of 130.');
   assert.equal(cityLine({ pop: 1, food: 0, need: 10, gain: 5 }), 'One soul. Two in 2 turns.');
   assert.equal(cityLine({ pop: 3, food: 9, need: 10, gain: 5 }), 'Three people. Four next turn.');
   assert.equal(cityLine({ pop: 14, food: 0, need: 10, gain: 0 }), '14 people. No food to spare.');
   assert.equal(eta(2), 'two turns more');
   assert.equal(eta(null), 'nobody works on it');
   assert.equal(etaShort(1), 'next turn');
+  assert.equal(fightLine('upper right', { attackerDamage: 15, defenderDamage: 11 }), 'Upper right: deal 15, take 11');
+  assert.equal(fightLine('left', { attackerDamage: 40, kills: true }), 'Left: deal 40, and it falls');
 });
 
 test('why an order cannot be given fits its button and talks about the world', () => {
