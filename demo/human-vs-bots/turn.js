@@ -314,7 +314,7 @@ export function runCityPhase(match, side, { autoBuild = true, pickResearch = tru
   let science = 0;
   for (const city of own) {
     if (autoBuild && city.queue.items.length === 0) {
-      const pick = chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons });
+      const pick = chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons, turn: state.turn });
       const queued = queueItem(city, pick, { beaconTaken: beaconTaken(state.beacons, state.cities, side) });
       if (queued.ok) city.queue = queued.city.queue;
     }
@@ -513,7 +513,7 @@ export function heuristicDecider(match, side) {
   return ({ legalActions, subject, unit }) => {
     if (subject?.kind === 'city') {
       const city = state.cities.find(c => c.id === subject.id);
-      const pick = city ? chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons }) : null;
+      const pick = city ? chooseCityBuild({ city, side, cities: state.cities, units: rosterOf(state, side), beacons: state.beacons, turn: state.turn }) : null;
       return produceActionFor(legalActions, pick);
     }
     if (subject?.kind === 'research') return researchActionFor(legalActions, chooseBotResearch(state.research[side], 'balanced'));
