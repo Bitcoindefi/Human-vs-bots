@@ -51,12 +51,13 @@ import {
 } from './ciclo.js';
 import { bookText, bookTrouble, exportMatch, forgetMatch, importMatch, keepBook, openBook, playBook, resumeMatch, savedMatch, saveMatch, sealNow } from './libro.js';
 import { BARBARIAN, CAMP_ATTACK, CAMP_REWARD, movesLeftOf, queueContext, reachable, SIEGE, THIRDS } from './rules.js';
-import { chooseCityBuild } from './ai-heuristic.js';
+import { chooseCityBuild, cityRests } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 import { normalizeMapSize, normalizeSeed } from './mapgen.js';
 import { fogView } from './fog.js';
 import { IMPROVEMENTS } from './terrain-work.js';
 import { rebuildBarbarianIndex } from './barbarians.js';
+import { aimText } from './metas.js';
 import { isWorld, normalizeMode } from './mundo.js';
 import { buildProofSnapshot as buildProofPayload, RULES_VERSION, stateHash } from './proof.js';
 import {
@@ -248,6 +249,8 @@ export const state = {
   // player is, the face of the cover, the news and the first pioneer.
   mode: 'match',
   person: 'alba',
+  // Who lives on the other side of a world: 'none' or 'calm' (mundo.js).
+  worldRival: 'none',
   // Rival ids (rival-labels.js RIVALS): who plays the bots, and the humans
   // when two AIs play.
   selectedAI: 'balanced',
@@ -487,7 +490,7 @@ function choices(seed) {
     size: normalizeMapSize(ui.mapSizeSelect.value),
     mode: state.mode,
     human: state.matchMode === 'llm-vs-llm' ? 'ai' : 'person',
-    rival: state.selectedAI,
+    rival: isWorld(state) ? state.worldRival : state.selectedAI,
     self: state.selectedHumanModel,
     difficulty: state.selectedDifficulty,
     victories: readVictoryToggles(),
@@ -683,6 +686,7 @@ const HEARD = {
   },
   raider: ({ events, unit }) => queueActionFx(events, BARBARIAN, { q: unit.q, r: unit.r }),
   beacons: ({ cancelled, winners }) => reportBeacons(cancelled, winners),
+  world: ({ news }) => news.forEach(tellWorld),
   turn: () => closeOnPage(),
   over: ({ result }) => {
     if (!replaying) finishMatch(result);
@@ -698,6 +702,8 @@ function hear(news, data) {
   if (news === 'trained') dressUnit(data.unit);
   if (deaf) {
     if (news === 'turn') keepScore();
+    // What got done in a world stays in the log however long ago it was.
+    if (news === 'world') data.news.filter(ev => ev.type === 'goal').forEach(writeGoal);
     return;
   }
   HEARD[news]?.(data);
@@ -706,6 +712,31 @@ function hear(news, data) {
 function log(text, cls = '', options = {}) {
   if (!replaying) say(text, cls, options);
   else if (!deaf) chronicle.add({ text, kind: options.kind, side: options.side, turn: state.turn, tone: cls });
+}
+
+// ---- The news of a world (metas.js) ----
+// Somebody proposes something, or it got done: one of the player's people says
+// it at the start of the turn, never in the way, and what got done stays in the
+// log with its turn.
+function writeGoal(ev) {
+  chronicle.add({ text: aimText(ev, 'done'), kind: 'goal', side: 'human', turn: ev.turn, tone: 'ok', who: ev.who });
+}
+
+function tellWorld(ev) {
+  if (ev.type === 'camps_back') {
+    log(aimText(ev), 'warn', { kind: 'combat', side: null, who: ev.who });
+    return;
+  }
+  const text = aimText(ev, ev.type === 'goal' ? 'done' : 'ask');
+  noteBriefing({ kind: ev.type, text, who: ev.who, q: ev.q, r: ev.r });
+  if (ev.type === 'idea') {
+    log(text, '', { toast: false, kind: 'turn', side: 'human', who: ev.who });
+    return;
+  }
+  log(text, 'ok', { toast: false, kind: 'goal', side: 'human', who: ev.who });
+  if (replaying) return;
+  if (ev.q != null && inSight(ev.q, ev.r)) pushFx({ type: 'pulse', q: ev.q, r: ev.r, tone: 'gold', size: 1.7 });
+  emitGameEvent('goal.done', { side: 'human' });
 }
 
 // The player's own side, for the lines that say "we".
@@ -1834,7 +1865,7 @@ export function idleSuggestion(city) {
 }
 
 export function isIdleHumanCity(city) {
-  return state.matchMode === 'human-vs-llm' && city.owner === 'human' && city.queue.items.length === 0;
+  return state.matchMode === 'human-vs-llm' && city.owner === 'human' && city.queue.items.length === 0 && !cityRests(state, city);
 }
 
 export function idleHumanCities() {

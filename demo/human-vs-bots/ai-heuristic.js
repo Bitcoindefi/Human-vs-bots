@@ -607,6 +607,16 @@ export function chooseWorldBuild(state, city, side) {
   return WORLD_BUILD_ORDER.find(can) || REST;
 }
 
+// Whether a city of a world with nothing on its list is fine as it is: there is
+// nothing left for it to raise, and either nobody else fits or it has it all.
+// Nobody nags about a city that rests.
+export function cityRests(state, city) {
+  if (!isWorld(state)) return false;
+  const ctx = queueContext(state, city.owner);
+  if (city.queue.options.some(option => option.kind !== 'unit' && canQueueItem(city, option.id, ctx).ok)) return false;
+  return ctx.room <= 0 || WORLD_BUILD_ORDER.every(id => city.buildings.includes(id));
+}
+
 // Whether the side knows of a place for one more city. The calm rival stops at
 // its share of the island and leaves space around the cities of the others.
 export function roomToSettle(state, side) {

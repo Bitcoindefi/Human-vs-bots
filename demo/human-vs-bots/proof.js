@@ -164,6 +164,7 @@ export function hashInput(state) {
   // What is in nobody's sight and still decides how the match goes on.
   const hidden = {
     mode: state.mode || 'match',
+    ...(state.world ? { world: state.world } : {}),
     nextId: state.nextId ?? null,
     dice: state.dice ?? null,
     planted: !!state.barbarianInfo?.planted,

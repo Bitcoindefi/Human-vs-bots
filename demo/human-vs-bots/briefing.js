@@ -18,9 +18,11 @@
 //   { kind: 'intro', text, focus, q, r, id }      turn 1 pointers
 // Items: { kind, text, focus: 'hex'|'research'|'city'|'unit'|'goals'|null,
 //          q, r, id, count, who? }. who: the one of your people who says it.
-// Names come in the words of the player (textos.js), and so do the lines.
+// city and item come as the match keeps them ('Haven', 'granary') and are named
+// here in the words of the player (textos.js); what, by, near, name and text
+// come said already.
 
-import { listText, t } from './textos.js';
+import { cityName, listText, t, thing } from './textos.js';
 
 export const BRIEFING_MAX = 3;
 
@@ -45,20 +47,22 @@ function near(city) {
 }
 
 function itemFor(kind, list) {
-  const first = list[0];
+  const [first] = list;
+  const named = e => cityName(e.city);
+  const all = events => listText(events.map(named));
   const hex = { q: first.q ?? null, r: first.r ?? null };
   const focus = hex.q == null ? null : 'hex';
   const count = list.length;
   switch (kind) {
     case 'captured':
-      return { kind, text: count === 1 ? t(first.razed ? 'brief.razed' : 'brief.captured', { city: first.city, who: first.by }) : t('brief.captured.many', { cities: listText(list.map(e => e.city)) }), focus, ...hex, count };
+      return { kind, text: count === 1 ? t(first.razed ? 'brief.razed' : 'brief.captured', { city: named(first), who: first.by }) : t('brief.captured.many', { cities: all(list) }), focus, ...hex, count };
     case 'besieged': {
       // One line per city: the last blow says how long it still holds.
       const byCity = [...new Map(list.map(e => [e.city, e])).values()];
       const last = byCity.at(-1);
       return {
         kind,
-        text: byCity.length === 1 ? t('brief.besieged', last) : t('brief.besieged.many', { cities: listText(byCity.map(e => e.city)) }),
+        text: byCity.length === 1 ? t('brief.besieged', { ...last, city: named(last) }) : t('brief.besieged.many', { cities: all(byCity) }),
         focus,
         ...hex,
         count: byCity.length,
@@ -76,7 +80,7 @@ function itemFor(kind, list) {
     case 'plundered':
       return {
         kind,
-        text: count === 1 && first.loss ? t('brief.plundered', first) : t('brief.plundered.none', { city: listText(list.map(e => e.city)) }),
+        text: count === 1 && first.loss ? t('brief.plundered', { city: named(first), loss: first.loss }) : t('brief.plundered.none', { city: all(list) }),
         focus,
         ...hex,
         count,
@@ -94,7 +98,7 @@ function itemFor(kind, list) {
     case 'grew':
       return {
         kind,
-        text: count === 1 ? t('brief.grew', { city: first.city, n: first.pop }) : t('brief.grew.many', { cities: listText(list.map(e => e.city)) }),
+        text: count === 1 ? t('brief.grew', { city: named(first), n: first.pop }) : t('brief.grew.many', { cities: all(list) }),
         focus,
         ...hex,
         count,
@@ -102,7 +106,7 @@ function itemFor(kind, list) {
     case 'built':
       return {
         kind,
-        text: listText(list.map(e => t('brief.built', { city: e.city, what: e.item }))),
+        text: listText(list.map(e => t('brief.built', { city: named(e), what: thing(e.item, { a: true }) }))),
         focus,
         ...hex,
         count,
