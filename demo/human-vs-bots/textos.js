@@ -1479,16 +1479,22 @@ const D = {
   // Word of a new one, in a world: why nobody had seen it before.
   'place.new.ruin.0': ['The rain took half a hill away{near}, and there were walls underneath.', 'La lluvia se llevó media loma{near} y abajo había paredes.'],
   'place.new.ruin.1': ['Somebody tripped over a cornice{near}. The rest of the house is further down.', 'Alguien tropezó con una cornisa{near}. El resto de la casa está más abajo.'],
+  'place.new.ruin.2': ['The goats dug up a doorstep{near}. Behind it there is the rest.', 'Las cabras desenterraron un umbral{near}. Atrás está todo lo demás.'],
   'place.new.workshop.0': ['A door bangs at night{near}. Nobody knew there was a door there.', 'De noche golpea una puerta{near}. Nadie sabía que ahí hubiera una puerta.'],
   'place.new.workshop.1': ['A tree came down{near}, and there was a shed behind it.', 'Se cayó un árbol{near} y atrás había un galpón.'],
+  'place.new.workshop.2': ['Somebody was hammering{near} all afternoon. When we got there, nobody.', 'Toda la tarde se escuchó un martillo{near}. Cuando fuimos, nadie.'],
   'place.new.hermit.0': ['There is smoke{near}. A thin one, of somebody cooking for one.', 'Hay humo{near}. Finito, de alguien que cocina para uno.'],
   'place.new.hermit.1': ['There is washing on a line{near}. It belongs to nobody we know.', 'Hay ropa tendida{near}. No es de nadie que conozcamos.'],
+  'place.new.hermit.2': ['Somebody has swept the path{near}. Nobody lives there, or did not.', 'Alguien barrió el sendero{near}. Ahí no vive nadie, o no vivía.'],
   'place.new.tower.0': ['A light blinks at night{near}. We counted to seven, and so did it.', 'De noche titila una luz{near}. Contamos hasta siete, y ella también.'],
   'place.new.tower.1': ['Something sticks out above the trees{near}. It was not there yesterday, or nobody looked.', 'Asoma una punta arriba de los árboles{near}. Ayer no estaba, o no miramos.'],
+  'place.new.tower.2': ['The wind has a new note{near}. Something tall is holding it.', 'El viento suena distinto{near}. Algo alto lo está atajando.'],
   'place.new.bridge.0': ['The current has brought planks to the old crossing{near}. It looks like an invitation.', 'El agua trajo tablas al paso viejo{near}. Parece una invitación.'],
   'place.new.bridge.1': ['The old pier still stands{near}. The rest is a matter of wanting to.', 'El pilote del paso viejo sigue firme{near}. Lo demás es cuestión de ganas.'],
+  'place.new.bridge.2': ['There is a rope tied to our side{near}. Nobody knows who tied it.', 'Hay una soga atada de este lado{near}. Nadie sabe quién la ató.'],
   'place.new.sleeper.0': ['The dogs are barking at a heap{near}. The heap does not answer.', 'Los perros le ladran a un bulto{near}. El bulto no contesta.'],
   'place.new.sleeper.1': ['Somebody saw a metal foot in the weeds{near}. It is still, for now.', 'Alguien vio un pie de metal entre los yuyos{near}. Quieto, por ahora.'],
+  'place.new.sleeper.2': ['There is a scarecrow{near} that the birds do not fear. It hums.', 'Hay un espantapájaros{near} que no asusta a nadie. Y zumba.'],
 
   // On a phone.
   'place.new.ruin.brief': ['There are old walls{near}', 'Hay paredes viejas{near}'],
@@ -1645,6 +1651,9 @@ const D = {
   'aim.twohundred': ['Two hundred turns', 'Doscientos días'],
   'aim.twohundred.done': ['Two hundred turns. Nobody asks any more when we are going back.', 'Doscientos días. Ya nadie pregunta cuándo nos volvemos.'],
   'favour.carrier': ['It goes with {who}.', 'Va a cargo de {who}.'],
+
+  // Before a file takes the place of the saved match (pausa.js).
+  'room.import.saved': ['There is a match saved, on turn {n}, and this one would take its place. Press Import again to go on.', 'Hay una partida guardada, en el día {n}, y esta le saca el lugar. Para seguir, apretá Importar otra vez.'],
 };
 
 export const TEXTS = Object.freeze({ ...C, ...A, ...B, ...D });

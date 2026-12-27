@@ -51,11 +51,12 @@ export function hasRival(state) {
 /**
  * state.world as a world begins. hurt: the last turn somebody hit the calm
  * rival; cleared, visits, favoursDone: camps the player cleared, places seen to and
- * favours done; quiet: since when there is no camp; told: the tales of the places
- * that are gone (lugares.js); the rest is what metas.js writes.
+ * favours done; quiet: since when there is no camp; told, arrived: the tales of
+ * the places that are gone and the kinds that turned up (lugares.js); the rest is
+ * what metas.js writes.
  */
 export function newWorld({ rival = MODES.world.rival } = {}) {
-  return { rival: rival === 'calm' ? 'calm' : 'none', hurt: null, cleared: 0, visits: 0, favoursDone: 0, quiet: null, told: [], done: [], idea: null, rested: 0, shelved: [], favour: null, favours: [], fresh: 5, last: null, known: 0 };
+  return { rival: rival === 'calm' ? 'calm' : 'none', hurt: null, cleared: 0, visits: 0, favoursDone: 0, quiet: null, told: [], arrived: [], done: [], idea: null, rested: 0, shelved: [], favour: null, favours: [], fresh: 5, last: null, known: 0 };
 }
 
 /**

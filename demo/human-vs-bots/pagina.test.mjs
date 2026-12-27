@@ -141,6 +141,33 @@ test('what is exported has nothing of the page, plays again, and can be imported
   assert.equal(where().seal, before.seal);
 });
 
+test('an import asks before it takes the place of another saved match', async () => {
+  const other = exportMatch();
+  await turns(1);
+  const mine = kept[BOOK_KEY];
+  const { turn } = state;
+  reload();
+  const asked = importMatch(other);
+  assert.deepEqual([asked.ok, asked.trouble, asked.saved.turn], [false, 'saved', turn]);
+  assert.equal(kept[BOOK_KEY], mine, 'nothing was touched');
+  // A file that is no good is said at once, and the very same match needs no asking.
+  assert.equal(importMatch('{}').trouble, 'broken');
+  assert.deepEqual(importMatch(mine), { ok: true, trouble: null });
+  // The sheet: chosen once it asks, and Import again goes on with that file.
+  node('btnMatchImport');
+  const { initPause } = await import('./pausa.js');
+  assert.equal(typeof initPause, 'function');
+  node('matchFile').files = [{ text: async () => other }];
+  node('matchFile').dispatchEvent({ type: 'change' });
+  await settled();
+  assert.match(node('roomSays').textContent, new RegExp(`turn ${turn}`));
+  assert.equal(state.inMatch, false);
+  node('btnMatchImport').click();
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert.equal(state.inMatch, true, node('roomSays').textContent);
+  assert.equal(state.turn, turn - 1);
+});
+
 test('a match that is over is not there to go on with, and can still be exported', async () => {
   assert.equal(stopMatch(), true);
   await settled();

@@ -2452,6 +2452,7 @@ export async function startGame({ mode, person } = {}) {
     keepSoon();
   } finally {
     startInFlight = false;
+    keepChoices();
     syncUi();
     // Again now that the match panels are up: the opening view makes room
     // for them.
@@ -2661,6 +2662,56 @@ function showChoices() {
     [ui.aiEndpointInput, state.aiOpponent.endpoint],
     [ui.aiModelInput, state.aiOpponent.model],
   ]) if (select) select.value = value;
+}
+
+// ---- The options of the cover, kept for next time ---------------------------------
+// Who is against, how hard, how big an island, how it can be won, who lives next
+// door in a world and who plays. Not the seed, which is a new island every time,
+// nor a language model: that one may cost money, and is picked each time.
+
+const CHOICES_KEY = 'hvb-choices-v1';
+const picks = () => ({
+  watch: state.matchMode === 'llm-vs-llm',
+  rival: state.selectedAI,
+  self: state.selectedHumanModel,
+  difficulty: state.selectedDifficulty,
+  size: normalizeMapSize(ui.mapSizeSelect.value),
+  victories: readVictoryToggles(),
+  neighbour: state.worldRival,
+});
+
+let pickedBefore = '';
+function keepChoices() {
+  const text = JSON.stringify(picks());
+  if (text === pickedBefore) return;
+  pickedBefore = text;
+  store.set(CHOICES_KEY, text);
+}
+
+// What was kept goes back on the controls, whatever of it still makes sense.
+// Returns whether there was anything.
+function takeChoices() {
+  let kept = null;
+  try {
+    kept = JSON.parse(store.get(CHOICES_KEY));
+  } catch { /* nothing worth reading */ }
+  if (!kept || typeof kept !== 'object') return false;
+  state.matchMode = kept.watch === true ? 'llm-vs-llm' : 'human-vs-llm';
+  state.selectedAI = rivalId(kept.rival, state.selectedAI);
+  state.selectedHumanModel = rivalId(kept.self, state.selectedHumanModel);
+  if (Object.hasOwn(DIFFICULTY_HANDICAP, kept.difficulty)) state.selectedDifficulty = kept.difficulty;
+  state.worldRival = kept.neighbour === 'calm' ? 'calm' : 'none';
+  for (const [select, value] of [
+    [ui.modeSelect, state.matchMode],
+    [ui.aiSelect, state.selectedAI],
+    [ui.llmHumanSelect, state.selectedHumanModel],
+    [ui.difficultySelect, state.selectedDifficulty],
+    [ui.mapSizeSelect, normalizeMapSize(kept.size)],
+  ]) select.value = value;
+  for (const button of ui.victoryToggles.querySelectorAll('[data-victory]')) {
+    if (typeof kept.victories?.[button.dataset.victory] === 'boolean') button.setAttribute('aria-pressed', String(kept.victories[button.dataset.victory]));
+  }
+  return true;
 }
 
 keepBook({
@@ -2883,9 +2934,10 @@ measureViewport();
 // ?seed=42&size=large prefill the setup card (handy for sharing a map).
 {
   const params = new URLSearchParams(location.search);
+  const known = takeChoices();
   if (params.has('seed')) ui.seedInput.value = params.get('seed').slice(0, 24);
   if (params.has('size')) ui.mapSizeSelect.value = normalizeMapSize(params.get('size'));
-  else {
+  else if (!known) {
     // M9: phones start on the small map (60 turns).
     let phone = false;
     try { phone = window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 540px)').matches; } catch { phone = false; }
@@ -2896,6 +2948,9 @@ measureViewport();
 initPhoneLayout();
 resetArena();
 updateSoundControls();
+// Whatever was picked is written down as the page goes away, and as a match starts.
+window.addEventListener('pagehide', keepChoices);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepChoices(); });
 
 probeWebGL();
 const initialView = chooseInitialRenderer({

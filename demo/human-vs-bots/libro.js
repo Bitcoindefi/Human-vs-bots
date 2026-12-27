@@ -12,8 +12,12 @@
  *   resumeMatch()      builds the match again; false when the file is no good
  *   forgetMatch()
  *   exportMatch()      the text of the match on the board, or of the saved one
- *   importMatch(text)  { ok, trouble }: checks it, order by order, and saves it
- *                      in place of the old one; then resumeMatch() opens it
+ *   importMatch(text, { over })   { ok, trouble }: checks it, order by order, and
+ *                      saves it in place of the old one; then resumeMatch()
+ *                      opens it. With another match saved that is past its first
+ *                      turn it stops first, with trouble 'saved' and what
+ *                      savedMatch() says of that one, unless over is true: the
+ *                      player was asked
  *   bookTrouble()      why the saved match cannot be opened: null, 'broken' (it is not
  *                      a match), 'rules' (played by other rules), 'touched' (it
  *                      does not play out the way it says) or 'over' (nothing is
@@ -447,8 +451,10 @@ export function exportMatch() {
   return JSON.stringify({ ...rest, sum: sumOf(rest) });
 }
 
-export function importMatch(text) {
+export function importMatch(text, { over = false } = {}) {
   const { file, trouble: why } = readBook(text);
+  const kept = !why && !file.end && !over ? look() : null;
+  if (kept && !kept.end && kept.head.turn > 1 && kept.seal !== file.seal) return { ok: false, trouble: 'saved', saved: { ...kept.head } };
   // Played through on a board of its own first: a bad file never costs the
   // match that was already saved.
   const bad = why || (file.end ? 'over' : playBook(file).trouble);
