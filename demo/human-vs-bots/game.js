@@ -16,7 +16,7 @@ import {
 } from './ai-opponent.js';
 import { connectHub } from './hub-bridge.js';
 import { aiPlayerName, allCallsFailed, inSentence, requestedModel, rivalId, spectatedSides } from './rival-labels.js';
-import { alarm, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
+import { alarm, bestSite, look, newOrder, newsFrom, nextStep, routes, scoutGoal, trace, turnsToWalk } from './rumbo.js';
 import {
   advanceBeacons,
   advanceCity,
@@ -1267,6 +1267,12 @@ export function routeTo(unit, goal) {
   const route = trace(humanView(), unit, goal, { tree: memo.tree, keep });
   memo.way = { q: goal.q, r: goal.r, keep, route };
   return route;
+}
+
+// The nearest land where this pioneer may found a city (ui.js marks it for the
+// first task of a match), or null.
+export function settleSite(unit) {
+  return unit ? bestSite(humanView(), unit) : null;
 }
 
 // The place an order to this hex really ends at. A hex nobody has seen yet is

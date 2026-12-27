@@ -176,7 +176,7 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
   const sink = state === 'pressed' ? edge : state === 'chosen' ? edge - 2 : 0;
   const lit = state === 'over' || state === 'pressed' || state === 'chosen';
   if (state === 'off') {
-    const vars = { letter: ink('pencil'), light: ink('pencil'), drop: '0px' };
+    const vars = { letter: ink('pencil'), light: ink('pencil'), sink: '0px', edge: `${edge}px` };
     const line2 = path(cutBox(1, 3, w - 1, h - edge + 1, r, { shake: 1 }));
     return { vars, svg: sheet(w, h, `<path d="${line2}" fill="none" stroke="${ink('pencil')}" stroke-width="1.6" stroke-dasharray="9 5 3 5"/>${focus ? ring(w, h, r) : ''}`, '', 18) };
   }
@@ -209,7 +209,7 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
     svg += fill(path(sweep), ink(state === 'holding' ? 'ink' : 'ochre'));
   }
   svg += `</g>${focus ? ring(w, h, r) : ''}`;
-  return { svg: sheet(w, h, svg, defs, 18), vars: { letter: ink(letter), light: lit && state !== 'over' ? ink('ochre') : ink(letter), drop: `${sink - edge / 2}px` } };
+  return { svg: sheet(w, h, svg, defs, 18), vars: { letter: ink(letter), light: lit && state !== 'over' ? ink('ochre') : ink(letter), sink: `${sink}px`, edge: `${edge}px` } };
 }
 
 // A machine's piece: square plate with the notches of the die, scanned across.
@@ -239,7 +239,7 @@ function drawSwitch(w, h, { state = 'rest', focus = false, progress = 0 }) {
   }
   svg += `<g clip-path="url(#@a)"><path d="${d}" fill="none" stroke="${state === 'off' ? '#5b666c' : state === 'over' ? ink('thinking') : ink('rivet')}" stroke-width="4"${state === 'off' ? ' stroke-dasharray="6 5"' : ''}/></g>`;
   if (focus) svg += `<path d="M-6,-6H${w + 6}V${h + 6}H-6Z" fill="none" stroke="#05080a" stroke-width="6"/><path d="M-6,-6H${w + 6}V${h + 6}H-6Z" fill="none" stroke="${ink('thinking')}" stroke-width="3"/>`;
-  return { svg: sheet(w, h, svg, clip('a', d) + scan('p', 3, '#10151a', 1, 0.55), 12), vars: { letter: light, light, drop: state === 'pressed' ? '2px' : '0px' } };
+  return { svg: sheet(w, h, svg, clip('a', d) + scan('p', 3, '#10151a', 1, 0.55), 12), vars: { letter: light, light, sink: state === 'pressed' ? '2px' : '0px' } };
 }
 
 // The button that ends the turn: a sun, with a long ray for each one that can still do something.
@@ -274,7 +274,7 @@ function drawSun(w, h, { left = 0, total = 7, radius = 92, state = 'rest', focus
     const line = path(arc(radius + 3, 0).slice(1, -1).concat([[cx - radius - 3, h - 4]]));
     svg += `<path d="${line}" fill="none" stroke="${ink('ink')}" stroke-width="7"/><path d="${line}" fill="none" stroke="${ink('thinking')}" stroke-width="3"/>`;
   }
-  return { svg: sheet(w, h, svg, clip('a', inner), 44), vars: { letter: ink(letter), light: ink(letter), drop: state === 'pressed' ? '3px' : '0px' } };
+  return { svg: sheet(w, h, svg, clip('a', inner), 44), vars: { letter: ink(letter), light: ink(letter), sink: state === 'pressed' ? '3px' : '0px' } };
 }
 
 // A patch of red with the edges of a stamp, for the VS of the poster.

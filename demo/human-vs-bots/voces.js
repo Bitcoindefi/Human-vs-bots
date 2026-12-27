@@ -8,7 +8,7 @@
 export const PEOPLE = Object.freeze({ alba: 'Alba', bruno: 'Bruno', ines: 'In\u00e9s', tomas: 'Tom\u00e1s' });
 
 const SMALL = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
-const upper = text => text.charAt(0).toUpperCase() + text.slice(1);
+const capital = text => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** 3 is 'Three'; past twelve, the figure. */
 export function count(n) {
@@ -36,7 +36,7 @@ export function etaShort(turns) {
 export function unitLine({ trade, hp, hpMax, level = 1, dug = false }) {
   const share = hpMax ? hp / hpMax : 1;
   const how = share >= 1 ? 'unhurt' : share > 0.66 ? 'scratched' : share >= 0.35 ? 'hurt' : 'badly hurt';
-  const rest = [level > 1 ? `Level ${level}` : '', dug ? 'Dug in' : ''].filter(Boolean).join(', ');
+  const rest = capital([level > 1 ? `level ${level}` : '', dug ? 'dug in' : ''].filter(Boolean).join(', '));
   return `${trade}, ${how}${share >= 1 ? '' : `: ${Math.max(0, Math.round(hp))} of ${hpMax}`}.${rest ? ` ${rest}.` : ''}`;
 }
 
@@ -51,7 +51,7 @@ export function cityLine({ pop, food = 0, need = 0, gain = 0 }) {
 
 /** Why an order cannot be given here, in the four words that fit its button. */
 const SHORT_WHY = Object.freeze({
-  'too-close-to-city': 'too close to another',
+  'too-close-to-city': 'too near a city',
   'enemy-territory': 'this land is theirs',
   water: 'nothing but water',
   'off-map': 'nothing out there',
@@ -107,5 +107,3 @@ export function firstTask({ here, steps = null, turns = 1 }) {
   if (steps == null) return { text: 'Too close to home. I will look for land further on.', look: 'Look' };
   return { text: `Too close to home. There is good land ${steps === 1 ? 'one step' : `${count(steps).toLowerCase()} steps`} away${turns > 1 ? `, ${count(turns).toLowerCase()} turns` : ''}: I marked it.`, look: 'Look' };
 }
-
-export { upper as capital };
