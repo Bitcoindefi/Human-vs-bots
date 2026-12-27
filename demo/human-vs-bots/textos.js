@@ -183,13 +183,13 @@ const C = {
 
   // The people: who each one is, for whoever is choosing.
   'person.alba': ['Alba', 'Alba'],
-  'person.alba.line': ['Leaves early, comes back with news.', 'Sale temprano y vuelve con noticias.'],
+  'person.alba.line': ['Up early, back with news.', 'Madruga y trae noticias.'],
   'person.bruno': ['Bruno', 'Bruno'],
   'person.bruno.line': ['If it creaks, it can be fixed.', 'Si cruje, tiene arreglo.'],
   'person.ines': ['Inés', 'Inés'],
   'person.ines.line': ['Measures twice. Digs once.', 'Mide dos veces y cava una.'],
   'person.tomas': ['Tomás', 'Tomás'],
-  'person.tomas.line': ['Has seen worse. Says so.', 'Ha visto cosas peores. Y lo cuenta.'],
+  'person.tomas.line': ['Has seen worse. Says so.', 'Vio cosas peores, y las cuenta.'],
 
   // ---- The unit card ----
   'order.goto': ['Go to', 'Ir hasta'],
@@ -598,7 +598,6 @@ const C = {
   'study.pick': ['Pick a technology', 'Elegí qué estudiar'],
   'study.all': ['Everything is researched', 'Ya se sabe todo'],
   'study.note': ['{what}: {done}/{cost} at +{n} a turn, {eta}. {why}', '{what}: {done}/{cost}, a +{n} por día, {eta}. {why}'],
-  'study.opens': [' Opens: {what}.', ' Abre: {what}.'],
   'study.eta.none': ['no science yet', 'todavía sin saber'],
   'study.eta.about': ['about {n} turns', 'unos {n} días'],
   'study.done': ['Every technology is known. Build the Beacon to win by Science.', 'Ya se sabe todo. Falta el Faro para ganar por Ciencia.'],
@@ -724,7 +723,7 @@ const C = {
   'pause.name': ['Pause', 'Pausa'],
   'pause.back': ['Back to the board', 'Volver al tablero'],
   'pause.cover': ['Leave it here', 'Dejarla acá'],
-  'pause.cover.why': ['saved: Continue picks it up', 'guardada: Seguir la retoma'],
+  'pause.cover.why': ['it stays saved', 'queda guardada'],
   'pause.cover.over': ['Back to the cover', 'A la portada'],
   'pause.end': ['Hold to end it', 'Mantené para terminar'],
   'pause.end.why': ['No way back from here', 'De acá no se vuelve'],

@@ -109,7 +109,6 @@ import {
   siegeBlocker,
   startInFlight,
   state,
-  unlockText,
   usesLlmProvider,
 } from './game.js';
 import {
@@ -2010,9 +2009,8 @@ function renderResearchPanel() {
   if (current) {
     const turns = turnsToResearch(current.id, research.progress, science);
     const when = turns == null ? t('study.eta.none') : turns <= 1 ? t('turn.next') : t('study.eta.about', { n: turns });
-    const opens = unlockText(side, current.id);
-    ui.researchNote.textContent = t('study.note', { what: techName(current.id), done: Math.min(research.progress, current.cost), cost: current.cost, n: science, eta: when, why: t(`tech.${current.id}.why`) })
-      + (opens.length ? t('study.opens', { what: opens.join(', ') }) : '');
+    ui.researchNote.textContent = t('study.note', { what: techName(current.id), done: Math.min(research.progress, current.cost), cost: current.cost, n: science, eta: when, why: t(`tech.${current.id}.why`) });
+
   } else {
     ui.researchNote.textContent = research.researched.length >= 12
       ? t('study.done')
