@@ -306,6 +306,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 /* The land of the first task: a flag planted in it. */
 .site-flag::before { content: ""; position: absolute; left: -2px; bottom: -4px; width: 5px; height: 62px; background: var(--ink); clip-path: polygon(0 0, 100% 2%, 70% 100%, 20% 100%); }
 .site-flag span { position: absolute; left: 2px; bottom: 30px; padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
+.site-flag.izq span { left: auto; right: -2px; padding: 4px 9px 5px 20px; clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 10% 50%); }
 .site-flag span::before { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--ink); }
 .turn-banner { padding: 9px 26px 11px; background: var(--ink); color: var(--paper); font: 27px/1 var(--cut); text-transform: uppercase; clip-path: polygon(1% 8%, 99% 0, 100% 92%, 0 100%); }
 @keyframes cartel { from { opacity: 0; transform: translateX(-50%) rotate(-1.5deg); } 12% { opacity: 1; transform: translateX(-50%); } 85% { opacity: 1; } to { opacity: 0; transform: translateX(-50%); } }
@@ -328,6 +329,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .unit-card .taco { min-height: 62px; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding-inline: 2px; font-size: 15px; text-align: center; }
   .unit-card .btn-label small { display: none; }
   .unit-card .btn-label { font-size: 15px; line-height: 1; }
+  .unit-card .btn-label.largo { font-size: 14px; letter-spacing: -.03em; }
   .city-card .card-title { font-size: 27px; }
   .city-card .card-state { margin-top: 2px; font-size: 15.5px; }
   .city-card .card-title.largo { font-size: 22px; }
@@ -340,6 +342,8 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .toasts .aviso-btn { min-height: 46px; font-size: 18px; padding-inline: 9px; }
   .rivales { font-size: 15px; }
   .rivales-tx strong { font-size: 24px; }
+  .alto .rivales-tx { gap: 3px; line-height: 1.05; }
+  .alto .rivales-tx strong { font-size: 22px; }
   .result-plate { font-size: 32px; }
 }
 

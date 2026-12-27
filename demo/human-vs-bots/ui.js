@@ -733,6 +733,7 @@ export function initPhoneLayout() {
 
 // The notebook opened or closed: reading it clears the mark.
 export function onDrawerToggle(open) {
+  document.body.toggleAttribute('data-notebook', open);
   if (open) briefingNew = 0;
   else ui.drawerSheet.scrollTop = 0;
   syncUi();
@@ -2153,7 +2154,7 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', why: model.why, telling };
+  unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
   renderUnitHint(unit);
 
   const orders = ordersShown(model.actions, ordersPage);
@@ -2171,7 +2172,7 @@ function renderUnitCard() {
     // Founding a city has its own sound.
     if (action.id === 'found') button.dataset.sfx = 'none';
     button.append(icon(ORDER_ICON[action.id] || 'more', 24));
-    const words = el('span', 'btn-label', action.label);
+    const words = el('span', action.label.length > 9 ? 'btn-label largo' : 'btn-label', action.label);
     const why = action.enabled ? '' : shortWhy(action.id.replace('improve:', ''), blockers[action.id] || 'none');
     if (why) words.append(el('small', '', why));
     button.append(words);
@@ -2182,7 +2183,7 @@ function renderUnitCard() {
   }));
 }
 
-let unitHint = { text: '', why: '', telling: false };
+let unitHint = { text: '', short: '', telling: false };
 
 // M8: touch has no hover, so the card previews the fights next door, a line
 // for each of up to three foes (a tap on a foe attacks it at once, so every one
@@ -2205,7 +2206,7 @@ function renderUnitHint(unit) {
   };
   const text = foes.length
     ? near.map(me => attackPreviewShort(unit, me.foe, wayTo(me))).join('\n')
-    : (compactHud() && !unitHint.telling && unitHint.why) || unitHint.text;
+    : (compactHud() && !unitHint.telling && unitHint.short) || unitHint.text;
   if (ui.unitCardHint.textContent !== text) ui.unitCardHint.textContent = text;
   ui.unitCardHint.hidden = !text;
   ui.unitCardHint.classList.toggle('combat', foes.length > 0);
@@ -2563,6 +2564,7 @@ function drawCover() {
   if (!w || !h) return;
   const tall = w <= 760 && h > w;
   ui.setupCard.classList.toggle('alto', tall);
+  dress(ui.rivalPick, { kind: 'plate', bleed: tall ? '' : 'right bottom' });
   const foot = tall ? ui.posterFoot.offsetHeight : 0;
   const u = tall ? Math.min(w / POSTER.tallW, (h - foot) / POSTER.tallH) : Math.min(w / POSTER.w, h / POSTER.h);
   const rival = rivalId(state.selectedAI);
@@ -2628,9 +2630,10 @@ function renderSetupCard() {
   for (const button of ui.rivalPickFaces.children) {
     const on = button.dataset.rival === rival.id;
     button.setAttribute('aria-pressed', String(on));
-    face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: compactHud() ? 56 : 70 });
   }
   drawCover();
+  // After the cover, which says how much room each one has.
+  for (const button of ui.rivalPickFaces.children) face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: button.clientWidth || 70 });
 }
 
 export function openSetup() {
@@ -2753,6 +2756,7 @@ function cardJob(kind, r) {
       order: phone ? (hud.w > hud.h ? ['right', 'left', 'below', 'above'] : ['below', 'above']) : ['left', 'right', 'below', 'above'],
       last: sheet.dataset.placed || '',
       margin: phone ? 9 : 12,
+      gap: kind === 'city' && !phone ? 44 : 14,
     },
   };
 }
@@ -2810,6 +2814,7 @@ function positionSite(r) {
   const show = !!at && at.visible !== false && Number.isFinite(at.x);
   if (ui.siteFlag.hidden === show) ui.siteFlag.hidden = !show;
   if (!show) return;
+  ui.siteFlag.classList.toggle('izq', at.x > arenaWrap.clientWidth - 150);
   const transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
   if (ui.siteFlag.style.transform !== transform) ui.siteFlag.style.transform = transform;
 }

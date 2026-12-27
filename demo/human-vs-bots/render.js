@@ -175,8 +175,8 @@ function setView3d(next) {
 // the drawer are opened by the player, so the view does not make room for them.
 function panelRects() {
   const wrap = arenaWrap.getBoundingClientRect();
-  // On a phone the rest sits in the menu, which the player opens.
-  const shown = compactHud() ? [ui.mapTools, ui.turnDock] : [ui.hudStatus, ui.goalsStrip, ui.briefing, ui.mapTools, ui.turnDock, ui.viewNote];
+  // The rest sits in the notebook, which the player opens.
+  const shown = [ui.hudStatus, ui.rivalPlate, ui.turnDock, ui.viewNote];
   return shown.map(el => el.getBoundingClientRect())
     .filter(r => r.width > 0 && r.height > 0)
     .map(r => ({ left: r.left - wrap.left, top: r.top - wrap.top, right: r.right - wrap.left, bottom: r.bottom - wrap.top }));
