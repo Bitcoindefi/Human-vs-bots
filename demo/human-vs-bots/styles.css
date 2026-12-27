@@ -433,11 +433,10 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .poster-menu .seguir { min-height: 50px; }
   .poster-menu :is(.menor, .sala) { grid-column: span 2; min-height: 46px; }
   .setup-card > .poster-human { left: calc(50% + 14px - var(--face) / 2); }
-  .quien { left: calc(18px + var(--safe-l)); bottom: calc(9px + var(--safe-b)); display: flex; align-items: center; gap: 12px; }
-  .quien-tx { width: 82px; }
+  .quien { left: calc(14px + var(--safe-l)); bottom: calc(9px + var(--safe-b)); display: flex; align-items: center; gap: 9px; }
   .quien-tx span { display: none; }
-  .quien-caras { gap: 9px; }
-  .quien-btn { width: 47px; height: 50px; }
+  .quien-caras { gap: 6px; }
+  .quien-btn { width: 45px; height: 49px; }
   .rivales { min-height: 74px; padding: 8px calc(12px + var(--safe-r)) 9px 16px; }
   .rivales-tx { width: 128px; }
   .rivales-caras { gap: 10px; }
