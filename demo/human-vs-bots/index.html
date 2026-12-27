@@ -12,25 +12,12 @@
       }
     }
     </script>
+    <link rel="preload" href="./letra/Gubia.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./letra/Troquel.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./piel.css">
 </head>
-<body>
-    <header class="topbar">
-        <div class="brand">
-            <h1>Human vs Bots</h1>
-            <p class="subtitle" id="matchupLine">A hex strategy game: you vs the built-in AI</p>
-        </div>
-        <div class="bar-status" id="barStatus" aria-live="polite" hidden>
-            <span data-slot="turn"></span>
-            <span class="bar-res" id="barRes" role="group" aria-label="Made each turn"></span>
-        </div>
-        <div class="topbar-actions">
-            <div class="badge" id="walletState">Wallet: Disconnected</div>
-            <button id="btnQuickMute" class="top-btn top-sound" type="button" aria-pressed="false" title="Mute or unmute all sound (M)">Sound on</button>
-            <button id="btnTogglePanel" class="top-btn top-menu" type="button" aria-controls="panelDrawer" aria-expanded="false">Menu</button>
-        </div>
-    </header>
-
+<body data-stage="setup">
     <main class="layout">
         <section class="arena-wrap" id="arenaWrap">
             <canvas id="arena" class="arena-canvas" aria-label="Hex map. Drag to pan, wheel or pinch to zoom, click or tap to select."></canvas>
@@ -38,41 +25,192 @@
             <div class="path-tip" id="pathTip" hidden></div>
 
             <div class="hud" id="hud">
-                <div class="hud-status" id="hudStatus" aria-live="polite">
-                    <span class="hud-turn" id="hudTurn">Setup</span>
-                    <span class="hud-phase" id="hudPhase" data-phase="setup">Pick a rival</span>
-                    <span class="hud-side human" id="hudHuman"></span>
-                    <span class="hud-side bot" id="hudBot"></span>
-                    <span class="hud-handicap" id="hudHandicap" hidden></span>
-                    <details class="ai-feed" id="aiFeed" aria-live="off" hidden>
-                        <summary class="ai-feed-pill" title="What the AI decided, with its reasons (tap to open)">
-                            <span class="ai-feed-title" id="aiFeedTitle">Opponent</span>
-                            <span class="ai-thinking" id="aiThinking" hidden><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="aiThinkingText">thinking</span></span>
-                            <span class="ai-feed-latest" id="aiFeedLatest" hidden></span>
-                            <span class="ai-feed-count" id="aiFeedCount" hidden></span>
-                        </summary>
-                        <div class="ai-feed-panel" id="aiFeedPanel">
-                            <div class="ai-feed-head">
-                                <span class="ai-feed-now" id="aiFeedNow" aria-live="polite"></span>
-                                <button type="button" class="feed-close" id="aiFeedClose" aria-label="Close the feed" title="Close (Esc)"></button>
-                            </div>
-                            <div class="ai-feed-tabs" id="aiFeedTabs" role="group" aria-label="Whose decisions" hidden>
-                                <button type="button" class="feed-tab human" data-feed-side="human" aria-pressed="false">AI A</button>
-                                <button type="button" class="feed-tab bot" data-feed-side="bot" aria-pressed="true">Opponent AI</button>
-                            </div>
-                            <ol class="ai-feed-list" id="aiFeedList"></ol>
-                            <ul class="ai-feed-key" id="aiFeedKey">
-                                <li data-key="LLM"><span class="feed-tag" data-tag="LLM">LLM</span> the model chose</li>
-                                <li data-key="auto"><span class="feed-tag" data-tag="auto">auto</span> the heuristic stood in (budget, timeout, bad reply or unit cap)</li>
-                                <li data-key="heuristic"><span class="feed-tag" data-tag="heuristic">heuristic</span> the free built-in AI, no provider</li>
-                                <li class="feed-key-fog" id="aiFeedFog">You see the rival's research and builds; its unit orders only in sight.</li>
-                            </ul>
+                <!-- The turn, which opens the notebook, and what the empire has. -->
+                <div class="hud-status barra" id="hudStatus" role="group" aria-label="Turn and what you have" data-skin="strip" data-seed="bar">
+                    <button type="button" class="turno plain" id="btnTogglePanel" aria-controls="panelDrawer" aria-expanded="false" data-skin="block" title="Open the notebook">
+                        <span class="turno-word">Turn</span><span class="num" id="hudTurn">1</span><span class="turno-ico" data-ico="notebook" data-size="24"></span><span class="sr">Open the notebook</span>
+                    </button>
+                    <div class="bar-res" id="barRes" role="group" aria-label="What you have"></div>
+                </div>
+                <span class="sr" id="hudPhase" data-phase="setup" aria-live="polite"></span>
+
+                <!-- The rival: its face, its name and what is known of it. -->
+                <button type="button" class="rival plain" id="rivalPlate" data-skin="plate" data-bleed="right top" aria-expanded="false" hidden>
+                    <span class="placa"><span class="cara" id="rivalFace" aria-hidden="true"></span></span>
+                    <span class="rival-tx">
+                        <span class="rival-name" id="rivalName"></span>
+                        <span class="rival-now" id="rivalNow" hidden><span class="rival-does">Thinking</span><span id="rivalCells" aria-hidden="true"></span></span>
+                        <span class="rival-line" id="rivalLine"></span>
+                    </span>
+                    <span class="rival-plan" id="rivalPlan" hidden></span>
+                </button>
+                <button type="button" class="board-alert plain" id="boardAlert" hidden></button>
+                <div class="focus-ping" id="focusPing" hidden aria-hidden="true"></div>
+                <div class="site-flag" id="siteFlag" hidden aria-hidden="true"><span>Settle here</span></div>
+                <p class="view-note" id="viewNote" hidden></p>
+
+                <div class="hud-card unit-card" id="unitCard" hidden role="group" aria-labelledby="unitCardTitle">
+                    <div class="ficha" id="unitSheet">
+                        <span class="cara" id="unitFace" aria-hidden="true"></span>
+                        <div class="card-tx">
+                            <strong class="card-title" id="unitCardTitle"></strong>
+                            <p class="card-state" id="unitCardState"></p>
+                            <p class="card-hint" id="unitCardHint"></p>
+                            <p class="card-steps" id="unitCardSteps"></p>
                         </div>
-                    </details>
+                        <div class="card-actions" id="unitCardActions"></div>
+                    </div>
                 </div>
 
+                <div class="hud-card city-card" id="cityCard" hidden role="group" aria-labelledby="cityCardTitle">
+                    <div class="ficha" id="citySheet">
+                        <span class="cara" id="cityFace" aria-hidden="true"></span>
+                        <div class="card-tx">
+                            <strong class="card-title" id="cityCardTitle"></strong>
+                            <p class="card-state" id="cityCardState"></p>
+                        </div>
+                        <button id="btnCityClose" class="card-close" type="button" title="Close (Esc)" data-skin="button" data-smooth data-seed="close"><span data-ico="cross" data-size="18"></span><span class="sr">Close the city</span></button>
+                        <div class="city-now" id="cityCardNow" data-skin="band" data-seed="now"></div>
+                        <div class="city-more" id="cityCardMore" hidden>
+                            <div class="city-stats" id="cityCardStats"></div>
+                            <div class="city-research" id="cityCardResearch" hidden></div>
+                        </div>
+                        <div class="city-next" id="cityCardNext"><span id="cityCardNextTitle">And next</span><span class="card-steps" id="cityCardHold"></span></div>
+                        <div class="city-build" id="cityCardBuild"></div>
+                        <p class="card-hint" id="cityCardHint"></p>
+                    </div>
+                </div>
+
+                <!-- Who has something to say, bottom left; the sun, bottom right. -->
+                <div class="toasts" id="toasts" role="log" aria-live="polite"></div>
+                <div class="dock-chips" id="dockChips"></div>
+                <div class="turn-dock" id="turnDock">
+                    <button id="btnTurn" class="turn-btn sol plain" type="button" data-sfx="none" data-tone="start"><span class="turn-label">Play</span></button>
+                    <p class="sr" id="turnNote"></p>
+                </div>
+                <div class="turn-banner" id="turnBanner" hidden aria-hidden="true"></div>
+            </div>
+
+            <!-- The cover: a poster split by a seam. -->
+            <div class="setup-card" id="setupCard" role="dialog" aria-labelledby="setupTitle">
+                <svg class="afiche" id="posterArt" aria-hidden="true" focusable="false"></svg>
+                <span class="cara poster-bot" id="posterBot" aria-hidden="true"></span>
+                <h1 class="poster-title" id="setupTitle"><span class="poster-h">Human</span> <span class="poster-vs" data-skin="stamp" data-seed="vs"><span>vs</span></span> <span class="poster-b">Bots</span></h1>
+                <span class="cara poster-human" id="posterHuman" aria-hidden="true"></span>
+                <div class="poster-foot" id="posterFoot">
+                    <div class="poster-menu" id="posterMenu">
+                        <p class="setup-outcome" id="setupOutcome" hidden></p>
+                        <button id="btnStart" class="jugar" type="button" data-sfx="none" data-skin="button" data-tone="main" data-seed="play">Play</button>
+                        <button id="btnMoreOptions" class="mas-opciones" type="button" aria-expanded="false" aria-controls="setupMore" aria-label="More options" data-skin="button" data-seed="more options"><span data-ico="gouge" data-size="26"></span><span class="dos">More options<small id="setupLimit"></small></span></button>
+                    </div>
+                    <div class="rivales" id="rivalPick" data-skin="plate" data-bleed="right bottom" role="group" aria-label="Your rival">
+                        <div class="rivales-tx" aria-live="polite"><strong id="rivalPickName"></strong><span id="rivalPickLine"></span></div>
+                        <div class="rivales-caras" id="rivalPickFaces"></div>
+                    </div>
+                </div>
+                <div class="setup-more" id="setupMore" hidden>
+                    <div class="ficha setup-sheet" data-skin="card" data-seed="options" data-hatch="12,44"><div class="sheet-body">
+                        <div class="sheet-head"><h2>More options</h2><button id="btnMoreClose" class="card-close" type="button" data-skin="button" data-smooth data-seed="close options"><span data-ico="cross" data-size="18"></span><span class="sr">Close the options</span></button></div>
+                        <div class="setup-grid">
+                            <label class="field-label" for="modeSelect">Who plays</label>
+                            <span class="slot" data-skin="slot" data-seed="mode"><select id="modeSelect">
+    <option value="human-vs-llm" selected data-llm="Human vs LLM">Human vs AI</option>
+    <option value="llm-vs-llm" data-llm="LLM vs LLM">AI vs AI (you watch)</option>
+</select></span>
+
+                            <label class="field-label setup-llm-a" for="llmHumanSelect">Plays the humans</label>
+                            <span class="slot setup-llm-a" data-skin="slot" data-seed="ai a"><select id="llmHumanSelect">
+    <option value="balanced">Ballast, balanced</option>
+    <option value="aggressive">Ram, aggressive</option>
+    <option value="swarm">Swarm, swarm</option>
+    <option value="defensive">Deadbolt, defensive</option>
+</select></span>
+
+                            <label class="field-label" for="aiSelect">Rival</label>
+                            <span class="slot" data-skin="slot" data-seed="rival"><select id="aiSelect">
+    <option value="balanced" selected>Ballast, balanced</option>
+    <option value="aggressive">Ram, aggressive</option>
+    <option value="swarm">Swarm, swarm</option>
+    <option value="defensive">Deadbolt, defensive</option>
+</select></span>
+
+                            <label class="field-label" for="difficultySelect">Difficulty</label>
+                            <span class="slot" data-skin="slot" data-seed="difficulty"><select id="difficultySelect" title="A disclosed handicap on the bot side's production and science. Units have the same stats on both sides.">
+    <option value="easy">Easy (bots -15% production, science)</option>
+    <option value="normal" selected>Normal (no handicap)</option>
+    <option value="hard">Hard (bots +15% production, science)</option>
+</select></span>
+
+                            <label class="field-label" for="mapSizeSelect">Map size</label>
+                            <span class="slot" data-skin="slot" data-seed="size"><select id="mapSizeSelect">
+    <option value="small">Small (18 x 13)</option>
+    <option value="standard" selected>Standard (26 x 18)</option>
+    <option value="large">Large (32 x 20)</option>
+</select></span>
+
+                            <label class="field-label" for="seedInput">Map seed</label>
+                            <span class="slot" data-skin="slot" data-seed="seed"><input id="seedInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Random" title="The same seed and size always give the same island. Leave blank for a random one."></span>
+
+                            <span class="field-label" id="victoryLabel">Ways to win</span>
+                            <div class="victory-toggles" id="victoryToggles" role="group" aria-labelledby="victoryLabel">
+                                <button type="button" class="vt" data-skin="button" data-smooth data-victory="conquest" aria-pressed="true" title="Take every rival city">Conquest</button>
+                                <button type="button" class="vt" data-skin="button" data-smooth data-victory="dominion" aria-pressed="true" title="60% of the land inside your borders, held for 3 turns">Dominion</button>
+                                <button type="button" class="vt" data-skin="button" data-smooth data-victory="science" aria-pressed="true" title="Research Deep Signal and keep a Beacon transmitting for 5 turns">Science</button>
+                            </div>
+                        </div>
+                        <p class="sheet-note" id="setupWays"></p>
+                        <div class="setup-wallet">
+                            <button id="btnConnect" class="action-wallet" type="button" data-skin="button" data-smooth>Connect wallet</button>
+                            <p class="wallet-hint" id="walletHint">No wallet: you play a practice match (not reward-eligible).</p>
+                        </div>
+                        <div class="setup-actions">
+                            <button id="btnSetupClose" class="ghost-btn" type="button" data-skin="button" data-smooth>Look at the map</button>
+                        </div>
+                        <div data-slot="provider-setup"></div>
+                    </div></div>
+                </div>
+            </div>
+
+            <div class="overlay" id="resultBanner" role="status" aria-live="polite">
+                <div class="end-card" id="endCard" hidden>
+                    <div class="ficha" id="endSheet">
+                        <span class="cara" id="endFace" aria-hidden="true"></span>
+                        <p class="end-kicker" id="endKicker"></p>
+                        <div class="result-plate" id="resultPlate"></div>
+                        <p class="end-reason" id="endReason"></p>
+                        <div class="end-body">
+                            <table class="end-scores" id="endScores" aria-label="Final score"></table>
+                            <figure class="end-timeline">
+                                <svg id="endTimeline" viewBox="0 0 250 118" role="img" aria-label="Score by turn"></svg>
+                                <figcaption id="endMarks"></figcaption>
+                            </figure>
+                        </div>
+                        <div class="end-actions">
+                            <button type="button" id="btnEndAgain" data-skin="button" data-tone="main">Play again</button>
+                            <button type="button" id="btnEndMap" data-skin="button">See the map</button>
+                            <button type="button" class="chapa-btn" id="btnEndExport" data-skin="switch"><span data-ico="export" data-size="22"></span>Export proofs</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- The notebook: it opens under the turn. -->
+        <aside class="panel-drawer" id="panelDrawer" aria-label="Notebook">
+            <div class="panel" id="drawerSheet">
+                <div class="drawer-head">
+                    <button id="btnQuickMute" type="button" aria-pressed="false" title="Mute or unmute all sound (M)" data-skin="button" data-smooth data-seed="quick mute">Sound on</button>
+                    <button id="btnCloseDrawer" type="button" data-skin="button" data-smooth data-seed="close notebook">Close</button>
+                </div>
+
+                <section class="briefing" id="briefing" hidden aria-labelledby="briefingTitle">
+                    <h2 class="briefing-title" id="briefingTitle">Turn briefing</h2>
+                    <button type="button" class="sr" id="btnBriefingClose" tabindex="-1">Close the briefing</button>
+                    <ol class="briefing-list" id="briefingList"></ol>
+                </section>
+
                 <div class="goals-stack" id="goalsStack" hidden>
-                    <button type="button" class="goals-strip" id="goalsStrip" aria-expanded="false" aria-controls="goalsDetail" title="The race on every victory track (tap for details)">
+                    <button type="button" class="goals-strip plain" id="goalsStrip" aria-expanded="false" aria-controls="goalsDetail" title="Who is ahead on each way to win (press for details)">
                         <span class="goal" data-goal="conquest">
                             <span class="goal-icon" aria-hidden="true"></span>
                             <span class="goal-name">Conquest</span>
@@ -101,206 +239,83 @@
                         </span>
                     </button>
                     <div class="goals-detail" id="goalsDetail" hidden></div>
-                    <section class="briefing" id="briefing" hidden aria-labelledby="briefingTitle">
-                        <div class="briefing-head">
-                            <strong class="briefing-title" id="briefingTitle">Turn briefing</strong>
-                            <button type="button" class="card-close briefing-close" id="btnBriefingClose" aria-label="Close the briefing" title="Close (the next turn brings a new one)"><span class="sr">Close</span></button>
-                        </div>
-                        <ol class="briefing-list" id="briefingList"></ol>
-                    </section>
                 </div>
-                <div class="focus-ping" id="focusPing" hidden aria-hidden="true"></div>
 
-                <button type="button" class="board-alert" id="boardAlert" hidden></button>
+                <div class="drawer-lines">
+                    <p id="matchupLine">You vs the built-in AI</p>
+                    <p id="hudHuman"></p>
+                    <p id="hudBot"></p>
+                    <p id="hudHandicap" hidden></p>
+                    <p id="walletState">Wallet: Disconnected</p>
+                </div>
+
                 <div class="map-tools" id="mapTools" role="toolbar" aria-label="Map view">
-                    <button id="btnZoomIn" type="button" class="tool-btn tool-zoom-in" aria-label="Zoom in" title="Zoom in (+)"><span class="sr">Zoom in</span></button>
-                    <button id="btnZoomOut" type="button" class="tool-btn tool-zoom-out" aria-label="Zoom out" title="Zoom out (-)"><span class="sr">Zoom out</span></button>
-                    <button id="btnFit" type="button" class="tool-btn tool-fit" aria-label="Fit the map" title="Fit what you have explored to the view (F)"><span class="sr">Fit</span></button>
-                    <button id="btnCenter" type="button" class="tool-btn tool-center" aria-label="Center on the selection" title="Center on the selected unit or city"><span class="sr">Center</span></button>
+                    <button id="btnZoomIn" type="button" title="Zoom in (+)" data-skin="button" data-smooth>Closer</button>
+                    <button id="btnZoomOut" type="button" title="Zoom out (-)" data-skin="button" data-smooth>Farther</button>
+                    <button id="btnFit" type="button" title="Fit what you have explored to the view (F)" data-skin="button" data-smooth>See it all</button>
+                    <button id="btnCenter" type="button" title="Center on the selected unit or city" data-skin="button" data-smooth>Center</button>
                     <div class="view-toggle" role="group" aria-label="2D or 3D">
-                        <button id="btnView2d" type="button" class="tool-btn tool-text" aria-pressed="true" title="Show the flat 2D map (V)">2D</button>
-                        <button id="btnView3d" type="button" class="tool-btn tool-text" aria-pressed="false" title="Show the 3D board (V)">3D</button>
+                        <button id="btnView2d" type="button" aria-pressed="true" title="Show the flat 2D map (V)" data-skin="button" data-smooth>2D</button>
+                        <button id="btnView3d" type="button" aria-pressed="false" title="Show the 3D board (V)" data-skin="button" data-smooth>3D</button>
                     </div>
                     <div class="view3d-row" id="view3dRow" hidden>
-                        <button id="btnRotateLeft" type="button" class="tool-btn tool-rotate-left" aria-label="Rotate left" title="Rotate the 3D view left (Shift + Left or [)"><span class="sr">Rotate left</span></button>
-                        <button id="btnRotateRight" type="button" class="tool-btn tool-rotate-right" aria-label="Rotate right" title="Rotate the 3D view right (Shift + Right or ])"><span class="sr">Rotate right</span></button>
-                        <button id="btnNorth" type="button" class="tool-btn tool-text" title="North up, default tilt (Shift + N)">N</button>
-                        <button id="btnMotion" type="button" class="tool-btn tool-motion" aria-pressed="false" aria-label="Animation speed" title="Animation speed (A)"><span class="sr">Animation speed</span></button>
+                        <button id="btnRotateLeft" type="button" title="Rotate the 3D view left (Shift + Left or [)" data-skin="button" data-smooth>Turn left</button>
+                        <button id="btnRotateRight" type="button" title="Rotate the 3D view right (Shift + Right or ])" data-skin="button" data-smooth>Turn right</button>
+                        <button id="btnNorth" type="button" title="North up, default tilt (Shift + N)" data-skin="button" data-smooth>North</button>
+                        <button id="btnMotion" type="button" aria-pressed="false" title="Animation speed (A)" data-skin="button" data-smooth>Fast walk</button>
                     </div>
                 </div>
-                <p class="view-note" id="viewNote" hidden></p>
-
-                <div class="hud-card unit-card" id="unitCard" hidden role="group" aria-label="Unit orders">
-                    <div class="card-head">
-                        <span class="card-dot" id="unitCardDot"></span>
-                        <strong class="card-title" id="unitCardTitle"></strong>
-                        <span class="card-state" id="unitCardState"></span>
-                    </div>
-                    <div class="card-hp"><span id="unitCardHp"></span></div>
-                    <div class="card-actions" id="unitCardActions"></div>
-                    <p class="card-hint" id="unitCardHint"></p>
-                </div>
-
-                <div class="hud-card city-card" id="cityCard" hidden role="group" aria-label="City">
-                    <div class="card-head">
-                        <span class="card-dot" id="cityCardDot"></span>
-                        <strong class="card-title" id="cityCardTitle"></strong>
-                        <button id="btnCityClose" class="card-close" type="button" aria-label="Close the city card" title="Close (Esc)"><span class="sr">Close</span></button>
-                    </div>
-                    <div class="city-stats" id="cityCardStats"></div>
-                    <div class="city-research" id="cityCardResearch" hidden></div>
-                    <div class="city-now" id="cityCardNow"></div>
-                    <ol class="city-queue" id="cityCardQueue"></ol>
-                    <div class="city-build" id="cityCardBuild"></div>
-                    <p class="card-hint" id="cityCardHint"></p>
-                </div>
-
-                <div class="turn-dock" id="turnDock">
-                    <div class="dock-chips" id="dockChips"></div>
-                    <button id="btnTurn" class="turn-btn" type="button" data-sfx="none" data-tone="start">Start match</button>
-                    <p class="turn-note" id="turnNote"></p>
-                </div>
-
-                <div class="toasts" id="toasts" role="log" aria-live="polite"></div>
-                <div class="turn-banner" id="turnBanner" hidden aria-hidden="true"></div>
-
-                <div class="setup-card" id="setupCard" role="dialog" aria-labelledby="setupTitle">
-                    <h2 id="setupTitle">New match</h2>
-                    <p class="setup-outcome" id="setupOutcome" hidden></p>
-                    <div class="setup-grid">
-                        <label class="field-label" for="modeSelect">Battle mode</label>
-                        <select id="modeSelect">
-                            <option value="human-vs-llm" selected data-llm="Human vs LLM">Human vs AI</option>
-                            <option value="llm-vs-llm" data-llm="LLM vs LLM">AI vs AI (you watch)</option>
-                        </select>
-
-                        <label class="field-label setup-llm-a" for="llmHumanSelect" data-llm="LLM A (plays the humans)">AI A (plays the humans)</label>
-                        <select id="llmHumanSelect" class="setup-llm-a">
-                            <option value="claude-3-5-sonnet">Built-in AI, balanced</option>
-                            <option value="claude-3-opus">Built-in AI, aggressive</option>
-                            <option value="clawbot-v2">Built-in AI, swarm</option>
-                            <option value="gpt-4.1-mini">Built-in AI, defensive</option>
-                        </select>
-
-                        <label class="field-label" for="aiSelect" data-llm="Rival LLM">Rival</label>
-                        <select id="aiSelect">
-                            <option value="claude-3-5-sonnet" selected>Built-in AI, balanced</option>
-                            <option value="claude-3-opus">Built-in AI, aggressive</option>
-                            <option value="clawbot-v2">Built-in AI, swarm</option>
-                            <option value="gpt-4.1-mini">Built-in AI, defensive</option>
-                        </select>
-
-                        <label class="field-label" for="difficultySelect">Difficulty</label>
-                        <select id="difficultySelect" title="A disclosed handicap on the bot side's production and science. Units have the same stats on both sides.">
-                            <option value="easy">Easy (bots -15% production, science)</option>
-                            <option value="normal" selected>Normal (no handicap)</option>
-                            <option value="hard">Hard (bots +15% production, science)</option>
-                        </select>
-
-                        <label class="field-label" for="mapSizeSelect">Map size</label>
-                        <select id="mapSizeSelect">
-                            <option value="small">Small (18 x 13)</option>
-                            <option value="standard" selected>Standard (26 x 18)</option>
-                            <option value="large">Large (32 x 20)</option>
-                        </select>
-
-                        <label class="field-label" for="seedInput">Map seed</label>
-                        <input id="seedInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Random" title="The same seed and size always give the same island. Leave blank for a random one.">
-
-                        <span class="field-label" id="victoryLabel">Victories</span>
-                        <div class="victory-toggles" id="victoryToggles" role="group" aria-labelledby="victoryLabel">
-                            <button type="button" class="vt" data-victory="conquest" aria-pressed="true" title="Take every rival city">Conquest</button>
-                            <button type="button" class="vt" data-victory="dominion" aria-pressed="true" title="60% of the land inside your borders, held for 3 turns">Dominion</button>
-                            <button type="button" class="vt" data-victory="science" aria-pressed="true" title="Research Deep Signal and keep a Beacon transmitting for 5 turns">Science</button>
-                        </div>
-                    </div>
-                    <p class="setup-limit" id="setupLimit"></p>
-                    <div class="setup-wallet">
-                        <button id="btnConnect" class="action-wallet" type="button">Connect wallet</button>
-                        <p class="wallet-hint" id="walletHint">No wallet: you play a practice match (not reward-eligible).</p>
-                    </div>
-                    <div class="setup-actions">
-                        <button id="btnStart" class="action-start" type="button" data-sfx="none">Start match</button>
-                        <button id="btnSetupClose" class="ghost-btn" type="button">Look at the map</button>
-                    </div>
-                    <p class="setup-tip">Tap a unit to give it orders. Tap a city to choose what it builds. End the turn in the corner.</p>
-                </div>
-            </div>
-
-            <div class="overlay" id="resultBanner" role="status" aria-live="polite">
-                <div class="end-card" id="endCard" hidden>
-                    <p class="end-kicker" id="endKicker"></p>
-                    <div class="result-plate" id="resultPlate"></div>
-                    <p class="end-reason" id="endReason"></p>
-                    <div class="end-body">
-                        <table class="end-scores" id="endScores" aria-label="Final score"></table>
-                        <figure class="end-timeline">
-                            <svg id="endTimeline" viewBox="0 0 320 120" role="img" aria-label="Score by turn"></svg>
-                            <figcaption id="endMarks"></figcaption>
-                        </figure>
-                    </div>
-                    <div class="end-actions">
-                        <button type="button" class="end-btn primary" id="btnEndAgain">Play again</button>
-                        <button type="button" class="end-btn" id="btnEndExport">Export proofs</button>
-                        <button type="button" class="end-btn ghost" id="btnEndMap">See the map</button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <aside class="panel-drawer" id="panelDrawer" aria-label="Menu">
-            <div class="panel">
-                <div class="drawer-head">
-                    <strong>Menu</strong>
-                    <button id="btnCloseDrawer" class="ghost-btn" type="button">Close</button>
-                </div>
-
-                <!-- Phones: the briefing, goals, status, opponent feed, map
-                     controls and event log move in here (ui.js). -->
-                <div class="phone-panel" id="phonePanel" hidden>
-                    <div data-slot="news"></div>
-                    <div data-slot="status"></div>
-                    <div class="phone-view" role="group" aria-label="Map view" data-slot="view"></div>
-                    <div data-slot="log"></div>
-                </div>
-
-                <details class="menu-group" id="matchGroup" open>
-                    <summary>Match</summary>
-                    <div class="group-body">
-                        <button id="btnOpenSetup" type="button">Match setup</button>
-                        <label class="field-label" for="fogViewSelect" data-llm="View (LLM vs LLM)">View (AI vs AI)</label>
-                        <select id="fogViewSelect" title="Whose fog of war the board shows while two AIs play">
-                            <option value="human" selected data-llm="What LLM A sees">What AI A sees</option>
-                            <option value="bot" data-llm="What the opponent LLM sees">What the opponent AI sees</option>
-                            <option value="all">Whole map</option>
-                        </select>
-                        <div class="btn-row">
-                            <button id="btnProof" type="button" title="Generate a ZK proof snapshot">ZK Proof</button>
-                            <button id="btnExportProofs" type="button" title="Export the proof snapshots as JSON">Export Proofs</button>
-                        </div>
-                        <div class="btn-row">
-                            <button id="btnEnd" class="action-stop" type="button">End Game</button>
-                            <button id="btnReset" type="button">Reset Arena</button>
-                        </div>
-                    </div>
-                </details>
 
                 <details class="menu-group" id="researchGroup" open>
-                    <summary>Research</summary>
+                    <summary><span data-ico="learning" data-size="22"></span>Research</summary>
                     <div class="group-body">
                         <p class="era-state" id="eraState">Frontier era</p>
-                        <label class="field-label" for="researchSelect">Researching</label>
-                        <select id="researchSelect" title="Pick the next technology. Switching keeps the progress you have."></select>
+                        <label class="field-label" for="researchSelect">Studying</label>
+                        <span class="slot" data-skin="slot" data-seed="research"><select id="researchSelect" title="Pick the next technology. Switching keeps the progress you have."></select></span>
                         <div class="research-bar" id="researchBarWrap" role="progressbar" aria-label="Research progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="researchBar"></span></div>
                         <p class="research-note" id="researchNote"></p>
                         <p class="research-done" id="researchDone"></p>
                     </div>
                 </details>
 
-                <details class="menu-group" id="soundGroup" open>
-                    <summary>Sound</summary>
+                <details class="menu-group" id="feedGroup">
+                    <summary><span data-ico="seen" data-size="22"></span><span id="aiFeedTitle">The rival</span><span class="ai-feed-count" id="aiFeedCount" hidden></span></summary>
+                    <div class="group-body ai-feed" id="aiFeed">
+                        <p class="ai-feed-latest" id="aiFeedLatest" hidden></p>
+                        <div class="ai-feed-panel" id="aiFeedPanel">
+                            <p class="ai-feed-now" id="aiFeedNow"></p>
+                            <div class="ai-feed-tabs" id="aiFeedTabs" role="group" aria-label="Whose decisions" hidden>
+                                <button type="button" data-feed-side="human" aria-pressed="false" data-skin="switch">AI A</button>
+                                <button type="button" data-feed-side="bot" aria-pressed="true" data-skin="switch">Opponent AI</button>
+                            </div>
+                            <ol class="ai-feed-list" id="aiFeedList"></ol>
+                            <ul class="ai-feed-key" id="aiFeedKey">
+                                <li data-key="LLM"><b>LLM</b> the model chose</li>
+                                <li data-key="auto"><b>auto</b> the heuristic stood in (budget, timeout, bad reply or unit cap)</li>
+                                <li data-key="heuristic"><b>heuristic</b> the free built-in AI, no provider</li>
+                                <li class="feed-key-fog" id="aiFeedFog">You see the rival's research and builds; its unit orders only in sight.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </details>
+
+                <details class="menu-group" id="logGroup">
+                    <summary><span data-ico="notebook" data-size="22"></span>Event log</summary>
                     <div class="group-body">
-                        <button id="btnMute" type="button" class="mute-btn" aria-pressed="false" title="Mute or unmute all sound (M)">Mute</button>
+                        <div class="log-filters" id="logFilters" role="group" aria-label="Show events">
+                            <button type="button" data-filter="all" aria-pressed="true" data-skin="button" data-smooth>All</button>
+                            <button type="button" data-filter="combat" aria-pressed="false" data-skin="button" data-smooth>Combat</button>
+                            <button type="button" data-filter="cities" aria-pressed="false" data-skin="button" data-smooth>Cities</button>
+                            <button type="button" data-filter="research" aria-pressed="false" data-skin="button" data-smooth>Research</button>
+                        </div>
+                        <div id="log" class="log" data-empty="true"></div>
+                    </div>
+                </details>
+
+                <details class="menu-group" id="soundGroup">
+                    <summary><span data-ico="gouge" data-size="22"></span>Sound and movement</summary>
+                    <div class="group-body">
+                        <button id="btnMute" type="button" aria-pressed="false" title="Mute or unmute all sound (M)" data-skin="button" data-smooth>Mute</button>
                         <div class="slider-row">
                             <label class="field-label" for="musicVolume">Music</label>
                             <input id="musicVolume" type="range" min="0" max="100" step="1" value="50">
@@ -311,99 +326,104 @@
                             <input id="sfxVolume" type="range" min="0" max="100" step="1" value="80">
                             <span class="slider-value" id="sfxVolumeValue">80%</span>
                         </div>
-                        <div class="slider-row">
-                            <label class="field-label" for="motionSelect">Animation</label>
-                            <select id="motionSelect" title="How the 3D board moves: full, fast, or off (A toggles full and fast)">
-                                <option value="full">Full</option>
-                                <option value="fast">Fast</option>
-                                <option value="off">Off</option>
-                            </select>
-                        </div>
+                        <label class="field-label" for="motionSelect">Movement</label>
+                        <span class="slot" data-skin="slot" data-seed="motion"><select id="motionSelect" title="How the 3D board moves: full, fast, or off (A toggles full and fast)">
+        <option value="full">Full</option>
+        <option value="fast">Fast</option>
+        <option value="off">Off</option>
+    </select></span>
                     </div>
                 </details>
 
-                <details class="menu-group" id="providerGroup">
-                    <summary>AI provider (advanced)</summary>
+                <details class="menu-group" id="matchGroup">
+                    <summary><span data-ico="sun" data-size="22"></span>The match</summary>
                     <div class="group-body">
-                        <label class="field-label" for="aiProviderSelect">AI decision provider</label>
-                        <select id="aiProviderSelect">
-                            <option value="heuristic" selected>Built-in AI, a heuristic (default, no API cost)</option>
-                            <option value="proxy">Cloud proxy (bring your own endpoint)</option>
-                            <option value="local-openai">Local OpenAI-compatible</option>
-                            <option value="mcp">MCP tool</option>
-                        </select>
-                        <div id="aiModelFields" hidden>
-                        <label class="field-label" for="aiEndpointInput">Proxy / local endpoint</label>
-                        <input id="aiEndpointInput" type="text" value="/api/ai-opponent/decide" spellcheck="false">
-                        <label class="field-label" for="aiModelInput">Model / MCP tool</label>
-                        <input id="aiModelInput" type="text" value="claude-3-5-sonnet" spellcheck="false">
+                        <button id="btnOpenSetup" type="button" data-skin="button" data-smooth>Back to the cover</button>
+                        <label class="field-label only-llm" for="fogViewSelect" data-llm="View (LLM vs LLM)">View (AI vs AI)</label>
+                        <span class="slot only-llm" data-skin="slot" data-seed="fog view"><select id="fogViewSelect" title="Whose fog of war the board shows while two AIs play">
+    <option value="human" selected data-llm="What LLM A sees">What AI A sees</option>
+    <option value="bot" data-llm="What the opponent LLM sees">What the opponent AI sees</option>
+    <option value="all">Whole map</option>
+</select></span>
+                        <div class="btn-row">
+                            <button id="btnReset" type="button" data-skin="button" data-smooth>New island</button>
+                            <button id="btnEnd" type="button" data-hold data-skin="button" data-tone="harm" data-seed="end match">Hold to end it</button>
                         </div>
-                        <button id="btnTestAiProvider" type="button">Test AI Connection</button>
-                        <div class="connection-state" id="aiConnectionState">Heuristic fallback ready</div>
-                        <p class="field-label budget-title">Budget per side, per turn</p>
-                        <div class="budget-row">
-                            <label for="aiBudgetCalls"><span>Calls</span>
-                                <input id="aiBudgetCalls" type="number" min="1" max="60" step="1" value="12" inputmode="numeric" title="Provider calls one side may make in a turn (1 to 60)">
-                            </label>
-                            <label for="aiBudgetSeconds"><span>Seconds</span>
-                                <input id="aiBudgetSeconds" type="number" min="2" max="120" step="1" value="20" inputmode="numeric" title="Seconds one side may spend waiting on its provider in a turn (2 to 120)">
-                            </label>
+                        <div class="btn-row">
+                            <button id="btnProof" class="chapa-btn" type="button" title="Take a proof snapshot of this turn" data-skin="switch">ZK Proof</button>
+                            <button id="btnExportProofs" class="chapa-btn" type="button" title="Export the proof snapshots as JSON" data-skin="switch"><span data-ico="export" data-size="22"></span>Export proofs</button>
                         </div>
-                        <p class="budget-note">Each call times out after 8 s. Past the budget the heuristic plays the rest of the turn; the Opponent feed marks those lines auto.</p>
-                        <div class="connection-state" id="aiBudgetLast">The heuristic makes no provider calls, so it needs no budget.</div>
-                    </div>
-                </details>
-
-                <details class="menu-group" id="statsGroup">
-                    <summary>Match stats</summary>
-                    <div class="group-body">
                         <div class="stats">
-                            <div><span>Battle Mode</span><strong id="selectedMode">Human vs AI</strong></div>
-                            <div><span>Humans are played by</span><strong id="selectedHumanModel">You</strong></div>
-                            <div><span>Bots are played by</span><strong id="selectedAI">Built-in AI</strong></div>
-                            <div><span>AI Provider</span><strong id="selectedAIProvider">Heuristic</strong></div>
-                            <div><span>Difficulty</span><strong id="selectedDifficulty">normal</strong></div>
-                            <div><span>Humans</span><strong id="humansCount">0</strong></div>
-                            <div><span>Bots</span><strong id="botsCount">0</strong></div>
-                            <div><span>Turn</span><strong id="turnCount">0</strong></div>
-                            <div><span>Era</span><strong id="humanEra">Frontier</strong></div>
-                            <div><span>Beacon</span><strong id="beaconState">None</strong></div>
-                            <div><span>Phase</span><strong id="phaseState">player</strong></div>
-                            <div><span>Human Cities</span><strong id="humanCities">0</strong></div>
-                            <div><span>Bot Cities</span><strong id="botCities">0</strong></div>
-                            <div><span>Human Territory</span><strong id="humanTerritory">0</strong></div>
-                            <div><span>Bot Territory</span><strong id="botTerritory">0</strong></div>
-                            <div><span>Human Dominion (60%, 3 turns)</span><strong id="humanDominion">0%</strong></div>
-                            <div><span>Bot Dominion (60%, 3 turns)</span><strong id="botDominion">0%</strong></div>
-                            <div><span>Proofs</span><strong id="proofCount">0</strong></div>
-                            <div><span>Match</span><strong id="matchState">Idle</strong></div>
-                        </div>
+                                <div><span>Battle Mode</span><strong id="selectedMode">Human vs AI</strong></div>
+                                <div><span>Humans are played by</span><strong id="selectedHumanModel">You</strong></div>
+                                <div><span>Bots are played by</span><strong id="selectedAI">Built-in AI</strong></div>
+                                <div><span>AI Provider</span><strong id="selectedAIProvider">Heuristic</strong></div>
+                                <div><span>Difficulty</span><strong id="selectedDifficulty">normal</strong></div>
+                                <div><span>Humans</span><strong id="humansCount">0</strong></div>
+                                <div><span>Bots</span><strong id="botsCount">0</strong></div>
+                                <div><span>Turn</span><strong id="turnCount">0</strong></div>
+                                <div><span>Era</span><strong id="humanEra">Frontier</strong></div>
+                                <div><span>Beacon</span><strong id="beaconState">None</strong></div>
+                                <div><span>Phase</span><strong id="phaseState">player</strong></div>
+                                <div><span>Human Cities</span><strong id="humanCities">0</strong></div>
+                                <div><span>Bot Cities</span><strong id="botCities">0</strong></div>
+                                <div><span>Human Territory</span><strong id="humanTerritory">0</strong></div>
+                                <div><span>Bot Territory</span><strong id="botTerritory">0</strong></div>
+                                <div><span>Human Dominion (60%, 3 turns)</span><strong id="humanDominion">0%</strong></div>
+                                <div><span>Bot Dominion (60%, 3 turns)</span><strong id="botDominion">0%</strong></div>
+                                <div><span>Proofs</span><strong id="proofCount">0</strong></div>
+                                <div><span>Match</span><strong id="matchState">Idle</strong></div>
+                            </div>
                     </div>
                 </details>
 
-                <details class="menu-group" id="logGroup">
-                    <summary>Event log</summary>
-                    <div class="group-body">
-                        <div class="log-filters" id="logFilters" role="group" aria-label="Show events">
-                            <button type="button" class="log-chip" data-filter="all" aria-pressed="true">All</button>
-                            <button type="button" class="log-chip" data-filter="combat" aria-pressed="false">Combat</button>
-                            <button type="button" class="log-chip" data-filter="cities" aria-pressed="false">Cities</button>
-                            <button type="button" class="log-chip" data-filter="research" aria-pressed="false">Research</button>
+                <div data-slot="provider-match">
+                    <details class="menu-group machine-group" id="providerGroup">
+                        <summary><span data-ico="plug" data-size="22"></span>AI provider</summary>
+                        <div class="group-body">
+                            <label class="field-label" for="aiProviderSelect">Who decides for the rival</label>
+                            <select id="aiProviderSelect">
+    <option value="heuristic" selected>Built-in AI, a heuristic (default, no API cost)</option>
+    <option value="proxy">Cloud proxy (bring your own endpoint)</option>
+    <option value="local-openai">Local OpenAI-compatible</option>
+    <option value="mcp">MCP tool</option>
+</select>
+                            <div id="aiModelFields" hidden>
+                                <label class="field-label" for="aiEndpointInput">Proxy / local endpoint</label>
+                                <input id="aiEndpointInput" type="text" value="/api/ai-opponent/decide" spellcheck="false">
+                                <label class="field-label" for="aiModelInput">Model / MCP tool</label>
+                                <input id="aiModelInput" type="text" value="" spellcheck="false">
+                            </div>
+                            <button id="btnTestAiProvider" class="chapa-btn" type="button" data-skin="switch"><span data-ico="plug" data-size="22"></span>Test it</button>
+                            <p class="connection-state" id="aiConnectionState">Heuristic fallback ready</p>
+                            <p class="field-label budget-title">Budget per side, per turn</p>
+                            <div class="budget-row">
+                                <label for="aiBudgetCalls"><span>Calls</span>
+                                    <input id="aiBudgetCalls" type="number" min="1" max="60" step="1" value="12" inputmode="numeric" title="Provider calls one side may make in a turn (1 to 60)">
+                                </label>
+                                <label for="aiBudgetSeconds"><span>Seconds</span>
+                                    <input id="aiBudgetSeconds" type="number" min="2" max="120" step="1" value="20" inputmode="numeric" title="Seconds one side may spend waiting on its provider in a turn (2 to 120)">
+                                </label>
+                            </div>
+                            <p class="budget-note">Each call times out after 8 s. Past the budget the heuristic plays the rest of the turn; the lines of The rival mark it auto.</p>
+                            <p class="connection-state" id="aiBudgetLast">The heuristic makes no provider calls, so it needs no budget.</p>
                         </div>
-                        <div id="log" class="log" data-empty="true"></div>
-                    </div>
-                </details>
+                    </details>
+                </div>
 
                 <details class="menu-group" id="helpGroup">
-                    <summary>How to play</summary>
+                    <summary><span data-ico="steps" data-size="22"></span>How to play</summary>
                     <div class="group-body">
-                        <p class="key-hint">Tap one of your units: a card over it shows its orders, green hexes are moves and red rings are attacks. Tap one of your cities to pick what it builds. End the turn with the button in the corner of the map.</p>
-                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. The Opponent button (the list icon at the top; in the Menu on a phone) opens its feed: each decision with its reason, tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or heuristic (the free built-in AI). Tap the map, press Esc or use the close button to put it away. When two AIs play, each side has a tab, and Auto-play runs rounds until you pause.</p>
+                        <p class="key-hint">Tap one of your people and then tap where to go, near or far. A route is drawn with the turns it takes, and whoever is on a route walks on by itself every time you end the turn. On foot they cover 3 hexes of open ground a turn, on wheels 6; woods and hills cost double, and a road a third. They stop and say so when a rival comes into view, when they are hit, or when the way is shut. Tap the same one again, tap the water or press Esc to put it down.</p>
+                        <p class="key-hint">Go to lets you move the map first and pick the place afterwards. Explore walks to what nobody has seen yet, turn after turn.</p>
+                        <p class="key-hint">Taking a city is a siege. First beat whoever defends it. Then every blow from a soldier next to it costs that soldier 12 of its life, ends its turn and takes 1 off what the city holds out: 6, plus 4 with Ramparts, plus 1 for every two people. At 0 the soldier walks in and the city is yours. Leave it alone for one whole turn and it is as strong as before. Pioneers and Workers cannot besiege.</p>
+                        <p class="key-hint">Tap one of your cities to pick what it builds. The sun in the corner ends the turn: it has a long ray for each one that can still do something.</p>
                         <p class="key-hint">Your cities make science every turn. Pick what to study under Research: each technology opens new units and buildings, and the eras run Frontier, Foundry, Circuit, Orbital. Research Deep Signal, build the Beacon, and keep it transmitting for 5 turns to win by Science.</p>
-                        <p class="key-hint">Fights: hover an enemy next to your unit (or read its card on touch) to see what an attack would deal and take back. Hills, forest, a city, its Ramparts and a fortified defender (a unit that waited with all its moves) cut the damage; infantry beats mounted, mounted beats armor, armor beats infantry. A blow that destroys its target takes no counter. Units promote after a few fights; units left without orders fortify at End Turn, and rested units heal.</p>
+                        <p class="key-hint">Fights: stand next to an enemy and tap it. Its card, or the pointer over the enemy, says first what the blow would deal and take back. Hills, forest, a city, its Ramparts and a fortified defender (a unit that rested with all its moves) cut the damage; infantry beats mounted, mounted beats armor, armor beats infantry. A blow that destroys its target takes no counter. Units promote after a few fights; units left without orders fortify at End turn, and rested units heal.</p>
                         <p class="key-hint">From turn 8 raider camps appear away from the capitals. Their raiders walk to the nearest city, raid it if nobody guards it (then ride home for a few turns) and fight anyone in the way. Clear a camp for +15 production in your nearest city. Iron, horses, gems and spices add yields to a city working their hex.</p>
-                        <p class="key-hint">Goals: the strip under the status line (in the Menu on a phone) shows the race on every track for both sides (tap it for details). A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. Each turn opens with a briefing of up to three things that happened; tap one to look at it. On a phone the Menu button shows a mark when there is a new one. The End turn button names what finishes next.</p>
-                        <p class="key-hint">Keys: Enter or E ends the turn, Space or N selects the next unit, B founds a city, C conquers a tile, I builds a farm or mine and R a road with a Worker, H makes a unit wait, Esc closes cards, WASD or arrows pan, + and - zoom, F fits the map, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] rotate and tilt, Shift + N faces north.</p>
+                        <p class="key-hint">A match ends by Conquest, Dominion, Science, or at the turn limit (60 turns on a small map, 75 standard, 90 large), where the higher score wins: pop + 2 per tech + 3 per city + 10 per Beacon turn. The strip at the top of this notebook shows who is ahead on each.</p>
+                        <p class="key-hint">The rival runs its whole empire: research, what each city builds and every unit. What it decided, and why, is under The rival, each line tagged LLM (the model chose), auto (the heuristic stood in: the turn budget ran out, the provider timed out or failed, it answered with an illegal move, or a unit used up its 3 asks) or heuristic (the free built-in AI). When two AIs play, each side has a tab, and Auto-play runs rounds until you pause.</p>
+                        <p class="key-hint">Keys: G go to, X explore, B found a city, C claim land, I farm or mine and R road with a Worker, H rest, Space or N the next unit, Enter or E ends the turn, Esc puts things down. WASD or arrows pan, + and - zoom, F shows all you know, V switches 2D and 3D, M mutes. In 3D: Shift + arrows or [ and ] turn and tilt, Shift + N faces north.</p>
                         <div class="contract-box">
                             <span>Testnet Hub Contract</span>
                             <code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code>

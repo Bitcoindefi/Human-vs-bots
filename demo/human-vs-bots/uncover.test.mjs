@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { fogStatus } from './fog.js';
 import { hexToPixelRaw, key } from './hex.js';
-import { createUncover } from './uncover.js';
+import { createEscort, createUncover, PER_STEP } from './uncover.js';
 
 const cells = [];
 for (let q = 0; q < 20; q++) for (let r = 0; r < 12; r++) cells.push({ q, r, terrain: 'plains', ...hexToPixelRaw(q, r, 34) });
@@ -72,4 +72,42 @@ test('another map is shown whole from the start', () => {
   u.slice(frameOf(fogOf(all.slice(0, 5))));
   const other = frameOf(null, { mapVersion: 2 });
   assert.equal(u.slice(other).frame, other);
+});
+
+test('while somebody walks the land opens around it, a few hexes per frame', () => {
+  const e = createEscort();
+  const at = (q, r) => ({ id: 7, q, r });
+  const before = frameOf(fogOf(all.filter(k => Number(k.split(',')[0]) < 4)), { fogSignature: 'a' });
+  assert.equal(e.follow(before, []), before);
+  // The rules already know all of the way, and the walker itself is over there.
+  const after = frameOf(fogOf(all.filter(k => Number(k.split(',')[0]) < 11)), { fogSignature: 'b', units: [{ id: 7, q: 8, r: 5 }, { id: 8, q: 9, r: 5 }] });
+  let known = shownIn(before);
+  for (let i = 0; i < 24; i++) {
+    const f = e.follow(after, [at(1, 5)]);
+    const now = shownIn(f);
+    assert.ok(now - known <= PER_STEP, `${known} to ${now}`);
+    known = now;
+    assert.deepEqual(f.units.map(u => u.id), [7], 'the walker is always there, the other one not yet');
+  }
+  const near = known;
+  // Standing still in the walk nothing else opens; further on, more does.
+  assert.equal(shownIn(e.follow(after, [at(1, 5)])), near);
+  for (let i = 0; i < 3; i++) known = shownIn(e.follow(after, [at(5, 5)]));
+  assert.ok(known > near);
+  // When it gets there the rest follows, still bit by bit, and ends as it is.
+  let left = 0;
+  while (e.follow(after, []) !== after) {
+    assert.ok(e.going);
+    left += 1;
+    assert.ok(left < 200);
+  }
+  assert.ok(left > 3 && !e.going);
+  assert.equal(e.follow(after, [at(8, 5)]), after, 'nothing new to see');
+});
+
+test('another map, or no fog, is never held back', () => {
+  const e = createEscort();
+  e.follow(frameOf(fogOf(all.slice(0, 5))), []);
+  const other = frameOf(fogOf(all), { mapVersion: 2, fogSignature: 'z' });
+  assert.equal(e.follow(other, [{ id: 1, q: 0, r: 0 }]), other);
 });

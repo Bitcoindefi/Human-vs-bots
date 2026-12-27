@@ -5,7 +5,7 @@
 // at once. Pure: takes a frame and gives a frame.
 
 import { fogSignature, fogStatus } from './fog.js';
-import { key } from './hex.js';
+import { hexDistance, key } from './hex.js';
 
 // Up to this many new hexes are shown in one go.
 const AT_ONCE = 40;
@@ -15,6 +15,89 @@ const FIRST = 20;
 const FEWEST = 10;
 const SLOW = 70;
 const QUICK = 35;
+
+// The frame with only the hexes in `shown` (keys) out of the fog, and nothing on
+// the others but the units in `keep` (ids).
+function partOf(frame, known, shown, keep = null) {
+  const has = item => shown.has(key(item.q, item.r));
+  const fog = { ...frame.fog, visible: new Set(), seen: new Set() };
+  for (const c of known) {
+    if (!has(c)) continue;
+    const k = key(c.q, c.r);
+    fog.seen.add(k);
+    if (fogStatus(frame.fog, c.q, c.r) === 'visible') fog.visible.add(k);
+  }
+  const part = `:${shown.size}`;
+  return {
+    ...frame,
+    fog,
+    fogSignature: `part:${fogSignature(fog, frame.cells)}`,
+    cities: frame.cities.filter(has),
+    units: frame.units.filter(u => has(u) || keep?.has(u.id)),
+    camps: (frame.camps || []).filter(has),
+    campsSignature: `${frame.campsSignature}${part}`,
+    resources: (frame.resources || []).filter(has),
+    resourcesSignature: `${frame.resourcesSignature}${part}`,
+    works: new Map([...(frame.works || [])].filter(([k]) => shown.has(k))),
+    worksSignature: `${frame.worksSignature}${part}`,
+  };
+}
+
+// While somebody walks: the rules see all of the way at once, but the land comes
+// out of the fog as the walkers get to it. The ground of every new hex, and of those
+// around it, is shaped again, so they come a few at a time, side by side, and not in
+// every frame.
+export const PER_STEP = 3;
+const EVERY = 2;
+const EYES = 3; // how far around a walker, in hexes
+// More than this at once is not the doing of a walk (createUncover takes care).
+const TOO_MANY = 90;
+
+export function createEscort() {
+  let shown = new Set();
+  let mapVersion = null;
+  let signature = null;
+  let been = new Map(); // the hexes the walkers were seen in, while land is waiting
+  let wait = 0;
+  let going = false;
+  return {
+    // True while there is land left to show, also after the walk.
+    get going() { return going; },
+    // walkers: [{ id, q, r }], where each one is drawn right now. Returns the frame
+    // to draw: as it is when nobody walks.
+    follow(frame, walkers) {
+      const all = () => {
+        if (frame.mapVersion !== mapVersion || frame.fogSignature !== signature) {
+          mapVersion = frame.mapVersion;
+          signature = frame.fogSignature;
+          shown = new Set(frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown').map(c => key(c.q, c.r)));
+        }
+        been.clear();
+        going = false;
+        return frame;
+      };
+      if ((!walkers.length && !going) || frame.mapVersion !== mapVersion || frame.fogSignature === signature) return all();
+      const known = frame.cells.filter(c => fogStatus(frame.fog, c.q, c.r) !== 'unknown');
+      const fresh = known.filter(c => !shown.has(key(c.q, c.r)));
+      if (!fresh.length || fresh.length > TOO_MANY) return all();
+      going = true;
+      for (const w of walkers) been.set(key(w.q, w.r), w);
+      wait -= 1;
+      if (wait <= 0) {
+        // The nearest to the way so far, and those beside it: neighbours share work.
+        const eyes = [...been.values()];
+        const far = c => Math.min(...eyes.map(w => hexDistance(c.q, c.r, w.q, w.r)));
+        const near = fresh.map(c => ({ c, d: far(c) })).filter(({ d }) => !walkers.length || d <= EYES).sort((a, b) => a.d - b.d).map(({ c }) => c);
+        const [first] = near;
+        const now = near.sort((a, b) => hexDistance(a.q, a.r, first.q, first.r) - hexDistance(b.q, b.r, first.q, first.r)).slice(0, PER_STEP);
+        if (now.length === fresh.length) return all();
+        for (const c of now) shown.add(key(c.q, c.r));
+        if (now.length) wait = EVERY;
+      }
+      return partOf(frame, known, shown, new Set(walkers.map(w => w.id)));
+    },
+  };
+}
 
 export function createUncover() {
   let shown = new Set();
@@ -49,31 +132,7 @@ export function createUncover() {
       const far = c => (c.x - from.x) ** 2 + (c.y - from.y) ** 2;
       fresh.sort((a, b) => far(a) - far(b));
       for (const c of fresh.slice(0, batch)) shown.add(key(c.q, c.r));
-      const has = item => shown.has(key(item.q, item.r));
-      const fog = { ...frame.fog, visible: new Set(), seen: new Set() };
-      for (const c of known) {
-        if (!has(c)) continue;
-        const k = key(c.q, c.r);
-        fog.seen.add(k);
-        if (fogStatus(frame.fog, c.q, c.r) === 'visible') fog.visible.add(k);
-      }
-      const part = `:${shown.size}`;
-      return {
-        more: true,
-        frame: {
-          ...frame,
-          fog,
-          fogSignature: `part:${fogSignature(fog, frame.cells)}`,
-          cities: frame.cities.filter(has),
-          units: frame.units.filter(has),
-          camps: (frame.camps || []).filter(has),
-          campsSignature: `${frame.campsSignature}${part}`,
-          resources: (frame.resources || []).filter(has),
-          resourcesSignature: `${frame.resourcesSignature}${part}`,
-          works: new Map([...(frame.works || [])].filter(([k]) => shown.has(k))),
-          worksSignature: `${frame.worksSignature}${part}`,
-        },
-      };
+      return { more: true, frame: partOf(frame, known, shown) };
     },
   };
 }

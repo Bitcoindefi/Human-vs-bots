@@ -6,7 +6,7 @@
 // viewport: { width, height } in CSS px; points are canvas-relative CSS px.
 
 import { key } from './hex.js';
-import { hexAtPoint } from './scene-layout.js';
+import { cellPosition3d, clampRest, hexAtPoint } from './scene-layout.js';
 
 function sub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
 function add(a, b) { return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
@@ -114,12 +114,6 @@ function under(layout, ray, t) {
   return { p, cell, below: p.y <= (layout.heightAt ? layout.heightAt(p.x, p.z) : cell.top) };
 }
 
-// The hex a ray hits. Occupant cylinders (units, cities) win when they are
-// hit first, so tapping a tall model selects its own hex. Otherwise the ray
-// is marched down through the land; the first sample below the ground
-// (layout.heightAt when there is one, else the flat top of each hex) is the
-// hit, which also catches the slopes of high ground. A short
-// bisection then pins the exact crossing.
 // How much of an occupant's tap cylinder counts for this ray. Looking
 // straight down the full radius applies; at a grazing angle (low camera
 // tilt) a wide cylinder would swallow taps meant for the hexes behind the
@@ -130,7 +124,29 @@ export function occupantRadiusScale(ray) {
   return OCCUPANT_MIN_SCALE + (1 - OCCUPANT_MIN_SCALE) * steep;
 }
 
-export function pickHex(ray, layout, occupants = [], { step = 0.05 } = {}) {
+// The hex a ray hits. Occupant cylinders (units, cities) win when they are
+// hit first, so tapping a tall model selects its own hex. Otherwise the ray
+// is marched down through the land; the first sample below the ground
+// (layout.heightAt when there is one, else the flat top of each hex) is the
+// hit, which also catches the slopes of high ground. A short
+// bisection then pins the exact crossing.
+export function pickHex(ray, layout, occupants = [], options) {
+  const hit = pick(ray, layout, occupants, options);
+  return hit && { q: hit.q, r: hit.r, via: hit.via };
+}
+
+// Where in its hex a ray lands: { q, r, dx, dz }, in hex radii from the centre and
+// no further than a unit may stand from it (scene-layout.js). On a unit or a city it is
+// the centre of its hex.
+export function pickSpot(ray, layout, occupants = [], options) {
+  const hit = pick(ray, layout, occupants, options);
+  if (!hit) return null;
+  const centre = cellPosition3d(hit.q, hit.r);
+  const { dx, dz } = clampRest(hit.point && { dx: hit.point.x - centre.x, dz: hit.point.z - centre.z });
+  return { q: hit.q, r: hit.r, dx, dz };
+}
+
+function pick(ray, layout, occupants, { step = 0.05 } = {}) {
   let bestT = Infinity;
   let bestOcc = null;
   const k = occupantRadiusScale(ray);
@@ -144,6 +160,7 @@ export function pickHex(ray, layout, occupants = [], { step = 0.05 } = {}) {
 
   let terrain = null;
   let terrainT = Infinity;
+  let point = null;
   if (ray.dir.y < -1e-9) {
     const top = layout.maxTop + 0.01;
     const tStart = Math.max(0, (top - ray.origin.y) / ray.dir.y);
@@ -163,6 +180,7 @@ export function pickHex(ray, layout, occupants = [], { step = 0.05 } = {}) {
         const hit = under(layout, ray, hi);
         terrain = hit.cell || s.cell;
         terrainT = hi;
+        point = hit.p;
         break;
       }
       prev = tt;
@@ -171,6 +189,6 @@ export function pickHex(ray, layout, occupants = [], { step = 0.05 } = {}) {
   }
 
   if (bestOcc && bestT <= terrainT) return { q: bestOcc.q, r: bestOcc.r, via: 'occupant' };
-  if (terrain) return { q: terrain.q, r: terrain.r, via: 'terrain' };
+  if (terrain) return { q: terrain.q, r: terrain.r, via: 'terrain', point };
   return null;
 }

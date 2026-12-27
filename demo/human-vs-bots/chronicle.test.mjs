@@ -61,6 +61,7 @@ test('rules events map to log kinds', () => {
   assert.ok(matchesFilter({ kind: 'work' }, 'cities'), 'workers show under Cities');
   assert.ok(!matchesFilter({ kind: 'work' }, 'combat'));
   assert.equal(kindForEvent('attacked'), 'combat');
+  assert.equal(kindForEvent('besieged'), 'combat');
   assert.equal(kindForEvent('destroyed'), 'combat');
   assert.equal(kindForEvent('captured'), 'city');
   assert.equal(kindForEvent('founded'), 'city');
