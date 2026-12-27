@@ -338,6 +338,12 @@ test('the heuristic sends the first soldier who can into its besieged city, and 
   assert.equal(reachable(s, s.humans[0]).has('2,1'), false, 'nobody lays siege to a guarded city');
   refreshMoves(robot);
   assert.ok(['wait', 'attack'].includes(decide(s, robot).type));
+  // The besieger a few hexes away, it does not step out while the siege is fresh.
+  s.humans[0].q = -1;
+  delete s.humansByPos['1,1'];
+  assert.equal(decide(s, robot).type, 'wait');
+  s.humans[0].q = 1;
+  s.humansByPos['1,1'] = s.humans[0].id;
   // Too far to get in this turn: it heads there anyway.
   const far = put(s, 'bot', 'robot', 7, 1);
   delete s.botsByPos['2,1'];
