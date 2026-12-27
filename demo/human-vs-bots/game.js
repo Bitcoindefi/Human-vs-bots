@@ -859,7 +859,8 @@ function reportEvents(events, source) {
         break;
       }
       case 'besieged':
-        reportSiege(ev, unit, viewer, kind);
+        // The blow that takes the city is told as its fall.
+        if (ev.left > 0 || !unit?.alive) reportSiege(ev, unit, viewer, kind);
         break;
       case 'destroyed': {
         if (state.selectedUnitId === ev.unitId) state.selectedUnitId = null;
@@ -957,7 +958,8 @@ function reportEvents(events, source) {
 const siegeTold = new Map(); // city id -> the turn it was last said
 function reportSiege(ev, unit, viewer, kind) {
   const city = getCityById(ev.cityId);
-  const mine = city?.owner === 'human' && ev.side !== 'human';
+  if (!city) return;
+  const mine = city.owner === 'human';
   emitGameEvent('unit.attacked', { side: ev.side, unitId: ev.unitId, cityId: ev.cityId });
   if (viewer && ev.side !== viewer && !inSight(ev.q, ev.r)) return;
   const left = `${ev.left} of ${ev.max} left`;

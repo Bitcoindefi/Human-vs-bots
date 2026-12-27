@@ -67,7 +67,7 @@ function itemFor(kind, list) {
     case 'halted':
     case 'arrived':
       // Straight to the unit: it waits for an order.
-      return { kind, text: count === 1 ? first.text : `${first.text}, and ${count - 1} more`, focus: first.id != null ? 'unit' : focus, id: first.id ?? null, ...hex, count };
+      return { kind, text: count === 1 ? first.text : `${count} trips ${kind === 'halted' ? 'cut short' : 'done'}. ${first.text}`, focus: first.id != null ? 'unit' : focus, id: first.id ?? null, ...hex, count };
     case 'lost':
       return { kind, text: count === 1 ? `${first.what} lost${near(first.near)}` : `${count} units lost, the last${near(first.near)}`, focus, ...hex, count };
     case 'plundered':

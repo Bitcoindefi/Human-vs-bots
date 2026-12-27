@@ -56,7 +56,7 @@ test('a trip that stopped leads to its unit, before the news that can wait', () 
   assert.deepEqual(items.map(i => [i.kind, i.focus, i.id ?? null]), [['halted', 'unit', 9], ['sighted', 'hex', null], ['arrived', 'unit', 5]]);
   assert.equal(items[0].text, 'Pioneer stopped: a rival Robot in sight');
   const [both] = buildBriefing([{ kind: 'halted', text: 'Pioneer stopped: it was hit', id: 9, q: 3, r: 3 }, { kind: 'halted', text: 'Warrior stopped: it was hit', id: 2, q: 1, r: 1 }]);
-  assert.equal(both.text, 'Pioneer stopped: it was hit, and 1 more');
+  assert.equal(both.text, '2 trips cut short. Pioneer stopped: it was hit');
 });
 
 test('several of a kind merge into one line with a count', () => {
