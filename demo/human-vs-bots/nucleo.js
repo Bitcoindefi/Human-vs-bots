@@ -200,9 +200,11 @@ function figure(model, { machine, seed }) {
 
 const FLAGS = { human: '#3b82f6', bot: '#dc3c3c' };
 
-// The three tallest places of a city that stand apart from each other: the flag
-// goes on the first, smoke comes out of the others.
-function peaks(object) {
+const CITY_YAW = 35;
+
+// The flag goes on the tallest place of a city; smoke comes out of the tallest
+// roof on each side of it, close enough to stay in the picture.
+function peaks(object, half) {
   const points = [];
   object.traverse(node => {
     if (!node.isMesh) return;
@@ -210,13 +212,10 @@ function peaks(object) {
     for (let i = 0; i < position.count; i++) points.push(node.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(node.matrixWorld));
   });
   points.sort((a, b) => b.y - a.y);
-  const found = [];
-  const width = 1.3;
-  for (const gap of [0, 0.28, 0.2]) {
-    const next = points.find(p => found.every(f => Math.hypot(p.x - f.x, p.z - f.z) > gap * width));
-    found.push(next || found[0]);
-  }
-  return found;
+  const [tower] = points;
+  const across = p => ((p.x - tower.x) * Math.cos(rad(CITY_YAW)) - (p.z - tower.z) * Math.sin(rad(CITY_YAW))) / half;
+  const beside = side => points.find(p => across(p) * side > 0.35 && across(p) * side < 0.6) || tower;
+  return [tower, beside(-1), beside(1)];
 }
 
 // A flag that waves: a strip of narrow slats, each one a step behind the last.
@@ -239,20 +238,20 @@ function city(template, side) {
   const size = bounds.getSize(new THREE.Vector3());
   const middle = bounds.getCenter(new THREE.Vector3());
   const wide = Math.max(size.x, size.z);
-  const [tower, second, third] = peaks(object);
   const half = 0.5 * Math.hypot(size.x, size.y, size.z) * 0.9 * (side === 'bot' ? 0.6 : 0.56);
+  const [tower, second, third] = peaks(object, half);
 
   const mast = wide * 0.2;
   solid(group, [piece(tube(0.007 * wide, 0.007 * wide, mast, 5), '#e6dcc2')], { at: [tower.x, tower.y + mast * 0.42, tower.z] });
   const top = tower.y + mast * 0.78;
   const own = flag(group, [tower.x, top, tower.z], wide * 0.17, FLAGS[side]);
   const taken = flag(group, [tower.x, top, tower.z], wide * 0.17, FLAGS[side === 'bot' ? 'human' : 'bot']);
-  const hearth = smoke(group, { at: [second.x, second.y, second.z], size: wide * 0.035, rise: wide * 0.24, lean: wide * 0.12 });
-  const fires = [second, third, tower].map((p, i) => smoke(group, { at: [p.x, p.y - (i === 2 ? wide * 0.12 : 0), p.z], size: wide * (i === 2 ? 0.05 : 0.085), color: '#2b2622', rise: wide * 0.42, lean: wide * 0.16, period: 2.3 + i * 0.4, count: 5 }));
+  const hearth = smoke(group, { at: [second.x, second.y, second.z], size: wide * 0.03, rise: wide * 0.2, lean: wide * 0.08 });
+  const fires = [second, third, tower].map((p, i) => smoke(group, { at: [p.x, p.y - (i === 2 ? wide * 0.12 : 0), p.z], size: wide * [0.085, 0.055, 0.045][i], color: '#2b2622', rise: wide * [0.42, 0.3, 0.26][i], lean: wide * 0.1, period: 2.3 + i * 0.4, count: 5 }));
 
   return {
     group,
-    frame: { at: [middle.x + 0.01 * wide, middle.y * 1.05 + (side === 'bot' ? 0.12 : 0.17) * wide, middle.z], half, fov: 22, yaw: 35, pitch: 13, deep: 1.6 * wide },
+    frame: { at: [middle.x + 0.01 * wide, middle.y * 1.05 + (side === 'bot' ? 0.12 : 0.17) * wide, middle.z], half, fov: 22, yaw: CITY_YAW, pitch: 13, deep: 1.6 * wide },
     ink: { black: 0.24, hatch: 0.34, light: 0.74, crease: 2.2 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
@@ -265,7 +264,7 @@ function city(template, side) {
       taken.pole.visible = up > 0;
       taken.pole.position.y = top - (1 - up) * mast;
       for (const cloth of [own, taken]) {
-        cloth.pole.rotation.y = rad(35);
+        cloth.pole.rotation.y = rad(CITY_YAW);
         cloth.wave(t * (mood === 'chosen' || under ? 1.7 : 1), mood === 'chosen' || under ? 1.5 : 0.8);
       }
       hearth(t, !under && !falls);

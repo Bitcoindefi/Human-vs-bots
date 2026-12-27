@@ -111,7 +111,8 @@ export function smoke(parent, { at, size, count = 4, color = '#f2ead8', rise = 0
     const age = ((t / period + i / count) % 1 + 1) % 1;
     puff.visible = on;
     puff.position.set(at[0] + age * age * lean + Math.sin((age + i) * 5) * size * 0.2, at[1] + age * rise, at[2]);
-    puff.scale.setScalar(0.45 + Math.sin(age * Math.PI) * 0.95);
+    // Thin over the chimney, wide on top, and gone.
+    puff.scale.setScalar((0.45 + age * 0.95) * (1 - smooth((age - 0.82) / 0.18) * 0.97));
   });
 }
 
