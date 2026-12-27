@@ -13,7 +13,7 @@
  *   exportMatch()      the text of the match on the board, or of the saved one
  *   importMatch(text)  { ok, trouble }: checks it, order by order, and saves it
  *                      in place of the old one; then resumeMatch() opens it
- *   bookTrouble()      why the last file was no good: null, 'broken' (it is not
+ *   bookTrouble()      why the saved match cannot be opened: null, 'broken' (it is not
  *                      a match), 'rules' (played by other rules), 'touched' (it
  *                      does not play out the way it says) or 'over' (nothing is
  *                      left to play)
@@ -375,9 +375,8 @@ export function importMatch(text) {
   const { file, trouble: why } = readBook(text);
   // Played through on a board of its own first: a bad file never costs the
   // match that was already saved.
-  trouble = why || (file.end ? 'over' : playBook(file).trouble);
-  if (trouble) return { ok: false, trouble };
-  return { ok: store.set(BOOK_KEY, text), trouble: null };
+  const bad = why || (file.end ? 'over' : playBook(file).trouble);
+  return bad ? { ok: false, trouble: bad } : { ok: saveMatch(text), trouble: null };
 }
 
 export function bookTrouble() {

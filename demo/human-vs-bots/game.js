@@ -503,10 +503,14 @@ function choices(seed) {
 function dressBoard() {
   for (const cell of state.mapCells) Object.assign(cell, hexToPixel(cell.q, cell.r));
   for (const unit of [...state.humans, ...state.bots]) dressUnit(unit);
-  // The first pioneer is whoever the player is.
+  faceThePlayer();
+  state.mapVersion += 1;
+}
+
+// The first pioneer is whoever the player is.
+function faceThePlayer() {
   const first = state.humans.find(unit => unit.unitType === 'settler');
   if (first && PEOPLE[state.person]) first.person = state.person;
-  state.mapVersion += 1;
 }
 
 // Pioneers and Workers are somebody: a face of their own for life.
@@ -2262,7 +2266,8 @@ initInput();
 function mapIsStale() {
   const seed = normalizeSeed(ui.seedInput.value);
   return !match || (seed != null && seed !== state.seed) || normalizeMapSize(ui.mapSizeSelect.value) !== state.mapSize
-    || normalizeMode(state.mode) !== match.choices.mode;
+    || normalizeMode(state.mode) !== match.choices.mode
+    || (isWorld(state) && state.worldRival !== match.choices.rival);
 }
 
 // A new seed or size redraws the map right away, before the match starts.
@@ -2306,7 +2311,7 @@ export async function startGame({ mode, person } = {}) {
     // victory state and banner behind: Start clears all of it exactly like
     // Reset Arena before the new match begins.
     if (state.arenaUsed || state.matchOver || mapIsStale()) resetArena({ quiet: true });
-    else dressBoard();
+    else faceThePlayer();
     setUp(match, choices(state.seed));
     // Without a wallet the match is a practice game: proofs are tagged
     // walletless and the anti-farm metadata marks them not reward-eligible.
@@ -2450,6 +2455,7 @@ function openMatchFile(file) {
     selectedHumanModel: rivalId(start.self, state.selectedHumanModel),
     selectedDifficulty: start.difficulty,
     person: start.person,
+    worldRival: start.rival === 'calm' ? 'calm' : 'none',
     walletless: start.walletless,
     matchOver: false,
     proofs: [],
