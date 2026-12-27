@@ -133,6 +133,12 @@ test('a card never covers its unit, a control or the turn button, wherever the u
   assert.ok(clean / all > 0.4, `${clean} clean places of ${all}`);
 });
 
+test('a card too tall for either side still leaves the controls alone', () => {
+  const spot = placeSheet({ ...PHONE, w: 372, h: 633, ...unitAt(195, 400, 27) });
+  assert.equal(spot.side, 'corner');
+  for (const box of PHONE.blocked) assert.ok(!hits({ x: spot.x, y: spot.y, w: 372, h: 633 }, box), JSON.stringify([spot, box]));
+});
+
 test('the board slides just enough for the card to fit, and not at all when it fits', () => {
   assert.equal(roomFor({ ...DESK, w: 366, h: 252, rise: 54, ...unitAt(683, 410, 56) }), null);
   assert.equal(roomFor({ ...PHONE, w: 372, h: 172, rise: 50, ...unitAt(195, 400, 27) }), null);

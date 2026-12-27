@@ -256,6 +256,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .result-plate { font: 42px/.95 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
 .end-kicker { font: 21px/1 var(--cut); text-transform: uppercase; }
 [data-winner="bot"] .ficha { color: var(--glow); }
+[data-winner="bot"] .cara { background: #0D1012; box-shadow: 0 0 0 2px var(--rivet), 0 0 0 5px #05080A; }
 [data-winner="bot"] .result-plate { font-family: var(--punched); color: var(--watching); }
 [data-winner="bot"] .end-kicker { font-family: var(--punched); }
 .end-scores { font-size: 16px; }
@@ -275,7 +276,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 [data-winner="bot"] .tl-line.human { stroke: var(--calm); }
 [data-winner="bot"] :is(.tl-mark, .tl-end).bot { fill: var(--watching); }
 [data-winner="bot"] :is(.tl-mark, .tl-end).human { fill: var(--calm); }
-.end-marks, .tl-chip { font-size: 14px; }
+.tl-chip { font-size: 14px; }
 
 /* ---- On the board ------------------------------------------------------------------------------ */
 .map-label { will-change: transform; }
@@ -330,6 +331,10 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .unit-card .btn-label small { display: none; }
   .unit-card .btn-label { font-size: 15px; line-height: 1; }
   .unit-card .btn-label.largo { font-size: 14px; letter-spacing: -.03em; }
+  .unit-card .tira .card-title { font-size: 22px; }
+  .unit-card .tira .card-hint { margin-top: 2px; font-size: 15.5px; line-height: 1.06; }
+  .unit-card .tira .taco { min-height: 50px; flex-direction: row; font-size: 17px; }
+  .unit-card .tira .taco .ico { display: none; }
   .city-card .card-title { font-size: 27px; }
   .city-card .card-state { margin-top: 2px; font-size: 15.5px; }
   .now-label { font-size: 18px; }

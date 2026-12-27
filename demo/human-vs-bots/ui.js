@@ -74,7 +74,7 @@ import {
 import { cells, dress, dressAll, INKS, marks, point, poster, sizeOf, watchSkin } from './piel.js';
 import { icon, iconImage } from './iconos.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { cityLine, count as inWords, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
+import { cityLine, eta, etaShort, fightLine, firstTask, newsGround, PEOPLE, plural, rivalLine, shortWhy, speaker, unitLine } from './voces.js';
 import {
   aiName,
   aiPacing,
@@ -183,7 +183,6 @@ export const ui = {
   aiBudgetSeconds: document.getElementById('aiBudgetSeconds'),
   aiBudgetLast: document.getElementById('aiBudgetLast'),
   // The view.
-  mapTools: document.getElementById('mapTools'),
   btnZoomIn: document.getElementById('btnZoomIn'),
   btnZoomOut: document.getElementById('btnZoomOut'),
   btnFit: document.getElementById('btnFit'),
@@ -235,7 +234,6 @@ export const ui = {
   posterArt: document.getElementById('posterArt'),
   posterHuman: document.getElementById('posterHuman'),
   posterBot: document.getElementById('posterBot'),
-  posterMenu: document.getElementById('posterMenu'),
   posterFoot: document.getElementById('posterFoot'),
   setupOutcome: document.getElementById('setupOutcome'),
   setupMore: document.getElementById('setupMore'),
@@ -274,7 +272,6 @@ export const ui = {
   researchNote: document.getElementById('researchNote'),
   researchDone: document.getElementById('researchDone'),
   eraState: document.getElementById('eraState'),
-  logGroup: document.getElementById('logGroup'),
   log: document.getElementById('log'),
   logFilters: document.getElementById('logFilters'),
   btnMute: document.getElementById('btnMute'),
@@ -350,6 +347,7 @@ function face(slot, { subject, mood = 'calm', px, live = false, progress } = {})
 }
 
 const FACE_PX = { unit: [192, 164], city: [220, 146], rivalCity: [172, 96], work: [106, 50], build: [70, 46], rival: [68, 68], rivalNow: [172, 112], notice: [118, 88] };
+const STRIP_FACE_PX = 92;
 const facePx = where => FACE_PX[where][compactHud() ? 1 : 0];
 
 // The event log is a chronicle (chronicle.js): entries grouped by turn,
@@ -465,8 +463,9 @@ function syncNews() {
 
 const liveNotice = () => [...ui.toasts.children].find(node => !node.dataset.gone) || null;
 
-// On a phone the card has the screen: news waits, and the event log has it.
-const cardHasTheScreen = () => compactHud() && (!ui.unitCard.hidden || !ui.cityCard.hidden);
+// A city card, and any card on a phone, has the screen: news waits, and the
+// event log has it.
+const cardHasTheScreen = () => !ui.cityCard.hidden || (compactHud() && !ui.unitCard.hidden);
 
 function showQueuedNotice() {
   if (liveNotice() || cardHasTheScreen()) return;
@@ -573,7 +572,7 @@ export function showBanner(text, winner = null) {
   endCardOpen = true;
   // The face waits for the board to be free: it is decoration.
   face(ui.endFace, full
-    ? { subject: won === 'bot' ? rivalId(state.selectedAI) : 'alba', mood: won === 'human' ? 'cheer' : won === 'bot' ? 'chosen' : 'calm', px: compactHud() ? 120 : 190 }
+    ? { subject: won === 'bot' ? rivalId(state.selectedAI) : 'alba', mood: won === 'human' ? 'cheer' : won === 'bot' ? 'chosen' : 'calm', px: won === 'bot' ? (compactHud() ? 92 : 150) : compactHud() ? 120 : 190 }
     : { subject: null, px: 0 });
 }
 
@@ -725,13 +724,18 @@ export function initPhoneLayout() {
   ui.unitCardActions.addEventListener('click', event => {
     if (event.target instanceof Element && event.target.closest('[data-more]')) turnOrdersPage();
   });
+  const again = () => {
+    dockSignature = '';
+    unitCardSignature = '';
+    cityCardSignature = '';
+    coverSignature = '';
+    syncUi();
+  };
+  // The names are set to fit with the letters of the page, not with the ones
+  // that stand in for them.
+  document.fonts?.ready.then(again);
   try {
-    window.matchMedia(PHONE_QUERY).addEventListener('change', () => {
-      dockSignature = '';
-      unitCardSignature = '';
-      cityCardSignature = '';
-      syncUi();
-    });
+    window.matchMedia(PHONE_QUERY).addEventListener('change', again);
   } catch { /* no media query events: the layout of the first view stays */ }
   window.addEventListener('resize', () => {
     hudBoxes = null;
@@ -2158,7 +2162,11 @@ function renderUnitCard() {
 
   const subject = subjectOf(unit);
   const mood = moodOf({ ...unit, selected: !unit.acted, siege: null });
-  face(ui.unitFace, { subject, mood, px: facePx('unit'), live: true });
+  // On a phone the whole board is needed to pick a place: the card folds into
+  // a strip under the bar, with what to do and the way out.
+  const strip = compactHud() && !!state.goTo;
+  ui.unitSheet.classList.toggle('tira', strip);
+  face(ui.unitFace, { subject, mood, px: strip ? STRIP_FACE_PX : facePx('unit'), live: true });
   ui.unitSheet.dataset.tone = { weak: 'hurt', hit: 'danger', work: 'work', chosen: 'chosen' }[mood] || 'calm';
   const name = PEOPLE[subject] || model.title;
   if (ui.unitCardTitle.textContent !== name) ui.unitCardTitle.textContent = name;
@@ -2177,10 +2185,12 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = { text: telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
+  unitHint = { text: strip ? 'Tap the place to go.' : telling ? model.hint : state.turn <= 1 && canGiveOrders() ? 'Tap a place to go, near or far.' : '', short: blockers.found ? `T${shortWhy('found', blockers.found).slice(1)}.` : model.why, telling };
   renderUnitHint(unit);
 
-  const orders = ordersShown(model.actions, ordersPage);
+  const orders = strip
+    ? model.actions.filter(action => action.id === 'goto').map(action => ({ ...action, label: 'Cancel', reason: 'Leave it for later' }))
+    : ordersShown(model.actions, ordersPage);
   const signature = JSON.stringify([orders, blockers]);
   if (signature === unitCardSignature) return;
   unitCardSignature = signature;
@@ -2327,8 +2337,9 @@ function renderCityCard() {
   face(ui.cityFace, { subject: subjectOf({ type: 'city', owner: city.owner }), mood: sieged ? 'hit' : 'calm', px: facePx(mine ? 'city' : 'rivalCity'), live: true });
   ui.cityCardTitle.textContent = city.name;
   fitWords(ui.cityCardTitle);
-  ui.cityCardState.textContent = mine
-    ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
+  ui.cityCardState.textContent = mine && sieged
+    ? `Besieged. It falls in ${left} ${plural(left, 'blow')}.`
+    : mine ? cityLine({ pop: city.pop, food: city.food, need: economy.foodRequired, gain: economy.totalYields.food })
     : `${cityLine({ pop: city.pop })} ${city.capital ? 'Their first city.' : 'Theirs.'}`;
 
   renderBench({ city, head, prod, manageable, idle, mine });
@@ -2606,11 +2617,12 @@ function drawCover() {
     seam = metal;
     if (tall) dress(ui.posterFoot, { kind: 'card', tone: 'calm', seed: 'foot', bleed: 'left right bottom', hatch: null, line: 6 });
   }
-  // Her hat may brush the title, never cover it: the title ends at 203 of the
-  // sheet (at 212, with BOTS, on an upright phone).
-  const room = tall ? h - foot + 16 - 212 * u : h - 203 * u;
+  // Her hat may brush the title, never cover it. The title ends at 207 of the
+  // sheet, 212 with BOTS on an upright phone, and the picture has some air
+  // over the hat.
+  const room = tall ? h - foot + 16 - 212 * u : h - 178 * u;
   face(ui.posterHuman, { subject: 'alba', mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
-  face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round((tall ? 330 : 618) * u), live: true });
+  face(ui.posterBot, { subject: rival, mood: 'chosen', px: Math.round(tall ? 330 * u : Math.min(Math.max(618 * u, w / 2 - 65 * u), 720 * u)), live: true });
   if (same) return;
   // The machine never crosses the seam.
   const at = ui.posterBot.getBoundingClientRect();
@@ -2747,7 +2759,9 @@ function cardJob(kind, r) {
   if (kind === 'unit') {
     for (const [dq, dr] of HEX_DIRS) around(target.q + dq, target.r + dr, 0.45);
     const goal = orderOf(target)?.goal;
-    if (goal) around(goal.q, goal.r, 0.8);
+    const flag = goal && r.anchorClient(goal.q, goal.r, 0);
+    // The flag of the trip stands up from its hex, with its turns to the right.
+    if (flag && Number.isFinite(flag.x)) keep.push({ x: flag.x - 12, y: flag.y - 74, w: 112, h: 80 });
   }
   // What it would rather not hide: the player's other people and cities, and the
   // land of the first task.
@@ -2770,7 +2784,7 @@ function cardJob(kind, r) {
       w,
       h,
       // How far the figure stands out over the card.
-      rise: kind === 'unit' ? (phone ? 50 : 54) : (phone ? 88 : 62),
+      rise: kind === 'unit' ? (phone ? 50 : 54) : cityAll || target.owner !== 'human' ? 0 : (phone ? 88 : 62),
       foot: { x: foot.x, y: foot.y },
       body,
       keep,
@@ -2794,6 +2808,10 @@ function standsInView(job) {
 
 // Where news shows up on a desktop, when nobody was there to be measured.
 const NOTICE_CORNER = () => ({ x: 18, y: arenaWrap.clientHeight - 98, w: 420, h: 78 });
+
+// Under the bar and the face of the rival, or in the free corner of a phone
+// held sideways.
+const stripSpot = ({ h, boxW, boxH }) => ({ x: 9, y: boxW > boxH ? boxH - h - 9 : 94, side: 'strip', point: { side: null } });
 
 function applyPlace(job, spot) {
   const { node, sheet, args } = job;
@@ -2824,7 +2842,8 @@ export function positionCards() {
     if (!job) continue;
     const seen = standsInView(job);
     if (kind === 'unit') away = !seen;
-    applyPlace(job, seen ? placeSheet(job.args) : null);
+    const strip = kind === 'unit' && ui.unitSheet.classList.contains('tira');
+    applyPlace(job, strip ? stripSpot(job.args) : seen ? placeSheet(job.args) : null);
   }
   if (ui.unitCard.hidden && ui.cityCard.hidden) {
     ui.dockChips.classList.remove('debajo');
@@ -2856,10 +2875,6 @@ function positionSite(r) {
 // not shown (the event log has it). It runs with every frame, since the board
 // moves under the message.
 function placeMessages() {
-  if (!compactHud()) {
-    if (ui.toasts.style.cssText) ui.toasts.style.cssText = '';
-    return;
-  }
   const node = liveNotice();
   if (!node) {
     if (noticeQueue.length) showQueuedNotice();
@@ -2867,6 +2882,10 @@ function placeMessages() {
   }
   if (cardHasTheScreen()) {
     dismissNotice(node);
+    return;
+  }
+  if (!compactHud()) {
+    if (ui.toasts.style.cssText) ui.toasts.style.cssText = '';
     return;
   }
   const jobs = ['unit', 'city'].map(kind => activeRenderer?.anchorClient && cardJob(kind, activeRenderer)).filter(Boolean);

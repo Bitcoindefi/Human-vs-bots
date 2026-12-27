@@ -255,6 +255,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
 .end-card .cara { position: absolute; right: 18px; top: 0; height: 190px; width: 190px; transform: translateY(-54px); }
 .end-card[data-mode="full"] .end-kicker, .end-card[data-mode="full"] .result-plate { padding-right: 200px; }
 .end-card[data-mode="plain"] :is(.end-kicker, .end-reason, .end-body, .end-actions, .cara) { display: none; }
+/* The machine's face is bolted inside its plate. */
+.end-card[data-winner="bot"] .cara { top: 26px; right: 26px; width: var(--face); height: var(--face); transform: none; }
 .end-body { display: grid; grid-template-columns: 1fr 250px; gap: 18px; align-items: start; }
 .end-scores { width: 100%; border-collapse: collapse; }
 .end-timeline svg { width: 100%; height: auto; display: block; }
@@ -292,6 +294,13 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .unit-card .dice:has(.combat) .card-steps { display: none; }
   .card-actions { grid-template-columns: repeat(4, 1fr); gap: 7px; }
 
+  /* Picking a place: a strip with what to do and the way out. */
+  .unit-card .tira { min-height: 66px; padding: 8px 10px 9px; grid-template-columns: 74px 1fr 92px; grid-template-rows: auto; align-items: center; column-gap: 8px; }
+  .unit-card .tira .cara { left: -8px; bottom: -8px; }
+  .unit-card .tira .card-tx { padding: 0; }
+  .unit-card .tira :is(.card-state, .card-steps) { display: none; }
+  .unit-card .tira .card-actions { grid-area: 1 / 3; grid-template-columns: 1fr; }
+
   .city-card .ficha { width: min(372px, calc(100vw - 18px)); padding: 7px 0 8px; grid-template-columns: 162px 1fr; grid-template-rows: minmax(50px, auto); }
   .city-card .ficha > .cara { left: 3px; }
   .city-card .ajena { padding: 12px 0 10px; grid-template-columns: 118px 1fr; }
@@ -302,7 +311,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .city-now.idle { padding-left: 14px; }
   .now-tx { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
   .city-next { display: none; }
-  .city-card .danger-shown .city-next, .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
+  .city-card .ajena .city-next, .city-card .todo .city-next { display: flex; margin: 6px 12px 0; }
   .city-build { margin: 5px 9px 0; gap: 6px; }
   .city-more { margin: 8px 12px 0; }
   .city-card .todo .city-build { max-height: calc(100dvh - 400px); min-height: 90px; margin: 6px 7px 0; }
@@ -338,6 +347,7 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .end-card .ficha { padding: 16px 16px 18px; gap: 10px; }
   .end-card .cara { width: 120px; height: 120px; right: 8px; transform: translateY(-34px); }
   .end-card[data-mode="full"] .end-kicker, .end-card[data-mode="full"] .result-plate { padding-right: 118px; }
+  .end-card[data-winner="bot"] .cara { top: 20px; right: 18px; }
   .end-body { grid-template-columns: 1fr; }
   .end-scores .opt { display: none; }
 }
@@ -371,7 +381,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   .todo .city-now { grid-area: 2 / 1; padding-right: 8px; }
   .todo .city-more { grid-area: 3 / 1 / 5 / 2; }
   .city-card .todo .city-next { grid-area: 1 / 2; margin-top: 0; }
-  .city-card .todo .city-build { grid-area: 2 / 2 / 5 / 3; max-height: 246px; align-content: start; margin-top: 0; }
+  .city-card .todo .city-build { grid-area: 2 / 2 / 5 / 3; max-height: 238px; align-content: start; margin-top: 0; }
+  .todo .city-more { align-content: start; }
   .overlay { padding-top: 36px; }
   .end-card .ficha { padding: 12px 16px 14px; gap: 7px; }
   .end-body { grid-template-columns: 1fr 240px; }
