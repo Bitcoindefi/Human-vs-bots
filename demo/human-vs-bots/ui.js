@@ -2580,11 +2580,12 @@ function renderCityResearch(city) {
   }
   const research = state.research.human;
   const current = research.current ? findTech(research.current) : null;
+  const done = !current && !getAvailableTechs(research).length;
   const science = scienceIncome('human') * FAST_SCIENCE;
   const turns = current ? turnsToResearch(current.id, research.progress, science) : null;
-  const label = current ? t('city.studying', { what: techName(current.id), when: turns == null ? t('city.studying.none') : turnsLabel(turns) }) : t('city.studying.no');
+  const label = current ? t('city.studying', { what: techName(current.id), when: turns == null ? t('city.studying.none') : turnsLabel(turns) }) : t(done ? 'city.studying.all' : 'city.studying.no');
   node.replaceChildren(el('span', 'research-label', beacon ? `${t('city.beacon.world')} ${label}` : label));
-  if (canPickResearch()) {
+  if (canPickResearch() && !done) {
     const button = el('button', 'research-change', t('city.change'));
     button.type = 'button';
     button.dataset.research = 'open';

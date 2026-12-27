@@ -399,6 +399,7 @@ const C = {
   'city.beacon': ['Its Beacon is sending: {n} turn to a Science win.|Its Beacon is sending: {n} turns to a Science win.', 'Su Faro está llamando: falta {n} día para ganar por Ciencia.|Su Faro está llamando: faltan {n} días para ganar por Ciencia.'],
   'city.studying': ['Studying {what}, {when}.', 'Se estudia {what}, {when}.'],
   'city.studying.no': ['Nobody is studying anything.', 'Nadie estudia nada.'],
+  'city.studying.all': ['There is nothing left to study.', 'No queda nada por estudiar.'],
   'city.studying.none': ['no science', 'sin saber'],
   'city.change': ['Change', 'Cambiar'],
   'city.change.why': ['Pick what your people study', 'Elegir qué estudia tu gente'],
