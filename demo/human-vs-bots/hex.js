@@ -72,3 +72,25 @@ export function hexesInRadius(q, r, radius) {
   out.sort((a, b) => hexDistance(q, r, a.q, a.r) - hexDistance(q, r, b.q, b.r));
   return out;
 }
+
+/**
+ * What a search still has to look at, when costs are small whole numbers and
+ * only go up: { cost, ... } come out the cheapest first and, among equals, in
+ * the order they came in.
+ */
+export function costQueue() {
+  const lanes = [];
+  let lane = 0;
+  let next = 0;
+  return {
+    push(item) {
+      (lanes[item.cost] ||= []).push(item);
+    },
+    pop() {
+      for (; lane < lanes.length; lane++, next = 0) {
+        if (next < (lanes[lane]?.length || 0)) return lanes[lane][next++];
+      }
+      return null;
+    },
+  };
+}
