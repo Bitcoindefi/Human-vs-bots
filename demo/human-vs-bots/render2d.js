@@ -19,7 +19,8 @@ import { DASH_SHARE, DASHES } from './borders.js';
 import { createLand } from './land2d.js';
 import { drawPeaks, drawPieces } from './props2d.js';
 import { createTiles } from './tiles2d.js';
-import { EDGE_DIRS } from './scene-layout.js';
+import { chipPath, FLAG_FONT, flagShape, PIGMENT, siegeShape, tracksOf } from './huellas.js';
+import { clampRest, EDGE_DIRS } from './scene-layout.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
 const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
@@ -585,46 +586,91 @@ export function createRenderer2D(deps) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
-  // Move, capture, attack and conquer hints for the selected unit.
-  function drawHighlights(h) {
-    for (const m of h.move) {
-      const p = hexToPixel(m.q, m.r);
-      ctx.fillStyle = m.capture ? 'rgba(251, 191, 36, 0.46)' : 'rgba(167, 243, 208, 0.4)';
-      hexPath(ctx, p.x, p.y, 0.82);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(23, 35, 28, 0.55)';
-      ctx.lineWidth = 1.2;
-      hexPath(ctx, p.x, p.y);
-      ctx.stroke();
-    }
-    ctx.lineWidth = 3;
-    for (const a of h.attack) {
-      const p = hexToPixel(a.q, a.r);
-      ctx.strokeStyle = '#ff4d4d';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, hexSize * 0.62, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    for (const c of h.conquer) {
-      const p = hexToPixel(c.q, c.r);
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.95)';
-      hexPath(ctx, p.x, p.y, 0.8);
-      ctx.stroke();
+  // Where a unit stands in its hex, in the world. The picture of a unit in a city
+  // lies over the middle of it.
+  const standsAt = hex => {
+    const p = hexToPixel(hex.q, hex.r);
+    const { dx, dz } = clampRest(hex.onCity ? null : hex.rest);
+    return { x: p.x + dx * hexSize, y: p.y + dz * hexSize };
+  };
+
+  // The marks of huellas.js, painted on the map as the 3D board lays them on the
+  // ground.
+  function drawTracks(frame, cam) {
+    const { marks, flag } = tracksOf(frame, {
+      spotOf: hex => {
+        const { x, y } = standsAt(hex);
+        return { x: x / hexSize, z: y / hexSize };
+      },
+    });
+    // The ink around a mark has the same width at any zoom.
+    ctx.lineWidth = 3 / cam.zoom;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = PIGMENT.ink;
+    for (const m of marks) {
+      const cut = new Path2D(chipPath(m.x0 * hexSize, m.z0 * hexSize, m.x1 * hexSize, m.z1 * hexSize, Math.max(m.wide * hexSize, 4 / cam.zoom)));
+      ctx.stroke(cut);
+      ctx.fillStyle = m.tone;
+      ctx.fill(cut);
     }
     ctx.lineWidth = 1;
+    return flag;
+  }
+
+  function drawFlag(flag, cam) {
+    if (!flag) return;
+    ctx.save();
+    ctx.translate(flag.x * hexSize, flag.z * hexSize);
+    ctx.scale(1 / cam.zoom, 1 / cam.zoom);
+    ctx.font = FLAG_FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const words = flag.text.toUpperCase();
+    const { ink, face, text } = flagShape(ctx.measureText(words).width);
+    ctx.fillStyle = PIGMENT.ink;
+    for (const d of ink) ctx.fill(new Path2D(d));
+    ctx.fillStyle = PIGMENT.ochre;
+    ctx.fill(new Path2D(face));
+    ctx.fillStyle = PIGMENT.ink;
+    ctx.fillText(words, text.x, text.y);
+    ctx.restore();
+  }
+
+  // Under siege: black smoke off both ends of the city, and at the right of its
+  // name how much it still holds.
+  function drawSoot(city) {
+    const { x, y } = hexToPixel(city.q, city.r);
+    ctx.fillStyle = 'rgba(42, 36, 32, 0.82)';
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        ctx.beginPath();
+        ctx.ellipse(x + side * 19 + i * i * 0.9, y + side * 5 - 4 - i * 6.5, 3 + i * 1.3, 2.6 + i, 0.3 * i, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawSiege(siege, left, top) {
+    const { width, height, plate, cuts } = siegeShape(siege);
+    ctx.save();
+    ctx.translate(left, top - (height - 18) / 2);
+    ctx.fillStyle = PIGMENT.paper;
+    ctx.fill(new Path2D(plate));
+    ctx.strokeStyle = PIGMENT.ink;
+    ctx.fillStyle = PIGMENT.bottle;
+    for (const { path, full } of cuts) {
+      const cut = new Path2D(path);
+      ctx.globalAlpha = full ? 1 : 0.5;
+      if (full) ctx.fill(cut);
+      ctx.stroke(cut);
+    }
+    ctx.restore();
+    return { x: left, y: top - (height - 18) / 2, w: width, h: height };
   }
 
   function drawCity(city, assets) {
     const pos = hexToPixel(city.q, city.r);
     const size = 50;
-    if (city.selected) {
-      ctx.strokeStyle = '#fde68a';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, hexSize - 4, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.lineWidth = 1;
-    }
     // The city art follows its owner's era (Frontier .. Orbital).
     const sprite = assets.cityEras?.[city.era || 0] || assets.city;
     if (sprite) {
@@ -733,6 +779,7 @@ export function createRenderer2D(deps) {
   // Name plate, idle tag and pop badge: drawn after every unit so a unit on
   // or next to the city never covers them.
   const tags = []; // their boxes, in the world
+  let onMap = null; // the cells of the last frame
   function drawCityOverlay(city) {
     const pos = hexToPixel(city.q, city.r);
     const sideColor = sideColorOf(city.owner);
@@ -749,6 +796,7 @@ export function createRenderer2D(deps) {
     ctx.fillStyle = 'rgba(11, 16, 32, 0.9)';
     ctx.fillRect(left, plateY - 9, plateWidth, 16);
     tags.push({ x: left, y: plateY - 9, w: plateWidth, h: 16 });
+    if (city.siege) tags.push(drawSiege(city.siege, left + plateWidth + 2, plateY - 10));
     ctx.fillStyle = sideColor;
     ctx.fillRect(left, plateY + 5, plateWidth, 2);
     if (idle) {
@@ -814,7 +862,7 @@ export function createRenderer2D(deps) {
   }
 
   function drawUnit(unit, assets) {
-    const pos = hexToPixel(unit.q, unit.r);
+    const pos = standsAt(unit);
     const raider = unit.kind === 'barbarian';
     const image = raider ? null : assets.units[unit.unitType];
     ctx.fillStyle = raider ? RAIDER_COLOR : unit.kind === 'human' ? '#2f7af0' : '#de3434';
@@ -851,20 +899,6 @@ export function createRenderer2D(deps) {
       ctx.font = '12px system-ui';
       ctx.textAlign = 'center';
       ctx.fillText(UNIT_LETTERS[unit.unitType] || '?', pos.x, pos.y + 4);
-    }
-    if (unit.selected) {
-      if (assets.uiCrosshair) {
-        ctx.globalAlpha = 0.62;
-        ctx.drawImage(assets.uiCrosshair, pos.x - 30, pos.y - 28, 60, 54);
-        ctx.globalAlpha = 1;
-      } else {
-        ctx.strokeStyle = '#fde68a';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(pos.x, pos.y, 21, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.lineWidth = 1;
-      }
     }
     const hpPct = Math.max(0, Math.min(1, unit.hpPct));
     ctx.fillStyle = 'rgba(0,0,0,.58)';
@@ -1033,24 +1067,36 @@ export function createRenderer2D(deps) {
       return changed;
     },
     render(frame) {
+      onMap = frame.mapByKey;
       const cam = deps.getCamera();
       const assets = deps.getAssets();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       drawBackground(frame.fog);
       ctx.setTransform(...cameraTransform(cam, viewport));
       const more = drawTerrainLayer(frame, cam);
-      drawHighlights(frame.highlights);
+      const flag = drawTracks(frame, cam);
       for (const city of frame.cities) drawCity(city, assets);
+      for (const city of frame.cities) if (city.siege) drawSoot(city);
       for (const camp of frame.camps || []) drawCamp(camp, assets);
       for (const unit of frame.units) drawUnit(unit, assets);
       tags.length = 0;
       for (const city of frame.cities) drawCityOverlay(city);
+      drawFlag(flag, cam);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       return { active: more };
     },
     pickClient(clientX, clientY) {
       const world = screenToWorld(clientToScreen(clientX, clientY), deps.getCamera(), viewport);
       return pixelToHex(world.x, world.y, hexSize);
+    },
+    // The hex and the spot in it at a point of the page: { q, r, dx, dz } in hex
+    // radii from its centre, no further than a unit may stand from it, or null.
+    pointAt(clientX, clientY) {
+      const world = screenToWorld(clientToScreen(clientX, clientY), deps.getCamera(), viewport);
+      const { q, r } = pixelToHex(world.x, world.y, hexSize);
+      if (!onMap?.[`${q},${r}`]) return null;
+      const centre = hexToPixel(q, r);
+      return { q, r, ...clampRest({ dx: (world.x - centre.x) / hexSize, dz: (world.y - centre.y) / hexSize }) };
     },
     hexToClient(q, r) {
       const rect = canvas.getBoundingClientRect();
@@ -1074,8 +1120,8 @@ export function createRenderer2D(deps) {
     // relative to the canvas.
     takenBoxes(frame) {
       const cam = deps.getCamera();
-      const around = (list, left, top, w, h) => list.map(({ q, r }) => {
-        const p = hexToPixel(q, r);
+      const around = (list, left, top, w, h) => list.map(hex => {
+        const p = standsAt(hex);
         return { x: p.x + left, y: p.y + top, w, h };
       });
       const badge = hexSize * BADGE.r;
