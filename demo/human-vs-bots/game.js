@@ -1216,7 +1216,7 @@ export function playAction(action) {
 const orders = new Map(); // unit id -> order (rumbo.newOrder)
 // Unit id -> how much was seen when it went exploring and found nothing new.
 const saturated = new Map();
-export const seenItAll = unit => saturated.get(unit?.id) === state.fog?.human?.seen.size;
+export const seenItAll = unit => saturated.has(unit?.id) && saturated.get(unit.id) === state.fog?.human?.seen.size;
 const rests = new Map(); // unit id -> where inside its hex it was sent
 const met = new Set(); // rival cities the human side came upon, for good
 let known = { fog: null, turn: 0, view: null };
