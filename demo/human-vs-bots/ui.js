@@ -559,13 +559,7 @@ export function showBanner(text, winner = null) {
   ui.endCard.dataset.winner = won;
   ui.endCard.dataset.reason = full ? state.victory.reason : '';
   if (full) renderEndCard();
-  // Ended by hand: the turn, the score and the why are on the card already.
-  if (full && state.victory.reason !== 'ended') ui.resultPlate.textContent = headline(state.victory);
-  else if (full) {
-    const { ahead } = state.victory;
-    const yours = state.matchMode === 'human-vs-llm';
-    ui.resultPlate.textContent = !ahead ? t('end.level') : yours ? t(`end.ahead.${ahead}`) : t('end.ahead', { who: sideLabel(ahead) });
-  }
+  if (full) ui.resultPlate.textContent = resultText();
   // The machine's win comes on its own metal; anything else, on paper.
   dress(ui.endSheet, won === 'bot' ? { kind: 'plate', notch: 0.12 } : { kind: 'card', tone: won === 'human' ? 'chosen' : 'calm', seed: 'end', hatch: [14, 60] });
   // The notebook would lie over it.
@@ -622,6 +616,15 @@ function headline({ winner, reason }) {
   const how = t(`goal.${reason}`);
   if (winner) return t('end.head.by', { win: winLabels()[winner], how });
   return reason === 'conquest' ? t('end.head.draw') : t('end.head.draw.by', { how });
+}
+
+/** How the last match ended, in the language of now: who won and how, or who was ahead when it was cut short. */
+export function resultText() {
+  const { victory } = state;
+  if (!victory) return state.outcome;
+  if (victory.reason !== 'ended') return headline(victory);
+  if (!victory.ahead) return t('end.level');
+  return state.matchMode === 'human-vs-llm' ? t(`end.ahead.${victory.ahead}`) : t('end.ahead', { who: sideLabel(victory.ahead) });
 }
 
 export function matchTurnLimit() {
