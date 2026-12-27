@@ -107,6 +107,7 @@ export function soundForEvent(type, payload = {}, context = {}) {
     case 'production.building': id = economyAudible(side, mode) ? 'building_done' : null; break;
     case 'city.captured':
     case 'city.razed': id = 'city_captured'; break;
+    case 'goal.done': id = 'research_done'; break;
     case 'research.done': id = economyAudible(side, mode) ? 'research_done' : null; break;
     case 'match.finished': id = outcomeSound({ winner: payload.winner, mode, manual: payload.manual }); break;
     default: id = null;

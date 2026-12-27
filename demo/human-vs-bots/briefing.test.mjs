@@ -108,13 +108,14 @@ test('the briefing speaks both languages', () => {
   setLanguage('es');
   try {
     const items = buildBriefing([
-      { kind: 'captured', city: 'Puerto Alba', by: 'Los bots', q: 1, r: 1 },
-      { kind: 'grew', city: 'Aguaclara', pop: 3, q: 1, r: 1 },
-      { kind: 'grew', city: 'Bajo Hondo', pop: 2, q: 1, r: 1 },
-      { kind: 'plundered', city: 'Aguaclara', loss: '' },
+      { kind: 'captured', city: 'Haven', by: 'Los bots', q: 1, r: 1 },
+      { kind: 'grew', city: 'Brightwater', pop: 3, q: 1, r: 1 },
+      { kind: 'grew', city: 'Lowmarsh', pop: 2, q: 1, r: 1 },
+      { kind: 'plundered', city: 'Brightwater', loss: '' },
     ]);
     assert.deepEqual(items.map(i => i.text), ['Puerto Alba cayó en manos de Los bots', 'Saquearon Aguaclara', 'Crecieron Aguaclara y Bajo Hondo']);
-    assert.equal(buildBriefing([{ kind: 'captured', city: 'Puerto Alba', by: 'Ariete', razed: true }])[0].text, 'Ariete: Puerto Alba quedó arrasada');
+    assert.equal(buildBriefing([{ kind: 'built', city: 'Haven', item: 'granary' }])[0].text, 'Puerto Alba terminó un granero');
+    assert.equal(buildBriefing([{ kind: 'captured', city: 'Haven', by: 'Ariete', razed: true }])[0].text, 'Ariete: Puerto Alba quedó arrasada');
   } finally {
     setLanguage('en');
   }

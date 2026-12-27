@@ -374,9 +374,9 @@ function renderLog() {
 // short: what the notice says instead of text;
 // phone: false when the phone's bars already show it; rank: how much the
 // player needs it (pushMessage); always: it floats up in an opponent turn too;
-// at: the hex it is about, for a Look button.
-export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true, rank = 1, always = false, at = null } = {}) {
-  const entry = chronicle.add({ text, kind, side, turn: state.inMatch || state.matchOver ? state.turn : 0, tone: cls });
+// at: the hex it is about, for a Look button; who: the one who says it.
+export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system', side = null, short = null, phone = true, rank = 1, always = false, at = null, who = '' } = {}) {
+  const entry = chronicle.add({ text, kind, side, turn: state.inMatch || state.matchOver ? state.turn : 0, tone: cls, who });
   if (ui.log && matchesFilter(entry, logFilter)) {
     let group = ui.log.firstElementChild;
     if (!group || group.dataset.turn !== String(entry.turn)) {
@@ -399,7 +399,7 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   if (!showToast || (busy && !always && !toastWorthy(entry))) return;
   const small = compactHud();
   if (small && !phone) return;
-  notice(short || (small ? shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at });
+  notice(short || (small ? shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at, who });
 }
 
 export function setLogFilter(filter) {
@@ -1017,7 +1017,7 @@ export function finishBriefingRound() {
   const danger = newsGround(first.kind) === 'danger' || first.kind === 'besieged';
   notice(first.text, '', {
     kind: first.kind,
-    who: danger || first.kind === 'sighted' ? 'bruno' : ['grew', 'built'].includes(first.kind) ? 'ines' : me(),
+    who: first.who || (danger || first.kind === 'sighted' ? 'bruno' : ['grew', 'built'].includes(first.kind) ? 'ines' : me()),
     ground: danger ? 'danger' : 'calm',
     look: first.focus ? t('look') : '',
     go: first.focus ? () => focusBriefingItem(0) : null,
