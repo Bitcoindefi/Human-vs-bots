@@ -6,13 +6,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { brotliDecompressSync } from 'node:zlib';
 
-import { unitCardModel, turnButtonModel } from './context-actions.js';
-import { CITY_NAMES, productionOptionsFor, unitDisplayName } from './empire.js';
+import { unitCardModel } from './context-actions.js';
 import { iconMarkup, ICONS } from './iconos.js';
 import { ordersShown } from './phone-hud.js';
 import { BUTTON_STATES, BUTTON_TONES, cells, drawing, INKS, marks, poster } from './piel.js';
-import { RIVALS } from './rival-labels.js';
-import { setLanguage } from './textos.js';
+import { setLanguage, TEXTS } from './textos.js';
 import { ago, cityLine, eta, etaShort, fighter, fightLine, firstTask, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine } from './voces.js';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -126,7 +124,7 @@ test('no colour comes from a catalogue: only the inks and the shades of the meta
 // ---- What must not come back --------------------------------------------------------
 
 test('no gradient, blur, soft shadow or round corner anywhere on the page', () => {
-  const page = { ...css, 'index.html': html, 'ui.js': read('./ui.js'), 'piel.js': read('./piel.js'), 'iconos.js': read('./iconos.js') };
+  const page = { ...css, 'index.html': html, 'ui.js': read('./ui.js'), 'portada.js': read('./portada.js'), 'pausa.js': read('./pausa.js'), 'piel.js': read('./piel.js'), 'iconos.js': read('./iconos.js') };
   for (const [file, text] of Object.entries(page)) {
     assert.doesNotMatch(text, /(linear|radial|conic)-?gradient/i, file);
     assert.doesNotMatch(text, /backdrop-filter|blur\(|drop-shadow\(/, file);
@@ -152,7 +150,7 @@ test('no letter under 14 px, and none of the letters everybody uses', () => {
 test('an icon never stands alone, and nothing asks for one that does not exist', () => {
   for (const [, tag, attrs, inside] of html.matchAll(/<(button|summary)([^>]*)>([\s\S]*?)<\/\1>/g)) {
     if (!inside.includes('data-ico')) continue;
-    assert.ok(inside.replace(/<[^>]+>/g, '').trim(), `${tag} ${attrs}`);
+    assert.ok(/data-t="|<span id="/.test(inside), `${tag} ${attrs}`);
   }
   for (const [, name] of html.matchAll(/data-ico="([^"]+)"/g)) assert.ok(ICONS[name], name);
   for (const [, name] of read('./ui.js').matchAll(/\bicon\('([a-z]+)'/g)) assert.ok(ICONS[name], name);
@@ -210,18 +208,12 @@ test('the letters of people and of the machine can write every label', () => {
   const cut = signsOf('./letra/Gubia.woff2');
   const punched = signsOf('./letra/Troquel.woff2');
   assert.ok(cut.size > 60 && punched.size > 50);
-  const card = (unit, extra) => unitCardModel({ unit: { name: 'U', kind: 'human', acted: false, hpPct: 1, ...unit }, canPlay: true, ...extra });
-  const orders = [
-    card({ unitType: 'settler' }, {}), card({ unitType: 'warrior' }, { captureMode: true }), card({ unitType: 'warrior' }, { order: { kind: 'go', turns: 2 } }),
-    card({ unitType: 'warrior' }, { siege: { name: 'X', left: 3, max: 6, blow: 12, reason: null } }),
-    card({ unitType: 'worker' }, { improvements: ['road', 'farm', 'mine'].map(id => ({ id, label: id, turns: 2, reason: null, effect: '' })) }),
-  ].flatMap(model => model.actions.map(a => a.label));
-  const things = ['human', 'bot'].flatMap(side => productionOptionsFor(side).map(option => option.label));
-  const units = ['warrior', 'car', 'tank', 'settler', 'worker', 'robot', 'robot_mk2', 'sentinel'].flatMap(type => ['human', 'bot'].map(side => unitDisplayName(side, type)));
-  const suns = [{ inMatch: false }, { inMatch: true }, { inMatch: true, manual: false }, { inMatch: false, matchOver: true }].map(o => turnButtonModel(o).label);
-  const page = [...html.matchAll(/data-skin="(?:button|switch)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)</g)].map(m => m[1]);
-  const people = [...orders, ...things, ...units, ...suns, ...page, ...Object.values(PEOPLE), ...CITY_NAMES.human, '0123456789+/%', 'Turn 14', 'And next', 'What will it build?', 'Hold to end it', 'Tap again to end'];
-  const machine = [...page, ...Object.values(RIVALS).map(r => r.name), ...CITY_NAMES.bot, 'Thinking', 'Auto-play', 'Pause', 'Skip', 'It holds out for', '0123456789'];
+  // Whatever is set in one of the two, in both languages: names, orders,
+  // buttons and titles. Lines of running text are not.
+  const lines = prefix => Object.entries(TEXTS).filter(([key]) => prefix.test(key)).flatMap(([, pair]) => pair).map(line => line.replace(/\{\w+\}|\|/g, ''));
+  const names = lines(/^(thing\.\w+|city\.[A-Z].*|person\.\w+|goal\.[a-z]+)$/);
+  const people = [...names, ...lines(/^(order\.\w+|sun\.(end|start|again|round|rounding|wait)|cover\.\w+|pause\.\w+|set\.[\w.]+|more\.\w+|tools\.\w+|book\.\w+|look|wait\.\w+\.do|city\.(next|pick|idle|empty|drop|more|less|change)|brief\.(first|since)|end\.(again|map|victory|defeat|draw|ended|won|head.*|ahead.*|level)|bar\.turn|first\.flag|study\.name|log\.\w+|help\.name|chip\.\w+|status\.(against|world|watch)|turns|work\.\w+)$/).filter(line => line.length < 60), '0123456789+/%'];
+  const machine = [...names, ...lines(/^(rival\.\w+|plate\.thinking|side\..*|ai\..*|cover\.machine|room\.(name|ai|match|seed|print|proofs|eyes|export|import|island|proof)|room\.(ai\.test|proofs\.export|wallet\.do)|chip\.(skip|pause|auto)|city\.holds|end\.(export|head.*)|book\.close)$/), '0123456789'];
   for (const [signs, labels, name] of [[cut, people, 'Gubia'], [punched, machine, 'Troquel']]) {
     const missing = labels.flatMap(label => [...label].filter(c => c.trim() && !signs.has(c)).map(c => `${c} in ${label}`));
     assert.deepEqual(missing, [], name);

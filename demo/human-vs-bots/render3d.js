@@ -74,6 +74,7 @@ import { FLAG_FONT, flagShape, PIGMENT, pullAt, siegeShape, tracksOf } from './h
 import { createDust, createTracks } from './huellas3d.js';
 import { pickHex, pickSpot, projectPoint, screenRay } from './pick3d.js';
 import { paint as paintPortraits } from './retratos3d.js';
+import { cityName, t as say } from './textos.js';
 import {
   cellPosition3d,
   cityAnchor,
@@ -1140,7 +1141,6 @@ export function createRenderer3D(deps) {
       name.className = 'name';
       const idle = document.createElement('span');
       idle.className = 'idle-tag';
-      idle.textContent = 'IDLE';
       // What it still holds, only while someone besieges it.
       const siege = document.createElement('span');
       siege.className = 'siege-cuts';
@@ -1229,7 +1229,7 @@ export function createRenderer3D(deps) {
   }
 
   // Tags and health bars follow the size of the hexes on screen: small hexes
-  // get a small tag (a dot instead of the word IDLE) and a bar that never
+  // get a small tag (a dot instead of its word) and a bar that never
   // reaches the unit next door.
   let labelSize = '';
   function sizeLabels() {
@@ -1301,7 +1301,8 @@ export function createRenderer3D(deps) {
     for (const c of frame.cities) {
       seenCities.add(c.id);
       const node = labelFor(c);
-      const text = c.capital ? `${c.name} *` : c.name;
+      const name = cityName(c.name);
+      const text = c.capital ? `${name} *` : name;
       if (node.text !== text) {
         node.name.textContent = text;
         node.text = text;
@@ -1315,6 +1316,8 @@ export function createRenderer3D(deps) {
         node.siege.innerHTML = held ? siegeSvg(c.siege) : '';
         node.w = 0;
       }
+      const tag = say('city.idle.tag');
+      if (node.idle.textContent !== tag) node.idle.textContent = tag;
       if (node.idle.hidden !== !c.idle) node.w = 0;
       node.el.classList.toggle('bot', c.owner === 'bot');
       node.el.classList.toggle('human', c.owner !== 'bot');
@@ -1538,7 +1541,8 @@ export function createRenderer3D(deps) {
     canvas = document.createElement('canvas');
     canvas.id = 'arena3d';
     canvas.className = 'arena-canvas';
-    canvas.setAttribute('aria-label', '3D hex map. Drag to pan, right drag or two fingers to rotate and tilt, wheel or pinch to zoom, click or tap to select.');
+    canvas.dataset.tLabel = 'map.says.3d';
+    canvas.setAttribute('aria-label', say('map.says.3d'));
     container.insertBefore(canvas, labels);
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: tier.antialias, powerPreference: 'default', alpha: false });

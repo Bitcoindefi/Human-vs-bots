@@ -21,9 +21,9 @@ import { drawPeaks, drawPieces } from './props2d.js';
 import { createTiles } from './tiles2d.js';
 import { chipPath, FLAG_FONT, flagShape, PIGMENT, siegeShape, tracksOf } from './huellas.js';
 import { clampRest, EDGE_DIRS } from './scene-layout.js';
+import { cityName, t as say } from './textos.js';
 
 const UNIT_LETTERS = { warrior: 'W', car: 'C', robot: 'R', settler: 'S', worker: 'K' };
-const WORK_LABEL = { farm: 'FARM', mine: 'MINE', road: 'ROAD' };
 
 // A small stable number per hex, so fields and stones vary but never flicker.
 function hexHash(q, r) {
@@ -810,7 +810,7 @@ export function createRenderer2D(deps) {
     const mine = city.owner === 'human';
     // The same tag as on the 3D board: paper for people, metal for the machine,
     // the people that live there on its own block.
-    const label = (city.capital ? `${city.name} *` : city.name).toUpperCase();
+    const label = `${cityName(city.name)}${city.capital ? ' *' : ''}`.toUpperCase();
     const pop = String(city.pop);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
@@ -1037,7 +1037,7 @@ export function createRenderer2D(deps) {
     hexPath(ctx, pos.x, pos.y, 0.86);
     ctx.stroke();
     ctx.setLineDash([]);
-    const text = `${WORK_LABEL[improvement] || 'WORK'} ${turnsLeft}`;
+    const text = say(`work.${improvement}`, { n: turnsLeft });
     ctx.font = "9.5px Gubia, 'Trebuchet MS', sans-serif";
     const w = Math.max(38, ctx.measureText(text).width + 10);
     const x = pos.x - w / 2;

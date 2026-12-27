@@ -48,10 +48,23 @@ test('M10: the page is split into game, render, ui and input over a pure turn.js
   assert.equal(code['game.js'].match(/^initInput\(\);$/gm)?.length, 1);
 });
 
-test('M10: the Sound group has its mute buttons and both volume sliders', () => {
-  for (const id of ['soundGroup', 'btnMute', 'btnQuickMute', 'musicVolume', 'sfxVolume']) {
+test('the settings have the sound with its three volumes, the movement, the view, the detail and the language', () => {
+  for (const id of ['pauseSheet', 'soundGroup', 'btnMute', 'btnQuickMute', 'musicVolume', 'sfxVolume', 'touchVolume', 'motionSelect', 'btnView2d', 'btnView3d']) {
     assert.equal(idCount(id), 1, id);
   }
+});
+
+test('what is technical is in the machine room, and nowhere in the notebook', () => {
+  const room = html.slice(html.indexOf('id="roomSheet"'), html.indexOf('id="panelDrawer"'));
+  const book = html.slice(html.indexOf('id="panelDrawer"'));
+  for (const id of ['seedInput', 'aiProviderSelect', 'btnMatchExport', 'btnMatchImport', 'roomPrint', 'btnProof', 'btnExportProofs', 'btnConnect', 'fogViewSelect']) {
+    assert.ok(room.includes(`id="${id}"`), id);
+    assert.ok(!book.includes(`id="${id}"`), id);
+  }
+});
+
+test('the cover has its way back in, the World, who goes and who is against', () => {
+  for (const id of ['btnStart', 'btnContinue', 'btnWorld', 'btnMoreOptions', 'btnSettings', 'btnMachine', 'whoPickFaces', 'rivalPickFaces']) assert.equal(idCount(id), 1, id);
 });
 
 test('M10: the game page has its map, HUD, cards, panels and turn controls', () => {

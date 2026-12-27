@@ -419,6 +419,7 @@ const C = {
   'bar.close': ['Close the notebook', 'Cerrar el cuaderno'],
   'bar.open.new': ['Open the notebook, {n} new', 'Abrir el cuaderno, {n} sin leer'],
   'map.says': ['Hex map. Drag to pan, wheel or pinch to zoom, click or tap to select.', 'Mapa de hexágonos. Arrastrá para moverlo, rueda o pellizco para acercar, toque para elegir.'],
+  'map.says.3d': ['Hex map in relief. Drag to pan, right drag or two fingers to turn and tilt, wheel or pinch to zoom, click or tap to select.', 'Mapa de hexágonos en relieve. Arrastrá para moverlo, botón derecho o dos dedos para girarlo e inclinarlo, rueda o pellizco para acercar, toque para elegir.'],
   'sun.end': ['End turn', 'Cerrar el día'],
   'sun.start': ['Start match', 'Empezar'],
   'sun.again': ['New match', 'Otra partida'],
