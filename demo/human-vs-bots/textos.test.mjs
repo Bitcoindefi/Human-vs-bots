@@ -8,7 +8,9 @@ import { CITY_NAMES, productionOptionsFor } from './empire.js';
 import { canStamp, sealWord } from './retratos-sello.js';
 import { ERAS, TECHS } from './tech-tree.js';
 import { IMPROVEMENT_IDS } from './terrain-work.js';
-import { BLOCKS, capital, cityName, eraWord, firstLanguage, givesText, language, listText, setLanguage, t, techName, TEXTS, thing } from './textos.js';
+import { BLOCKS, capital, cityName, eraWord, firstLanguage, givesText, howSaid, inLine, language, listText, sayAgain, setLanguage, t, techName, TEXTS, thing } from './textos.js';
+import { createChronicle } from './chronicle.js';
+import { workGives } from './voces.js';
 
 const in_ = (lang, fn) => {
   setLanguage(lang);
@@ -103,6 +105,50 @@ test('the stamp over the fallen can write its word in both languages', () => {
   assert.equal(sealWord(false), 'FALLEN');
 });
 
+test('what was said can be said again in the other language, with everything it was made of', () => {
+  const near = t('near', { city: cityName('Haven 2') });
+  const line = t('news.work.done', { what: thing('road', { a: true }), near, gives: workGives('farm') });
+  const lines = [
+    line,
+    t('news.captured', { city: cityName('Haven'), n: 3 }),
+    t('who.yours', { what: inLine(thing('warrior')) }),
+    capital(thing('fence', { a: true })),
+    listText([cityName('Haven'), thing('road'), 'Lagunita']),
+    givesText({ food: 1, sci: 2 }),
+  ];
+  // Kept as plain data: it goes along with a saved match.
+  const kept = JSON.parse(JSON.stringify(lines.map(howSaid)));
+  assert.deepEqual(in_('es', () => kept.map(sayAgain)), [
+    'Ya hay un camino cerca de Puerto Alba 2: +1 de comida',
+    in_('es', () => t('news.captured', { city: 'Puerto Alba', n: 3 })),
+    in_('es', () => t('who.yours', { what: 'guerrero' })),
+    'Un cerco',
+    'Puerto Alba, Camino y Lagunita',
+    '+1 de comida, +2 de saber',
+  ]);
+  assert.deepEqual(kept.map(sayAgain), lines);
+  assert.equal(howSaid('Something nobody ever said'), null);
+  assert.equal(sayAgain({ k: 'no.such.line' }), '');
+  assert.equal(sayAgain({ f: 'nothing', x: 1 }), '');
+});
+
+test('the event log changes language with the page, and leaves alone what is not its own', () => {
+  const log = createChronicle();
+  log.add({ text: t('news.sign.none.such') });
+  log.add({ text: 'Bruno: 3 a 1' });
+  log.add({ text: t('news.grew', { city: cityName('Haven'), n: 4 }), kind: 'city', turn: 2 });
+  const [line] = JSON.parse(JSON.stringify(log.list()));
+  // A line that comes from a saved match brings how it was said.
+  const later = createChronicle();
+  later.add(line);
+  in_('es', () => {
+    for (const one of [log, later]) one.sayAgain();
+    assert.equal(log.list()[0].text, t('news.grew', { city: 'Puerto Alba', n: 4 }));
+    assert.equal(later.list()[0].text, log.list()[0].text);
+    assert.equal(log.list()[1].text, 'Bruno: 3 a 1');
+  });
+});
+
 // ---- Nothing said outside textos.js -------------------------------------------------
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -175,7 +221,7 @@ const said = text => {
 // and their neighbours.
 const DATA = new Set(['Heuristic fallback ready', 'Type advantage', 'Defender counter', 'Defender type advantage', 'Arrow']);
 const isData = text => DATA.has(text) || /^Claude /.test(text);
-const MODULES = ['ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js', 'game.js', 'input.js', 'render.js', 'briefing.js', 'metas.js', 'lugares.js', 'encargos.js', 'mundo.js', 'ciclo.js', 'libro.js', 'chronicle.js', 'retratos.js', 'rumbo.js', 'settings.js', 'audio.js'];
+const MODULES = ['renglon.js', 'hallazgo.js', 'minimapa.js', 'map-tags.js', 'obra.js', 'ui.js', 'portada.js', 'pausa.js', 'voces.js', 'phone-hud.js', 'context-actions.js', 'rival-labels.js', 'piel.js', 'iconos.js', 'retratos-sello.js', 'huellas.js', 'fichas2d.js', 'render2d.js', 'render3d.js', 'game.js', 'input.js', 'render.js', 'briefing.js', 'metas.js', 'lugares.js', 'encargos.js', 'mundo.js', 'ciclo.js', 'libro.js', 'chronicle.js', 'retratos.js', 'rumbo.js', 'settings.js', 'audio.js'];
 
 test('no module of the page writes a line of its own', () => {
   assert.deepEqual(strings("a('Hello there'); // 'no'\nb(`Turn ${n > 1 ? 'x y' : `z`} left`); /it's/.test(c)"), ['Hello there', 'x y', 'z', 'Turn \u0000 left']);

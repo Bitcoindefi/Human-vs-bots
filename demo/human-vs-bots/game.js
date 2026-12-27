@@ -2634,6 +2634,7 @@ function pageNotes() {
       ...(order.kind === 'work' ? { work: order.work, line: order.line.map(hex => [hex.q, hex.r]) } : {}),
     })),
     met: [...met],
+    drawn: [...unfinished].map(([id, { work, line }]) => [id, work, line.map(hex => [hex.q, hex.r])]),
     rests: [...rests].map(([id, at]) => [id, at.q, at.r, at.dx, at.dz]),
     endpoint: usesLlmProvider() ? state.aiOpponent.endpoint : '',
     budget: { ...state.aiBudget },
@@ -2651,10 +2652,14 @@ function takeNotes(notes) {
   for (const [id, q, r, dx, dz] of list('rests').filter(Array.isArray)) {
     if ([q, r].every(Number.isInteger) && [dx, dz].every(n => Math.abs(n) <= 1)) rests.set(id, { q, r, dx, dz });
   }
+  const isLine = line => Array.isArray(line) && line.length > 0 && line.length <= LINE_MAX && line.every(isHex);
+  for (const [id, work, line] of list('drawn').filter(Array.isArray)) {
+    if (getUnitById(id)?.kind === 'human' && DRAWN.includes(work) && isLine(line)) unfinished.set(id, { work, line: line.map(hexOf) });
+  }
   for (const trip of list('trips')) {
     const unit = getUnitById(trip?.id);
     const explore = trip?.kind === 'explore';
-    const drawn = trip?.kind === 'work' && DRAWN.includes(trip.work) && Array.isArray(trip.line) && trip.line.length > 0 && trip.line.length <= LINE_MAX && trip.line.every(isHex);
+    const drawn = trip?.kind === 'work' && DRAWN.includes(trip.work) && isLine(trip.line);
     if (!unit?.alive || unit.kind !== 'human' || (!explore && !drawn && !isHex(trip.goal))) continue;
     orders.set(unit.id, {
       kind: drawn ? 'work' : explore ? 'explore' : 'go',

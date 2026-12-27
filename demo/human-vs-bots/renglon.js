@@ -13,7 +13,7 @@
 import { cleanText, markAt, MARKS_MAX, NAME_MAX, nameBlocker, SIGN_MAX } from './obra.js';
 import { cityName, t } from './textos.js';
 import { nameOf, PEOPLE } from './voces.js';
-import { getCityById, getSelectedHuman, getUnitById, playAction, state, whoIs } from './game.js';
+import { emitGameEvent, getCityById, getSelectedHuman, getUnitById, playAction, state, whoIs } from './game.js';
 import { canGiveOrders, dropCursor, setPlanting } from './input.js';
 import { enter, log, syncUi, ui } from './ui.js';
 import { dress } from './piel.js';
@@ -148,6 +148,7 @@ const DOES = {
     const unit = getUnitById(asked.id);
     const out = playAction({ type: 'sign', unitId: asked.id, text });
     if (!out.ok) return out.reason;
+    emitGameEvent('mark.planted', { side: 'human' });
     log(t('news.signed', { who: whoIs(unit), text }), 'ok', { kind: 'work', side: 'human', rank: 0 });
     return null;
   },
@@ -156,7 +157,9 @@ const DOES = {
     if (there && !there.flag && !text) return 'bad-text';
     if (there && there.text === text) return null;
     const out = playAction({ type: 'flag', q: asked.q, r: asked.r, text });
-    return out.ok ? null : out.reason;
+    if (!out.ok) return out.reason;
+    emitGameEvent('mark.planted', { side: 'human' });
+    return null;
   },
 };
 

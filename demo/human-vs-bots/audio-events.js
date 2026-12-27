@@ -57,6 +57,10 @@ export function touchForEvent(type, payload = {}) {
     'city.founded': 'sello',
     'city.captured': 'sello',
     'turn.botStarted': 'rele',
+    // Something of the player's stays on the land, or was settled there.
+    'mark.planted': 'sello',
+    'place.visited': payload.side === 'human' ? 'sello' : null,
+    'place.sighted': 'papel',
   }[type];
   return id ? { id, bus: 'touch', priority: PRIORITY.other, ...TOUCHES[id] } : null;
 }
@@ -107,6 +111,7 @@ export function soundForEvent(type, payload = {}, context = {}) {
     case 'production.building': id = economyAudible(side, mode) ? 'building_done' : null; break;
     case 'city.captured':
     case 'city.razed': id = 'city_captured'; break;
+    case 'favour.done':
     case 'goal.done': id = 'research_done'; break;
     case 'research.done': id = economyAudible(side, mode) ? 'research_done' : null; break;
     case 'match.finished': id = outcomeSound({ winner: payload.winner, mode, manual: payload.manual }); break;
