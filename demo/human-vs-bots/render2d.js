@@ -2,6 +2,7 @@
 // the frame scheduler calls render() only when something changed. Never
 // applies game rules: picking returns q, r and the host decides.
 
+import { TOKEN_CUTS, TOKEN_FACE, TOKEN_INK } from './recursos-ficha.js';
 import {
   cameraTransform,
   centerOn,
@@ -43,8 +44,7 @@ const TAG_FONT = Object.freeze({
 });
 
 // Where the badge of a resource sits, from the hex centre in hex radii.
-const BADGE = { dx: 0.43, dz: 0.4, r: 0.21 };
-const RESOURCE_COLORS = { iron: '#c9d1d9', horses: '#d29554', gems: '#c084fc', spices: '#f59e0b' };
+const BADGE = { dx: 0.43, dz: 0.4, r: 0.23 };
 
 // deps: { canvas, hexSize, getCamera, setCamera, getCameraLimits, getAssets,
 //         mapBounds, invalidate }
@@ -340,74 +340,29 @@ export function createRenderer2D(deps) {
     }
   }
 
-  // M8: a resource badge in the hex's lower right: a dark disc rimmed in the
-  // resource's colour with a small glyph (ingot, horseshoe, gem, leaf).
-  // dim: on land out of sight.
+  // M8: the token of a resource in the hex's lower right, with its cut-out
+  // (recursos-ficha.js). dim: on land out of sight.
   function drawResource(c, cell, resource, dim) {
-    const color = RESOURCE_COLORS[resource] || '#fbbf24';
+    if (!TOKEN_CUTS[resource]) return;
     const s = hexSize;
     const x = cell.x + s * BADGE.dx;
     const y = cell.y + s * BADGE.dz;
     const rad = s * BADGE.r;
     c.save();
-    c.fillStyle = 'rgba(11, 16, 32, 0.94)';
-    c.strokeStyle = color;
-    c.lineWidth = 1.8;
+    c.fillStyle = TOKEN_FACE[resource];
+    c.strokeStyle = TOKEN_INK;
+    c.lineWidth = Math.max(1.6, rad * 0.16);
     c.beginPath();
     c.arc(x, y, rad, 0, Math.PI * 2);
     c.fill();
     c.stroke();
-    c.fillStyle = color;
-    c.strokeStyle = color;
-    const u = rad * 0.55;
-    if (resource === 'iron') {
-      // Two stacked ingots.
-      for (const [dy, w] of [[0.35, 1], [-0.25, 0.75]]) {
-        c.beginPath();
-        c.moveTo(x - u * w, y + u * dy + u * 0.28);
-        c.lineTo(x + u * w, y + u * dy + u * 0.28);
-        c.lineTo(x + u * w * 0.7, y + u * dy - u * 0.28);
-        c.lineTo(x - u * w * 0.7, y + u * dy - u * 0.28);
-        c.closePath();
-        c.fill();
-      }
-    } else if (resource === 'horses') {
-      c.lineWidth = Math.max(1.4, u * 0.42);
-      c.lineCap = 'round';
-      c.beginPath();
-      c.arc(x, y + u * 0.2, u * 0.68, Math.PI * 0.82, Math.PI * 2.18, false);
-      c.stroke();
-      c.fillStyle = 'rgba(11, 16, 32, 0.8)';
-      for (const a of [1.05, 1.5, 1.95]) c.fillRect(x + Math.cos(Math.PI * a) * u * 0.68 - 0.7, y + u * 0.2 + Math.sin(Math.PI * a) * u * 0.68 - 0.7, 1.4, 1.4);
-    } else if (resource === 'gems') {
-      c.beginPath();
-      c.moveTo(x, y + u);
-      c.lineTo(x + u * 0.85, y - u * 0.15);
-      c.lineTo(x + u * 0.45, y - u * 0.7);
-      c.lineTo(x - u * 0.45, y - u * 0.7);
-      c.lineTo(x - u * 0.85, y - u * 0.15);
+    c.fillStyle = TOKEN_INK;
+    c.beginPath();
+    for (const cutout of TOKEN_CUTS[resource]) {
+      cutout.forEach(([px, py], i) => c[i ? 'lineTo' : 'moveTo'](x + px * rad * 0.76, y - py * rad * 0.76));
       c.closePath();
-      c.fill();
-      c.strokeStyle = 'rgba(11, 16, 32, 0.7)';
-      c.lineWidth = 0.8;
-      c.beginPath();
-      c.moveTo(x - u * 0.85, y - u * 0.15);
-      c.lineTo(x + u * 0.85, y - u * 0.15);
-      c.stroke();
-    } else {
-      // Spices: a leaf with its vein.
-      c.beginPath();
-      c.moveTo(x - u * 0.8, y + u * 0.7);
-      c.quadraticCurveTo(x - u * 0.7, y - u * 0.8, x + u * 0.8, y - u * 0.75);
-      c.quadraticCurveTo(x + u * 0.6, y + u * 0.6, x - u * 0.8, y + u * 0.7);
-      c.fill();
-      c.strokeStyle = 'rgba(11, 16, 32, 0.7)';
-      c.lineWidth = 0.8;
-      c.beginPath();
-      c.moveTo(x - u * 0.6, y + u * 0.5);
-      c.lineTo(x + u * 0.5, y - u * 0.5);
-      c.stroke();
     }
+    c.fill();
     if (dim) {
       c.beginPath();
       c.arc(x, y, rad + 0.9, 0, Math.PI * 2);
@@ -515,10 +470,11 @@ export function createRenderer2D(deps) {
       hexPath(c, cell.x, cell.y);
       wash(c);
     }
-    // As on the 3D board: a quiet line, dark on land and pale on the sea.
+    // As on the 3D board: a quiet line on land, and none on the sea.
     c.lineWidth = 1;
     for (const { cell } of cells) {
-      c.strokeStyle = cell.terrain === 'water' ? 'rgba(244, 241, 220, 0.1)' : 'rgba(23, 35, 28, 0.065)';
+      if (cell.terrain === 'water') continue;
+      c.strokeStyle = 'rgba(23, 35, 28, 0.065)';
       hexPath(c, cell.x, cell.y);
       c.stroke();
     }

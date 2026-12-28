@@ -6,14 +6,14 @@
 //
 // A camp is a palisade ring open toward the camera, two hide tents, a rust
 // banner and a campfire whose flame flickers and whose smoke rises while
-// motion is on. A resource is a small dark plinth rimmed in its colour at
-// a front corner of the hex, with a glyph on it: iron ingots, a
-// horseshoe, a slowly turning gem, spice sacks.
+// motion is on. A resource is a token leaning at a front corner of the hex, its
+// face to the camera, with an ink cut-out on it (recursos-ficha.js).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VIEW_SLOPE } from './camera3d.js';
 import { markerSpot } from './scene-layout.js';
+import { TOKEN_CUTS, TOKEN_FACE, TOKEN_INK } from './recursos-ficha.js';
 import { LAID, LAID_LIGHT } from './tinta3d.js';
 
 const SEEN_DIM = 0.55;
@@ -101,35 +101,26 @@ function flameGeometry() {
   ]);
 }
 
-const RESOURCE_BUILDERS = {
-  base: color => merged([
-    part(new THREE.CylinderGeometry(0.115, 0.125, 0.035, 6), '#1c2029', { y: 0.0175, ry: Math.PI / 6 }),
-    part(new THREE.CylinderGeometry(0.128, 0.128, 0.014, 6), color, { y: 0.03, ry: Math.PI / 6 }),
-    part(new THREE.CylinderGeometry(0.1, 0.1, 0.016, 6), '#262b36', { y: 0.034, ry: Math.PI / 6 }),
-  ]),
-  iron: () => merged([
-    part(new THREE.CylinderGeometry(0.035, 0.05, 0.035, 4), '#b7c0c7', { x: -0.03, y: 0.06, ry: Math.PI / 4, sz: 0.6 }),
-    part(new THREE.CylinderGeometry(0.035, 0.05, 0.035, 4), '#9aa3ab', { x: 0.035, y: 0.06, ry: Math.PI / 4, sz: 0.6 }),
-    part(new THREE.CylinderGeometry(0.035, 0.05, 0.035, 4), '#d4dbe0', { x: 0.003, y: 0.095, ry: Math.PI / 4, sz: 0.6 }),
-  ]),
-  horses: () => merged([
-    part(new THREE.TorusGeometry(0.05, 0.016, 5, 12, Math.PI * 1.35), '#c58b4a', { y: 0.1, rz: -R90 - Math.PI * 0.675 + Math.PI, ry: 0.5 }),
-    part(new THREE.SphereGeometry(0.012, 5, 3), '#e8d7b0', { x: -0.03, y: 0.075, z: 0.008 }),
-    part(new THREE.SphereGeometry(0.012, 5, 3), '#e8d7b0', { x: 0.03, y: 0.075, z: -0.008 }),
-  ]),
-  gems: () => merged([
-    part(new THREE.OctahedronGeometry(0.06, 0), '#c084fc', { y: 0, sy: 1.25 }),
-  ]),
-  spices: () => merged([
-    part(new THREE.SphereGeometry(0.045, 7, 5), '#d9822b', { x: -0.025, y: 0.075, sy: 0.85 }),
-    part(new THREE.ConeGeometry(0.02, 0.035, 5), '#8a4a14', { x: -0.025, y: 0.125 }),
-    part(new THREE.SphereGeometry(0.038, 7, 5), '#b8461a', { x: 0.04, y: 0.07, z: 0.02, sy: 0.85 }),
-    part(new THREE.ConeGeometry(0.017, 0.03, 5), '#6e2c0c', { x: 0.04, y: 0.112, z: 0.02 }),
-  ]),
-};
+const TOKEN = { r: 0.118, thick: 0.03, lean: 0.62 };
 
-const RESOURCE_COLORS = { iron: '#b7c0c7', horses: '#c58b4a', gems: '#c084fc', spices: '#f59e0b' };
-const GEM_LIFT = 0.12;
+// The token of a resource: a thick disc that leans back, with its cut-out raised.
+function tokenGeometry(id) {
+  const { r, thick, lean } = TOKEN;
+  const parts = [
+    part(new THREE.CylinderGeometry(r, r, thick, 18), TOKEN_INK),
+    part(new THREE.CylinderGeometry(r * 0.87, r * 0.87, 0.006, 18), TOKEN_FACE[id], { y: thick / 2 + 0.003 }),
+    ...TOKEN_CUTS[id].map(points => part(
+      new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x * r * 0.8, y * r * 0.8))), { depth: 0.006, bevelEnabled: false }),
+      TOKEN_INK,
+      { y: thick / 2 + 0.006, rx: -R90 },
+    )),
+  ];
+  const g = merged(parts);
+  g.rotateX(lean);
+  g.translate(0, r * Math.sin(lean) + 0.004, 0);
+  g.computeBoundingSphere();
+  return g;
+}
 
 export function createBarbarianLayer({ scene }) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -146,7 +137,6 @@ export function createBarbarianLayer({ scene }) {
   const resourceGeometries = new Map();
   const camps = new Map(); // id -> entry
   let resourceMeshes = [];
-  let gemMesh = null;
   let glyphCount = 0;
   let markers = []; // where each resource stands: { x, y, z }
   let campSignature = null;
@@ -155,8 +145,7 @@ export function createBarbarianLayer({ scene }) {
 
   function resourceGeometry(id) {
     if (!resourceGeometries.has(id)) {
-      const make = id.startsWith('base:') ? () => RESOURCE_BUILDERS.base(id.slice(5)) : RESOURCE_BUILDERS[id];
-      resourceGeometries.set(id, make());
+      resourceGeometries.set(id, tokenGeometry(id));
     }
     return resourceGeometries.get(id);
   }
@@ -234,14 +223,12 @@ export function createBarbarianLayer({ scene }) {
     }
     resourceMeshes = [];
     markers = [];
-    gemMesh = null;
     glyphCount = 0;
   }
 
   function addInstanced(id, items, { castShadow = true } = {}) {
     const mesh = new THREE.InstancedMesh(resourceGeometry(id), material, items.length);
     items.forEach((item, i) => {
-      tmp.q.setFromAxisAngle(tmp.up, item.yaw || 0);
       tmp.m.compose(tmp.p.set(item.x, item.y, item.z), tmp.q, tmp.s);
       mesh.setMatrixAt(i, tmp.m);
       tmp.c.setRGB(item.dim ? SEEN_DIM : 1, item.dim ? SEEN_DIM : 1, item.dim ? SEEN_DIM : 1);
@@ -265,28 +252,21 @@ export function createBarbarianLayer({ scene }) {
     if (next === resourceSignature) return;
     resourceSignature = next;
     clearResources();
-    const bases = new Map();
-    const glyphs = new Map();
+    const tokens = new Map();
     for (const item of frame.resources || []) {
       const cell = ctx.cellAt(item.q, item.r);
-      if (!cell || !RESOURCE_BUILDERS[item.resource]) continue;
+      if (!cell || !TOKEN_CUTS[item.resource]) continue;
       const status = ctx.statusOf(frame, item.q, item.r);
       if (status === 'unknown') continue;
       const dim = status === 'seen';
       const { x, y, z } = markerSpot(cell, ctx.heightAt, VIEW_SLOPE);
       markers.push({ x, y, z });
-      const baseId = `base:${RESOURCE_COLORS[item.resource]}`;
-      if (!bases.has(baseId)) bases.set(baseId, []);
-      bases.get(baseId).push({ x, y, z, dim });
-      if (!glyphs.has(item.resource)) glyphs.set(item.resource, []);
-      const lift = item.resource === 'gems' ? GEM_LIFT * MARKER_SCALE : 0;
-      glyphs.get(item.resource).push({ x, y: y + lift, z, dim, yaw: ((item.q * 7 + item.r * 13) % 6) * 0.5, phase: (item.q * 0.37 + item.r * 0.61) % 1 });
+      if (!tokens.has(item.resource)) tokens.set(item.resource, []);
+      tokens.get(item.resource).push({ x, y, z, dim });
     }
-    for (const [id, items] of bases) addInstanced(id, items, { castShadow: false });
-    for (const [id, items] of glyphs) {
+    for (const [id, items] of tokens) {
       glyphCount += items.length;
-      const mesh = addInstanced(id, items);
-      if (id === 'gems') gemMesh = mesh;
+      addInstanced(id, items);
     }
   }
 
@@ -297,7 +277,7 @@ export function createBarbarianLayer({ scene }) {
       updateCamps(frame, ctx);
       updateResources(frame, ctx);
     },
-    // Per frame: the fire flickers, smoke rises, gems turn (motion on).
+    // Per frame: the fire flickers, smoke rises (motion on).
     // Returns true while there is something alive to animate.
     tick(now, on) {
       let alive = false;
@@ -315,16 +295,6 @@ export function createBarbarianLayer({ scene }) {
           puff.position.set(FIRE_AT.x + Math.sin(t * 4 + id) * 0.035 + t * 0.06, 0.2 + t * 0.6, FIRE_AT.z - t * 0.05);
           puff.scale.setScalar(0.03 + 0.06 * Math.sin(Math.PI * t));
         }
-      }
-      if (gemMesh && on) {
-        const items = gemMesh.userData.items;
-        items.forEach((item, i) => {
-          tmp.q.setFromAxisAngle(tmp.up, now / 900 + item.phase * 6.28);
-          tmp.m.compose(tmp.p.set(item.x, item.y + 0.02 * Math.sin(now / 500 + item.phase * 6.28), item.z), tmp.q, tmp.s);
-          gemMesh.setMatrixAt(i, tmp.m);
-        });
-        gemMesh.instanceMatrix.needsUpdate = true;
-        alive = true;
       }
       return alive;
     },

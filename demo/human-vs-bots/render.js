@@ -33,6 +33,9 @@ import { createYieldMarks } from './yield-marks.js';
 import { createMarks } from './map-tags.js';
 import { turnsToWalk } from './rumbo.js';
 import { cityName, t } from './textos.js';
+import { isWorld } from './mundo.js';
+import { setFoe } from './retratos.js';
+import { rivalId } from './rival-labels.js';
 import {
   barbarianTargetAt,
   canUnitAttack,
@@ -143,6 +146,20 @@ function frameBounds() {
   const [minY, maxY] = grow(known.minY, known.maxY, FRAME_MIN_ROWS * 1.5 * HEX_SIZE);
   const grown = maxX - minX > known.maxX - known.minX || maxY - minY > known.maxY - known.minY;
   return { frame: { minX, minY, maxX, maxY }, known: cells, outline: grown ? null : rowEnds(cells) };
+}
+
+// The sheet of the map as the player has it, for a view that moves on its own:
+// the corners of what is known (2D world px) and the rows of the view that the
+// bars at the top and, on a phone, at the bottom leave free.
+function mapSheet() {
+  const seen = state.fog?.[fogViewer()]?.seen;
+  const cells = seen ? state.mapCells.filter(cell => seen.has(key(cell.q, cell.r))) : state.mapCells;
+  const wrap = arenaWrap.getBoundingClientRect();
+  return {
+    outline: rowEnds(cells),
+    top: Math.max(0, ui.hudStatus.getBoundingClientRect().bottom - wrap.top),
+    bottom: compactHud() && ui.turnDock.offsetHeight ? ui.turnDock.getBoundingClientRect().top - wrap.top : viewport.height,
+  };
 }
 
 // The corners of the first and the last hex of every row of `cells`.
@@ -469,6 +486,8 @@ export function buildFrame() {
   const viewer = fogViewer();
   const fog = viewer ? state.fog[viewer] : null;
   const units = [];
+  // Whose robots they are: they have its face, on the board and on the cards.
+  const foe = setFoe(isWorld(state) ? 'balanced' : rivalId(state.selectedAI));
   for (const unit of [...state.humans, ...state.bots]) {
     if (!unit.alive) continue;
     // Enemies outside the viewer's sight are not drawn.
@@ -499,6 +518,7 @@ export function buildFrame() {
       // Where inside its hex it stands, and who it is (retratos.js).
       rest: restOf(unit),
       person: unit.person || null,
+      rival: unit.kind === 'bot' ? foe : null,
     });
   }
   // M8: raiders the viewer sees (neutral: kind 'barbarian').
@@ -673,6 +693,7 @@ export function mountRenderer2D() {
     getCamera: () => state.camera,
     setCamera,
     getCameraLimits: () => state.cameraLimits,
+    getSheet: mapSheet,
     getAssets: () => state.assets,
     mapBounds,
     invalidate,
@@ -713,6 +734,7 @@ function rendererDeps() {
     getView3d: () => state.view3d,
     setView3d,
     getCameraLimits: () => state.cameraLimits,
+    getSheet: mapSheet,
     getViewport: () => ({ ...viewport }),
     buildFrame,
     invalidate,

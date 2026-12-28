@@ -528,7 +528,7 @@ function showQueuedNotice() {
 }
 
 // A card with somebody who says something: { who, name, text, ground, look }.
-function noticeNode(tag, { who, name, text, ground = 'calm', look = '', brief = '' }) {
+function noticeNode(tag, { who, name, text, ground = 'calm', mood = ground === 'danger' ? 'chosen' : 'talk', look = '', brief = '' }) {
   const node = el(tag, 'aviso');
   node.dataset.tone = ground;
   const slot = el('span', 'cara');
@@ -547,7 +547,7 @@ function noticeNode(tag, { who, name, text, ground = 'calm', look = '', brief = 
     node._look = button;
   }
   dress(node, { kind: 'card', seed: who, hatch: [8, 30] });
-  face(slot, { subject: who, mood: ground === 'danger' ? 'chosen' : 'talk', px: facePx('notice') });
+  face(slot, { subject: who, mood, px: facePx('notice') });
   return node;
 }
 
@@ -793,7 +793,7 @@ export function initPhoneLayout() {
   for (const [id, name] of [['food', 'food'], ['prod', 'craft'], ['sci', 'learning']]) root.setProperty(`--ico-${id}`, iconImage(name, INKS.ink, INKS.paper));
   dress(ui.unitSheet, { kind: 'card', tone: 'chosen', seed: 'unit', hatch: [14, 60] });
   dress(ui.citySheet, { kind: 'card', tone: 'calm', seed: 'city', hatch: [12, 44] });
-  dress(ui.panelDrawer, { kind: 'card', tone: 'calm', seed: 'notebook', bleed: 'left bottom', hatch: [14, 60] });
+  dress(ui.panelDrawer, { kind: 'card', tone: 'calm', seed: 'notebook', bleed: 'left bottom', hatch: [8, 26], side: [4, 13] });
   dress(ui.btnTurn, { kind: 'sun', left: 0, total: 7, radius: 92 });
   initCover();
   initPause();
@@ -2256,6 +2256,7 @@ function renderTurnDock() {
     away: unitAway && selected ? selected : null,
     task: task ? { unit: pioneer, ...task } : null,
     unit: waiting,
+    alarm: canPlay && homeless() ? 'homeless' : canPlay && underSiege() ? 'siege' : '',
     idle: idle.length,
     cities: idleCities.map(city => ({ id: city.id, name: nameOfCity(city) })),
     nameOf: unit => nameOf(unit) || kindOf(unit),

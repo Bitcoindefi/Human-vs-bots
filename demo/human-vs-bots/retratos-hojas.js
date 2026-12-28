@@ -29,14 +29,14 @@ export const sheetOf = subject => {
 
 /** The drawings on the sheet of a subject, from top to bottom. */
 export function posesOf(subject) {
-  if (PEOPLE.includes(subject)) return [...LOOKS, 'work', 'work2'];
+  if (PEOPLE.includes(subject)) return [...LOOKS, 'work', 'work2', 'think'];
   if (subject.startsWith('herd-')) return [...TURNS, 'chosen', 'work', 'hit', 'weak'];
   if (subject.startsWith('place-hermit')) return ['calm', 'left', 'right', 'blink', 'chosen', 'work', 'lit', 'done'];
   if (subject.startsWith('place-')) return [...TURNS, ...(subject.startsWith('place-sleeper') ? ['chosen'] : []), 'lit', 'done'];
   if (subject.startsWith('city-')) return [...TURNS, 'hit', 'hit2', 'fallen'];
   if (['balanced', 'aggressive', 'defensive', 'swarm'].includes(subject)) return [...LOOKS, 'think'];
-  if (['unit-robot', 'unit-mk2', 'unit-sentinel'].includes(subject)) return ['calm', 'left', 'right', 'chosen', 'weak', 'hit', 'fallen', 'think'];
-  if (subject === 'unit-warrior') return LOOKS;
+  if (/^unit-(robot|mk2|sentinel)-/.test(subject)) return ['calm', 'left', 'right', 'chosen', 'weak', 'hit', 'fallen', 'think'];
+  if (subject === 'unit-warrior') return [...LOOKS, 'think'];
   if (subject === 'unit-digger') return ['calm', 'chosen', 'hit', 'fallen', 'work', 'work2'];
   if (subject.startsWith('unit-')) return ['calm', 'chosen', 'hit', 'fallen'];
   return [...TURNS, 'work', 'work2', 'work3'];

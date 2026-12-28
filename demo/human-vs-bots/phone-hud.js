@@ -56,10 +56,12 @@ export function tapIsStale(id, shownAt, now) {
 // who is the face. Nobody while a card is open, which has the orders already,
 // unless its unit is out of sight. First the task a match starts with, then
 // the next one that waits for orders, then a city with idle hands.
-export function standing({ canPlay = false, cardOpen = false, away = null, task = null, unit = null, idle = 0, cities = [], nameOf = u => u.name, faceOf = u => u.unitType } = {}) {
+export function standing({ canPlay = false, cardOpen = false, away = null, task = null, unit = null, alarm = '', idle = 0, cities = [], nameOf = u => u.name, faceOf = u => u.unitType } = {}) {
   if (!canPlay || cardOpen) return null;
   if (away) return { id: 'show', who: faceOf(away), name: nameOf(away), text: t('wait.away'), brief: t('wait.away.brief'), look: t('wait.away.do'), title: t('wait.away.why') };
-  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, brief: t('wait.task.brief'), look: task.look, title: t('wait.task.why') };
+  // With the enemy at the gates, or no city left, nobody smiles.
+  const worry = alarm ? { brief: t(`wait.${alarm}.brief`), mood: 'think' } : null;
+  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, brief: t('wait.task.brief'), look: task.look, title: t('wait.task.why'), ...worry };
   if (unit) {
     const more = idle - 1;
     return {
@@ -70,6 +72,7 @@ export function standing({ canPlay = false, cardOpen = false, away = null, task 
       brief: t('wait.unit.brief'),
       look: t('look'),
       title: t('wait.unit.why'),
+      ...worry,
     };
   }
   if (cities.length) {

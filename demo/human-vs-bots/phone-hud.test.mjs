@@ -36,6 +36,10 @@ test('whoever waits speaks: the first task, then the next unit, then idle hands'
   assert.equal(standing({ canPlay: true, cities }).id, 'city:7');
   assert.match(standing({ canPlay: true, cities }).text, /in 1 more/);
   assert.equal(standing({ canPlay: true }), null);
+  // With the city under siege, or none left, whoever waits looks it.
+  assert.equal(standing(all).mood, undefined);
+  for (const alarm of ['siege', 'homeless']) assert.equal(standing({ ...all, alarm }).mood, 'think');
+  assert.notEqual(standing({ ...all, alarm: 'siege' }).brief, standing(all).brief);
   // Nobody speaks over an open card, or in somebody else's turn.
   assert.equal(standing({ ...all, cardOpen: true }), null);
   assert.equal(standing({ ...all, canPlay: false }), null);

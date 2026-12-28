@@ -22,10 +22,13 @@ export const TRADES = Object.freeze({ settler: ['alba', 'tomas'], worker: ['ines
 /** The four rivals, one per way of playing. */
 export const RIVALS = Object.freeze(['balanced', 'aggressive', 'defensive', 'swarm']);
 
-const MACHINES = new Set(['unit-robot', 'unit-mk2', 'unit-sentinel', 'unit-seeder', 'unit-digger', ...RIVALS]);
+const MACHINES = new Set(['unit-seeder', 'unit-digger', ...RIVALS]);
+const ROBOTS = new Set(['unit-robot', 'unit-mk2', 'unit-sentinel']);
+/** Whether it is one of the robots, which have the head of their rival: 'unit-mk2-swarm'. */
+export const isRobot = subject => ROBOTS.has(String(subject).split('-', 2).join('-'));
 
 /** True for what is printed on dark plate, which fills its square; people have no background. */
-export const isMachine = subject => MACHINES.has(subject) || String(subject).startsWith('city-bot');
+export const isMachine = subject => MACHINES.has(subject) || isRobot(subject) || String(subject).startsWith('city-bot');
 
 // Who holds which face. A new person takes the face with fewest living owners,
 // so none repeats until the third one of a trade.
@@ -69,7 +72,16 @@ export function subjectOf(unit, side = 'human') {
   if (kind === 'human' && TRADES[unit.unitType]) {
     return Number.isFinite(unit.id) ? faceOf(unit, unit.unitType) : TRADES[unit.unitType][0];
   }
-  return OWN_FACE[unit.unitType] || modelIdFor({ kind, unitType: unit.unitType });
+  const own = OWN_FACE[unit.unitType] || modelIdFor({ kind, unitType: unit.unitType });
+  return ROBOTS.has(own) ? `${own}-${foe}` : own;
+}
+
+// The rival of this match. Its robots have its face.
+let foe = RIVALS[0];
+/** Says who the robots play for; render.js does, with every frame. */
+export function setFoe(style) {
+  if (RIVALS.includes(style)) foe = style;
+  return foe;
 }
 
 // They share a model with another one, and not a face.

@@ -169,7 +169,7 @@ a { color: inherit; }
 .dock-chips .aviso:hover { color: var(--ink); }
 
 /* ---- The sun ------------------------------------------------------------------------- */
-.sol { color: var(--letter, var(--ink)); font: 27px/.92 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
+.sol { color: var(--letter, var(--ink)); font: 27px/1.03 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
 .sol .talla { z-index: 0; }
 .sol small { display: block; margin-top: 3px; font: 700 16px/1 var(--text); text-transform: none; word-spacing: .14em; }
 .mover small { word-spacing: .14em; }
@@ -263,10 +263,13 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .ai-feed-key { margin-top: 8px; display: grid; gap: 3px; }
 
 /* ---- The pause, the settings and the machine room ---------------------------------------- */
-/* A sheet with more below has a wedge at its foot, until its end is in sight. */
+/* A sheet with more below has a strip with a wedge at its foot, until its end is in sight. */
+.sheet-body { --pie: 22px; }
+.panel { --pie: calc(24px + var(--safe-b)); }
 @keyframes hay-mas { from, 94% { opacity: 1; } to { opacity: 0; } }
 @supports (animation-timeline: scroll()) {
-  .sheet-body::after { content: ""; position: sticky; bottom: -10px; z-index: 1; justify-self: center; width: 46px; height: 17px; margin-block: -13px -17px; background: currentColor; clip-path: polygon(0 6%, 100% 0, 88% 34%, 53% 100%, 10% 38%); opacity: 0; pointer-events: none; animation: hay-mas linear both; animation-timeline: scroll(nearest); }
+  :is(.sheet-body, .panel)::after { content: ""; position: sticky; bottom: calc(0px - var(--pie)); z-index: 1; justify-self: stretch; height: 34px; margin-block: -34px -12px; background: var(--calm) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='17'%3E%3Cpath d='M0 1 46 0 40 6 24 17 5 6.5z' fill='%231D1A15'/%3E%3C/svg%3E") center / 46px 17px no-repeat; opacity: 0; pointer-events: none; animation: hay-mas linear both; animation-timeline: scroll(nearest); }
+  .room-card .sheet-body::after { background: var(--metal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='17'%3E%3Cpath d='M0 1 46 0 40 6 24 17 5 6.5z' fill='%23C9D3D8'/%3E%3C/svg%3E") center / 46px 17px no-repeat; }
 }
 /* Several of these may be on at once: each one has its box to tick. */
 .vt[data-skinned] { min-width: 0; padding-inline: 4px; font-size: 18px; letter-spacing: -.01em; }

@@ -3,7 +3,7 @@
 // seven ways at once. Shapes made by code, no marks of any company.
 
 import * as THREE from 'three';
-import { ball, box, dome, piece, pivot, rad, ring, smoke, solid, sparks, TAU, tube } from './hecho.js';
+import { ball, box, cone, dome, piece, pivot, rad, ring, smoke, solid, sparks, TAU, tube } from './hecho.js';
 import { flicker, shudder, smooth, sweep, wave } from './gestos.js';
 
 const STEEL = '#a3adb4';
@@ -31,16 +31,29 @@ const HEADS = {
   aggressive(head) { // A wedge of a face, two slashes of light, a steel brow and horns.
     solid(head, [
       piece(tube(0.36, 0.21, 0.44, 4), RED, [0, 0.36, 0], { turn: [0, Math.PI / 4, 0], size: [1, 1, 0.82] }),
-      piece(box(0.54, 0.075, 0.44), STEEL, [0, 0.595, 0]),
-      ...sides.map(k => piece(ring(0.15, 0.05, 12, Math.PI * 1.05), STEEL, [k * 0.36, 0.56, 0], { turn: [0, k > 0 ? 0 : Math.PI, -0.5] })),
-      ...sides.map(k => piece(tube(0.075, 0.075, 0.1, 8), DARK, [k * 0.27, 0.46, 0], { turn: [0, 0, Math.PI / 2] })),
+      piece(box(0.5, 0.07, 0.36), DARK, [0, 0.6, -0.05]),
+      // The brow is two plates that meet in a frown, well in front of the face.
+      ...sides.map(k => piece(box(0.315, 0.1, 0.15), STEEL, [k * 0.142, 0.605, 0.2], { turn: [0, -k * 0.1, k * 0.16] })),
+      piece(box(0.075, 0.13, 0.06), RED, [0, 0.6, 0.275], { turn: [0, 0, Math.PI / 4] }),
+      ...sides.flatMap(k => [0.07, 0.23].map(x => piece(ball(0.018, 6, 5), DARK, [k * x, 0.605 + x * 0.16, 0.285 - x * 0.1]))),
+      // The horns come out of their sockets and end in a point; one has lost its own.
+      ...sides.map(k => piece(tube(0.07, 0.088, 0.13, 8), DARK, [k * 0.225, 0.62, 0], { turn: [0, 0, -k * 0.7] })),
+      ...sides.map(k => piece(ring(0.15, 0.05, 12, Math.PI * 1.05), STEEL, [k * 0.36, 0.6, 0], { turn: [0, k > 0 ? 0 : Math.PI, -0.5] })),
+      ...sides.map(k => piece(tube(0.058, 0.058, 0.045, 10), DARK, [k * 0.36, 0.75, 0], { turn: [0, 0, Math.PI / 2] })),
+      piece(cone(0.05, 0.15, 8), STEEL, [0.455, 0.46, 0], { turn: [0, 0, 2.642] }),
+      piece(cone(0.05, 0.05, 6), DARK, [-0.482, 0.506, 0], { turn: [0, 0, -2.642] }),
+      // Hinges against the jaw, and a patch where something hit it.
+      ...sides.map(k => piece(tube(0.07, 0.07, 0.12, 8), DARK, [k * 0.225, 0.4, 0], { turn: [0, 0, Math.PI / 2] })),
+      ...sides.map(k => piece(tube(0.03, 0.03, 0.14, 6), STEEL, [k * 0.225, 0.4, 0], { turn: [0, 0, Math.PI / 2] })),
+      piece(box(0.1, 0.085, 0.02), DARK, [-0.1, 0.315, 0.163], { turn: [0.2, 0, 0.18] }),
+      ...[[-0.135, 0.345], [-0.065, 0.285]].map(([x, y]) => piece(ball(0.011, 5, 4), STEEL, [x, y, 0.176])),
     ]);
     const snout = pivot(head, 0, 0.25, 0.2);
-    solid(snout, [piece(tube(0.115, 0.09, 0.26, 6), STEEL, [0, 0, 0], { turn: [0.1, 0, 0] }), ...[-0.05, 0.02].map(y => piece(box(0.13, 0.018, 0.02), DARK, [0, y, 0.105]))]);
+    solid(snout, [piece(tube(0.115, 0.09, 0.26, 6), STEEL, [0, 0, 0], { turn: [0.1, 0, 0] }), ...[-0.05, 0.02].map(y => piece(box(0.085, 0.018, 0.03), DARK, [0, y, 0.115]))]);
     const steam = sides.map(k => smoke(head, { at: [k * 0.09, 0.2, 0.33], size: 0.032, count: 3, rise: 0.1, lean: k * 0.3, period: 0.9 }));
     const lamps = sides.map(k => {
-      const lamp = solid(head, [piece(box(0.19, 0.055, 0.04), LAMP)], { at: [k * 0.125, 0.455, 0.232], glow: true });
-      lamp.rotation.z = k * 0.38;
+      const lamp = solid(head, [piece(box(0.19, 0.055, 0.04), LAMP)], { at: [k * 0.128, 0.465, 0.236], glow: true });
+      lamp.rotation.z = k * 0.34;
       return lamp;
     });
     return { lamps, move(t, thinking) {
@@ -145,7 +158,7 @@ export function rival(style, seed = 0) {
 
   return {
     group,
-    frame: { at: [0, 0.385, 0], half: 0.565, fov: 20, yaw: 22, pitch: 3 },
+    frame: { at: [0, style === 'aggressive' ? 0.405 : 0.385, 0], half: style === 'aggressive' ? 0.59 : 0.565, fov: 20, yaw: 22, pitch: 3 }, // room for the horns
     pose(mood, t) {
       const thinking = mood === 'think';
       const stares = mood === 'chosen';

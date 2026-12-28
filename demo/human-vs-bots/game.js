@@ -2152,8 +2152,14 @@ function openOnOurs() {
     const at = activeRenderer.anchorClient(q, r, 0);
     return !!at?.visible && at.x > 0 && at.x < w && at.y > h * 0.1 && at.y < h * 0.85;
   };
-  const to = dayOpensOn({ units: state.humans.filter(unit => unit.alive), waiting: idleHumanUnits(), cities: citiesOf('human'), idleCities: idleHumanCities(), besieged: city => besiegedNow(city, state.turn), inView });
-  if (!to) return;
+  const ours = { units: state.humans.filter(unit => unit.alive), waiting: idleHumanUnits(), cities: citiesOf('human'), idleCities: idleHumanCities(), besieged: city => besiegedNow(city, state.turn) };
+  const to = dayOpensOn({ ...ours, inView });
+  if (!to) {
+    // Somebody is in sight: only the blank paper goes.
+    const seen = dayOpensOn({ units: ours.units.filter(inView), waiting: ours.waiting.filter(inView), cities: ours.cities.filter(inView), idleCities: ours.idleCities.filter(inView), besieged: ours.besieged, inView: () => false });
+    if (seen) camera.settle?.(seen.q, seen.r, DAY_GLIDE_MS);
+    return;
+  }
   if (camera.glideTo) camera.glideTo(to.q, to.r, DAY_GLIDE_MS);
   else camera.centerOnHex(to.q, to.r);
 }

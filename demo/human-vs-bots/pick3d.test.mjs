@@ -23,7 +23,7 @@ function island() {
 
 test('projectPoint then screenRay passes through the same point', () => {
   const vp = { width: 800, height: 600 };
-  const pose = poseOf({ tx: 10, tz: 8, distance: 15, yaw: 0.8, pitch: 45 * DEG });
+  const pose = poseOf({ tx: 10, tz: 8, distance: 24, yaw: 0.8, pitch: 45 * DEG });
   for (const world of [{ x: 10, y: 0.25, z: 8 }, { x: 4, y: 0.55, z: 12 }, { x: 15, y: 0, z: 3 }]) {
     const s = projectPoint(pose, vp, world);
     assert.ok(s.visible);

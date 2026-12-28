@@ -44,8 +44,8 @@ function limb(from, to, thick, thin, color, faces = 7) {
 
 // Each one in the space of its model, standing in its idle pose and looking toward +z.
 const DOLLS = {
-  // A soldier: pale helmet and tunic, blue coat, brown boots. The shield, the
-  // helmet and the lance are its gear (pertrechos.js). The file stands on a
+  // A soldier: pale tunic, blue coat, brown boots. The sign, the saucepan and the
+  // knife on a pole are its gear (pertrechos.js). The file stands on a
   // plinth, so its ground is at 0.062.
   'unit-warrior': () => ({
     L_Thigh: [limb([0.088, 0.44, 0.01], [0.083, 0.25, 0.014], 0.05, 0.044, NAVY)],
@@ -104,7 +104,7 @@ const DOLLS = {
     R_Hand: [piece(tube(0.015, 0.018, 0.86, 6), BOOT, [-0.2, 0.42, 0.085]), piece(ball(0.03, 7, 5), OCHRE, [-0.2, 0.86, 0.085])],
   }),
   // A boiler on two legs: all three robots are this one, and what each of them
-  // carries (pertrechos.js) says which.
+  // carries (pertrechos.js) says which, and the head who it plays for (cabezas.js).
   'unit-robot': () => ({
     L_Thigh: [limb([0.056, 0.47, -0.016], [0.048, 0.28, -0.011], 0.044, 0.044, DARK, 6), piece(ball(0.058, 7, 5), PALE, [0.05, 0.288, 0.004])],
     R_Thigh: [limb([-0.132, 0.468, -0.014], [-0.121, 0.278, 0.034], 0.044, 0.044, DARK, 6), piece(ball(0.058, 7, 5), PALE, [-0.121, 0.284, 0.05])],
@@ -131,12 +131,8 @@ const DOLLS = {
       limb([-0.289, 0.438, 0.036], [-0.293, 0.42, 0.043], 0.066, 0.066, PALE, 6),
       piece(ball(0.045, 6, 5), DARK, [-0.302, 0.39, 0.056]),
     ],
-    Head: [
-      piece(tube(0.1, 0.13, 0.12, 8), IRON, [-0.031, 0.8, 0.045], { turn: [0, Math.PI / 8, 0], size: [1.05, 1, 1] }),
-      piece(dome(0.112), RED, [-0.031, 0.848, 0.045], { size: [1, 0.55, 1] }),
-      piece(box(0.2, 0.09, 0.07), DARK, [-0.031, 0.79, 0.145]),
-      piece(box(0.15, 0.024, 0.02), SIGHT, [-0.031, 0.795, 0.183]),
-    ],
+    // Only the neck: the head is the one of the rival it plays for (cabezas.js).
+    Head: [piece(tube(0.08, 0.1, 0.09, 8), DARK, [-0.031, 0.8, 0.03])],
   }),
 };
 
@@ -191,40 +187,58 @@ const wheel = (name, at, radius, wide) => ({ name, at, parts: [
 ] });
 
 const MACHINES = {
-  // Two seats, four wheels and no roof. Whoever drives wears goggles and a scarf
-  // that has never been still.
+  // Older than whoever drives it: a grille that stands up, a door of another car, a
+  // back made of planks with all they own on it, and a log for a bumper.
   car: {
-    height: 0.62,
+    height: 0.66,
     nodes: () => [
       { name: 'body', at: [0, 0, 0], parts: [
-        piece(box(0.25, 0.05, 0.58), DARK, [0, 0.135, 0]),
-        piece(box(0.3, 0.12, 0.3), SKY, [0, 0.21, -0.05]),
-        piece(box(0.25, 0.09, 0.24), SKY, [0, 0.21, 0.19], { turn: [0.2, 0, 0] }),
-        piece(box(0.075, 0.014, 0.25), PAPER, [0, 0.262, 0.19], { turn: [0.2, 0, 0] }),
-        piece(box(0.31, 0.022, 0.08), PAPER, [0, 0.212, 0.0]),
-        piece(tube(0.02, 0.02, 0.4, 6), STEEL, [0, 0.145, 0.335], { turn: ACROSS }),
-        ...sides.map(k => piece(ball(0.04, 8, 6), LAMP, [k * 0.09, 0.235, 0.3])),
-        ...sides.flatMap(k => [0.225, -0.225].map(z => piece(box(0.105, 0.024, 0.2), DEEP, [k * 0.215, 0.232, z]))),
-        // The engine, with its two pipes in the air.
-        piece(box(0.22, 0.13, 0.13), PLATE, [0, 0.25, -0.265]),
-        ...sides.map(k => piece(tube(0.026, 0.02, 0.17, 7), STEEL, [k * 0.075, 0.35, -0.31], { turn: [-0.5, 0, 0] })),
-        piece(box(0.22, 0.17, 0.045), WOOD, [0, 0.32, -0.165], { turn: [-0.16, 0, 0] }),
-        piece(ring(0.125, 0.015, 9, Math.PI), DARK, [0, 0.3, -0.2], { size: [1, 1.75, 1] }),
+        piece(box(0.22, 0.05, 0.68), DARK, [0, 0.145, -0.01]),
+        // The bonnet and its grille.
+        piece(box(0.17, 0.14, 0.2), SKY, [0, 0.25, 0.18]),
+        piece(tube(0.085, 0.085, 0.2, 8), SKY, [0, 0.31, 0.18], { turn: [Math.PI / 2, 0, 0], size: [1, 0.5, 1] }),
+        piece(box(0.19, 0.2, 0.035), PAPER, [0, 0.265, 0.295]),
+        ...[-0.055, -0.018, 0.018, 0.055].map(x => piece(box(0.017, 0.15, 0.02), DARK, [x, 0.262, 0.31])),
+        piece(ball(0.02, 6, 5), OCHRE, [0, 0.38, 0.295]),
+        ...sides.map(k => piece(ball(0.045, 8, 6), LAMP, [k * 0.135, 0.3, 0.28])),
+        ...sides.map(k => piece(tube(0.05, 0.05, 0.03, 8), DARK, [k * 0.135, 0.3, 0.262], { turn: [Math.PI / 2, 0, 0] })),
+        piece(tube(0.033, 0.03, 0.44, 7), WOOD, [0, 0.155, 0.36], { turn: ACROSS }),
+        // Mudguards.
+        ...sides.map(k => piece(box(0.1, 0.022, 0.2), DEEP, [k * 0.19, 0.29, 0.215], { turn: [0.12, 0, 0] })),
+        ...sides.map(k => piece(box(0.1, 0.022, 0.13), DEEP, [k * 0.19, 0.245, 0.08], { turn: [-0.75, 0, 0] })),
+        // Where one sits: a door in another colour, and half a windscreen.
+        piece(box(0.28, 0.13, 0.2), SKY, [0, 0.245, -0.01]),
+        piece(box(0.02, 0.12, 0.15), OCHRE, [0.142, 0.25, -0.01]),
+        piece(box(0.27, 0.115, 0.016), DARK, [0, 0.365, 0.085], { turn: [-0.2, 0, 0] }),
+        piece(box(0.235, 0.085, 0.02), GLASS, [0, 0.365, 0.087], { turn: [-0.2, 0, 0] }),
+        // The back: planks, a crate, a sack and the wheel for later.
+        piece(box(0.32, 0.03, 0.29), WOOD, [0, 0.2, -0.245]),
+        ...sides.flatMap(k => [0.25, 0.305].map(y => piece(box(0.022, 0.04, 0.29), WOOD, [k * 0.155, y, -0.245]))),
+        ...[0.25, 0.305].map(y => piece(box(0.32, 0.04, 0.022), WOOD, [0, y, -0.385])),
+        piece(box(0.14, 0.13, 0.14), OCHRE, [-0.065, 0.285, -0.2], { turn: [0, 0.2, 0] }),
+        piece(box(0.146, 0.024, 0.146), WOOD, [-0.065, 0.3, -0.2], { turn: [0, 0.2, 0] }),
+        piece(ball(0.075, 8, 6), PAPER, [0.075, 0.28, -0.23], { size: [1, 1.05, 1.1] }),
+        piece(tube(0.095, 0.095, 0.045, 12), DARK, [0.02, 0.3, -0.42], { turn: [Math.PI / 2, 0, 0] }),
+        piece(tube(0.05, 0.05, 0.055, 8), PAPER, [0.02, 0.3, -0.422], { turn: [Math.PI / 2, 0, 0] }),
+        // A stovepipe that smokes when it wants.
+        piece(tube(0.022, 0.024, 0.3, 7), STEEL, [-0.165, 0.38, 0.06]),
+        piece(cone(0.04, 0.035, 7), DARK, [-0.165, 0.55, 0.06]),
         // The driver.
-        piece(tube(0.066, 0.09, 0.18, 8), PAPER, [0, 0.335, -0.08]),
-        ...sides.map(k => limb([k * 0.075, 0.395, -0.07], [k * 0.045, 0.335, 0.055], 0.03, 0.025, PAPER, 6)),
-        piece(ring(0.052, 0.01, 10), DARK, [0, 0.34, 0.075], { turn: [-0.7, 0, 0] }),
-        piece(tube(0.062, 0.062, 0.035, 8), OCHRE, [0, 0.425, -0.075]),
-        piece(cone(0.04, 0.22, 4), OCHRE, [0.05, 0.435, -0.2], { turn: [-1.75, 0, -0.25], size: [1, 1, 0.45] }),
-        piece(ball(0.08, 9, 7), SKIN, [0, 0.505, -0.065]),
-        piece(dome(0.094), SKY, [0, 0.515, -0.075], { turn: [-0.15, 0, 0] }),
-        piece(box(0.13, 0.045, 0.035), INK, [0, 0.515, 0.008]),
-        ...sides.map(k => piece(ball(0.024, 7, 6), GLASS, [k * 0.032, 0.515, 0.026])),
-        // A whip with its pennant, to be found again among the hills.
-        piece(tube(0.007, 0.008, 0.46, 4), DARK, [-0.12, 0.52, -0.3]),
-        piece(box(0.012, 0.1, 0.18), OCHRE, [-0.12, 0.69, -0.39]),
+        piece(tube(0.062, 0.085, 0.17, 8), PAPER, [0, 0.37, -0.06]),
+        ...sides.map(k => limb([k * 0.07, 0.425, -0.05], [k * 0.045, 0.37, 0.045], 0.028, 0.024, PAPER, 6)),
+        piece(ring(0.05, 0.01, 10), DARK, [0, 0.375, 0.055], { turn: [-0.7, 0, 0] }),
+        piece(tube(0.06, 0.06, 0.035, 8), RED, [0, 0.455, -0.055]),
+        piece(cone(0.04, 0.2, 4), RED, [0.05, 0.46, -0.17], { turn: [-1.75, 0, -0.25], size: [1, 1, 0.45] }),
+        piece(ball(0.08, 9, 7), SKIN, [0, 0.535, -0.045]),
+        piece(dome(0.094), WOOD, [0, 0.545, -0.055], { turn: [-0.15, 0, 0] }),
+        ...sides.map(k => piece(box(0.03, 0.085, 0.05), WOOD, [k * 0.082, 0.51, -0.05])),
+        piece(box(0.13, 0.045, 0.035), INK, [0, 0.55, 0.028]),
+        ...sides.map(k => piece(ball(0.024, 7, 6), GLASS, [k * 0.032, 0.55, 0.046])),
+        // A pole with its pennant, to be found again among the hills.
+        piece(tube(0.009, 0.01, 0.52, 4), WOOD, [0.14, 0.52, -0.37]),
+        piece(box(0.012, 0.1, 0.18), SKY, [0.14, 0.72, -0.46]),
       ] },
-      ...sides.flatMap(k => [0.225, -0.225].map(z => wheel(`wheel${k}${z > 0 ? 'F' : 'B'}`, [k * 0.215, 0.115, z], 0.115, 0.095))),
+      ...sides.flatMap(k => [0.22, -0.25].map(z => wheel(`wheel${k}${z > 0 ? 'F' : 'B'}`, [k * 0.195, 0.125, z], 0.125, 0.07))),
     ],
   },
   tank: {
@@ -241,6 +255,13 @@ const MACHINES = {
         piece(ball(0.07, 9, 7), SKIN, [-0.05, 0.705, -0.075]),
         piece(dome(0.084), PAPER, [-0.05, 0.712, -0.082], { turn: [-0.12, 0, 0] }),
         piece(tube(0.092, 0.098, 0.018, 10), DEEP, [-0.05, 0.712, -0.08], { turn: [-0.12, 0, 0] }),
+        // Mended with what there was: a plate of another colour, planks and a stovepipe.
+        piece(box(0.16, 0.12, 0.02), OCHRE, [0.07, 0.385, 0.312], { turn: [-0.55, 0, 0.12] }),
+        ...[-0.045, 0.045].map(z => piece(box(0.12, 0.022, 0.075), WOOD, [0.29, 0.352, -0.12 + z])),
+        piece(tube(0.055, 0.055, 0.3, 8), PAPER, [0, 0.435, -0.36], { turn: ACROSS }),
+        ...sides.map(k => piece(tube(0.058, 0.058, 0.03, 8), WOOD, [k * 0.085, 0.435, -0.36], { turn: ACROSS })),
+        piece(tube(0.024, 0.026, 0.22, 7), STEEL, [-0.15, 0.53, -0.27]),
+        piece(cone(0.042, 0.035, 7), DARK, [-0.15, 0.66, -0.27]),
       ] },
     ],
   },

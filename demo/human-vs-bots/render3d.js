@@ -12,7 +12,7 @@ import {
   DEFAULT_PITCH,
   distanceLimits,
   FOV_DEG,
-  fitRigToRect,
+  fillView, fitRigToRect,
   placeRigAt,
   panRig,
   poseOf,
@@ -93,11 +93,19 @@ import {
   WATER_Y,
 } from './scene-layout.js';
 
+// A shorter move than this is not worth it: the map stays where the player left it.
+const SETTLE_PX = 36;
+
 const UNIT_RADIUS = 0.45;
 const UNIT_SCALE = 1.5;
 const FOOT = 0.29; // the base of a piece, in hex radii
 const CITY_RADIUS = 0.66;
-const SPAWN_YAW = Math.PI / 4;
+// Whoever stands looks a little to one side of whoever plays, people to the east and
+// machines to the west, and no two of them the same.
+const standingYaw = u => (u.kind === 'bot' ? -1 : 1) * (0.16 + 0.62 * ((u.id * 0.618) % 1));
+// Nobody on foot is left with its back to us: it turns, up to this much to the side.
+const SIDEWAYS = 0.72;
+const showing = yaw => Math.min(SIDEWAYS, Math.max(-SIDEWAYS, Math.atan2(Math.sin(yaw), Math.cos(yaw))));
 const SPAWN_MS = 420;
 const POP_MS = 1000;
 const SHADOW_EVERY = 3;
@@ -480,7 +488,7 @@ export function createRenderer3D(deps) {
       seen.add(u.id);
       let entry = unitObjects.get(u.id);
       const wantGlb = lib.hasTemplate(u.modelId);
-      if (entry && (entry.modelId !== u.modelId || entry.person !== u.person || (wantGlb && !entry.model.whole && entry.model.source !== 'glb'))) {
+      if (entry && (entry.modelId !== u.modelId || entry.person !== u.person || entry.rival !== u.rival || (wantGlb && !entry.model.whole && entry.model.source !== 'glb'))) {
         const keepYaw = entry.yaw;
         removeEntry(unitObjects, u.id);
         entry = null;
@@ -491,7 +499,7 @@ export function createRenderer3D(deps) {
         group.userData.layer = 'units';
         group.add(new THREE.Mesh(footGeometry[u.kind] || footGeometry.human, footMaterials[u.kind] || footMaterials.human));
         const body = new THREE.Group();
-        const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person, unitType: u.unitType });
+        const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person, unitType: u.unitType, rival: u.rival });
         measured(model.object);
         const still = model.animator ? stiffen(model.object, body) : null;
         const plinth = u.modelId === 'unit-warrior' && model.source === 'glb' ? offPlinth(model) : 0;
@@ -506,12 +514,12 @@ export function createRenderer3D(deps) {
         group.add(body);
         // Spawn facing: a three-quarter turn toward the default camera (south)
         // and toward the other side (humans east, bots west).
-        const yaw = pendingYaw.has(u.id) ? pendingYaw.get(u.id) : (u.kind === 'bot' ? -SPAWN_YAW : SPAWN_YAW);
+        const yaw = pendingYaw.has(u.id) ? pendingYaw.get(u.id) : standingYaw(u);
         pendingYaw.delete(u.id);
         const a = anchorAt(u);
         group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, legs: model.animator ? legsOf(model.object) : null, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, striking: 0, way: 0, rolled: 0, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, rival: u.rival, legs: model.animator ? legsOf(model.object) : null, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, striking: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
       const path = on ? fx.steps.get(u.id) : null;
@@ -520,7 +528,7 @@ export function createRenderer3D(deps) {
         setOff(entry, u, path);
       }
       if (entry.q !== u.q || entry.r !== u.r) {
-        if (!fx.walks.has(u.id)) entry.restYaw = yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r));
+        if (!fx.walks.has(u.id)) entry.restYaw = showing(yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r)));
         entry.q = u.q;
         entry.r = u.r;
       }
@@ -547,6 +555,7 @@ export function createRenderer3D(deps) {
         entry.restYaw = s.yaw;
         if (s.done) {
           fx.walks.delete(u.id);
+          if (gait !== 'wheels' && !flies) entry.restYaw = showing(s.yaw);
           if (!rounds && !flies) {
             fx.rocks.set(u.id, now);
             for (let i = 0; i < 5; i++) dust.kick(px + Math.sin(i * 1.26 + yaw) * 0.26, a.y, pz + Math.cos(i * 1.26 + yaw) * 0.26, now, 1.1, dustOf(u));
@@ -568,7 +577,7 @@ export function createRenderer3D(deps) {
       if (s) entry.way = s.done ? 0 : s.d;
       const ratio = moving ? Math.min(1, s.speed / going.walk.top) : 0;
       const before = entry.yaw;
-      entry.yaw = on && rounds ? turnToward(entry.yaw, yaw, ms) : yaw;
+      entry.yaw = on && (rounds || !moving) ? turnToward(entry.yaw, yaw, ms) : yaw;
       const turned = angleGap(before, entry.yaw);
       if (entry.yaw !== yaw) settling = true;
 
@@ -1418,6 +1427,18 @@ export function createRenderer3D(deps) {
     return pose;
   }
 
+  // Centred on a ground point, and then moved over if that left the view half
+  // empty past the edge of the map.
+  function centredOn(rig, x, z) {
+    const there = clampRig(centerRigOn(rig, x, z), limits());
+    const sheet = deps.getSheet?.();
+    if (!sheet?.outline.length) return there;
+    const { width, height } = viewport;
+    const upright = height > width;
+    const keep = { x, z, left: width * 0.26, right: width * 0.74, top: Math.max(height * 0.26, sheet.top + 60), bottom: height * (upright ? 0.6 : 0.66) };
+    return clampRig(fillView(there, viewport, sheet.outline.map(p => ({ x: p.x / hexSize, z: p.y / hexSize })), { left: 0, right: width, top: sheet.top, bottom: sheet.bottom }, keep), limits());
+  }
+
   // A smooth camera move to a hex (bot turns follow each actor). Returns
   // its length in ms, 0 when the hex is already comfortably in view. Any
   // manual camera input cancels it.
@@ -1433,7 +1454,24 @@ export function createRenderer3D(deps) {
     const my = viewport.height * zone;
     const under = avoid.some(box => sp.x > box.x - 30 && sp.x < box.x + box.w + 30 && sp.y > box.y - 10 && sp.y < box.y + box.h + 50);
     if (sp.visible && !under && sp.x > mx && sp.x < viewport.width - mx && sp.y > my && sp.y < viewport.height - my * 1.4) return 0;
-    const to = clampRig(centerRigOn(rig, p.x, p.z), limits());
+    return glideRig(rig, centredOn(rig, p.x, p.z), ms);
+  }
+
+  // Half the view is blank paper and nobody asked for it: the map moves over, and
+  // the hex (q, r) stays in sight. Returns the length of the move, as glideTo does.
+  function settle(q, r, ms = 360) {
+    const sheet = deps.getSheet?.();
+    if (!layout || !camera || !sheet?.outline.length) return 0;
+    const { width, height } = viewport;
+    const p = cellPosition3d(q, r);
+    const rig = currentRig();
+    const keep = { x: p.x, z: p.z, left: width * 0.2, right: width * 0.8, top: Math.max(height * 0.22, sheet.top + 60), bottom: height * (height > width ? 0.6 : 0.68) };
+    const to = clampRig(fillView(rig, viewport, sheet.outline.map(at => ({ x: at.x / hexSize, z: at.y / hexSize })), { left: 0, right: width, top: sheet.top, bottom: sheet.bottom }, keep), limits());
+    const [before, after] = [rig, to].map(each => projectPoint(poseOf(each), viewport, { x: p.x, y: GROUND_Y, z: p.z }));
+    return Math.hypot(after.x - before.x, after.y - before.y) < SETTLE_PX ? 0 : glideRig(rig, to, ms);
+  }
+
+  function glideRig(rig, to, ms) {
     if (!(ms > 0) || !animOn()) {
       glide = null;
       commit(to, { touched: false });
@@ -1455,6 +1493,7 @@ export function createRenderer3D(deps) {
 
   const cameraApi = {
     glideTo,
+    settle,
     pan(dxCss, dyCss, clientX, clientY) {
       glide = null;
       const to = canvasPoint(clientX, clientY);
@@ -1500,7 +1539,7 @@ export function createRenderer3D(deps) {
     centerOnHex(q, r) {
       glide = null;
       const p = cellPosition3d(q, r);
-      commit(centerRigOn(currentRig(), p.x, p.z));
+      commit(centredOn(currentRig(), p.x, p.z));
     },
   };
 

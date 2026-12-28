@@ -158,7 +158,7 @@ void main() {
     float swell = cuts( place.xz + vec2( 0.0, 0.06 * sin( place.x * 2.3 ) ), 2.6, 1.5, 0.3, 0.2 );
     print = mix( print, print * 1.32 + 0.03, swell * uCuts * step( light, 0.5 ) );
   } else {
-    float dark = 1.0 - smoothstep( 0.2, 0.44, light );
+    float dark = 1.0 - smoothstep( 0.16, 0.31, light );
     float shade = cuts( spot, 8.0, 0.55, 0.75 * dark, 0.62 );
     print = mix( print, INK, shade * uCuts * 0.85 );
   }

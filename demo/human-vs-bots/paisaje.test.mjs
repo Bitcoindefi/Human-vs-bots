@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { PLACE_KINDS, TALE_IDS } from './lugares.js';
 import { herdsFor, hourOf, landscapeOf, placesFor, RUMOUR, rumoursFor } from './paisaje.js';
-import { herdMood, herdSubject, moodOf, placeMood, placeSubject, subjectOf } from './retratos.js';
+import { herdMood, herdSubject, moodOf, placeMood, placeSubject, setFoe, subjectOf } from './retratos.js';
 import { hexDistance, key } from './hex.js';
 
 const vendor = new URL('../vendor/three/', import.meta.url).href;
@@ -143,7 +143,10 @@ test('the names of the portraits, and how each one is doing', () => {
   assert.equal(placeSubject({ kind: 'ruin', tale: 'well' }), 'place-ruin-well');
   assert.deepEqual([{ state: 'known' }, { state: 'done', lit: true }, { state: 'done', lit: false }, { stage: 'spent' }].map(placeMood), ['calm', 'lit', 'done', 'done']);
   assert.deepEqual([{ size: 5 }, { size: 2 }, { size: 5, fear: 3 }].map(herdMood), ['calm', 'weak', 'hit']);
-  assert.deepEqual(KIT_IDS.map(unitType => subjectOf({ id: 1, kind: unitType === 'tank' ? 'human' : 'bot', unitType })), ['unit-tank', 'unit-mk2', 'unit-sentinel']);
+  assert.deepEqual(KIT_IDS.map(unitType => subjectOf({ id: 1, kind: unitType === 'tank' ? 'human' : 'bot', unitType })), ['unit-tank', 'unit-mk2-balanced', 'unit-sentinel-balanced'], 'a robot wears the head of its rival');
+  setFoe('swarm');
+  assert.equal(subjectOf({ id: 1, kind: 'bot', unitType: 'robot' }), 'unit-robot-swarm');
+  setFoe('balanced');
 });
 
 test('the new files are plain ASCII', () => {

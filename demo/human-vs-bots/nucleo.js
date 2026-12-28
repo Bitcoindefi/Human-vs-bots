@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { STYLES } from './cabezas.js';
 import { townPlan } from './caserio.js';
 import { FLAG_AT, HEART_AT, townShape } from './caserio3d.js';
 import { dollShape, wearDoll, wholeOf } from './figuras3d.js';
@@ -88,7 +89,7 @@ function bodyOf(standing, id) {
 }
 
 /** A soldier or a robot, from the shoulders up: the idle clip there and back, and the gesture on top. */
-function bust(template, { machine, seed, zoom, id, unitType, lift = 0 }) {
+function bust(template, { machine, seed, zoom, id, unitType, rival, lift = 0 }) {
   const group = new THREE.Group();
   const object = copyOf(template);
   group.add(object);
@@ -98,9 +99,8 @@ function bust(template, { machine, seed, zoom, id, unitType, lift = 0 }) {
   mixer.update(0);
   object.updateMatrixWorld(true);
   wearDoll(object, bodyOf(object, id), LIT);
-  const gear = gearOf(unitType, id);
   // Up close the eyes are lamps: they turn amber, flicker and go out (filtro.js).
-  for (const kit of [...gear, gear.includes('visor') ? 'stare' : 'slit']) giveKit(object, kit, kitPlaces(object, kit), LIT);
+  for (const kit of gearOf(unitType, id, { rival, near: true })) giveKit(object, kit, kitPlaces(object, kit), LIT);
   const head = headBox(object) || boxOf(object);
   const size = head.getSize(new THREE.Vector3());
   const middle = head.getCenter(new THREE.Vector3());
@@ -282,23 +282,27 @@ export function townFigure(side, size, built = '') {
 
 const MODELS = {
   'unit-warrior': (lib, seed) => person('soldier', seed),
-  'unit-robot': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.5, lift: 0.1, id: 'unit-robot', unitType: 'robot' }),
   'unit-car': (lib, seed) => vehicle(wholeOf('unit-car', 'car'), { yaw: 42, zoom: 1.02, lift: 0.05, seed }),
   'unit-tank': (lib, seed) => vehicle(wholeOf('unit-car', 'tank'), { yaw: 58, zoom: 0.98, lift: 0.06, seed }),
-  'unit-mk2': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.78, lift: 0.48, id: 'unit-robot', unitType: 'robot_mk2' }),
-  'unit-sentinel': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.78, lift: 0.36, id: 'unit-robot', unitType: 'sentinel' }),
   'unit-seeder': (lib, seed) => vehicle(wholeOf('unit-seeder'), { yaw: 32, zoom: 0.8, lift: 0.06, hovers: true, seed }),
   'unit-digger': (lib, seed) => digger(lib.createObject('unit-digger'), seed),
   'unit-raider': (lib, seed) => person('raider', seed),
 };
 
-// The ones that need the skeleton of a file, and whose it is.
-const SKELETON_OF = { 'unit-robot': 'unit-robot', 'unit-mk2': 'unit-robot', 'unit-sentinel': 'unit-robot' };
+// The three robots, each with the head of every rival: 'unit-mk2-swarm'. They need
+// the skeleton of their file.
+const NEEDS_FILE = new Set();
+for (const [name, unitType, look] of [['unit-robot', 'robot', { zoom: 2.12, lift: 0.56 }], ['unit-mk2', 'robot_mk2', { zoom: 2.2, lift: 0.56 }], ['unit-sentinel', 'sentinel', { zoom: 2.3, lift: 0.62 }]]) {
+  for (const style of STYLES) {
+    MODELS[`${name}-${style}`] = (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, id: 'unit-robot', unitType, rival: style, ...look, ...(style === 'defensive' ? { zoom: look.zoom * 1.05, lift: look.lift + 0.12 } : {}) }); // its periscope
+    NEEDS_FILE.add(`${name}-${style}`);
+  }
+}
 
 export const BOARD_MODELS = Object.freeze(Object.keys(MODELS));
 
 /** The portrait of a model of the board, or null while the board has not loaded it. */
 export function boardFigure(id, lib, seed = 0) {
-  if (!lib || (SKELETON_OF[id] && !lib.template(SKELETON_OF[id]))) return null;
+  if (!lib || (NEEDS_FILE.has(id) && !lib.template('unit-robot'))) return null;
   return MODELS[id](lib, seed);
 }

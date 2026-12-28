@@ -130,13 +130,13 @@ function box(w, h, bleed = '') {
   return [-off('left'), -off('top'), w + off('right'), h + off('bottom')];
 }
 
-function drawCard(w, h, { tone = 'calm', seed = 'card', bleed = '', hatch = [16, 74], line = 3.2 }) {
+function drawCard(w, h, { tone = 'calm', seed = 'card', bleed = '', hatch = [16, 74], side = [8, 34], line = 3.2 }) {
   const r = hand(seedOf(seed) + 3);
   const [x0, y0, x1, y1] = box(w, h, bleed);
   const outer = cutBox(x0, y0, x1, y1, r, { shake: 1.7 });
   const inner = path(cutBox(x0 + line, y0 + line, x1 - line, y1 - line, r, { shake: 1.3, step: 38, corner: 5 }));
   const strokes = hatch
-    ? hatchBelow(x0, x1, y1 - line, r, { every: 7, long: hatch, width: 2.6 }) + hatchRight(y0 + h * 0.35, x1 - line, y1, r)
+    ? hatchBelow(x0, x1, y1 - line, r, { every: 7, long: hatch, width: 2.6 }) + hatchRight(y0 + h * 0.35, x1 - line, y1, r, { long: side })
     : '';
   const all = `x="${x0 - 9}" y="${y0 - 9}" width="${x1 - x0 + 18}" height="${y1 - y0 + 18}"`;
   return sheet(w, h, fill(path(outer), ink('ink'))
@@ -204,7 +204,7 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
   svg += `${fill(outer, ink('ink'))}<g clip-path="url(#@a)"><rect x="-9" y="-9" width="${w + 18}" height="${h + 18}" fill="${ink('paper')}"/>${fill(inner, ink(face), ' transform="translate(1.3 -1)"')}`;
   const strokes = options => hatchBelow(line, w - line, H - line + sink, r, options);
   if (state === 'pressed') svg += fill(strokes({ long: [8, big ? 60 : 30], width: 2.6 }), ink({ main: 'indigo', harm: 'red' }[tone] || 'ochre'));
-  else if (state !== 'chosen' && !smooth && cut < 0.67) svg += fill(strokes({ every: 5.5, long: h > 70 ? [10, 46] : [4, 17], width: 2 }), ink('ink'));
+  else if (state !== 'chosen' && !smooth && tone !== 'plain') svg += fill(strokes({ every: 5.5, long: h > 70 ? [10, 46] : [4, 17], width: 2 }), ink('ink'));
   if (state === 'working' || state === 'holding') {
     // The roller inks from left to right, as far as the work has really gone.
     const x = w * Math.max(0, Math.min(1, progress));

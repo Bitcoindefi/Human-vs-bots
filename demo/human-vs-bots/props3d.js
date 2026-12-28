@@ -37,6 +37,14 @@ function sculptor() {
   return {
     face,
     ring,
+    // The hem of a branch: points that hang and notches between them.
+    star(x, y, z, radius, points, { turn = 0, seed = 1 } = {}) {
+      return Array.from({ length: points * 2 }, (_, i) => {
+        const a = turn + (i / (points * 2)) * TAU;
+        const k = radius * (i % 2 ? 0.66 : 1 + 0.1 * Math.sin(seed * 12.9 + i * 4.7));
+        return [x + Math.cos(a) * k, y + (i % 2 ? 0.035 : 0), z + Math.sin(a) * k];
+      });
+    },
     // The sides between two rings, or up to a point.
     wall(low, high, dark, light) {
       const n = low.length;
@@ -86,9 +94,11 @@ function sculptor() {
 const SCULPT = {
   pine(s) {
     s.wall(s.ring(0, -0.05, 0, 0.034, 3), s.ring(0, 0.12, 0, 0.026, 3), BARK, BARK);
-    s.wall(s.ring(0, 0.07, 0, 0.15, 7, { rough: 0.13, seed: 1 }), [0.004, 0.31, 0], 0.5, 1.05);
-    s.wall(s.ring(0, 0.21, 0, 0.118, 6, { rough: 0.12, seed: 2, turn: 0.5 }), [-0.004, 0.43, 0.004], 0.62, 1.15);
-    s.wall(s.ring(0, 0.34, 0, 0.082, 5, { rough: 0.1, seed: 3, turn: 0.2 }), [0, 0.54, 0], 0.76, 1.35);
+    // Three skirts, each one light at its hem and dark where the next covers it: from
+    // above that is what tells a pine from a green stone.
+    s.wall(s.star(0, 0.09, 0, 0.158, 6, { seed: 1 }), [0.004, 0.36, 0], 1.12, 0.42);
+    s.wall(s.star(0, 0.27, 0, 0.122, 6, { seed: 2, turn: 0.5 }), [-0.004, 0.52, 0.004], 1.24, 0.5);
+    s.wall(s.star(0, 0.44, 0, 0.082, 5, { seed: 3, turn: 0.2 }), [0, 0.72, 0], 1.32, 1.05);
   },
   leafy(s) {
     s.wall(s.ring(0, -0.05, 0, 0.034, 4), s.ring(0, 0.16, 0, 0.024, 4), BARK, BARK);

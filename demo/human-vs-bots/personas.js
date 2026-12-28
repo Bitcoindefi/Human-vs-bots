@@ -56,14 +56,16 @@ const HATS = {
     piece(cone(0.13, 0.3, 7), RED, [0.03, 0.68, -0.22], { turn: [-0.95, 0, -0.2] }),
     ...[-0.62, -0.2, 0.22, 0.64].map(lean => piece(box(0.012, 0.055, 0.02), INK, [Math.sin(lean) * 0.27, 0.352 + Math.cos(lean) * 0.31, 0.118], { turn: [0, 0, -lean] })),
   ],
-  // Two sizes too big, with the crest of the board.
+  // A saucepan two sizes too big, handle and all.
   pot: () => [
-    piece(dome(0.325), PAPER, [0, 0.442, -0.025], { turn: [-0.1, 0, 0.07], size: [1, 0.88, 1.02] }),
-    piece(tube(0.352, 0.372, 0.052, 18), COAT, [0, 0.446, -0.02], { turn: [-0.1, 0, 0.07] }),
-    piece(box(0.07, 0.13, 0.5), STRAW, [-0.02, 0.715, -0.06], { turn: [-0.1, 0, 0.07] }),
-    piece(ball(0.026, 8, 6), STRAW, [-0.175, 0.44, 0.305]),
-    piece(ball(0.026, 8, 6), STRAW, [0.175, 0.464, 0.305]),
-  ],
+    piece(tube(0.3, 0.335, 0.3, 18), PAPER, [0, 0.56, -0.02]),
+    piece(tube(0.262, 0.3, 0.035, 18), PAPER, [0, 0.725, -0.02]),
+    piece(tube(0.352, 0.352, 0.05, 18), COAT, [0, 0.425, -0.02]),
+    piece(box(0.3, 0.05, 0.075), INK, [0.47, 0.51, -0.08], { turn: [0, -0.25, 0.12] }),
+    piece(ball(0.05, 8, 6), INK, [0.62, 0.53, -0.115]),
+    ...[-0.03, 0.03].map(y => piece(ball(0.02, 7, 5), STRAW, [0.325, 0.51 + y, 0.02])),
+    piece(tube(0.05, 0.05, 0.02, 7), COAT, [0.14, 0.62, 0.262], { turn: [Math.PI / 2 - 0.1, 0, 0] }),
+  ].map(part => part.translate(0, -0.44, 0).rotateX(-0.12).rotateZ(-0.09).translate(0, 0.44, 0)),
   brim: () => [
     piece(tube(0.4, 0.4, 0.026, 18), STRAW, [0, 0.545, -0.05], { turn: [-0.32, 0, 0.08], size: [1.05, 1, 0.92] }),
     piece(tube(0.19, 0.25, 0.19, 14), STRAW, [-0.006, 0.63, -0.077], { turn: [-0.32, 0, 0.08] }),
@@ -219,17 +221,18 @@ const COATS = {
   // Ines builds: a shirt with the sleeves up and overalls with one strap undone.
   overalls: () => [
     piece(tube(0.23, 0.36, 0.44, 12), PAPER, [0, 0.0, 0], { size: [1, 1, 0.72] }),
-    ...sides.map(k => piece(ball(0.13, 10, 8), PAPER, [k * 0.31, 0.09, 0], { size: [1, 1.05, 1] })),
-    ...sides.map(k => piece(tube(0.108, 0.108, 0.05, 10), COAT, [k * 0.4, -0.06, 0.01], { turn: [0, 0, k * 0.4] })),
-    ...sides.map(k => piece(tube(0.085, 0.08, 0.26, 10), SKIN, [k * 0.43, -0.16, 0.02], { turn: [0, 0, k * 0.15] })),
+    ...sides.map(k => piece(ball(0.112, 10, 8), PAPER, [k * 0.285, 0.055, 0], { size: [1, 1.12, 1], turn: [0, 0, k * 0.5] })),
+    ...sides.map(k => piece(tube(0.098, 0.098, 0.05, 10), COAT, [k * 0.345, -0.07, 0.01], { turn: [0, 0, k * 0.35] })),
+    ...sides.map(k => piece(tube(0.08, 0.075, 0.26, 10), SKIN, [k * 0.37, -0.17, 0.02], { turn: [0, 0, k * 0.15] })),
     piece(box(0.4, 0.3, 0.05), COAT, [0, -0.09, 0.265], { turn: [-0.2, 0, 0] }),
     piece(box(0.18, 0.13, 0.03), STRAW, [0, -0.07, 0.297], { turn: [-0.2, 0, 0] }),
     piece(tube(0.014, 0.014, 0.17, 6), RED, [0.045, 0.01, 0.312], { turn: [-0.2, 0, -0.12] }),
     piece(box(0.075, 0.33, 0.035), COAT, [-0.155, 0.13, 0.2], { turn: [-0.62, 0, 0.1] }),
     piece(ball(0.03, 8, 6), STRAW, [-0.155, 0.035, 0.28]),
     piece(box(0.07, 0.13, 0.03), COAT, [0.2, 0.0, 0.29], { turn: [-0.2, 0, -0.75] }),
-    piece(ring(0.125, 0.032, 14), PAPER, [0, 0.215, 0.02], { turn: [Math.PI / 2 - 0.25, 0, 0] }),
-  ],
+    piece(ring(0.135, 0.036, 14), PAPER, [0, 0.215, 0.02], { turn: [Math.PI / 2 - 0.25, 0, 0] }),
+    // Shoulders up: she has been carrying things all her life.
+  ].map(part => part.translate(0, 0.045, 0)),
   // Bruno stands guard: a padded jacket, a plate on each shoulder and a gorget.
   plates: () => [
     piece(tube(0.29, 0.43, 0.44, 12), COAT, [0, 0, 0], { size: [1, 1, 0.74] }),
@@ -364,7 +367,7 @@ const FACES = {
       piece(cone(0.016, 0.045, 6), INK, [0.262, 0.43, 0.205], { turn: [Math.PI / 2 - 0.22, 0, 0] }),
       piece(tube(0.017, 0.017, 0.035, 6), RED, [0.262, 0.373, -0.06], { turn: [Math.PI / 2 - 0.22, 0, 0] }),
     ],
-    eyes: { apart: 0.103, at: [0.358, 0.218], ball: 0.061, tall: 0.98, lid: 0.03, pupil: 0.036 },
+    eyes: { apart: 0.103, at: [0.358, 0.218], ball: 0.061, tall: 1.02, lid: 0.047, pupil: 0.036 },
     brow: { at: [0.462, 0.232], color: INK, pieces: (k, color) => [
       piece(box(0.066, 0.02, 0.03), color, [-k * 0.027, -0.002, 0], { turn: [0, 0, k * 0.36] }),
       piece(box(0.066, 0.017, 0.03), color, [k * 0.03, -0.003, -0.012], { turn: [0, 0, -k * 0.4] }),
@@ -658,6 +661,11 @@ const MOODS = {
     const breath = wave(t, 1.5);
     const raise = bump(t % 7, 4.2, 1.7); // now and then looks up, and cannot hold it
     return { yaw: 0.12 + raise * 0.16, nod: 0.26 - raise * 0.2 + breath * 0.03, tilt: 0.13, look: -0.2, shut: Math.max(blink(t, seed), 0.35), wink: 1, frown: -0.32, brow: -0.012, temper: 0, mouth: 'crooked', breath: breath * 2, bandage: true };
+  },
+  // Worried: the brows go up in the middle, and the eyes from one side to the other.
+  think(t, seed) {
+    const look = glance(t * 1.5, seed + 1);
+    return { yaw: 0.2 + look * 0.1, look: look * 0.7, nod: 0.05 + wave(t, 2.4) * 0.02, shut: blink(t, seed), frown: -0.34, brow: 0.014, temper: 0, mouth: 'crooked', breath: wave(t, 1.8) * 1.4 };
   },
   fallen(t) {
     const down = smooth(t / 0.7);

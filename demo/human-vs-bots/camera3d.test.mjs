@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   clampRig,
   distanceToZoom,
+  fillView,
   fitRigToRect,
   panRig,
   PITCH_MAX,
@@ -20,7 +21,7 @@ import {
   zoomRigAt,
   zoomToDistance,
 } from './camera3d.js';
-import { rayPlaneY, screenRay } from './pick3d.js';
+import { projectPoint, rayPlaneY, screenRay } from './pick3d.js';
 
 const DEG = Math.PI / 180;
 const HEX = 34;
@@ -157,4 +158,27 @@ test('clampRig keeps the target inside the bounds plus 2', () => {
   const r = clampRig({ tx: 40, tz: -30, distance: 10, yaw: 0, pitch: 1 }, { bounds, pad: 2, minDistance: 1, maxDistance: 50 });
   assert.equal(r.tx, 12);
   assert.equal(r.tz, -2);
+});
+
+test('fillView moves over from the edge of the map, never past what it looked at', () => {
+  const vp = { width: 390, height: 844 };
+  const rect = { left: 0, right: 390, top: 50, bottom: 750 };
+  // A map of 40 by 40; the view goes to its lower edge.
+  const sheet = Array.from({ length: 41 }, (_, i) => i - 20).flatMap(z => [{ x: -20, z }, { x: 20, z }]);
+  const lowest = rig => Math.max(...sheet.map(p => projectPoint(poseOf(rig), vp, { x: p.x, y: TARGET_Y, z: p.z })).filter(p => p.depth > 0).map(p => p.y));
+  const rig = { tx: 0, tz: 19, distance: 14, yaw: 0, pitch: 55 * DEG };
+  const blank = rect.bottom - lowest(rig);
+  assert.ok(blank > 200, `there was blank paper: ${blank}`);
+  const keep = { x: 0, z: 19, left: 100, right: 290, top: 220, bottom: 600 };
+  const moved = fillView(rig, vp, sheet, rect, keep);
+  const at = projectPoint(poseOf(moved), vp, { x: 0, y: TARGET_Y, z: 19 });
+  assert.ok(rect.bottom - lowest(moved) < blank - 100, `${rect.bottom - lowest(moved)} of ${blank}`);
+  assert.ok(at.y <= 604 && at.y > 500, `what it went to is at ${at.y}`);
+  close(at.x, 195, 1e-6);
+  // In the middle of the map there is nothing to fill, nor with a map smaller than the view.
+  const inside = { ...rig, tz: 0 };
+  assert.deepEqual(fillView(inside, vp, sheet, rect, keep), inside);
+  const small = sheet.map(p => ({ x: p.x / 10, z: 19 + p.z / 10 }));
+  assert.deepEqual(fillView(rig, vp, small, rect, keep), rig);
+  assert.deepEqual(fillView(rig, vp, [], rect, keep), rig);
 });

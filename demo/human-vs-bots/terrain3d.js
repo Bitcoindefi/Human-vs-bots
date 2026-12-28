@@ -113,7 +113,6 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     seaTone *= 0.93 + 0.14 * seaWave;
     diffuseColor.rgb = seaTone;
     diffuseColor.rgb += texture2D( uSheen, vFogSpot / 2.9 + vec2( uSeaTime * 0.008, uSeaTime * 0.005 ) ).a * 0.055 * smoothstep( 0.3, 1.0, seaFar );
-    ${hexLine(' * seaRead.g * 0.3')}
     // Foam: soft at the sand, then a broken line that breathes.
     float foamEdge = 1.0 - smoothstep( 0.0, 0.07 + 0.13 * seaFine, seaFar );
     float foamAt = 0.27 + 0.05 * sin( uSeaTime * 0.5 + seaWave * 9.0 );

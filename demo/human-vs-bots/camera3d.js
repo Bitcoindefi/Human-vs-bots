@@ -10,7 +10,9 @@ import { GROUND_Y } from './scene-layout.js';
 import { projectPoint, rayPlaneY, screenRay } from './pick3d.js';
 
 const DEG = Math.PI / 180;
-export const FOV_DEG = 40;
+// A long lens from far away: with a short one, whoever stands by the edge of the
+// screen leans over.
+export const FOV_DEG = 26;
 export const PITCH_MIN = 30 * DEG;
 export const PITCH_MAX = 85 * DEG;
 export const DEFAULT_PITCH = 55 * DEG;
@@ -191,4 +193,43 @@ export function fitRigToRect(rig, viewport, bounds, rect, limits = {}, { steps =
 // Moves the view so the ground point (x, z) is drawn at `point` on screen.
 export function placeRigAt(rig, viewport, x, z, point) {
   return panRig(centerRigOn(rig, x, z), viewport, { x: viewport.width / 2, y: viewport.height / 2 }, point);
+}
+
+// How far to push a span so that it fills [from, to]: only when one side is
+// empty while the other hides something, and never more than either of them.
+function fillShift(from, to, low, high) {
+  if (low > from && high > to) return -Math.min(low - from, high - to);
+  if (high < to && low < from) return Math.min(to - high, from - low);
+  return 0;
+}
+
+// The view went to something by the edge of the sheet and half of it would be
+// blank paper: move it over so the map fills `rect` (CSS px of the view).
+// outline: ground points { x, z } of the sheet. keep: the ground point it went to
+// and the box { left, right, top, bottom } it must not leave.
+export function fillView(rig, viewport, outline, rect, keep = null) {
+  const corners = outline.map(({ x, z }) => ({ x, y: TARGET_Y, z }));
+  const mid = { x: viewport.width / 2, y: viewport.height / 2 };
+  let out = rig;
+  for (let i = 0; i < 2; i++) {
+    const pose = poseOf(out);
+    // What is behind the camera is past the lower edge. How wide the sheet is
+    // counts only in the rows one sees: nearer ones are drawn far wider.
+    const spots = corners.map(corner => projectPoint(pose, viewport, corner)).map(p => (p.depth > 0 ? p : { x: NaN, y: Infinity }));
+    const rows = spots.filter(p => p.y > rect.top && p.y < rect.bottom);
+    if (!rows.length) return out;
+    const ys = spots.map(p => p.y);
+    const xs = rows.map(p => p.x);
+    const box = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    let dx = fillShift(rect.left, rect.right, box.left, box.right);
+    let dy = fillShift(rect.top, rect.bottom, box.top, box.bottom);
+    if (keep) {
+      const at = projectPoint(poseOf(out), viewport, { x: keep.x, y: TARGET_Y, z: keep.z });
+      dx = dx > 0 ? Math.min(dx, Math.max(0, keep.right - at.x)) : Math.max(dx, Math.min(0, keep.left - at.x));
+      dy = dy > 0 ? Math.min(dy, Math.max(0, keep.bottom - at.y)) : Math.max(dy, Math.min(0, keep.top - at.y));
+    }
+    if (Math.abs(dx) + Math.abs(dy) < 1) return out;
+    out = panRig(out, viewport, mid, { x: mid.x + dx, y: mid.y + dy });
+  }
+  return out;
 }

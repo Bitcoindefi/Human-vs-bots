@@ -408,20 +408,23 @@ function webpSize(url) {
 
 test('every face has its sheet for the views without 3D, and it is light', () => {
   const sheets = new URL('../assets/portraits/', import.meta.url);
-  let total = 0;
+  // A match loads the robots of one rival: the weight is what a player may download.
+  const styles = ['balanced', 'aggressive', 'defensive', 'swarm'];
+  const weight = Object.fromEntries(styles.map(style => [style, 0]));
   for (const subject of SUBJECTS) {
     const file = new URL(`${subject}.webp`, sheets);
     assert.ok(existsSync(file), subject);
     assert.deepEqual(webpSize(file), [CELL, CELL * posesOf(subject).length], subject);
     const { size } = statSync(file);
     assert.ok(size < 60 * 1024, `${subject}: ${size} bytes`);
-    total += size;
+    const [, only] = subject.match(/^unit-(?:robot|mk2|sentinel)-(\w+)$/) || [];
+    for (const style of styles) if (!only || only === style) weight[style] += size;
     for (const mood of MOODS) {
       for (let t = 0; t < 12; t += 0.4) assert.ok(posesOf(subject).includes(poseAt(subject, { mood, seconds: t, progress: t / 12 })), `${subject} ${mood}`);
     }
   }
   for (const subject of POSTERS.subjects) assert.deepEqual(webpSize(new URL(`${subject}-poster.webp`, sheets)), [POSTERS.side, POSTERS.side], subject);
-  assert.ok(total < 1150 * 1024, `${total} bytes`);
+  for (const style of styles) assert.ok(weight[style] > 0 && weight[style] < 1150 * 1024, `${style}: ${weight[style]} bytes`);
 });
 
 test('the timing helpers stay in their range', () => {

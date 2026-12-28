@@ -15,7 +15,8 @@ import { PLACES, placePortrait } from './parajes.js';
 import { sleeperPortrait } from './durmiente.js';
 import { RIVALS, rival } from './rivales.js';
 
-const MACHINES = new Set(['unit-robot', 'unit-mk2', 'unit-sentinel', 'unit-seeder', 'unit-digger', ...RIVALS]);
+const MACHINES = new Set(['unit-seeder', 'unit-digger', ...RIVALS]);
+const isMachine = subject => MACHINES.has(subject) || /^(city-bot|unit-robot|unit-mk2|unit-sentinel)/.test(subject);
 
 const TOWNS = ['human', 'bot'].flatMap(side => [0, 1, 2].map(size => `city-${side}-${size}`));
 const HERDS = BEAST_KINDS.map(kind => `herd-${kind}`);
@@ -46,5 +47,5 @@ const FIRST = { ruin: 'school', workshop: 'forge', tower: 'signal', bridge: 'pla
 /** The figure of a subject, or null while the board has not loaded its model. */
 export function figureOf(subject, lib) {
   const made = make(subject, lib, seedOf(subject));
-  return made && Object.assign(made, { subject, machine: MACHINES.has(subject) || subject.startsWith('city-bot') });
+  return made && Object.assign(made, { subject, machine: isMachine(subject) });
 }

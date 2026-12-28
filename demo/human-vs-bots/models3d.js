@@ -501,7 +501,8 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   // Rigged GLBs come with an animator (see createAnimator); others get null.
   // person: whose head a pioneer or a worker wears (retratos.js, subjectOf).
   // unitType: what each kind carries, to be told from afar (pertrechos.js).
-  function createObject(id, { acted = false, person = null, unitType = null } = {}) {
+  // rival: who a robot plays for, which is the head it has (cabezas.js).
+  function createObject(id, { acted = false, person = null, unitType = null, rival = null } = {}) {
     const whole = wholeOf(id, unitType);
     if (whole) {
       const object = proceduralTemplate(`${id}/${unitType}`, null, whole).object.clone(true);
@@ -519,7 +520,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         template.head ||= headPlace(standing(template), template.height);
         giveHead(object, person, template.head, materials.normal);
       }
-      const gear = gearOf(unitType, id);
+      const gear = gearOf(unitType, id, { rival });
       for (const kit of gear) {
         template.kits ||= {};
         template.kits[kit] ||= kitPlaces(standing(template), kit);
