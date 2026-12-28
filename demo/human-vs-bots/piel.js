@@ -170,6 +170,7 @@ function ring(w, h, r) {
 function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', focus = false, progress = 0, smooth = false }) {
   const r = hand(seedOf(seed) + 11);
   const big = h > 60;
+  const cut = big || tone !== 'plain' ? 0 : hand(seedOf(seed) + 5)();
   const line = big ? 3.4 : 2.4;
   const edge = big ? 9 : 6;
   let [face, letter] = BUTTON_TONES[tone] || BUTTON_TONES.plain;
@@ -192,14 +193,16 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
   if (edge > sink) {
     const under = path(cutBox(1, H - 8, w - 1, h, r, { shake: 1, corner: 4 }));
     let scores = '';
-    for (let x = 6 + r() * 4; x < w - 6; x += 7 + r() * 5) scores += gouge(x, h - 1, x + 7 + r() * 3, H - 1, 2.3);
+    // Nobody cuts every block the same: all along the edge, at one end, or hardly.
+    const [from, to] = cut < 0.34 ? [0, 1] : cut < 0.67 ? [0.5 + cut * 0.3, 1] : [0, cut * 0.3];
+    for (let x = 6 + r() * 4 + w * from; x < w * to - 6; x += 7 + r() * 5) scores += gouge(x, h - 1, x + 7 + r() * 3, H - 1, 2.3);
     defs += clip('b', under);
     svg += fill(under, ink('ink')) + fill(scores, ink(state === 'over' ? 'ochre' : 'calm'), ' clip-path="url(#@b)"');
   }
   svg += `${fill(outer, ink('ink'))}<g clip-path="url(#@a)"><rect x="-9" y="-9" width="${w + 18}" height="${h + 18}" fill="${ink('paper')}"/>${fill(inner, ink(face), ' transform="translate(1.3 -1)"')}`;
   const strokes = options => hatchBelow(line, w - line, H - line + sink, r, options);
   if (state === 'pressed') svg += fill(strokes({ long: [8, big ? 60 : 30], width: 2.6 }), ink({ main: 'indigo', harm: 'red' }[tone] || 'ochre'));
-  else if (state !== 'chosen' && !smooth) svg += fill(strokes({ every: 5.5, long: h > 70 ? [10, 46] : [4, 17], width: 2 }), ink('ink'));
+  else if (state !== 'chosen' && !smooth && cut < 0.67) svg += fill(strokes({ every: 5.5, long: h > 70 ? [10, 46] : [4, 17], width: 2 }), ink('ink'));
   if (state === 'working' || state === 'holding') {
     // The roller inks from left to right, as far as the work has really gone.
     const x = w * Math.max(0, Math.min(1, progress));

@@ -48,19 +48,38 @@ const tagBox = ({ name, idle }, at) => {
   return { x: at.x - w / 2, y: at.y - at.scale * 1.05 - 24, w, h: 26 };
 };
 
+// Room for somebody standing on a hex, by the middle of it: { x, y, scale }.
+const standing = at => ({ x: at.x - at.scale * 0.45, y: at.y - at.scale * 1.15, w: at.scale * 0.9, h: at.scale * 1.45 });
+// How much taller the pole may get, in px.
+const LIFTS = [0, 34, 68];
+
 /**
- * Whether the flag that points at a hex needs a taller pole, so that its words are
- * not on the name of a city. at: the foot of the flag; left: the words go to the left
- * of the pole; cities: [{ at, name, idle }], at being the middle of each one. A name
- * goes over its city or in front of it, and nobody tells which: both are kept clear.
+ * Where the flag that points at a hex goes, so that its words hide nothing: to one
+ * side of the pole or the other, on a taller pole, or, with no room at all, only the
+ * pole. at: the middle of the hex, { x, y, scale }; cities: [{ at, name, idle }], a
+ * name goes over its city or in front of it, and nobody tells which: both are kept
+ * clear; units: the middle of each hex with somebody on it; panels: boxes of the
+ * interface; width: of the view. Returns { x, y, left, lift, folded }.
  */
-export function flagTall(at, { text, left }, cities) {
+export function flagSpot(at, text, { cities = [], units = [], panels = [], width = Infinity } = {}) {
   const w = text.length * LETTER + 29;
-  const flag = { x: left ? at.x - w : at.x, y: at.y - 58, w, h: 28 };
-  return cities.some(city => {
+  // With somebody on the very hex, the pole goes beside them.
+  const taken = units.some(unit => Math.hypot(unit.x - at.x, unit.y - at.y) < at.scale * 0.5);
+  const x = at.x + (taken ? at.scale * 0.6 : 0);
+  const solid = [...units.map(standing), ...panels];
+  for (const city of cities) {
     const over = tagBox(city, city.at);
-    return !!over && (shared(flag, over) > 0 || shared(flag, { ...over, y: city.at.y + city.at.scale * 0.45, h: 32 }) > 0);
-  });
+    if (over) solid.push(over, { ...over, y: city.at.y + city.at.scale * 0.45, h: 32 });
+  }
+  for (const lift of LIFTS) {
+    for (const left of [false, true]) {
+      // A few px of its edge over something hide nothing.
+      const words = { x: (left ? x - w : x) + 5, y: at.y - 58 - lift, w: w - 10, h: 28 };
+      if (words.x < 5 || words.x + words.w > width - 5) continue;
+      if (!solid.some(box => shared(words, box) > 0)) return { x, y: at.y, left, lift, folded: false };
+    }
+  }
+  return { x, y: at.y, left: false, lift: 0, folded: true };
 }
 
 /**

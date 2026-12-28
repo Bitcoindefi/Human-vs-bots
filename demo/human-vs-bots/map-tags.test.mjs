@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createMarks, flagTall, pickTagSpot } from './map-tags.js';
+import { createMarks, flagSpot, pickTagSpot } from './map-tags.js';
 
 const tag = { w: 100, h: 20, spots: { above: { x: 0, y: 0 }, below: { x: 0, y: 100 }, roof: { x: 0, y: 30 } } };
 
@@ -13,18 +13,25 @@ test('a tag stands above its city unless that hides a unit', () => {
   assert.equal(pickTagSpot({ ...tag, units: [behind, { x: 10, y: 90, w: 60, h: 40 }] }), 'roof');
 });
 
-test('the flag of a hex gets a taller pole rather than lie on the name of a city', () => {
+test('the flag of a hex hides neither the name of a city, nor anybody, nor the interface', () => {
+  const at = { x: 200, y: 300, scale: 40 };
   const city = (x, y, idle = false) => ({ at: { x, y, scale: 40, visible: true }, name: 'Haven', idle });
-  const flag = { text: 'SETTLE HERE', left: true };
-  // The name in front of the city, at the height of the words.
-  assert.equal(flagTall({ x: 200, y: 300 }, flag, [city(90, 230)]), true);
-  // The same city with the words on the other side, one further up, and none.
-  assert.equal(flagTall({ x: 200, y: 300 }, { ...flag, left: false }, [city(90, 230)]), false);
-  assert.equal(flagTall({ x: 200, y: 300 }, flag, [city(90, 120)]), false);
-  assert.equal(flagTall({ x: 200, y: 300 }, flag, []), false);
-  // One with nothing to do has a longer tag, and one off the board has none.
-  assert.equal(flagTall({ x: 200, y: 300 }, { ...flag, left: false }, [city(130, 230, true)]), true);
-  assert.equal(flagTall({ x: 200, y: 300 }, flag, [{ ...city(90, 230), at: null }]), false);
+  const spot = room => flagSpot(at, 'SETTLE HERE', room);
+  assert.deepEqual(spot(), { x: 200, y: 300, left: false, lift: 0, folded: false });
+  // A name to the right: the words go to the left. No room there either: a taller pole.
+  assert.equal(spot({ cities: [city(290, 230)] }).left, true);
+  assert.ok(spot({ cities: [city(290, 230), city(90, 230)] }).lift > 0);
+  // One off the board has no name on it.
+  assert.equal(spot({ cities: [{ ...city(290, 230), at: null }] }).left, false);
+  // Somebody to the upper right, a button, and the edge of the view.
+  assert.equal(spot({ units: [{ x: 240, y: 270, scale: 40 }] }).left, true);
+  assert.equal(spot({ panels: [{ x: 260, y: 220, w: 90, h: 90 }] }).left, true);
+  assert.equal(spot({ width: 260 }).left, true);
+  // Somebody on the very hex: the pole beside them, the words clear of them.
+  const beside = spot({ units: [{ x: 200, y: 300, scale: 40 }] });
+  assert.ok(beside.x > 218 && !beside.left && !beside.folded);
+  // Nowhere to go: only the pole.
+  assert.equal(spot({ panels: [{ x: 0, y: 0, w: 900, h: 900 }] }).folded, true);
 });
 
 test('a tag does not jump for a small gain', () => {

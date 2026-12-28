@@ -223,7 +223,12 @@ function buildHead(group, who) {
 
   const eyes = sides.map(k => {
     const open = pivot(head, k * 0.098, 0.375, 0.218);
-    solid(open, [piece(ball(0.056, 12, 8), EYE, [0, 0, 0], { size: [1, 0.86, 0.5] })]);
+    solid(open, [
+      piece(ball(0.056, 12, 8), EYE, [0, 0, 0], { size: [1, 0.86, 0.5] }),
+      // The upper lid, and its lashes: without them they stare.
+      piece(dome(0.064), SKIN, [0, 0.019, 0], { size: [1, 0.72, 0.66] }),
+      piece(tube(0.067, 0.067, 0.013, 16), INK, [0, 0.016, 0], { size: [1, 1, 0.68] }),
+    ]);
     const pupil = solid(open, [piece(ball(0.031, 10, 8), INK, [0, 0, 0], { size: [1, 1, 0.5] })], { at: [0, 0, 0.024] });
     const lid = solid(head, [piece(box(0.1, 0.015, 0.02), INK)], { at: [k * 0.098, 0.37, 0.245] });
     const brow = solid(head, [piece(box(0.115, 0.03, 0.035), who.mark === 'beard' ? '#8b8272' : who.old ? who.hair : INK)], { at: [k * 0.1, 0.45, 0.235] });

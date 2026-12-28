@@ -101,7 +101,7 @@ vec4 carved(vec2 u) {
   if (skin > .22) dark = min(1., dark * 1.42);
   float drawn = step(.5, key.a);
   float black = step(dark, uBlack);
-  if (uCell > 0. && dark < uHatch) {
+  if (uCell > 0. && dark < uHatch && skin <= .22) {
     float cut = abs(fract((at.x * .42 + at.y * .91 + sin(at.x * .29 / uCell) * .34 * uCell) / uCell) - .5) * 2.;
     black = max(black, step(1. - .75 * (uHatch - dark) / (uHatch - uBlack), cut));
   }

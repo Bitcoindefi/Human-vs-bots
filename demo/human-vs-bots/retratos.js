@@ -119,6 +119,8 @@ const SHARP_SIDE = 640; // bigger faces are drawn once per pixel, not twice
 const POSED_AT = { calm: 0, chosen: 1.2, work: 0.7, hit: 0.1, weak: 0.9, think: 0.5, fallen: 4, talk: 0.1, cheer: 0.2, lit: 0.4, done: 2 };
 
 const slots = new Set();
+// The last picture of each one: a new portrait of theirs starts with it, not empty.
+const lastSeen = new Map();
 let count = 0;
 
 let readMotion = () => {
@@ -205,6 +207,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
   Object.assign(canvas.style, { display: 'block', width: `${px}px`, height: `${px}px`, pointerEvents: 'none' });
   node.appendChild(canvas);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (lastSeen.has(subject)) ctx.drawImage(lastSeen.get(subject), 0, 0, side, side);
   const offset = chance(count++, 3) * 40; // two copies of a face do not move together
   const point = node.closest('button, a, label') || node;
   let base = mood === 'hit' ? 'calm' : mood; // where a blow leaves it
@@ -280,6 +283,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
       if (gone || pixels.width !== side) return;
       ctx.putImageData(pixels, 0, 0);
       if (order.mood === 'fallen') seal(order.age);
+      else lastSeen.set(subject, canvas);
     },
     /** The model is not loaded yet: the printed sheet serves until then. */
     wait(now) {

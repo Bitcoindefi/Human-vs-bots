@@ -211,14 +211,17 @@ function computeFit() {
     y: (cell.y - frame.minY) / (frame.maxY - frame.minY),
     weight: cell.terrain !== 'water' && state.fog?.[fogViewer()]?.visible.has(key(cell.q, cell.r)) ? 1 : 0.35,
   })));
+  // On a phone held upright the sheet of whoever is selected opens under the board.
+  if (compactHud() && viewport.height > viewport.width) rect.bottom = Math.min(rect.bottom, viewport.height * 0.64);
   const room = { width: rect.right - rect.left, height: rect.bottom - rect.top };
   const fit = fitToView(frame, room, 0, state.cameraLimits);
   // A phone cannot show it all: the selected unit stays in view, so the
   // orders beside End turn go to a unit the player sees.
   const focus = getSelectedHuman() || humanCapital();
   const centred = tapFriendlyFit(fit, room, {
-    // 44 CSS px touch targets, plus a pixel of headroom for rounding.
-    minHexCss: 45,
+    // 44 CSS px touch targets, plus a pixel of headroom for rounding. Upright there
+    // is height to spare, and the land fills it.
+    minHexCss: viewport.height > viewport.width ? 60 : 45,
     hexWidthWorld: Math.sqrt(3) * HEX_SIZE,
     narrowMaxWidth: viewport.width <= 700 || compactHud() ? Infinity : 0, // a phone on its side too
     focus: focus ? hexToPixel(focus.q, focus.r) : null,

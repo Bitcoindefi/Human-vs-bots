@@ -485,6 +485,7 @@ const C = {
   'first.steps': ['Too close to home. There is good land one step away: I marked it.|Too close to home. There is good land {steps} steps away: I marked it.', 'Muy cerca de casa. Hay buena tierra a un paso: la marqué.|Muy cerca de casa. Hay buena tierra a {steps} pasos: la marqué.'],
   'first.steps.turns': ['Too close to home. There is good land {steps} steps away, {turns} turns: I marked it.', 'Muy cerca de casa. Hay buena tierra a {steps} pasos, {turns} días: la marqué.'],
   'first.flag': ['Settle here', 'Fundá acá'],
+  'first.flag.short': ['Here', 'Acá'],
   'alert.beacon': ['{who}: Beacon {n}', '{who}: Faro, {n}'],
   'alert.beacon.says': ['{who}: Beacon, {n} turn to a Science win|{who}: Beacon, {n} turns to a Science win', '{who}: Faro, falta {n} día para ganar por Ciencia|{who}: Faro, faltan {n} días para ganar por Ciencia'],
   'alert.dominion': ['{who}: dominion {n}/{hold}', '{who}: dominio {n}/{hold}'],

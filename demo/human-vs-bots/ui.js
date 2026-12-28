@@ -70,7 +70,7 @@ import { cells, dress, dressAll, INKS, marks, point, sizeOf, watchSkin } from '.
 import { icon, iconImage } from './iconos.js';
 import { deedLine, herdDeed } from './fauna.js';
 import { moodOf, mount, subjectOf } from './retratos.js';
-import { flagTall } from './map-tags.js';
+import { flagSpot } from './map-tags.js';
 import { capital, cityName, eraWord, givesText, has, howSaid, inLine, language, listText, onLanguage, sayAgain, sayPage, t, techName, thing } from './textos.js';
 import { cityLine, eta, etaShort, fightLine, firstTask, nameOf, newsGround, PEOPLE, rivalLine, seenDoing, shortWhy, speaker, unitLine, workGives } from './voces.js';
 import { safeStorage, SETTINGS_KEYS } from './settings.js';
@@ -2196,7 +2196,7 @@ function renderTurnDock() {
   const favour = canPlay && isWorld(state) ? worldFavour(state) : null;
   aimed = isWorld(state) && state.inMatch ? favour || worldIdea(state) : null;
   siteShown = task?.site || (favour?.q != null ? { q: favour.q, r: favour.r } : null);
-  const flagSays = t(task?.site ? 'first.flag' : 'favour.flag');
+  const flagSays = t(!task?.site ? 'favour.flag' : phone ? 'first.flag.short' : 'first.flag');
   if (ui.siteFlag.firstElementChild.textContent !== flagSays) ui.siteFlag.firstElementChild.textContent = flagSays;
   const who = standing({
     canPlay,
@@ -2987,6 +2987,8 @@ function cardJob(kind, r) {
     const at = r.anchorClient(thing.q, thing.r, 0);
     if (at && Number.isFinite(at.x)) mind.push({ x: at.x - scale * 0.6, y: at.y - scale * 1.1, w: scale * 1.2, h: scale * 1.5 });
   }
+  const goal = siteShown && r.anchorClient(siteShown.q, siteShown.r, 0);
+  if (goal && Number.isFinite(goal.x)) mind.push({ x: goal.x, y: goal.y - 60, w: ui.siteFlag.firstElementChild.textContent.length * 10 + 24, h: 60 });
   // A city is wider than its hex: its name is on a tag.
   const half = kind === 'city' ? Math.max(scale * 1.15, 58) : scale * 0.8;
   const body = { x: foot.x - half, y: Math.min(top.y, foot.y - scale) - 4, w: half * 2, h: 0 };
@@ -3077,6 +3079,7 @@ export function positionCards() {
 // The land the first task points at, or where a favour is; and what somebody of the
 // World wants, for the little map.
 let siteShown = null;
+let siteLift = 0;
 let aimed = null;
 
 function positionSite(r) {
@@ -3084,11 +3087,20 @@ function positionSite(r) {
   const show = !!at && at.visible !== false && Number.isFinite(at.x);
   if (ui.siteFlag.hidden === show) ui.siteFlag.hidden = !show;
   if (!show) return;
-  const left = at.x > arenaWrap.clientWidth - 150;
-  ui.siteFlag.classList.toggle('izq', left);
-  const cities = state.cities.filter(city => city.owner === 'human').map(city => ({ at: r.anchorClient(city.q, city.r, 0), name: cityName(city.name), idle: isIdleHumanCity(city) }));
-  ui.siteFlag.classList.toggle('alta', flagTall(at, { text: ui.siteFlag.firstElementChild.textContent, left }, cities));
-  const transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
+  // Where the names are, or where they may be while nobody has drawn them.
+  const tags = r.tagBoxes?.() || [];
+  const cities = tags.length ? [] : state.cities.filter(city => city.owner === 'human').map(city => ({ at: r.anchorClient(city.q, city.r, 0), name: cityName(city.name), idle: isIdleHumanCity(city) }));
+  const units = state.humans.filter(unit => unit.alive).map(unit => r.anchorClient(unit.q, unit.r, 0)).filter(spot => spot && Number.isFinite(spot.x));
+  const hud = measureHud();
+  // The point of the open sheet, from under the feet of whoever it is about.
+  const who = ui.unitCard.hidden ? null : getSelectedHuman();
+  const feet = who && r.anchorClient(who.q, who.r, 0);
+  if (feet && ui.unitSheet.dataset.placed === 'below') tags.push({ x: feet.x - 14, y: feet.y, w: 28, h: 140 });
+  const spot = flagSpot(at, ui.siteFlag.firstElementChild.textContent, { cities, units, panels: [...hud.fixed, ...tags], width: hud.w });
+  ui.siteFlag.classList.toggle('izq', spot.left);
+  ui.siteFlag.classList.toggle('sola', spot.folded);
+  if (siteLift !== spot.lift) ui.siteFlag.style.setProperty('--lift', `${siteLift = spot.lift}px`);
+  const transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
   if (ui.siteFlag.style.transform !== transform) ui.siteFlag.style.transform = transform;
 }
 

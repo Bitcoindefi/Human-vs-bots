@@ -1,25 +1,19 @@
 // The fog of war of the 3D board. There is no mesh for the unknown: the
 // surfaces already on screen (sea, tiles, trees, rocks) read a small map of
-// what the player knows (fog-field.js) and turn into one dark, even sheet
-// where nothing is known yet. Seen hexes lose light and colour the same way.
+// what the player knows (fog-field.js) and turn into one even sheet of paper
+// where nothing is known yet. Seen hexes are marked for the press (tinta3d.js),
+// which prints them washed out.
 // Imported only by render3d.js.
 
 import * as THREE from 'three';
 import {
   FOG_CUT,
-  FOG_LINE_LEVELS,
-  FOG_LINE_LIGHT,
-  FOG_LINE_OFFSET,
-  FOG_LINE_SCALE,
   FOG_NOISE_SIZE,
   FOG_ROUGH,
   FOG_ROUGH_SCALE,
   FOG_SHEET,
   FOG_SHEET_DEEP,
   FOG_TONE_AXIS,
-  SEEN_FADE,
-  SEEN_GREY,
-  SEEN_LIGHT,
   buildFogField,
   fogNoise,
 } from './fog-field.js';
@@ -55,32 +49,27 @@ const FRAGMENT = `
     float fogRise = fogKnown.r + fogRough * ${glsl(FOG_ROUGH)} * fogKnown.r * ( 1.0 - fogKnown.r ) - ${glsl(FOG_CUT)};
     float fogPixel = fogRise / max( fwidth( fogRise ), 0.0001 );
     float fogCover = clamp( fogPixel + 0.5, 0.0, 1.0 );
+    float fogOld = 0.0;
     #ifdef FOG_DIMS
-      float fogGrey = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-      vec3 fogDim = mix( gl_FragColor.rgb, fogGrey * vec3( ${SEEN_GREY.map(glsl).join(', ')} ), ${glsl(SEEN_FADE)} ) * ${glsl(SEEN_LIGHT)};
-      gl_FragColor.rgb = mix( gl_FragColor.rgb, fogDim, fogKnown.g );
+      fogOld = clamp( ( fogKnown.g - 0.5 ) / max( fwidth( fogKnown.g ), 0.0001 ) + 0.5, 0.0, 1.0 );
     #endif
     vec2 fogTurned = mat2( ${TURN_COS}, ${TURN_SIN}, -${TURN_SIN}, ${TURN_COS} ) * vFogSpot;
     float fogTone = texture2D( uFogNoise, fogTurned + uFogDrift ).r;
     vec3 fogSheet = mix( uFogDeep, uFogSheet, smoothstep( 0.25, 0.75, fogTone ) );
-    float fogLevel = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_LINE_SCALE)} + ${glsl(FOG_LINE_OFFSET)} ).r * ${glsl(FOG_LINE_LEVELS)};
-    float fogLine = 1.0 - smoothstep( 0.0, 1.6, abs( fract( fogLevel ) - 0.5 ) / max( fwidth( fogLevel ), 0.0001 ) );
-    // From afar the lines would touch: they go before they turn into noise.
-    fogLine *= 1.0 - smoothstep( 0.045, 0.08, length( fwidth( vFogSpot ) ) );
-    fogSheet *= 1.0 + fogLine * ${glsl(FOG_LINE_LIGHT)};
     // The sheet is cut out by hand: a clean lip of paper, then the line of ink.
     float fogWide = clamp( 0.05 / max( length( fwidth( vFogSpot ) ), 0.0001 ), 1.0, 5.0 );
     fogSheet = mix( fogSheet, uFogSheet * 1.35, 1.0 - smoothstep( fogWide * 2.2, fogWide * 2.2 + 1.0, fogPixel ) );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fogSheet, fogCover );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.0122, 0.0103, 0.0074 ), clamp( fogWide * 0.5 + 0.5 - abs( fogPixel ), 0.0, 1.0 ) );
     #ifdef OPAQUE
-      gl_FragColor.a = 1.0 - clamp( fogPixel + fogWide + 1.0, 0.0, 1.0 ); // no lines of ink under it (tinta3d.js)
+      // For tinta3d.js: no lines of ink under it, and washed out what is not in sight.
+      gl_FragColor.a = ( 1.0 - clamp( fogPixel + fogWide + 1.0, 0.0, 1.0 ) ) * ( 1.0 - 0.25 * fogOld );
     #endif
   }
 `;
 
 export function createFogLayer() {
-  // Half floats: with bytes the contour lines run in little steps.
+  // Half floats: with bytes the cut edge runs in little steps.
   const noise = new THREE.DataTexture(Uint16Array.from(fogNoise(), THREE.DataUtils.toHalfFloat), FOG_NOISE_SIZE, FOG_NOISE_SIZE, THREE.RedFormat, THREE.HalfFloatType);
   noise.wrapS = THREE.RepeatWrapping;
   noise.wrapT = THREE.RepeatWrapping;
@@ -101,7 +90,7 @@ export function createFogLayer() {
   const dressed = new WeakSet();
 
   return {
-    // Makes a material follow the fog. dims: also darken seen hexes (off for
+    // Makes a material follow the fog. dims: seen hexes are washed out (off for
     // layers that already draw them darker).
     dress(material, { dims = false } = {}) {
       if (dressed.has(material)) return material;

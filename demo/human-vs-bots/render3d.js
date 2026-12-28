@@ -1225,11 +1225,12 @@ export function createRenderer3D(deps) {
     return { x: foot.x - w / 2, y: top, w, h: Math.max(4, foot.y - top) + bar * 0.2 }; // down to the front of its disc
   }
 
-  // The boxes on screen of the units around a city (not the one inside it).
+  // The boxes on screen of the units around a city (not the one inside it). The one
+  // the player is moving counts for more than the rest.
   function unitBoxesNear(city, frame, pose, bar) {
     return frame.units
       .filter(u => hexDistance(u.q, u.r, city.q, city.r) <= 2 && (u.q !== city.q || u.r !== city.r))
-      .map(u => unitBox(u, pose, bar)).filter(Boolean);
+      .flatMap(u => Array(u.selected ? 4 : 1).fill(unitBox(u, pose, bar))).filter(Boolean);
   }
 
   // The box on screen of something that stands at { x, y, z }, this tall and
@@ -1276,7 +1277,8 @@ export function createRenderer3D(deps) {
       const name = cityName(c.name);
       const text = c.capital ? `${name} *` : name;
       if (node.text !== text) {
-        node.name.textContent = text;
+        node.name.textContent = name;
+        node.name.classList.toggle('primera', !!c.capital);
         node.text = text;
         node.w = 0;
       }
@@ -1730,6 +1732,10 @@ export function createRenderer3D(deps) {
     // Where the in-map cards hang: a point `lift` world units (hex radii)
     // above the hex top, in CSS px relative to the canvas, plus the on-screen
     // size of one hex radius at that spot.
+    // The names of the cities as they were last drawn, in px of the board.
+    tagBoxes() {
+      return [...labelNodes.values()].filter(node => node.at && node.w).map(({ at, w, h }) => ({ x: at.x - w / 2, y: at.y - h, w, h }));
+    },
     anchorClient(q, r, lift = 0) {
       if (!canvas) return null;
       const cell = cellAt(q, r);

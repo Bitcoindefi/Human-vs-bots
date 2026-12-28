@@ -766,7 +766,7 @@ export function createRenderer2D(deps) {
     const mine = city.owner === 'human';
     // The same tag as on the 3D board: paper for people, metal for the machine,
     // the people that live there on its own block.
-    const label = `${cityName(city.name)}${city.capital ? ' *' : ''}`.toUpperCase();
+    const label = `${cityName(city.name)}${city.capital ? ' \u2605' : ''}`.toUpperCase();
     const pop = String(city.pop);
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';

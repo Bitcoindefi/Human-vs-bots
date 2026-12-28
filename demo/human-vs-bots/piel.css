@@ -108,7 +108,7 @@ a { color: inherit; }
 .card-title, .obra-name { transform: scaleX(var(--narrow, 1)); transform-origin: 0 50%; white-space: nowrap; }
 .obra-name { transform-origin: 50% 50%; }
 .card-state { margin-top: 5px; }
-.card-hint { margin-top: 5px; font-size: 16px; line-height: 1.16; white-space: pre-line; }
+.card-hint { margin-top: 5px; padding-right: 12px; font-size: 16px; line-height: 1.16; white-space: pre-line; }
 .unit-card .card-hint.combat { font-weight: 700; }
 .card-steps { font-size: 16px; }
 .card-steps .junto { white-space: nowrap; }
@@ -257,7 +257,19 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .ai-feed-key { margin-top: 8px; display: grid; gap: 3px; }
 
 /* ---- The pause, the settings and the machine room ---------------------------------------- */
+/* A sheet with more below has a wedge at its foot, until its end is in sight. */
+@keyframes hay-mas { from, 94% { opacity: 1; } to { opacity: 0; } }
+@supports (animation-timeline: scroll()) {
+  .sheet-body::after { content: ""; position: sticky; bottom: -10px; z-index: 1; justify-self: center; width: 46px; height: 17px; margin-block: -13px -17px; background: currentColor; clip-path: polygon(0 6%, 100% 0, 88% 34%, 53% 100%, 10% 38%); opacity: 0; pointer-events: none; animation: hay-mas linear both; animation-timeline: scroll(nearest); }
+}
+/* Several of these may be on at once: each one has its box to tick. */
+.vt[data-skinned] { min-width: 0; padding-inline: 4px; }
+.vt span { white-space: nowrap; }
+.vt span::before { content: ""; box-sizing: border-box; display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -1px; border: 2.5px solid currentColor; }
+.vt[aria-pressed="true"] span::before { padding: 2px; background: currentColor content-box; }
 .hoja { background: rgb(29 26 21 / .5); }
+/* Whoever was speaking waits: the portraits stand still under a sheet. */
+body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .pause-match { border-bottom: 3px solid var(--ink); }
 .pause-match [data-skinned="button"] { font-size: 18px; }
 .pause-match #btnPauseBack { font-size: 27px; }
@@ -425,10 +437,11 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 @keyframes marca { from { transform: scale(1.7); opacity: 0; } 30% { opacity: 1; } 80% { opacity: 1; } to { transform: scale(1); opacity: 0; } }
 .focus-ping.go::before { animation: marca 1.2s ease-out both; }
 /* The land of the first task: a flag planted in it. */
-.site-flag::before { content: ""; position: absolute; left: -2px; bottom: -4px; width: 5px; height: 62px; background: var(--ink); clip-path: polygon(0 0, 100% 2%, 70% 100%, 20% 100%); }
-.site-flag span { position: absolute; left: 2px; bottom: 30px; padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
-.site-flag.alta::before { height: 96px; }
-.site-flag.alta span { bottom: 64px; }
+.site-flag::before { content: ""; position: absolute; left: -2px; bottom: -4px; width: 5px; height: calc(62px + var(--lift, 0px)); background: var(--ink); clip-path: polygon(0 0, 100% 2%, 70% 100%, 20% 100%); }
+.site-flag span { position: absolute; left: 2px; bottom: calc(30px + var(--lift, 0px)); padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
+.site-flag.sola span { display: none; }
+/* The first city of each side has a star. */
+.city-label .name.primera::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-left: 6px; background: currentColor; clip-path: polygon(50% 0, 62% 35%, 100% 37%, 70% 59%, 81% 97%, 50% 75%, 20% 96%, 31% 59%, 0 38%, 38% 35%); }
 .site-flag.izq span { left: auto; right: -2px; padding: 4px 9px 5px 20px; clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 10% 50%); }
 .site-flag span::before { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--ink); }
 .turn-banner { padding: 9px 26px 11px; background: var(--ink); color: var(--paper); font: 27px/1 var(--cut); text-transform: uppercase; clip-path: polygon(1% 8%, 99% 0, 100% 92%, 0 100%); }
@@ -439,6 +452,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 
 /* ---- Phones --------------------------------------------------------------------------------------- */
 @media (max-width: 760px), (max-height: 540px) {
+  .vt[data-skinned] { font-size: 15px; }
   .num { font-size: 20px; }
   .turno .num { font-size: 26px; }
   .turno-word { font-size: 15px; }

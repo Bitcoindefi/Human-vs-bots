@@ -12,20 +12,20 @@ import { EDGE_DIRS, HEX_INRADIUS, SQRT3 } from './scene-layout.js';
 // Paper nobody has drawn on yet, in two tones the sheet wanders between. It
 // runs on past the edge of the map, so the view has one look for everything
 // unknown.
-export const FOG_SHEET = '#c9d6d8';
-export const FOG_SHEET_DEEP = '#b7c6c9';
-// Shape of the sheet, in noise tiles per hex radius. The broad wash is turned
-// a little so the noise grid never lines up with the screen, and faint
-// contour lines run over it, as on a survey nobody has filled in.
-// The whole sheet repeats every FOG_TILE hex radii: two tiles of the lines,
-// and the wash turned by a whole step (3, 2) of the same square.
-export const FOG_LINE_SCALE = 0.035;
-export const FOG_TILE = 2 / FOG_LINE_SCALE;
+export const FOG_SHEET = '#cbd9dc';
+export const FOG_SHEET_DEEP = '#bfcdd0';
+// The broad wash is turned a little so the noise grid never lines up with the
+// screen: by a whole step (3, 2) of the square, FOG_TILE hex radii wide, that the
+// sheet repeats in.
+export const FOG_TILE = 400 / 7;
 export const FOG_TONE_AXIS = Object.freeze([3 / FOG_TILE, 2 / FOG_TILE]);
-export const FOG_LINE_OFFSET = 0.37;
-export const FOG_LINE_LEVELS = 11;
-// Under zero: the lines are drawn darker than the paper.
-export const FOG_LINE_LIGHT = -0.42;
+// The gouge went over it here and there. On the 2D tile: how many cuts, how long
+// and wide (hex radii), which way they run and how much darker they are.
+const CUTS = 420;
+const CUT_LONG = 2.1;
+const CUT_WIDE = 0.1;
+const CUT_LEAN = [Math.cos(0.436), Math.sin(0.436)];
+const CUT_DARK = 0.8;
 // How rough the edge is, and how much cover makes the sheet: it is a paper cut
 // out by hand, there or not there.
 export const FOG_ROUGH_SCALE = 0.31;
@@ -38,13 +38,10 @@ export const FOG_RIM = 0.5;
 // Sheet around the map in the grid, past its outermost hexes.
 const FIELD_PAD = 0.5;
 
-// Seen, not in sight: light kept (linear), colour lost, and the cool grey it
-// fades to.
-export const SEEN_LIGHT = 0.86;
-export const SEEN_FADE = 0.72;
-export const SEEN_GREY = Object.freeze([0.92, 1, 1.12]);
-// The light it loses, as one flat wash over the 2D tiles once their colour is gone.
-export const SEEN_WASH = 'rgba(44, 54, 66, 0.13)';
+// Seen, not in sight, in the 2D view: how much of its colour a tile loses, and the
+// wash of paper over it.
+export const SEEN_FADE = 0.4;
+export const SEEN_WASH = 'rgba(213, 212, 196, 0.55)';
 
 function smooth(lo, hi, v) {
   const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
@@ -136,7 +133,7 @@ export function buildFogField(cells, statusOf, { perUnit = 4, previous = null } 
 }
 
 // Seamless soft noise, size x size values in 0 to 1, the same every time.
-// Not rounded to bytes: the contour lines would show the steps.
+// Not rounded to bytes: the cut edge would show the steps.
 export function fogNoise(size = FOG_NOISE_SIZE) {
   const lattice = (x, y, salt) => {
     let h = (x * 374761393 + y * 668265263 + salt * 1442695041) | 0;
@@ -209,6 +206,34 @@ export function fogCoverPixels(field, noise) {
   return out;
 }
 
+// How much of a cut lies on each point of the tile, 0 to 1. A cut goes in wide and
+// leaves in a point, and one that runs off a side comes in at the other.
+function cutsOf(size, perUnit) {
+  const out = new Float32Array(size * size);
+  const chance = n => {
+    const h = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);
+    return ((Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0) % 65536) / 65536;
+  };
+  const [cos, sin] = CUT_LEAN;
+  for (let n = 1; n <= CUTS; n++) {
+    const [x0, y0] = [chance(n * 7919) * size, chance(n * 104729) * size];
+    const long = CUT_LONG * (0.5 + 0.7 * chance(n * 1299709)) * perUnit;
+    const reach = Math.ceil(long);
+    for (let y = -reach; y <= reach; y++) {
+      for (let x = -2; x <= reach; x++) {
+        const t = (x * cos + y * sin) / long;
+        if (t <= 0 || t >= 1) continue;
+        const half = CUT_WIDE * perUnit * Math.min(t / 0.2, (1 - t) / 0.8);
+        const cover = Math.min(1, Math.max(0, half - Math.abs(y * cos - x * sin) + 0.5));
+        if (cover <= 0) continue;
+        const at = ((Math.floor(y0 + y) % size + size) % size) * size + (Math.floor(x0 + x) % size + size) % size;
+        out[at] = Math.max(out[at], cover);
+      }
+    }
+  }
+  return out;
+}
+
 // One tile of the sheet, opaque: { size, data }, FOG_TILE hex radii wide. It
 // repeats without a seam and depends on nothing in the match.
 export function fogSheetTile(noise, perUnit = 14) {
@@ -218,21 +243,14 @@ export function fogSheetTile(noise, perUnit = 14) {
   const sheet = rgbOf(FOG_SHEET);
   const deep = rgbOf(FOG_SHEET_DEEP);
   const [cos, sin] = FOG_TONE_AXIS;
-  const level = (x, z) => sampleNoise(noise, FOG_NOISE_SIZE, x * FOG_LINE_SCALE + FOG_LINE_OFFSET, z * FOG_LINE_SCALE + FOG_LINE_OFFSET) * FOG_LINE_LEVELS;
-  const levels = new Float32Array((size + 1) * (size + 1));
-  for (let j = 0; j <= size; j++) for (let i = 0; i <= size; i++) levels[j * (size + 1) + i] = level((i + 0.5) * step, (j + 0.5) * step);
+  const cut = cutsOf(size, perUnit);
   for (let j = 0, o = 0; j < size; j++) {
     const z = (j + 0.5) * step;
     for (let i = 0; i < size; i++, o += 4) {
       const x = (i + 0.5) * step;
       const tone = smooth(0.25, 0.75, sampleNoise(noise, FOG_NOISE_SIZE, x * cos - z * sin, x * sin + z * cos));
-      const l = levels[j * (size + 1) + i];
-      const slope = Math.max(1e-4, Math.abs(levels[j * (size + 1) + i + 1] - l) + Math.abs(levels[(j + 1) * (size + 1) + i] - l));
-      const line = 1 - smooth(0, 1, Math.abs(l - Math.floor(l) - 0.5) / slope);
-      // The shader works in linear light: the same line is about 0.45 as
-      // strong on screen values. It comes out wider here, so it is drawn fainter.
-      const lift = 1 + line * FOG_LINE_LIGHT * 0.32;
-      for (let c = 0; c < 3; c++) out[o + c] = Math.round((deep[c] + (sheet[c] - deep[c]) * tone) * lift);
+      const dark = 1 - cut[j * size + i] * (1 - CUT_DARK);
+      for (let c = 0; c < 3; c++) out[o + c] = Math.round((deep[c] + (sheet[c] - deep[c]) * tone) * dark);
       out[o + 3] = 255;
     }
   }
