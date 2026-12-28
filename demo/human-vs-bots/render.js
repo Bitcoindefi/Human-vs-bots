@@ -71,7 +71,7 @@ import {
   syncUi,
   ui,
   hudPanels,
-  siteBox,
+  overLand,
 } from './ui.js';
 import {
   aimedHex,
@@ -371,15 +371,18 @@ export const scheduler = createFrameScheduler({
       anchor: activeRenderer.anchorClient,
       tilt: tilted ? Math.sin(state.view3d.pitch) : 1,
       yaw: tilted ? state.view3d.yaw : 0,
-      taken: frame.yields.length ? [...activeRenderer.takenBoxes(frame), siteBox()].filter(Boolean) : [],
+      taken: frame.yields.length ? [...activeRenderer.takenBoxes(frame), ...overLand()] : [],
       hexAt: activeRenderer.groundAt,
     });
     marksOnLand.update(frame.signs, activeRenderer.anchorClient, frame.cities);
+    const before = JSON.stringify(overLand());
     positionCards();
+    // A sheet or a flag has moved: the figures of the land step aside in the next one.
+    const moved = frame.yields.length > 0 && JSON.stringify(overLand()) !== before;
     drawMaps(frame, { hexSize: HEX_SIZE });
     // Running animations ask for the next frame; idle life (water, smoke,
     // clouds, breathing units) is redrawn at a lower rate.
-    if (out?.active || more) scheduler.invalidate();
+    if (out?.active || more || moved) scheduler.invalidate();
     else if (out?.ambient) scheduleAmbient();
   },
 });

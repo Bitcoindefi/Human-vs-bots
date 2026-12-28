@@ -11,6 +11,7 @@ import { SETTINGS_KEYS } from './settings.js';
 import { cityName, language, t } from './textos.js';
 import { ago, PEOPLE } from './voces.js';
 import { dress, poster } from './piel.js';
+import { gouge } from './iconos.js';
 import { turnLimitFor } from './victory.js';
 import { aiName, askedModel, setMotion, startGame, startInFlight, state, stillBySystem, store, usesLlmProvider } from './game.js';
 import { dropFace, el, enter, face, me, readVictoryToggles, resultText, syncUi, ui, victoryListText } from './ui.js';
@@ -33,6 +34,8 @@ const dom = {
   sheet: by('setupMore'),
   sheetClose: by('btnMoreClose'),
   ways: by('setupWays'),
+  matchRival: by('matchRival'),
+  other: by('otherWays'),
   who: by('whoPickFaces'),
   rivalName: by('rivalPickName'),
   rivalLine: by('rivalPickLine'),
@@ -70,11 +73,30 @@ function openSheet(open) {
   dom.sheet.hidden = !open;
   dom.options.setAttribute('aria-expanded', String(open));
   if (open) {
+    // Two machines were picked in there: it opens where it was left.
+    dom.other.open = ui.modeSelect.value === 'llm-vs-llm';
     renderCover();
     enter(dom.sheet.firstElementChild);
     dom.sheetClose.focus({ preventScroll: true });
-  } else dom.options.focus({ preventScroll: true });
+  } else {
+    dropFace(dom.matchRival);
+    dom.options.focus({ preventScroll: true });
+  }
 }
+
+// What the buttons of the match look like: how many cuts a rival is good for,
+// and how much land comes out of the sea.
+const cuts = n => [0, 1, 2].map(i => `<path d="${gouge(11 + i * 14, 27, 19 + i * 14, 1, 8)}" ${i < n ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="1.6"'}/>`).join('');
+const land = (shape, sea) => `<path fill="currentColor" d="${shape}${sea.map(line => gouge(...line)).join('')}"/>`;
+const DRAWN = {
+  difficultySelect: { easy: cuts(1), normal: cuts(2), hard: cuts(3) },
+  mapSizeSelect: {
+    small: land('M20,18L23,10L30,7L37,10L40,16L33,20L25,21Z', [[8, 23, 22, 25, 2.6], [36, 25, 52, 23, 2.6]]),
+    standard: land('M7,18L11,9L20,4L31,6L40,10L43,17L34,21L20,22L11,21ZM47,8L52,5L56,9L51,12Z', [[4, 26, 24, 27, 2.6], [36, 26, 57, 23, 2.6]]),
+    large: land('M1,16L4,7L13,2L24,4L33,1L46,3L56,7L59,14L54,20L42,22L30,20L19,23L7,21ZM27,9L25,14L31,16L37,13L34,9Z', [[3, 27, 26, 27, 2.6], [34, 27, 58, 25, 2.6]]),
+  },
+};
+const drawing = inside => `<svg class="dibujo" xmlns="http://www.w3.org/2000/svg" width="60" height="29" viewBox="0 0 60 29" fill-rule="evenodd" aria-hidden="true" focusable="false">${inside}</svg>`;
 
 // ---- Who goes, and against whom ----------------------------------------------------
 
@@ -206,6 +228,10 @@ export function initCover() {
   // The same as the big one, for whoever comes from choosing the match.
   dom.playHere.addEventListener('click', () => ui.btnStart.click());
   for (const list of facesOf()) pickFaces(list, Object.keys(RIVALS), LISTED);
+  for (const list of listsOf()) {
+    const drawn = DRAWN[list.dataset.list];
+    if (drawn) for (const button of list.children) button.firstElementChild.insertAdjacentHTML('afterbegin', drawing(drawn[button.dataset.value]));
+  }
   dom.sheet.addEventListener('click', event => {
     // A tap beside the sheet puts it away, as with the others (pausa.js).
     if (event.target === dom.sheet) return openSheet(false);
@@ -313,10 +339,12 @@ function renderSheet(saved) {
   for (const list of listsOf()) {
     const { value } = ui[list.dataset.list];
     for (const button of list.children) button.setAttribute('aria-pressed', String(button.dataset.value === value));
+    // More land, more days.
+    if (list.dataset.list === 'mapSizeSelect') for (const button of list.children) write(button.querySelector('small'), t('turns', { n: turnLimitFor(button.dataset.value) }));
     if (list.className !== 'caras-fila') continue;
     const [name, style] = list.nextElementSibling.children;
     write(name, RIVALS[value]?.name || '');
-    write(style, t(`rival.${rivalId(value)}.style`));
+    write(style, list.dataset.list === 'aiSelect' ? RIVALS[rivalId(value)].line : t(`rival.${rivalId(value)}.style`));
   }
   const calm = state.worldRival === 'calm';
   for (const button of dom.worldRival.children) button.setAttribute('aria-pressed', String((button.dataset.value === 'calm') === calm));
@@ -334,6 +362,7 @@ export function renderCover() {
     ui.setupCard.hidden = !open;
     if (!open && sheetOpen) {
       sheetOpen = false;
+      dropFace(dom.matchRival);
       dom.sheet.hidden = true;
       dom.options.setAttribute('aria-expanded', 'false');
     }
@@ -380,5 +409,6 @@ export function renderCover() {
   // After the cover, which says how much room each one has.
   for (const button of dom.who.children) face(button.querySelector('.cara'), { subject: button.dataset.person, mood: 'calm', px: Math.max(40, button.clientWidth - 6) });
   for (const button of dom.rivals.children) face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: button.clientWidth || 70 });
+  if (sheetOpen) face(dom.matchRival, { subject: rival.id, mood: 'chosen', px: ui.setupCard.classList.contains('alto') ? 104 : ui.setupCard.classList.contains('bajo') ? 132 : 210, live: true });
   if (sheetOpen) for (const button of facesOf().flatMap(list => [...list.children])) face(button.firstElementChild, { subject: button.dataset.value, mood: 'calm', px: button.clientWidth || 54 });
 }

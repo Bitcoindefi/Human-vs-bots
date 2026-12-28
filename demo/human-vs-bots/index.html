@@ -308,50 +308,58 @@
                     </div>
                 </div>
                 <div class="setup-more" id="setupMore" role="dialog" aria-labelledby="moreTitle" hidden>
-                    <div class="ficha setup-sheet" data-skin="card" data-seed="options" data-hatch="12,44"><div class="sheet-body">
+                    <div class="ficha setup-sheet partida" data-skin="card" data-seed="options" data-hatch="12,44"><div class="sheet-body">
                         <div class="sheet-head"><h2 id="moreTitle" data-t="more.name"></h2><button id="btnMoreClose" class="card-close" type="button" data-skin="button" data-smooth data-seed="close options"><span data-ico="cross" data-size="18"></span><span class="sr" data-t="more.close"></span></button></div>
-                        <div class="setup-grid">
-                            <span class="field-label" id="modeLabel" data-t="more.who"></span>
-                            <div class="opciones dos-op" role="group" aria-labelledby="modeLabel" data-list="modeSelect">
-                                <button type="button" data-skin="button" data-smooth data-seed="one rival" data-value="human-vs-llm" aria-pressed="false"><span class="dos"><span data-t="more.who.you"></span><small data-t="more.who.you.line"></small></span></button>
-                                <button type="button" data-skin="button" data-smooth data-seed="two machines" data-value="llm-vs-llm" aria-pressed="false"><span class="dos"><span data-t="more.who.two"></span><small data-t="more.who.two.line"></small></span></button>
+                        <div class="partida-dos">
+                            <div class="duelo" data-skin="plate" data-notch="0.2">
+                                <span class="sr" id="rivalLabel" data-t="more.rival"></span>
+                                <span class="cara" id="matchRival" aria-hidden="true"></span>
+                                <div class="caras-lista"><div class="caras-fila" role="group" aria-labelledby="rivalLabel" data-list="aiSelect"></div><span class="dos"><strong></strong><small></small></span></div>
                             </div>
-
-                            <span class="field-label setup-llm-a" id="humansLabel" data-t="more.humans"></span>
-                            <div class="caras-lista setup-llm-a"><div class="caras-fila" role="group" aria-labelledby="humansLabel" data-list="llmHumanSelect"></div><span class="dos"><strong></strong><small></small></span></div>
-
-                            <span class="field-label" id="rivalLabel" data-t="more.rival"></span>
-                            <div class="caras-lista"><div class="caras-fila" role="group" aria-labelledby="rivalLabel" data-list="aiSelect"></div><span class="dos"><strong></strong><small></small></span></div>
-
-                            <span class="field-label" id="difficultyLabel" data-t="more.difficulty" data-t-title="more.difficulty.why"></span>
-                            <div class="opciones" role="group" aria-labelledby="difficultyLabel" data-list="difficultySelect">
-                                <button type="button" data-skin="button" data-smooth data-seed="calm" data-value="easy" aria-pressed="false"><span class="dos"><span data-t="more.easy"></span><small data-t="more.easy.line"></small></span></button>
-                                <button type="button" data-skin="button" data-smooth data-seed="even" data-value="normal" aria-pressed="false"><span class="dos"><span data-t="more.normal"></span><small data-t="more.normal.line"></small></span></button>
-                                <button type="button" data-skin="button" data-smooth data-seed="rough" data-value="hard" aria-pressed="false"><span class="dos"><span data-t="more.hard"></span><small data-t="more.hard.line"></small></span></button>
-                            </div>
-
-                            <span class="field-label" id="sizeLabel" data-t="more.size"></span>
-                            <div class="opciones" role="group" aria-labelledby="sizeLabel" data-list="mapSizeSelect">
-                                <button type="button" data-skin="button" data-smooth data-seed="islet" data-value="small" aria-pressed="false"><span class="dos"><span data-t="size.small"></span><small data-t="size.small.line"></small></span></button>
-                                <button type="button" data-skin="button" data-smooth data-seed="island" data-value="standard" aria-pressed="false"><span class="dos"><span data-t="size.standard"></span><small data-t="size.standard.line"></small></span></button>
-                                <button type="button" data-skin="button" data-smooth data-seed="mainland" data-value="large" aria-pressed="false"><span class="dos"><span data-t="size.large"></span><small data-t="size.large.line"></small></span></button>
-                            </div>
-
-                            <span class="field-label" id="victoryLabel" data-t="more.ways"></span>
-                            <div class="victory-toggles" id="victoryToggles" role="group" aria-labelledby="victoryLabel">
-                                <button type="button" class="vt" data-skin="button" data-smooth data-seed="conquest" data-victory="conquest" aria-pressed="true" data-t-title="more.conquest.why"><span data-t="goal.conquest"></span></button>
-                                <button type="button" class="vt" data-skin="button" data-smooth data-seed="dominion" data-victory="dominion" aria-pressed="true" data-t-title="more.dominion.why"><span data-t="goal.dominion"></span></button>
-                                <button type="button" class="vt" data-skin="button" data-smooth data-seed="science" data-victory="science" aria-pressed="true" data-t-title="more.science.why"><span data-t="goal.science"></span></button>
+                            <div class="tandas">
+                                <span class="field-label" id="difficultyLabel" data-t="more.difficulty" data-t-title="more.difficulty.why"></span>
+                                <div class="opciones" role="group" aria-labelledby="difficultyLabel" data-list="difficultySelect">
+                                    <button type="button" data-skin="button" data-smooth data-seed="calm" data-value="easy" aria-pressed="false"><span class="dos"><span data-t="more.easy"></span><small data-t="more.easy.line"></small></span></button>
+                                    <button type="button" data-skin="button" data-smooth data-seed="even" data-value="normal" aria-pressed="false"><span class="dos"><span data-t="more.normal"></span><small data-t="more.normal.line"></small></span></button>
+                                    <button type="button" data-skin="button" data-smooth data-seed="rough" data-value="hard" aria-pressed="false"><span class="dos"><span data-t="more.hard"></span><small data-t="more.hard.line"></small></span></button>
+                                </div>
+                                <span class="field-label" id="sizeLabel" data-t="more.size"></span>
+                                <div class="opciones" role="group" aria-labelledby="sizeLabel" data-list="mapSizeSelect">
+                                    <button type="button" data-skin="button" data-smooth data-seed="islet" data-value="small" aria-pressed="false"><span class="dos"><span data-t="size.small"></span><small></small></span></button>
+                                    <button type="button" data-skin="button" data-smooth data-seed="island" data-value="standard" aria-pressed="false"><span class="dos"><span data-t="size.standard"></span><small></small></span></button>
+                                    <button type="button" data-skin="button" data-smooth data-seed="mainland" data-value="large" aria-pressed="false"><span class="dos"><span data-t="size.large"></span><small></small></span></button>
+                                </div>
+                                <span class="field-label" id="victoryLabel" data-t="more.ways"></span>
+                                <div class="victory-toggles" id="victoryToggles" role="group" aria-labelledby="victoryLabel">
+                                    <button type="button" class="vt" data-skin="button" data-smooth data-seed="conquest" data-victory="conquest" aria-pressed="true" data-t-title="more.conquest.why"><span data-ico="attack" data-size="28"></span><span data-t="goal.conquest"></span></button>
+                                    <button type="button" class="vt" data-skin="button" data-smooth data-seed="dominion" data-victory="dominion" aria-pressed="true" data-t-title="more.dominion.why"><span data-ico="flag" data-size="28"></span><span data-t="goal.dominion"></span></button>
+                                    <button type="button" class="vt" data-skin="button" data-smooth data-seed="science" data-victory="science" aria-pressed="true" data-t-title="more.science.why"><span data-ico="learning" data-size="28"></span><span data-t="goal.science"></span></button>
+                                </div>
                             </div>
                         </div>
                         <p class="sheet-note" id="setupWays"></p>
-                        <div class="setup-world">
-                            <span class="field-label" id="worldLabel" data-t="more.world"></span>
-                            <div class="opciones dos-op" id="worldRival" role="group" aria-labelledby="worldLabel">
-                                <button type="button" data-skin="button" data-smooth data-seed="nobody else" data-value="none" aria-pressed="true"><span data-t="more.world.none"></span></button>
-                                <button type="button" data-skin="button" data-smooth data-seed="calm neighbour" data-value="calm" aria-pressed="false" data-t-title="cover.world.calm.line"><span data-t="more.world.calm"></span></button>
+                        <button id="btnSetupPlay" type="button" data-sfx="none" data-skin="button" data-tone="main" data-seed="play from here"></button>
+                        <!-- What few people change, folded. -->
+                        <details class="menu-group" id="otherWays">
+                            <summary><span data-t="more.other"></span></summary>
+                            <div class="group-body">
+                                <div class="setup-grid">
+                                    <span class="field-label" id="modeLabel" data-t="more.who"></span>
+                                    <div class="opciones dos-op" role="group" aria-labelledby="modeLabel" data-list="modeSelect">
+                                        <button type="button" data-skin="button" data-smooth data-seed="one rival" data-value="human-vs-llm" aria-pressed="false"><span class="dos"><span data-t="more.who.you"></span><small data-t="more.who.you.line"></small></span></button>
+                                        <button type="button" data-skin="button" data-smooth data-seed="two machines" data-value="llm-vs-llm" aria-pressed="false"><span class="dos"><span data-t="more.who.two"></span><small data-t="more.who.two.line"></small></span></button>
+                                    </div>
+                                    <span class="field-label setup-llm-a" id="humansLabel" data-t="more.humans"></span>
+                                    <div class="caras-lista setup-llm-a"><div class="caras-fila" role="group" aria-labelledby="humansLabel" data-list="llmHumanSelect"></div><span class="dos"><strong></strong><small></small></span></div>
+                                    <span class="field-label" id="worldLabel" data-t="more.world"></span>
+                                    <div class="opciones dos-op" id="worldRival" role="group" aria-labelledby="worldLabel">
+                                        <button type="button" data-skin="button" data-smooth data-seed="nobody else" data-value="none" aria-pressed="true"><span data-t="more.world.none"></span></button>
+                                        <button type="button" data-skin="button" data-smooth data-seed="calm neighbour" data-value="calm" aria-pressed="false" data-t-title="cover.world.calm.line"><span data-t="more.world.calm"></span></button>
+                                    </div>
+                                </div>
+                                <button id="btnSetupClose" class="ghost-btn" type="button" data-skin="button" data-smooth data-seed="look at the map"><span data-t="more.look"></span></button>
                             </div>
-                        </div>
+                        </details>
                         <!-- What was picked, for the rest of the game to read; the buttons above write it (portada.js). -->
                         <div hidden>
                             <select id="modeSelect"><option value="human-vs-llm" selected></option><option value="llm-vs-llm"></option></select>
@@ -359,10 +367,6 @@
                             <select id="aiSelect"><option value="balanced" selected></option><option value="aggressive"></option><option value="swarm"></option><option value="defensive"></option></select>
                             <select id="difficultySelect"><option value="easy"></option><option value="normal" selected></option><option value="hard"></option></select>
                             <select id="mapSizeSelect"><option value="small"></option><option value="standard" selected></option><option value="large"></option></select>
-                        </div>
-                        <div class="setup-actions">
-                            <button id="btnSetupPlay" type="button" data-sfx="none" data-skin="button" data-tone="main" data-seed="play from here"></button>
-                            <button id="btnSetupClose" class="ghost-btn" type="button" data-skin="button" data-smooth data-seed="look at the map"><span data-t="more.look"></span></button>
                         </div>
                     </div></div>
                 </div>

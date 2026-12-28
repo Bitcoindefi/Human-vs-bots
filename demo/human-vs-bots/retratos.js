@@ -196,11 +196,12 @@ function measure(now) {
 export const easing = () => pace.ease;
 
 // Under the menu or off the screen a portrait rests.
-function inView(node, canvas) {
+function inView(node, canvas, covered) {
   if (!canvas.isConnected) return false;
   if (canvas.checkVisibility && !canvas.checkVisibility({ visibilityProperty: true, opacityProperty: false })) return false;
   const box = canvas.getBoundingClientRect();
   if (!box.width || box.right <= 0 || box.bottom <= 0 || box.left >= window.innerWidth || box.top >= window.innerHeight) return false;
+  if (covered) return true;
   const x = Math.min(window.innerWidth - 1, Math.max(0, box.left + box.width / 2));
   const y = Math.min(window.innerHeight - 1, Math.max(0, box.top + box.height / 2));
   const over = document.elementFromPoint(x, y)?.closest('aside, dialog, [role="dialog"], [aria-modal="true"]');
@@ -228,6 +229,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
   let drawn = NaN; // the drawing on the canvas, counted from the start of the mood
   let pointed = false;
   let seen = false;
+  let own = false; // it has a picture of its own size, and not the last one of theirs made bigger
   let lookedAt = -Infinity;
   let lostAt = 0;
   let waitUntil = 0;
@@ -263,7 +265,8 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
     look(now) {
       if (now - lookedAt > (seen ? 500 : 80)) {
         lookedAt = now;
-        seen = inView(node, canvas);
+        // Whoever changes behind a sheet is drawn once all the same: it shows through.
+        seen = inView(node, canvas, !own);
         if (canvas.isConnected) lostAt = 0;
         else if (!lostAt) lostAt = now;
         else if (now - lostAt > 30000) slot.remove(); // thrown away without a goodbye
@@ -294,6 +297,7 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
     show(pixels, order) {
       if (gone || pixels.width !== side) return;
       ctx.putImageData(pixels, 0, 0);
+      own = true;
       if (order.mood === 'fallen') seal(order.age);
       else lastSeen.set(subject, canvas);
     },
@@ -308,6 +312,8 @@ function createSlot(node, { subject, mood = 'calm', px = 96, live = true, progre
         drawn = NaN; // the file is on its way
         return;
       }
+      // The 3D side is still to come: this one was only the printed sheet.
+      own = !desk.painter;
       if (order.mood === 'fallen') seal(order.age);
     },
     /** A new mood; `built` (0 to 1) is how far along a building is. */

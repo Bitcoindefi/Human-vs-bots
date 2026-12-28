@@ -55,7 +55,12 @@ const FRAGMENT = `
     #endif
     vec2 fogTurned = mat2( ${TURN_COS}, ${TURN_SIN}, -${TURN_SIN}, ${TURN_COS} ) * vFogSpot;
     float fogTone = texture2D( uFogNoise, fogTurned + uFogDrift ).r;
-    vec3 fogSheet = mix( uFogDeep, uFogSheet, smoothstep( 0.25, 0.75, fogTone ) );
+    // What nobody has seen is the block before it is cut: the grain of the wood, with
+    // its knots, wider where the tone is deep. The grain stays and the tone drifts.
+    float fogGrain = vFogSpot.y * 2.4 + 5.5 * texture2D( uFogNoise, fogTurned * 0.55 ).r;
+    float fogStep = max( 2.0 * fwidth( fogGrain ), 0.0001 );
+    float fogVein = mix( 0.42, 0.07, smoothstep( 0.3, 0.72, fogTone ) ) - abs( fract( fogGrain ) - 0.5 ) * 2.0;
+    vec3 fogSheet = mix( uFogSheet, uFogDeep, clamp( fogVein / fogStep + 0.5, 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.5, 1.1, fogStep ) ) );
     // The sheet is cut out by hand: a clean lip of paper, then the line of ink.
     float fogWide = clamp( 0.05 / max( length( fwidth( vFogSpot ) ), 0.0001 ), 1.0, 5.0 );
     fogSheet = mix( fogSheet, uFogSheet * 1.35, 1.0 - smoothstep( fogWide * 2.2, fogWide * 2.2 + 1.0, fogPixel ) );

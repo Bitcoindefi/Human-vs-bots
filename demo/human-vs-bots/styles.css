@@ -275,7 +275,6 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .mundo-idea .cara { position: absolute; left: 0; bottom: 0; height: 0; }
 .mundo-idea > div { display: grid; gap: 5px; }
 .mundo-hecho { display: grid; gap: 4px; }
-.setup-world { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 9px 14px; }
 .map-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
 .view3d-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .menu-group > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
@@ -352,7 +351,19 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .caras-fila { display: flex; gap: 12px; padding-left: 3px; }
 .caras-fila .rival-btn { width: 54px; height: 54px; }
 .caras-lista strong { min-width: 0; }
-.setup-actions { display: grid; gap: 10px; }
+/* The match: the machine on its plate, and on the paper what is settled with it. */
+.partida { width: min(800px, 100%); }
+.partida-dos { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 22px; }
+.duelo { display: grid; grid-template: "cara" auto "tx" 1fr "fila" auto / minmax(0, 1fr); justify-items: center; gap: 14px; padding: 20px 16px 22px; }
+.duelo > .cara { grid-area: cara; width: var(--face); height: var(--face); }
+.duelo .caras-lista { display: contents; }
+.duelo .caras-lista .dos { grid-area: tx; flex-direction: column; align-items: flex-start; width: 100%; gap: 5px; }
+.duelo .caras-fila { grid-area: fila; gap: 13px; padding: 0; }
+.duelo .rival-btn { width: 48px; height: 48px; }
+.tandas { display: grid; align-content: space-between; gap: 7px; }
+.tandas > :is(.opciones, .victory-toggles):not(:last-child) { margin-bottom: 7px; }
+.tandas .dos { align-items: center; }
+.dibujo { display: block; width: 60px; height: 29px; }
 .victory-toggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 
 /* ---- The pause, the settings and the machine room --------------------------------- */
@@ -504,13 +515,12 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .rival-btn { width: 56px; height: 56px; }
   .setup-more, .hoja { padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); }
   .sheet-body { padding: 14px 15px 18px; }
-  .setup-grid, .setup-world { grid-template-columns: 84px minmax(0, 1fr); gap: 8px 10px; }
+  .setup-grid { grid-template-columns: 84px minmax(0, 1fr); gap: 8px 10px; }
   .setup-more .sheet-body { padding: 16px 16px 18px; }
   .caras-lista { flex-wrap: wrap; gap: 7px 12px; }
   .caras-lista .dos { flex-direction: row; align-items: baseline; gap: 7px; }
   .caras-fila { gap: 10px; }
   .caras-fila .rival-btn { width: 48px; height: 48px; }
-  #victoryLabel, .victory-toggles { grid-column: 1 / -1; }
   .ajustes { grid-template-columns: 88px 1fr; gap: 6px 10px; }
   .faena { min-height: 112px; padding: 16px 16px 16px 138px; }
   .room-card .sheet-body { padding: 18px 16px 20px; }
@@ -590,9 +600,17 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .end-timeline .tl-chip:nth-child(n + 2) { display: none; }
 }
 
+/* Upright there is one column: the face beside its words, the four under them. */
+.alto .partida .sheet-body { gap: 9px; }
+.alto .partida-dos { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+.alto .duelo { grid-template: "cara tx" auto "fila fila" auto / 104px minmax(0, 1fr); align-items: center; gap: 12px 17px; padding: 15px 14px 19px; }
+.alto .duelo .caras-fila { justify-content: space-between; width: 100%; padding: 0 3px; }
+.alto .tandas { gap: 5px; }
+.alto .tandas > :is(.opciones, .victory-toggles):not(:last-child) { margin-bottom: 4px; }
+
 /* A narrow phone: a little less air, and whoever waits says it without a name. */
 @media (max-width: 380px) {
-  .setup-grid, .setup-world { grid-template-columns: 76px minmax(0, 1fr); gap: 8px 6px; }
+  .setup-grid { grid-template-columns: 76px minmax(0, 1fr); gap: 8px 6px; }
   .opciones { gap: 4px; }
   .dock-chips .aviso-tx b { display: none; }
 }

@@ -263,13 +263,13 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .ai-feed-key { margin-top: 8px; display: grid; gap: 3px; }
 
 /* ---- The pause, the settings and the machine room ---------------------------------------- */
-/* A sheet with more below has a strip with a wedge at its foot, until its end is in sight. */
+/* A sheet with more below has a strip of its own paper laid over its foot, with a wedge, until its end is in sight. */
 .sheet-body { --pie: 22px; }
 .panel { --pie: calc(24px + var(--safe-b)); }
 @keyframes hay-mas { from, 94% { opacity: 1; } to { opacity: 0; } }
 @supports (animation-timeline: scroll()) {
-  :is(.sheet-body, .panel)::after { content: ""; position: sticky; bottom: calc(0px - var(--pie)); z-index: 1; justify-self: stretch; height: 34px; margin-block: -34px -12px; background: var(--calm) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='17'%3E%3Cpath d='M0 1 46 0 40 6 24 17 5 6.5z' fill='%231D1A15'/%3E%3C/svg%3E") center / 46px 17px no-repeat; opacity: 0; pointer-events: none; animation: hay-mas linear both; animation-timeline: scroll(nearest); }
-  .room-card .sheet-body::after { background: var(--metal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='17'%3E%3Cpath d='M0 1 46 0 40 6 24 17 5 6.5z' fill='%23C9D3D8'/%3E%3C/svg%3E") center / 46px 17px no-repeat; }
+  :is(.sheet-body, .panel)::after { content: ""; position: sticky; bottom: calc(0px - var(--pie)); z-index: 1; justify-self: stretch; height: 34px; margin-block: -34px -12px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='17'%3E%3Cpath d='M0 1 46 0 40 6 24 17 5 6.5z' fill='%231D1A15'/%3E%3C/svg%3E") center 11px / 46px 17px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='6'%3E%3Cpath d='M0 1.5 34 .4 71 2 118 .6 160 1.5V4.6L122 4 80 5.4 38 3.8 0 4.6z' fill='%231D1A15'/%3E%3C/svg%3E") 0 0 / 160px 6px repeat-x, var(--calm); opacity: 0; pointer-events: none; animation: hay-mas linear both; animation-timeline: scroll(nearest); }
+  .room-card .sheet-body::after { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='17'%3E%3Cpath d='M0 1 46 0 40 6 24 17 5 6.5z' fill='%23C9D3D8'/%3E%3C/svg%3E") center 11px / 46px 17px no-repeat, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='6'%3E%3Cpath d='M0 1H160V3H0z' fill='%234A545A'/%3E%3C/svg%3E") 0 0 / 160px 6px repeat-x, var(--metal); }
 }
 /* Several of these may be on at once: each one has its box to tick. */
 .vt[data-skinned] { min-width: 0; padding-inline: 4px; font-size: 18px; letter-spacing: -.01em; }
@@ -366,6 +366,19 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .rival-btn[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--thinking), 0 0 0 6px #05080A; }
 .rival-btn:focus-visible { outline: 3px solid var(--glow); outline-offset: 7px; }
 .setup-more { background: rgb(29 26 21 / .5); }
+.duelo { color: var(--glow); }
+.duelo > .cara { background: #0D1012; box-shadow: 0 0 0 2px var(--rivet), 0 0 0 5px #05080A; }
+.duelo strong { font: 34px/.95 var(--punched); letter-spacing: .02em; color: var(--thinking); }
+.duelo small { font: 500 16px/1.18 var(--text); word-spacing: normal; }
+.tandas .field-label { font: 19px/1 var(--cut); text-transform: uppercase; }
+.tandas button[data-skinned] { min-height: 92px; }
+.alto .tandas button[data-skinned] { min-height: 86px; }
+.alto .tandas .vt[data-skinned] { min-height: 74px; }
+/* A way to win that does not count is crossed out. */
+.tandas .vt { flex-direction: column; gap: 5px; }
+.tandas .vt span[data-t]::before { content: none; }
+.tandas .vt[aria-pressed="false"] span[data-t] { text-decoration: line-through 3px; }
+.partida #btnSetupPlay[data-skinned] { min-height: 62px; font-size: 32px; }
 .setup-sheet [data-skinned="button"] { font-size: 18px; padding-inline: 10px; }
 .card-close[data-skinned] { width: 48px; padding-inline: 0; }
 

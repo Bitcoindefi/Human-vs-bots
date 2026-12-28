@@ -133,6 +133,8 @@ const STRIKE_MS = 700;
 const PLINTH = 0.0615;
 // What the legs of a rigged model do more of than their walk clip.
 const SMALL_BONES = /Index|Mid|Ring|Pinky|Thumb|Eye|Facial/;
+// How far from the middle of a token no cut of the ring falls.
+const TOKEN_ROOM = 0.24;
 const LEG_BONES = ['L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Upperarm', 'R_Upperarm'];
 const PULSE_COLORS = { human: SIDE_COLORS.human, bot: SIDE_COLORS.bot, gold: '#fcd34d', hit: '#ff6b4a', dust: '#d9c7a0' };
 
@@ -1031,6 +1033,9 @@ export function createRenderer3D(deps) {
     tracksKey = signature;
     const s = going?.walk.at(now - going.start);
     const made = tracksOf(frame, { spotOf: anchorAt, foot: at, pull: pastCity, scale: tracksScale, walk: going && { path: going.walk.path, line: going.walk.line, d: s.d } });
+    // The ring opens where the token of what grows there stands.
+    const goods = barbs ? barbs.markers() : [];
+    made.marks = made.marks.filter(m => !m.key.startsWith('ring:') || !goods.some(g => Math.hypot((m.x0 + m.x1) / 2 - g.x, (m.z0 + m.z1) / 2 - g.z) < TOKEN_ROOM));
     flagAt = made.flag;
     routeAt = made.marks.filter(m => m.key.startsWith('way:')).map(m => ({ x: (m.x0 + m.x1) / 2, z: (m.z0 + m.z1) / 2 }));
     tracks.set(made.marks, { heightAt: (x, z) => groundUnder(x, z, GROUND_Y), now, on });

@@ -3113,6 +3113,10 @@ function applyPlace(job, spot) {
   const transform = `translate(${spot.x}px, ${spot.y}px)`;
   if (node.style.transform !== transform) node.style.transform = transform;
   point(sheet, spot.point);
+  if (spot.point?.side) {
+    const [x, y] = [[args.foot.x, spot.x, args.w], [args.foot.y, spot.y, args.h]].map(([at, from, size]) => Math.max(from, Math.min(from + size, at)));
+    tailBox = { x: Math.min(x, args.foot.x) - 9, y: Math.min(y, args.foot.y), w: Math.abs(x - args.foot.x) + 18, h: Math.abs(y - args.foot.y) + 4 };
+  }
   // Whoever speaks at the bottom left steps back when the card needs the room.
   const notice = measureHud().notice || NOTICE_CORNER();
   const under = !!notice && spot.x < notice.x + notice.w && spot.x + args.w > notice.x && spot.y < notice.y + notice.h && spot.y + args.h > notice.y;
@@ -3126,6 +3130,7 @@ export function positionCards() {
   // Several fights are told apart by their side of the screen.
   if (!ui.unitCard.hidden && Number(ui.unitCardHint.dataset.foes) > 1) renderUnitHint(getSelectedHuman());
   let away = false;
+  tailBox = null;
   for (const kind of ['unit', 'city', 'place']) {
     const job = cardJob(kind, r);
     if (!job) continue;
@@ -3151,8 +3156,10 @@ export function positionCards() {
 let siteShown = null;
 let siteSays = ''; // what its flag says when there is room
 let siteLift = 0;
-let siteWords = null; // the box of its words on screen, for what must not lie under it
-export const siteBox = () => siteWords;
+let siteWords = null; // the boxes of its words and its pole on screen
+let tailBox = null; // and the one of the point that ties the open sheet to its hex
+/** What the figures of the land must not lie under: { x, y, w, h } on screen. */
+export const overLand = () => [...siteWords || [], ...tailBox ? [tailBox] : []];
 let aimed = null;
 
 function positionSite(r) {
@@ -3180,9 +3187,10 @@ function positionSite(r) {
   }
   const label = ui.siteFlag.firstElementChild;
   if (label.textContent !== words) label.textContent = words;
+  siteWords = [{ x: spot.x - 6, y: spot.y - 62 - spot.lift, w: 12, h: 66 + spot.lift }];
   if (!spot.folded) {
     const w = words.length * 10 + 29;
-    siteWords = { x: spot.left ? spot.x - w : spot.x, y: spot.y - 60 - spot.lift, w, h: 32 };
+    siteWords.push({ x: spot.left ? spot.x - w : spot.x, y: spot.y - 60 - spot.lift, w, h: 32 });
   }
   ui.siteFlag.classList.toggle('izq', spot.left);
   ui.siteFlag.classList.toggle('sola', spot.folded);
