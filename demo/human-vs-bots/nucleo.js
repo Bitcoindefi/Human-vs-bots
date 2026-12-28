@@ -9,7 +9,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { STYLES } from './cabezas.js';
 import { townPlan } from './caserio.js';
-import { FLAG_AT, HEART_AT, townShape } from './caserio3d.js';
+import { chimneyOf, flagOf, HEART_AT, townShape } from './caserio3d.js';
 import { dollShape, wearDoll, wholeOf } from './figuras3d.js';
 import { headBox } from './gorros.js';
 import { gearOf, giveKit, kitPlaces } from './pertrechos.js';
@@ -245,18 +245,18 @@ export function townFigure(side, size, built = '') {
   solid(group, [piece(tube(1.0, 1.05, 0.06, 6), '#7da05a', [0, -0.03, 0])]);
 
   // The top of the mast.
-  const [x, y, z] = [HEART_AT.x, FLAG_AT[side][size], HEART_AT.z];
+  const [x, y, z] = [HEART_AT.x, flagOf(plan), HEART_AT.z];
   const long = [0.22, 0.24, 0.3][size];
   const own = flag(group, [x, y, z], long, FLAGS[side]);
   const taken = flag(group, [x, y, z], long, FLAGS[bot ? 'human' : 'bot']);
-  const roof = i => { const at = plan.houses[i]; return [at.x, at.h + 0.07, at.z]; };
+  const roof = i => { const at = chimneyOf(plan, i); return [at.x, at.y, at.z]; };
   const hearth = smoke(group, { at: roof(0), size: 0.026, rise: 0.2, lean: 0.08, count: 6, period: 4 });
   const fires = [0, 2, 3].map((house, i) => smoke(group, { at: roof(house), size: [0.085, 0.06, 0.05][i], color: '#2b2622', rise: [0.5, 0.36, 0.3][i], lean: 0.12, period: 2.3 + i * 0.4, count: 5 }));
   const drop = [0.3, 0.3, 0.45][size];
 
   return {
     group,
-    frame: { at: [0.02, [0.57, 0.57, 0.61][size], 0], half: [0.66, 0.65, 0.66][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
+    frame: { at: [0.02, [0.67, 0.82, 0.94][size], 0], half: [0.78, 0.91, 1.05][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
       const falls = mood === 'fallen';

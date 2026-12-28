@@ -304,6 +304,7 @@ const C = {
   'mod.Fortified': ['dug in', 'atrincherado'],
 
   // Why not, in the few words that fit a button.
+  'hint.found.not': ['No city here: {why}.', 'Acá no se funda: {why}.'],
   'short.too-close-to-city': ['near another city', 'cerca de otra ciudad'],
   'short.enemy-territory': ['this land is theirs', 'es tierra ajena'],
   'short.explored': ['nothing new left', 'nada nuevo'],

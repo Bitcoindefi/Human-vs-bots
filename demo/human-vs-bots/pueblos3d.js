@@ -8,14 +8,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { townPlan } from './caserio.js';
-import { hearthsOf, lampOf, townShape } from './caserio3d.js';
+import { hearthsOf, lampOf, roofOf, townShape } from './caserio3d.js';
 import { easeOutBack, timingFor } from './motion.js';
 import { cityAnchor } from './scene-layout.js';
 import { livingMaterial, sky } from './vida3d.js';
 import { LAID, LAID_LIGHT } from './tinta3d.js';
 
 // How tall each size reads, for its name and for the mouse: the mast goes on.
-const TALL = Object.freeze({ human: [0.74, 0.82, 1.1], bot: [0.86, 0.88, 1.16] });
 const WIDE = Object.freeze([0.62, 0.76, 0.86]);
 const SINK_MS = 320;
 const SMOKES = 6; // puffs over the hearths of a city
@@ -121,7 +120,8 @@ export function createTownLayer({ scene, dust, pulse }) {
     const same = was.size === plan.size && was.side === plan.side && was.roads === plan.roads && plan.houses.length >= was.houses.length && was.lots.every(lot => plan.lots.some(one => one.id === lot.id)) && !(was.wall && !plan.wall);
     const news = same ? newsOf(was, plan) : null;
     const more = same && (news.houses.length || news.lots.length || news.wall) ? townShape(news, { bare: true }) : null;
-    entry.town = solidOf(more ? mergeGeometries([before.geometry, more]) : townShape(plan));
+    // Where the one in the middle has gone up, all of it is made again.
+    entry.town = solidOf(more && was.rise === plan.rise ? mergeGeometries([before.geometry, more]) : townShape(plan));
     entry.group.add(entry.town);
     const { x, y, z } = entry.anchor;
     if (!on) {
@@ -263,7 +263,7 @@ export function createTownLayer({ scene, dust, pulse }) {
           entry.anchor = at;
           if (entry.plan.key !== plan.key) grow(entry, city, plan, ctx.now, ctx.on);
           entry.stamp = stamp;
-          entry.model = { height: TALL[plan.side][plan.size], radius: plan.wall ? 0.9 : WIDE[plan.size] };
+          entry.model = { height: roofOf(plan), radius: plan.wall ? 0.9 : WIDE[plan.size] };
         }
         entry.anchor = at;
         entry.group.position.set(at.x, at.y, at.z);

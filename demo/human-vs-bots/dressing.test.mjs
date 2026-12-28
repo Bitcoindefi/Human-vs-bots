@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { arrangementOf, dressHex, SHAPES } from './dressing.js';
+import { arrangementOf, dressHex, landmarkAt, SHAPES } from './dressing.js';
 import { EDGE_DIRS, HEX_INRADIUS } from './scene-layout.js';
 
 const LAND = ['forest', 'hill', 'desert', 'plains'];
@@ -93,6 +93,25 @@ test('a unit, a resource marker, a road, a river and the beach keep their room',
     }
   }
   assert.ok(left / (board.length * LAND.length) > 1, 'a hex with a unit still shows its terrain');
+});
+
+test('the desert has room to breathe, and there are never two landmarks together', () => {
+  const count = board.map(({ q, r }) => dressHex({ q, r, terrain: 'desert' }).length);
+  const bare = count.filter(n => n <= 2).length / count.length;
+  assert.ok(bare > 0.3 && bare < 0.6, `${(bare * 100).toFixed(0)} % of the sand is open`);
+  for (const terrain of ['desert', 'plains']) {
+    const known = board.filter(({ q, r }) => landmarkAt(q, r, terrain));
+    const share = known.length / board.length;
+    assert.ok(share > 0.03 && share < 0.15, `${terrain}: ${share}`);
+    for (const { q, r } of known) {
+      for (const [dq, dr] of EDGE_DIRS) assert.ok(!landmarkAt(q + dq, r + dr, terrain), `${terrain} ${q},${r}`);
+      // Whoever comes to stand there does not make it go away.
+      const [main] = dressHex({ q, r, terrain }, { unit: true });
+      assert.ok(main.main && SHAPES[main.shape].look > SHAPES[main.shape].reach, `${terrain} ${q},${r}`);
+      assert.ok(main.dz < -0.4, 'at the back');
+    }
+  }
+  assert.ok(!board.some(({ q, r }) => landmarkAt(q, r, 'forest') || landmarkAt(q, r, 'water')));
 });
 
 test('neither the pieces nor the borders use random numbers or the clock', () => {

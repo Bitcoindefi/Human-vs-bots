@@ -12,7 +12,7 @@ register(`data:text/javascript,${encodeURIComponent(`
     : id.startsWith('three/addons/') ? { url: '${vendor}examples/jsm/' + id.slice(13), shortCircuit: true } : next(id, context);
 `)}`, import.meta.url);
 globalThis.self ??= globalThis;
-const { townShape } = await import('./caserio3d.js');
+const { flagOf, roofOf, townShape } = await import('./caserio3d.js');
 
 const city = (pop, extra = {}) => ({ q: 4, r: 7, owner: 'human', pop, buildings: [], ...extra });
 const EVERYTHING = Object.keys(LOTS).concat('walls');
@@ -83,7 +83,20 @@ test('a city is one mesh, light enough to have twenty in sight, and it fits its 
       shape.computeBoundingBox();
       const { min, max } = shape.boundingBox;
       assert.ok(max.x < 1.02 && min.x > -1.02 && max.z < 1.06 && min.z > -1.06, `${owner} ${pop}: ${JSON.stringify([min, max])}`);
-      assert.ok(max.y < 1.2);
+      assert.ok(max.y < 1.95); // the mast of a full city: no higher than a robot
     }
+  }
+});
+
+test('with everybody who moves in, what stands in the middle goes up', () => {
+  for (const owner of ['human', 'bot']) {
+    for (const at of TOWN_AT) {
+      const [few, more] = [at, at + 2].map(pop => townPlan(city(pop, { owner })));
+      assert.equal(few.size, more.size);
+      assert.ok(roofOf(more) > roofOf(few) * 1.1, `${owner} ${at}`);
+      assert.ok(flagOf(few) > roofOf(few), 'the flag flies over the roof');
+    }
+    const [village, town, large] = TOWN_AT.map(pop => roofOf(townPlan(city(pop, { owner }))));
+    assert.ok(village < large && town < large, `${owner}: ${[village, town, large]}`);
   }
 });

@@ -3,12 +3,13 @@
 // Imported only by render3d.js.
 
 import * as THREE from 'three';
-import { dressHex } from './dressing.js';
+import { dressHex, SHAPES } from './dressing.js';
 import { VIEW_SLOPE } from './camera3d.js';
 import { EDGE_DIRS, markerSpot } from './scene-layout.js';
 import { key } from './hex.js';
 
 const TAU = Math.PI * 2;
+const BEHIND = [[0, -1], [1, -1]]; // the two hexes farther from the default camera
 
 // ---- Shapes ----------------------------------------------------------------
 // Faces with a brightness at each point; the colour comes with each copy.
@@ -148,6 +149,32 @@ const SCULPT = {
       stem(x, z, y, top, 0.027);
     }
   },
+  // Two feet and a lintel the wind has left, with the light coming through.
+  arch(s) {
+    const spine = [[-0.31, -0.05, 0.13], [-0.27, 0.16, 0.105], [-0.2, 0.36, 0.1], [-0.05, 0.5, 0.095], [0.12, 0.48, 0.085], [0.24, 0.33, 0.085], [0.28, 0.14, 0.095], [0.31, -0.05, 0.12]];
+    const rings = spine.map(([x, y, r], i) => {
+      const [a, b] = [spine[Math.max(0, i - 1)], spine[Math.min(spine.length - 1, i + 1)]];
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [nx, ny] = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long];
+      return Array.from({ length: 6 }, (_, k) => {
+        const t = (k / 6) * TAU;
+        const rough = r * (1 + 0.16 * Math.sin(i * 3.7 + k * 2.1));
+        return [x + nx * Math.cos(t) * rough, y + ny * Math.cos(t) * rough, Math.sin(t) * rough * 0.92];
+      });
+    });
+    // Bands of harder and softer stone, like the tables.
+    for (let i = 0; i < rings.length - 1; i++) s.wall(rings[i], rings[i + 1], i % 2 ? 0.74 : 0.95, i % 2 ? 0.92 : 1.16);
+    s.ball(0.2, 0.02, 0.17, 0.075, 0.06, 0.065, { rough: 0.2, seed: 5, low: 0.65, high: 1.1 });
+  },
+  // An old tree: a trunk one can see and a crown in four masses.
+  oak(s) {
+    s.wall(s.ring(0, -0.05, 0, 0.085, 6, { rough: 0.2, seed: 2 }), s.ring(0.02, 0.36, 0, 0.05, 6, { rough: 0.1, seed: 2 }), BARK, BARK);
+    s.wall(s.ring(0.01, 0.24, 0, 0.036, 4), s.ring(0.17, 0.46, 0.05, 0.024, 4), BARK, BARK);
+    s.ball(-0.03, 0.62, -0.03, 0.27, 0.2, 0.24, { rough: 0.12, seed: 1, low: 0.5, high: 1.25 });
+    s.ball(0.22, 0.52, 0.05, 0.17, 0.13, 0.16, { rough: 0.14, seed: 2, low: 0.5, high: 1.1 });
+    s.ball(-0.23, 0.5, 0.05, 0.16, 0.12, 0.15, { rough: 0.14, seed: 3, low: 0.5, high: 1.05 });
+    s.ball(0.02, 0.5, 0.17, 0.15, 0.11, 0.13, { rough: 0.14, seed: 7, low: 0.55, high: 1.15 });
+  },
   scrub(s) {
     for (let i = 0; i < 5; i++) {
       const a = i * 2.4;
@@ -251,6 +278,9 @@ export function createPropsLayer({ scene, dress = m => m }) {
         if (!hex || hex.taken !== taken) {
           const facts = known.factsOf(q, r);
           const spot = facts && !facts.site && resources.has(k) ? markerSpot(cell, terrain.heightAt, VIEW_SLOPE) : null;
+          // What stands at the back of a hex reaches over the next ones, and what nobody
+          // has seen is paper: until they are known, it would be cut in half.
+          const open = BEHIND.every(([dq, dr]) => !layout.byKey[key(q + dq, r + dr)] || known.factsOf(q + dq, r + dr));
           hex = { taken, list: !facts || facts.site ? [] : dressed(cell, {
             unit: taken,
             marker: spot && { dx: spot.x - cell.x, dz: spot.z - cell.z },
@@ -258,7 +288,7 @@ export function createPropsLayer({ scene, dress = m => m }) {
             road: facts.road,
             roads: facts.roads,
             riverAt: (dx, dz) => terrain.riverAt(cell.x + dx, cell.z + dz),
-          }, terrain) };
+          }, terrain).filter(piece => open || SHAPES[piece.shape].look === undefined) };
           hexes.set(k, hex);
         }
         for (const piece of hex.list) {

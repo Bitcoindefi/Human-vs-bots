@@ -106,6 +106,20 @@ const standingYaw = u => (u.kind === 'bot' ? -1 : 1) * (0.16 + 0.62 * ((u.id * 0
 // Nobody on foot is left with its back to us: it turns, up to this much to the side.
 const SIDEWAYS = 0.72;
 const showing = yaw => Math.min(SIDEWAYS, Math.max(-SIDEWAYS, Math.atan2(Math.sin(yaw), Math.cos(yaw))));
+// How each one stands: turns of the head and the arms, in radians, as one sees it.
+const STANCES = {
+  bot: [
+    { Head: [0, 0.3, 0] },
+    { Head: [0, -0.34, 0.08], R_Upperarm: [-1.35, 0, -0.25] }, // the saw held out
+    { Head: [0, 0.1, -0.16], L_Upperarm: [-0.15, 0, 0.75], R_Upperarm: [-0.15, 0, -0.75] }, // arms wide
+  ],
+  human: [
+    { Head: [0, 0.16, 0] },
+    { Head: [0, -0.26, 0.06], R_Upperarm: [-0.28, 0, -0.34] },
+    { Head: [0, 0.34, -0.08], L_Upperarm: [-0.42, 0, 0.1] },
+  ],
+};
+const BADLY_HURT = 0.6;
 const SPAWN_MS = 420;
 const POP_MS = 1000;
 const SHADOW_EVERY = 3;
@@ -519,7 +533,7 @@ export function createRenderer3D(deps) {
         const a = anchorAt(u);
         group.position.set(a.x, a.y, a.z);
         scene.add(group);
-        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, rival: u.rival, legs: model.animator ? legsOf(model.object) : null, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, striking: 0, way: 0, rolled: 0, stilled: false };
+        entry = { id: u.id, group, body, model, modelId: u.modelId, person: u.person, rival: u.rival, legs: model.animator ? legsOf(model.object) : null, stance: model.animator ? stanceOf(model.object, u) : [], poise: 1, still, saved: 0, q: u.q, r: u.r, acted: u.acted, yaw, restYaw: yaw, pitch: 0, roll: 0, lastAt: new THREE.Vector3(), busy: now + 2500, striking: 0, way: 0, rolled: 0, stilled: false };
         unitObjects.set(u.id, entry);
       }
       const path = on ? fx.steps.get(u.id) : null;
@@ -655,6 +669,7 @@ export function createRenderer3D(deps) {
       if (entry.camp) entry.camp.rotation.y = -entry.yaw; // it was put up looking south
       entry.body.rotation.set(entry.pitch, 0, entry.roll);
       entry.moving = moving;
+      for (const mesh of entry.model.wounds || []) mesh.visible = u.hpPct < BADLY_HURT;
 
       // Dust from under the feet, two steps per turn of the legs.
       entry.rolled += way;
@@ -686,15 +701,17 @@ export function createRenderer3D(deps) {
           if (rests) continue;
           const spent = entry.saved;
           entry.saved = 0;
-          if (entry.legs) relax(entry.legs);
+          if (entry.legs) relax(entry.legs, entry.stance);
           // The legs go with the ground: no way, no step.
           anim.update((moving ? Math.max(ms * 0.2, clipMsFor(u.modelId, way)) : now < entry.striking ? spent * STRIKE_PACE : spent) / 1000);
           if (entry.legs) reachOut(entry, moving ? ratio : 0, ms);
+          strike(entry, moving || now < entry.striking ? 0 : 1, spent);
           entry.stilled = false;
         } else if (!entry.stilled) {
           entry.still(false);
-          if (entry.legs) relax(entry.legs);
+          if (entry.legs) relax(entry.legs, entry.stance);
           anim.still();
+          strike(entry, 1, 1e4);
           entry.stilled = true;
         }
       } else {
@@ -1089,9 +1106,36 @@ export function createRenderer3D(deps) {
     return LEG_BONES.map(name => object.getObjectByName(name)).filter(Boolean).map(bone => ({ bone, hang: bone.quaternion.clone(), clip: bone.quaternion.clone(), k: 0 }));
   }
 
+  const poseTurn = new THREE.Quaternion();
+
   // The clips write a bone only when it changes, so they must find their own pose.
-  function relax(legs) {
+  function relax(legs, stance = []) {
+    for (const held of stance) held.bone.quaternion.copy(held.clip);
     for (const leg of legs) leg.bone.quaternion.copy(leg.clip);
+  }
+
+  // No two of a side stand alike: each has its head turned its own way, and two of
+  // every three hold their arms otherwise. While they walk or strike, the clip says.
+  function stanceOf(object, u) {
+    const ways = STANCES[u.kind === 'bot' ? 'bot' : 'human'];
+    object.updateMatrixWorld(true);
+    return Object.entries(ways[Math.abs(u.id) % ways.length]).map(([name, turns]) => {
+      const bone = object.getObjectByName(name);
+      if (!bone?.parent) return null;
+      // The turn is told as one sees the figure, and the bone has its own axes.
+      const inside = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...turns));
+      return { bone, clip: bone.quaternion.clone(), turn: inside.clone().invert().multiply(turn).multiply(inside), arm: /arm/i.test(name) };
+    }).filter(Boolean);
+  }
+
+  function strike(entry, wanted, ms) {
+    entry.poise += (wanted - entry.poise) * (1 - Math.exp(-ms / 160));
+    for (const { bone, clip, turn, arm } of entry.stance) {
+      clip.copy(bone.quaternion);
+      const k = arm ? entry.poise : 1;
+      if (k > 0.01) bone.quaternion.premultiply(poseTurn.identity().slerp(turn, k));
+    }
   }
 
   function reachOut(entry, ratio, ms) {
@@ -1272,7 +1316,7 @@ export function createRenderer3D(deps) {
     // Over the roofs at the back of the town, or over its tower where that is higher.
     const far = e.model.radius ?? 0.6;
     const back = projectPoint(pose, viewport, { x: e.anchor.x - Math.sin(yaw) * far, y: e.anchor.y + 0.24, z: e.anchor.z - Math.cos(yaw) * far });
-    const tower = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.06, z: e.anchor.z });
+    const tower = projectPoint(pose, viewport, { x: e.anchor.x, y: e.anchor.y + e.model.height + 0.26, z: e.anchor.z });
     const above = tower.y < back.y ? tower : back;
     const front = projectPoint(pose, viewport, { x: e.anchor.x + Math.sin(yaw) * 0.72, y: e.anchor.y, z: e.anchor.z + Math.cos(yaw) * 0.72 });
     if (!node.w && !node.el.hidden) {

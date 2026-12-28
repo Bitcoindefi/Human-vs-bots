@@ -60,6 +60,10 @@ uniform vec2 uTexel;
 uniform float uNear, uFar, uWide, uRim, uInk, uCuts;
 
 const vec3 INK = vec3( 0.114, 0.102, 0.082 );
+const vec3 HAND = vec3( -0.76, 0.56, 0.33 );
+const vec3 LIT = vec3( 0.620, 0.612, 0.557 );
+const vec3 SHADED = vec3( 0.427, 0.451, 0.455 );
+const vec3 DEEP = vec3( 0.169, 0.298, 0.494 );
 const vec3 PAPER = vec3( 0.600, 0.690, 0.718 );
 const vec3 OLD = vec3( 0.835, 0.831, 0.768 );
 const float STEPS = ${STEPS}.0;
@@ -70,9 +74,23 @@ float nearness( vec2 at ) {
   return ( uFar - texture2D( tDepth, at ).x * ( uFar - uNear ) ) / ( uNear * uFar );
 }
 
-vec3 placeAt( float depth ) {
-  vec4 spot = uBack * vec4( vec3( vUv, depth ) * 2.0 - 1.0, 1.0 );
+vec3 placeOf( vec2 at, float depth ) {
+  vec4 spot = uBack * vec4( vec3( at, depth ) * 2.0 - 1.0, 1.0 );
   return spot.xyz / spot.w;
+}
+
+vec3 placeAt( float depth ) {
+  return placeOf( vUv, depth );
+}
+
+// Which way the ground looks here.
+vec3 sideAt() {
+  vec2 r = uTexel * 2.0;
+  vec2 x = vec2( r.x, 0.0 );
+  vec2 y = vec2( 0.0, r.y );
+  vec3 across = placeOf( vUv + x, texture2D( tDepth, vUv + x ).x ) - placeOf( vUv - x, texture2D( tDepth, vUv - x ).x );
+  vec3 up = placeOf( vUv + y, texture2D( tDepth, vUv + y ).x ) - placeOf( vUv - y, texture2D( tDepth, vUv - y ).x );
+  return normalize( cross( across, up ) );
 }
 
 float chance( vec2 p ) {
@@ -157,10 +175,30 @@ void main() {
   } else if ( sea ) {
     float swell = cuts( place.xz + vec2( 0.0, 0.06 * sin( place.x * 2.3 ) ), 2.6, 1.5, 0.3, 0.2 );
     print = mix( print, print * 1.32 + 0.03, swell * uCuts * step( light, 0.5 ) );
+    // Old maps comb the water along the shore: the pale rings by the land.
+    float shoal = smoothstep( 0.42, 0.56, light ) * smoothstep( 0.02, 0.10, c.b - c.r );
+    float comb = cuts( place.xz + vec2( 0.05 * sin( place.z * 5.0 ), 0.0 ), 11.0, 0.34, 0.5 * shoal, 0.42 );
+    print = mix( print, DEEP, comb * uCuts * 0.75 );
   } else {
+    vec3 side = sideAt();
     float dark = 1.0 - smoothstep( 0.16, 0.31, light );
     float shade = cuts( spot, 8.0, 0.55, 0.75 * dark, 0.62 );
-    print = mix( print, INK, shade * uCuts * 0.85 );
+    // Bare rock turned away from the sun is cut with the gouge, row after row, the
+    // same strokes that shade the signs. What is green keeps to its shape.
+    float bare = 1.0 - smoothstep( 0.03, 0.10, c.g - max( c.r, c.b ) );
+    float steep = ( 1.0 - smoothstep( 0.80, 0.86, side.y ) ) * bare * smoothstep( 0.52, 0.60, place.y );
+    float lit = dot( side, HAND );
+    // The mountain in two planes, one lit from the left, as every print is, and one in the shade.
+    vec3 rock = mix( SHADED, LIT, smoothstep( 0.30, 0.36, lit ) );
+    // The stone of the desert keeps its own ink.
+    float cold = 1.0 - smoothstep( 0.14, 0.24, c.r - c.b );
+    print = mix( print, rock, steep * cold * ( 1.0 - smoothstep( 0.62, 0.70, light ) ) );
+    float away = ( 1.0 - smoothstep( 0.05, 0.42, lit ) ) * steep;
+    shade = max( shade * ( 1.0 - steep ), cuts( spot, 7.5, 0.62, 0.97 * away, 0.3 + 0.62 * away ) );
+    // The floor of the woods, in the dark under the trees.
+    float floorOf = smoothstep( 0.93, 0.98, side.y ) * smoothstep( 0.05, 0.10, c.g - c.r ) * ( 1.0 - smoothstep( 0.33, 0.40, light ) );
+    shade = max( shade, cuts( spot, 9.0, 0.36, 0.34 * floorOf, 0.5 ) );
+    print = mix( print, INK, shade * uCuts * 0.9 );
   }
 
   float z = nearness( vUv );

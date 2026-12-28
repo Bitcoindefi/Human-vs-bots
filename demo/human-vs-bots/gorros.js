@@ -7,6 +7,10 @@
 import * as THREE from 'three';
 import { headOf } from './personas.js';
 
+// Seen from above a hat is all there is: they look up at whoever plays.
+const LOOKS_UP = 0.42;
+const ACROSS = new THREE.Vector3(1, 0, 0);
+
 const heads = new Map(); // person -> geometry, around a head of radius 1
 
 function headGeometry(person) {
@@ -55,7 +59,7 @@ export function headPlace(object, height, { lift = 0.995, radius = 0.15, ahead =
   const size = height * radius;
   const wanted = new THREE.Matrix4().compose(
     new THREE.Vector3(at.x, height * lift, at.z + height * ahead),
-    new THREE.Quaternion(),
+    new THREE.Quaternion().setFromAxisAngle(ACROSS, -LOOKS_UP),
     new THREE.Vector3(size, size, size),
   );
   return bone.matrixWorld.clone().invert().multiply(wanted);
@@ -78,5 +82,5 @@ export function giveHead(object, person, place, material) {
 /** The same head for a procedural figure, as one more part of its body. */
 export function headPart(person, { x = 0, y = 0, z = 0, radius }) {
   const geometry = headGeometry(person)?.clone();
-  return geometry?.scale(radius, radius, radius).translate(x, y, z) || null;
+  return geometry?.rotateX(-LOOKS_UP).scale(radius, radius, radius).translate(x, y, z) || null;
 }

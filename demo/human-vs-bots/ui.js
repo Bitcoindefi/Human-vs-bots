@@ -2433,7 +2433,7 @@ function renderUnitCard() {
   }
   // The generic advice ("tap a place to go") goes with the first turns only.
   const telling = !!(state.goTo || order || task || siege || find || unit.stays || state.captureMode || (unit.acted && canGiveOrders()));
-  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : (canGiveOrders() && deedLine(herdDeed(state, unit))) || (state.turn <= 1 && canGiveOrders() ? t('hint.first') : ''), short: blockers.found ? `${capital(shortWhy('found', blockers.found))}.` : model.why, telling };
+  unitHint = draft ? { text: draftLine(draft), short: '', telling: true } : { text: strip ? t('hint.goto.short') : telling ? model.hint : (canGiveOrders() && deedLine(herdDeed(state, unit))) || (state.turn <= 1 && canGiveOrders() ? t('hint.first') : ''), short: blockers.found ? t('hint.found.not', { why: shortWhy('found', blockers.found) }) : model.why, telling };
   renderUnitHint(unit);
 
   const orders = draft

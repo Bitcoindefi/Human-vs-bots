@@ -5,7 +5,7 @@
 // portraits (nucleo.js).
 
 import * as THREE from 'three';
-import { robotHead, STYLES } from './cabezas.js';
+import { robotHead, robotHurt, STYLES } from './cabezas.js';
 import { alive, ball, box, cone, dome, gable, merged, piece, ring, tube } from './hecho.js';
 
 const sides = [-1, 1];
@@ -22,6 +22,8 @@ const PALE = '#a9b3b9';
 const PAPER = '#ebe2cd';
 const SKY = '#3f86e0';
 const WOOD = '#8a5a34';
+const FACE = '#edb57e';
+const FACE_DARK = '#d99a62';
 const LAMP = '#ff2a10'; // the filter of the portraits prints this red as a light
 
 // A track around both wheels of a side: they are still in there.
@@ -44,6 +46,9 @@ function track(k) {
     piece(box(0.02, 0.07, 0.56), DEEP, [k * 0.365, 0.305, -0.02]),
   ];
 }
+
+// How much a person of the board looks up, in radians.
+const LOOKS_UP = 0.5;
 
 // In the space of the model, standing on y = 0 and looking toward +z.
 const KITS = {
@@ -120,14 +125,30 @@ const KITS = {
   // a shield and a knife tied to a broomstick.
   warrior: {
     on: {
+      // It looks up at whoever plays: the saucepan sits far back, and under it there is
+      // somebody, with a nose, two eyes and a tuft that does not fit.
       Head: () => [
-        piece(tube(0.118, 0.134, 0.125, 12), PAPER, [0.044, 0.815, 0]),
-        piece(tube(0.1, 0.118, 0.018, 12), PAPER, [0.044, 0.886, 0]),
-        piece(tube(0.142, 0.142, 0.024, 12), SKY, [0.044, 0.757, 0]),
-        piece(box(0.2, 0.022, 0.036), DARK, [0.27, 0.785, -0.04], { turn: [0, 0, -0.14] }),
-        piece(ball(0.026, 7, 5), DARK, [0.37, 0.771, -0.04]),
-        piece(tube(0.034, 0.034, 0.012, 7), DEEP, [0.075, 0.893, 0.03]),
-      ].map(part => part.translate(-0.044, -0.76, 0).rotateX(-0.2).rotateZ(-0.1).translate(0.044, 0.76, 0)),
+        piece(ball(0.145, 11, 9), FACE, [0, 0, 0], { size: [0.95, 1.02, 0.94] }),
+        piece(ball(0.1, 9, 7), FACE, [0, -0.075, 0.034], { size: [1.02, 0.85, 1] }),
+        piece(cone(0.038, 0.1, 5), FACE_DARK, [0, -0.012, 0.15], { turn: [-0.35, 0, 0] }),
+        ...sides.flatMap(k => [
+          piece(ball(0.034, 8, 6), PAPER, [k * 0.058, 0.03, 0.117]),
+          piece(ball(0.02, 7, 5), DARK, [k * 0.056, 0.03, 0.141]),
+          piece(box(0.062, 0.017, 0.02), OCHRE, [k * 0.06, 0.078, 0.13], { turn: [0, 0, -k * 0.18] }),
+          piece(ball(0.03, 6, 5), FACE, [k * 0.142, -0.005, -0.005]),
+          piece(cone(0.034, 0.1, 5), OCHRE, [k * 0.13, 0.02, -0.03], { turn: [Math.PI, 0, k * 0.3] }),
+        ]),
+        piece(box(0.07, 0.016, 0.02), DARK, [0.006, -0.088, 0.128], { turn: [0, 0, 0.1] }),
+        piece(cone(0.026, 0.075, 4), OCHRE, [-0.03, 0.09, 0.132], { turn: [Math.PI - 0.2, 0, 0.4] }),
+        ...[
+          piece(tube(0.142, 0.166, 0.13, 14), PAPER, [0, 0.16, 0]),
+          piece(tube(0.122, 0.142, 0.018, 14), PAPER, [0, 0.234, 0]),
+          piece(tube(0.174, 0.174, 0.028, 14), SKY, [0, 0.1, 0]),
+          piece(box(0.2, 0.024, 0.04), DARK, [0.26, 0.13, -0.04], { turn: [0, 0, -0.14] }),
+          piece(ball(0.028, 7, 5), DARK, [0.36, 0.116, -0.04]),
+          piece(tube(0.036, 0.036, 0.012, 7), DEEP, [0.04, 0.242, 0.03]),
+        ].map(part => part.rotateX(-0.3).rotateZ(-0.08).translate(0, 0.0, -0.022)),
+      ].map(part => part.rotateX(-LOOKS_UP).translate(0.044, 0.79, 0.006)),
       L_Forearm: () => [
         piece(tube(0.178, 0.178, 0.022, 16), DARK, [0, 0, 0], { turn: [Math.PI / 2, 0, 0] }),
         piece(tube(0.13, 0.158, 0.026, 16), OCHRE, [0, 0, 0.022], { turn: [Math.PI / 2, 0, 0] }),
@@ -141,7 +162,7 @@ const KITS = {
         piece(tube(0.029, 0.029, 0.085, 6), RED, [-0.2, 0.955, 0.03]),
       ],
     },
-    height: 1.02,
+    height: 1.2,
   },
   // A saw for a hand.
   saw: {
@@ -159,13 +180,24 @@ const KITS = {
 };
 
 // The head of each rival: looking up, for the board; straight ahead for the portraits,
-// and the light behind its eyes.
+// and the light behind its eyes. What it wears when it has had the worst of it: planks
+// nailed over an eye and a spring out of its place; a bandage, for people.
 const UP = 0.62;
 for (const style of STYLES) {
-  KITS[`head-${style}`] = { on: { Head: () => robotHead(style, { up: UP }) }, height: 1.12 };
+  KITS[`head-${style}`] = { on: { Head: () => robotHead(style, { up: UP }) }, height: 1.32 };
+  KITS[`hurt-${style}`] = { on: { Head: () => robotHurt(style, { up: UP }) }, height: 1.32 };
   KITS[`bust-${style}`] = { on: { Head: () => robotHead(style) }, height: 1.12 };
   KITS[`glow-${style}`] = { on: { Head: () => robotHead(style, { lamps: LAMP }) }, height: 1.12 };
 }
+
+KITS['hurt-person'] = {
+  on: { Head: () => [
+    piece(tube(0.146, 0.149, 0.062, 14), PAPER, [0, 0.03, 0.002], { turn: [0, 0, 0.42] }),
+    piece(ball(0.026, 7, 5), RED, [0.05, 0.052, 0.14]),
+    piece(box(0.075, 0.03, 0.012), PAPER, [-0.06, -0.06, 0.122], { turn: [0, -0.4, -0.5] }),
+  ].map(part => part.rotateX(-LOOKS_UP).translate(0.044, 0.79, 0.006)) },
+  height: 1.2,
+};
 
 // The gear a model has on the board when its kind has none of its own.
 const FAMILY = Object.freeze({ 'unit-warrior': ['warrior'], 'unit-robot': ['saw'] });
@@ -223,6 +255,9 @@ export function gearOf(unitType, model, { rival = 'balanced', near = false } = {
   const style = STYLES.includes(rival) ? rival : 'balanced';
   return [...(near ? [`bust-${style}`, `glow-${style}`] : [`head-${style}`]), ...own];
 }
+
+/** What it wears besides once it is badly hurt, or null. */
+export const woundsOf = (model, { rival = 'balanced' } = {}) => (model === 'unit-robot' ? `hurt-${STYLES.includes(rival) ? rival : 'balanced'}` : model === 'unit-warrior' ? 'hurt-person' : null);
 
 /**
  * What whoever stays for some days at a place puts up beside it, as one geometry

@@ -75,6 +75,29 @@ const DRAW = {
     for (const [i, arm] of arms.entries()) line(lighter(color, 0.08), w * (i ? 0.2 : 0.3), arm.map((v, k) => (k % 2 ? v : v - w * 0.07)));
     c.lineCap = 'butt';
   },
+  arch(c, w, h, color) {
+    const span = (tone, x) => {
+      c.strokeStyle = tone;
+      c.lineWidth = w * 0.34;
+      c.beginPath();
+      c.moveTo(-w * 0.76 + x, 0);
+      c.quadraticCurveTo(-w * 0.7 + x, -h * 1.02, w * 0.1 + x, -h * 0.84);
+      c.quadraticCurveTo(w * 0.72 + x, -h * 0.7, w * 0.76 + x, 0);
+      c.stroke();
+    };
+    span(darken(color, 0.32), w * 0.05);
+    c.save();
+    c.translate(-w * 0.05, -h * 0.03);
+    span(lighter(color, 0.1), 0);
+    c.restore();
+  },
+  oak(c, w, h, color, mirror) {
+    fill(c, '#5a4028', [-w * 0.2, 0, w * 0.2, 0, w * 0.1, -h * 0.5, -w * 0.1, -h * 0.5]);
+    ball(c, darken(color, 0.32), w * 0.04, -h * 0.62, w * 0.98, h * 0.3);
+    ball(c, color, -w * 0.08, -h * 0.7, w * 0.8, h * 0.28);
+    ball(c, darken(color, 0.12), w * 0.52 * mirror, -h * 0.54, w * 0.42, h * 0.17);
+    ball(c, lighter(color, 0.2), -w * 0.28, -h * 0.82, w * 0.4, h * 0.14);
+  },
   scrub(c, w, h, color) {
     for (const [x, tall, light] of [[-0.75, 0.7, 0], [0.75, 0.65, 0], [-0.3, 0.95, 0.12], [0.32, 1, 0.12]]) fill(c, light ? lighter(color, light) : darken(color, 0.22), [w * x * 0.3 - w * 0.2, 0, w * x * 0.3 + w * 0.2, 0, w * x, -h * tall]);
   },
@@ -95,7 +118,7 @@ const SIDE = 1.5;
 const OVER = 1.1;
 const UNDER = 0.5;
 const PAD = 2;
-const TURNS = new Set(['leafy', 'shard', 'cactus']); // look another way when mirrored
+const TURNS = new Set(['leafy', 'shard', 'cactus', 'oak']); // look another way when mirrored
 const sheets = new Map(); // size -> { canvas, places }
 
 const placeKey = (shape, color, mirror) => `${shape}${color}${TURNS.has(shape) ? mirror : 1}`;
@@ -109,7 +132,7 @@ function sheetFor(px) {
   }
   // Row by row, the tall ones first.
   const items = [...list].map(([id, item]) => {
-    const w = SHAPES[item.shape].reach * DRAWN * size;
+    const w = (SHAPES[item.shape].look ?? SHAPES[item.shape].reach) * DRAWN * size;
     const h = SHAPES[item.shape].tall * DRAWN * STANDS * size;
     return { id, ...item, half: w, high: h, w: Math.ceil(w * SIDE * 2) + PAD * 2, h: Math.ceil(h * OVER + w * UNDER) + PAD * 2 };
   }).sort((a, b) => b.h - a.h);

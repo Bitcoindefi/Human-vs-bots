@@ -7,6 +7,10 @@
 // the same third: they never share an arrangement, and their largest pieces
 // differ in shape or are turned at least 40 degrees apart.
 //
+// The desert is mostly sand: what grows and what stands keeps together, two of
+// every five hexes have next to nothing, and here and there one thing is worth
+// remembering the place by (LANDMARKS).
+//
 // Pieces step back for what matters more: a unit, a resource marker, a road, a
 // river, the beach. A city, a camp, a farm or a mine takes the whole hex.
 
@@ -24,15 +28,19 @@ export const SHAPES = Object.freeze({
   mesa: Object.freeze({ reach: 0.27, tall: 0.3 }),
   cactus: Object.freeze({ reach: 0.13, tall: 0.4 }),
   scrub: Object.freeze({ reach: 0.1, tall: 0.1 }),
+  // What a place is known by: only its foot takes room, and look is how far it
+  // reaches above that.
+  arch: Object.freeze({ reach: 0.1, tall: 0.62, look: 0.42 }),
+  oak: Object.freeze({ reach: 0.1, tall: 0.86, look: 0.4 }),
 });
 
 // The colours each shape comes in on each terrain.
 const PINES = ['#2f7a4a', '#3a8a4e', '#2a6c48', '#468c46'];
 export const COATS = Object.freeze({
   forest: { pine: PINES, leafy: ['#5f9a3e', '#74a544', '#508a3f'], boulder: ['#8d8c7c', '#7c8070'], scrub: ['#4f8a3a', '#64973f'] },
-  plains: { leafy: ['#6da843', '#5b983f'], boulder: ['#a3a08d', '#8f927e'], scrub: ['#5f9c3c', '#7cab45', '#8aa845'] },
+  plains: { oak: ['#5b983f', '#6da843'], leafy: ['#6da843', '#5b983f'], boulder: ['#a3a08d', '#8f927e'], scrub: ['#5f9c3c', '#7cab45', '#8aa845'] },
   hill: { pine: ['#33744a', '#3f804c', '#2c6647'], boulder: ['#9a9284', '#857d72', '#a59a86'], shard: ['#8f877c', '#7b746c', '#a1978a'], scrub: ['#7d8a4c', '#6b7f45'] },
-  desert: { mesa: ['#c57a45', '#cf8a50', '#b96c3f'], shard: ['#c9844f', '#b87346', '#d39a62'], boulder: ['#cba06a', '#b98a58', '#d6b27e'], cactus: ['#4f8a4a', '#5f9450', '#457d4a'], scrub: ['#a99b52', '#94924c', '#b8a35c'] },
+  desert: { arch: ['#c57a45', '#cf8a50'], mesa: ['#c57a45', '#cf8a50', '#b96c3f'], shard: ['#c9844f', '#b87346', '#d39a62'], boulder: ['#cba06a', '#b98a58', '#d6b27e'], cactus: ['#4f8a4a', '#5f9450', '#457d4a'], scrub: ['#a99b52', '#94924c', '#b8a35c'] },
 });
 
 // The arrangements: [shape, way from the centre in degrees (90 is south, toward
@@ -55,18 +63,18 @@ const WOODS = [
 ];
 
 const DESERTS = [
-  // A layered rock.
-  [['mesa', 230, 0.12, 1.16], ['boulder', 60, 0.5, 0.7], ['boulder', 95, 0.6, 0.45], ['scrub', 150, 0.58, 1.1], ['scrub', 330, 0.62, 0.9]],
-  // Cacti.
-  [['cactus', 270, 0.12, 1.5], ['cactus', 25, 0.46, 1.0], ['boulder', 150, 0.4, 0.6], ['cactus', 195, 0.62, 0.82], ['scrub', 95, 0.55, 1.15], ['scrub', 320, 0.6, 0.95]],
+  // A layered rock and what has come off it.
+  [['mesa', 230, 0.12, 1.5], ['boulder', 62, 0.5, 0.8], ['boulder', 84, 0.62, 0.45], ['scrub', 44, 0.64, 1.1]],
+  // Cacti, close together.
+  [['cactus', 262, 0.2, 1.6], ['cactus', 300, 0.42, 1.05], ['cactus', 226, 0.44, 0.8], ['scrub', 262, 0.52, 1.2]],
   // Leaning blades of rock.
-  [['shard', 90, 0.1, 1.55], ['shard', 215, 0.44, 0.9], ['boulder', 330, 0.45, 0.75], ['scrub', 30, 0.62, 1.2], ['scrub', 140, 0.6, 0.9]],
-  // Two low tables.
-  [['mesa', 40, 0.2, 1.0, 1.2], ['mesa', 215, 0.5, 0.58], ['scrub', 120, 0.55, 1.2], ['cactus', 300, 0.55, 0.85], ['boulder', 350, 0.62, 0.4]],
+  [['shard', 300, 0.18, 1.75], ['shard', 326, 0.5, 1.0], ['boulder', 280, 0.56, 0.7]],
+  // A wide table and the blocks that were part of it.
+  [['mesa', 40, 0.14, 1.25, 1.3], ['boulder', 62, 0.62, 1.05], ['boulder', 34, 0.68, 0.6]],
   // A lone giant and its brush.
-  [['cactus', 140, 0.2, 1.62], ['scrub', 10, 0.36, 1.35], ['scrub', 60, 0.62, 1], ['boulder', 230, 0.5, 0.85], ['boulder', 262, 0.62, 0.5], ['scrub', 310, 0.62, 1.15]],
+  [['cactus', 140, 0.2, 1.8], ['scrub', 118, 0.42, 1.4], ['boulder', 160, 0.48, 0.85]],
   // Needles in a row.
-  [['shard', 300, 0.2, 1.42, 0.85], ['shard', 350, 0.5, 1.0, 0.85], ['shard', 215, 0.48, 0.74], ['cactus', 90, 0.5, 0.8], ['scrub', 150, 0.62, 1.1]],
+  [['shard', 205, 0.22, 1.55, 0.85], ['shard', 232, 0.5, 1.1, 0.85], ['shard', 182, 0.54, 0.8], ['scrub', 208, 0.62, 1.1]],
 ];
 
 const HILLS = [
@@ -93,6 +101,28 @@ const FIELDS = [
   [['leafy', 240, 0.64, 0.74]],
   [['scrub', 100, 0.68, 1], ['scrub', 330, 0.62, 1.25], ['boulder', 352, 0.7, 0.42]],
 ];
+
+// Sand and little more, one for each third of the board.
+const CLEARINGS = Object.freeze({
+  desert: [
+    [['boulder', 200, 0.52, 0.62], ['scrub', 186, 0.64, 1.0]],
+    [['scrub', 30, 0.46, 1.35], ['scrub', 48, 0.56, 1.0]],
+    [['shard', 120, 0.54, 0.72]],
+  ],
+});
+const CLEAR = 0.4; // the share of hexes that are
+
+// One thing at the back of the hex, whoever stands on it: a stone arch, a tree older
+// than the war. Only on one third of the board, so that there are never two together.
+const LANDMARKS = Object.freeze({
+  desert: [['arch', 272, 0.64, 1], ['boulder', 214, 0.66, 0.6]],
+  plains: [['oak', 268, 0.64, 1], ['scrub', 222, 0.66, 1.1]],
+});
+const LANDMARK_THIRD = 2;
+const KNOWN_BY = Object.freeze({ desert: 0.3, plains: 0.2 });
+
+/** Whether a hex has something it is known by. */
+export const landmarkAt = (q, r, terrain) => !!LANDMARKS[terrain] && arrangementOf(q, r) % 3 === LANDMARK_THIRD && cellHash(q, r, 305) < KNOWN_BY[terrain];
 
 const ARRANGEMENTS = Object.freeze({ forest: WOODS, desert: DESERTS, hill: HILLS, plains: FIELDS });
 
@@ -149,12 +179,14 @@ export function dressHex(cell, around = {}) {
   if (!plans) return [];
   const { q, r, terrain } = cell;
   const id = arrangementOf(q, r);
+  const known = landmarkAt(q, r, terrain);
+  const plan = known ? LANDMARKS[terrain] : CLEARINGS[terrain] && cellHash(q, r, 304) < CLEAR ? CLEARINGS[terrain][id % 3] : plans[id];
   // Every piece of a hex is turned within 40 degrees of its third's way.
   const turn = 120 * (id % 3) + (cellHash(q, r, 302) - 0.5) * 44;
   const flip = cellHash(q, r, 303) < 0.5;
   const out = [];
-  plans[id].forEach(([shape, way, dist, size, wide = 1], i) => {
-    const angle = terrain === 'hill' ? (flip ? 180 - way : way) + (cellHash(q, r, 310 + i) - 0.5) * 16 : (flip ? -way : way) + turn + (cellHash(q, r, 310 + i) - 0.5) * 22;
+  plan.forEach(([shape, way, dist, size, wide = 1], i) => {
+    const angle = known ? way + (cellHash(q, r, 310 + i) - 0.5) * 16 : terrain === 'hill' ? (flip ? 180 - way : way) + (cellHash(q, r, 310 + i) - 0.5) * 16 : (flip ? -way : way) + turn + (cellHash(q, r, 310 + i) - 0.5) * 22;
     const scale = size * (0.94 + cellHash(q, r, 330 + i) * 0.12);
     const reach = SHAPES[shape].reach * scale * wide;
     const tall = SHAPES[shape].tall * scale;
@@ -170,7 +202,7 @@ export function dressHex(cell, around = {}) {
         continue;
       }
       const coats = COATS[terrain][shape] || ['#8a8a80'];
-      out.push({ shape, dx, dz, yaw: (turn + (cellHash(q, r, 390 + i) - 0.5) * 36) * DEG, size: scale, wide, reach, tall, color: coats[Math.floor(cellHash(q, r, 370 + i) * coats.length)], main: i === 0 });
+      out.push({ shape, dx, dz, yaw: ((known ? 0 : turn) + (cellHash(q, r, 390 + i) - 0.5) * 36) * DEG, size: scale, wide, reach, tall, color: coats[Math.floor(cellHash(q, r, 370 + i) * coats.length)], main: i === 0 });
       break;
     }
   });

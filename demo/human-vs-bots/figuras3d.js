@@ -16,7 +16,7 @@ const SKY = '#3f86e0';
 const DEEP = '#234f94';
 const NAVY = '#1c3558';
 const PAPER = '#ebe2cd';
-const SKIN = '#e3a063';
+const SKIN = '#edb57e';
 const OCHRE = '#d9b04a';
 const WOOD = '#8a5a34';
 const BOOT = '#5a3a24';
@@ -67,12 +67,8 @@ const DOLLS = {
     R_Upperarm: [piece(ball(0.066, 9, 7), PAPER, [-0.086, 0.618, -0.052], { size: [1.05, 0.85, 1] }), limb([-0.092, 0.604, -0.055], [-0.121, 0.443, -0.066], 0.042, 0.038, SKY)],
     L_Forearm: [limb([0.188, 0.465, -0.073], [0.219, 0.325, -0.004], 0.036, 0.03, SKIN), piece(ball(0.04, 7, 6), SKIN, [0.222, 0.31, 0.004])],
     R_Forearm: [limb([-0.121, 0.455, -0.067], [-0.147, 0.345, -0.022], 0.036, 0.03, SKIN), piece(ball(0.04, 7, 6), SKIN, [-0.15, 0.325, -0.014])],
-    Head: [
-      piece(ball(0.1, 10, 8), SKIN, [0.044, 0.728, 0.014], { size: [0.94, 1, 0.98] }),
-      piece(cone(0.026, 0.06, 5), SKIN, [0.044, 0.72, 0.118], { turn: [-0.3, 0, 0] }),
-      ...sides.map(k => piece(ball(0.013, 6, 5), INK, [0.044 + k * 0.036, 0.738, 0.104])),
-      piece(box(0.07, 0.015, 0.02), INK, [0.044, 0.688, 0.104]),
-    ],
+    // Only the neck: the face comes with the saucepan (pertrechos.js).
+    Head: [piece(tube(0.05, 0.06, 0.08, 8), SKIN, [0.044, 0.7, 0.004])],
   }),
   // Whoever goes off to found a city takes the house along: a pack taller than
   // its back, with the bedroll on top and the pan hanging, and a staff to lean on.

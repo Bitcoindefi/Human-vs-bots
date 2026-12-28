@@ -10,7 +10,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { dollShape, hasDoll, wearDoll, wholeOf } from './figuras3d.js';
 import { giveHead, headPart, headPlace } from './gorros.js';
 import { merged, part } from './hecho.js';
-import { gearOf, giveKit, kitHeight, kitPlaces } from './pertrechos.js';
+import { gearOf, giveKit, kitHeight, kitPlaces, woundsOf } from './pertrechos.js';
 import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
 
 const HUMAN = '#3b82f6';
@@ -107,7 +107,7 @@ const PROCEDURAL_BUILDERS = {
       part(new THREE.BoxGeometry(0.15, 0.12, 0.02), CREAM, { y: 0.43, z: 0.12 }),
       part(new THREE.BoxGeometry(0.14, 0.16, 0.08), BRONZE, { y: 0.36, z: -0.14 }),
       part(new THREE.CylinderGeometry(0.145, 0.145, 0.03, 8), '#6b4a2b', { y: 0.24 }),
-      ...(person ? [headPart(person, { y: 0.59, radius: 0.115 })] : [
+      ...(person ? [headPart(person, { y: 0.6, radius: 0.13 })] : [
         part(new THREE.SphereGeometry(0.09, 8, 6), SKIN, { y: 0.56 }),
         part(new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), HAT, { y: 0.585 }),
         part(new THREE.CylinderGeometry(0.13, 0.13, 0.014, 10), HAT, { y: 0.588, z: 0.012 }),
@@ -521,18 +521,23 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         giveHead(object, person, template.head, materials.normal);
       }
       const gear = gearOf(unitType, id, { rival });
-      for (const kit of gear) {
+      const hang = kit => {
         template.kits ||= {};
         template.kits[kit] ||= kitPlaces(standing(template), kit);
-        giveKit(object, kit, template.kits[kit], materials.normal);
-      }
+        return giveKit(object, kit, template.kits[kit], materials.normal);
+      };
+      gear.forEach(hang);
+      // Not to be seen until it is badly hurt (render3d.js).
+      const hurt = woundsOf(id, { rival });
+      const wounds = hurt ? hang(hurt) : [];
+      for (const mesh of wounds) mesh.visible = false;
       const head = object.getObjectByName('Head');
       if (head) head.scale.multiplyScalar(HEAD_SCALE);
       applyGlbActed(object, acted);
       const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
       // The pioneer of the file ends at the shoulders.
       const height = gear.length ? kitHeight(gear[0]) : template.height * (person && template.head ? 1.17 : 1);
-      return { object, height: head ? height * 1.05 : height, source: 'glb', animator };
+      return { object, height: head ? height * 1.05 : height, source: 'glb', animator, wounds };
     }
     if (PROCEDURAL_BUILDERS[id]) {
       const template = proceduralTemplate(id, id === 'unit-worker' ? person : null);

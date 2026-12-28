@@ -144,7 +144,7 @@ const MARKS = {
 
 // The same head as the bust, simpler: seen from far above, on the board.
 const SHAPE_SEEN = { alba: [0.84, 0.8], tomas: [1.02, 1.16], ines: [0.96, 1.05], bruno: [0.9, 1.02] }; // how wide the skull and the jaw
-const SKIN_SEEN = { fair: '#e6bf96', tan: '#c98f5c', dark: '#8f5838' };
+const SKIN_SEEN = { fair: '#ebc49a', tan: '#d29a66', dark: '#a86a44' };
 
 /** The head of a person for a figure of the board: one geometry, its centre at 0 and its radius 1. */
 export function headOf(name) {
@@ -155,7 +155,8 @@ export function headOf(name) {
     piece(ball(0.27, 9, 7), skin, [0, 0.33, 0], { size: [SHAPE_SEEN[name][0], 1, 0.94] }),
     piece(ball(0.2, 8, 6), skin, [0, 0.19, 0.045], { size: [SHAPE_SEEN[name][1], 1, 1] }),
     piece(cone(0.07, 0.2, 4), skin, [0, 0.31, 0.27], { turn: [-0.28, 0.78, 0] }),
-    ...sides.map(k => piece(ball(0.045, 6, 5), INK, [k * 0.1, 0.385, 0.235])),
+    ...sides.map(k => piece(ball(0.064, 8, 6), EYE, [k * 0.105, 0.382, 0.206])),
+    ...sides.map(k => piece(ball(0.038, 6, 5), INK, [k * 0.103, 0.38, 0.25])),
     ...HATS[who.hat](),
     ...MARKS[who.mark](who.hair),
   ];

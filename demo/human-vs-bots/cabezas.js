@@ -14,6 +14,8 @@ const PALE = '#c3ccd1';
 const PLATE = '#5d676f';
 const DARK = '#23272b';
 const EYES = '#f1dda0';
+const WOOD = '#8a5a34';
+const PLANK = '#d9b04a';
 
 // Standing on its neck at the origin and looking toward +z. eyes: the ink of its lamps.
 const HEADS = {
@@ -78,4 +80,20 @@ export const STYLES = Object.freeze(Object.keys(HEADS));
 export function robotHead(style, { up = 0, lamps = null } = {}) {
   const { head, lamps: lit } = (HEADS[style] || HEADS.balanced)(lamps || EYES);
   return (lamps ? lit.map(part => part.translate(0, 0, 0.004)) : [...head, ...lit]).map(part => part.rotateX(-up).translate(-0.031, 0.8, 0.03));
+}
+
+// Where each of them has the eye it loses, and how large the planks are.
+const LOST = { balanced: [0.093, 0.165, 0.176, 0.2], aggressive: [0.078, 0.2, 0.155, 0.17], defensive: [0.075, 0.158, 0.222, 0.17], swarm: [0.07, 0.3, 0.112, 0.2] };
+
+/** What a robot wears on its head once it has had the worst of it. */
+export function robotHurt(style, { up = 0 } = {}) {
+  const [x, y, z, long] = LOST[style] || LOST.balanced;
+  return [
+    piece(box(long, 0.05, 0.022), WOOD, [x, y, z], { turn: [0, 0, 0.62] }),
+    piece(box(long, 0.05, 0.022), PLANK, [x, y, z + 0.016], { turn: [0, 0, -0.7] }),
+    ...sides.map(k => piece(ball(0.012, 5, 4), DARK, [x + k * long * 0.3, y + k * long * 0.22, z + 0.02])),
+    // A spring that has come out.
+    ...[0, 1, 2, 3].map(i => piece(ring(0.032, 0.009, 9), PALE, [-0.1 - i * 0.012, 0.34 + i * 0.036, -0.02], { turn: [Math.PI / 2, 0.25, 0] })),
+    piece(ball(0.03, 6, 5), EYES, [-0.152, 0.49, -0.02]),
+  ].map(part => part.rotateX(-up).translate(-0.031, 0.8, 0.03));
 }

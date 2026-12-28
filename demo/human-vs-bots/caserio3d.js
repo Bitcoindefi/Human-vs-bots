@@ -39,8 +39,9 @@ const matrix = new THREE.Matrix4();
 const turnTo = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
-function placed(parts, { x = 0, y = 0, z = 0, yaw = 0, scale = 1 }) {
-  matrix.compose(new THREE.Vector3(x, y, z), turnTo.setFromAxisAngle(UP, yaw), new THREE.Vector3(scale, scale, scale));
+// tall: how much more it grows upward than across.
+function placed(parts, { x = 0, y = 0, z = 0, yaw = 0, scale = 1, tall = 1 }) {
+  matrix.compose(new THREE.Vector3(x, y, z), turnTo.setFromAxisAngle(UP, yaw), new THREE.Vector3(scale, scale * tall, scale));
   for (const part of parts) part.applyMatrix4(matrix);
   return parts;
 }
@@ -191,9 +192,17 @@ const HEARTS = {
 };
 const HEART_AT = { x: -0.03, z: -0.08 };
 const HEART_SIZE = { human: [1.75, 1.5, 1.08], bot: [1.3, 1.5, 1.08] }; // of a village, a town and a city
-const HOUSE_SIZE = [1.55, 1.36, 1.2];
-/** How high the cloth on the mast flies, by side and size. */
-export const FLAG_AT = Object.freeze({ human: [0.578, 0.68, 1.01].map((y, i) => y * HEART_SIZE.human[i]), bot: [0.8, 0.62, 0.98].map((y, i) => y * HEART_SIZE.bot[i]) });
+const HEART_TALL = { human: [1.05, 1.25, 1.15], bot: [1.05, 1.3, 1.15] };
+const HOUSE_SIZE = [1.78, 1.5, 1.32];
+const HOUSE_TALL = [1.12, 1.25, 1.35];
+// Where the roof in the middle ends and where the cloth on its mast flies, before all that.
+const ROOF = { human: [0.43, 0.52, 0.84], bot: [0.57, 0.47, 0.83] };
+const MAST = { human: [0.578, 0.68, 1.01], bot: [0.8, 0.62, 0.98] };
+const upTo = (what, { side, size, rise }) => what[side][size] * HEART_SIZE[side][size] * HEART_TALL[side][size] * rise;
+/** How high the roof in the middle of a town ends. */
+export const roofOf = plan => upTo(ROOF, plan);
+/** How high the cloth on its mast flies. */
+export const flagOf = plan => upTo(MAST, plan);
 
 // ---- Of the machine -----------------------------------------------------------------------
 
@@ -306,9 +315,9 @@ export function townShape(plan, { flag = true, bare = false } = {}) {
   if (!bare) {
     const heart = HEARTS[side][size]();
     if (!flag) heart.splice(heart.length - 1, 1)[0].dispose();
-    parts.push(...groundOf(plan), ...placed(heart, { ...HEART_AT, scale: HEART_SIZE[side][size] }));
+    parts.push(...groundOf(plan), ...placed(heart, { ...HEART_AT, scale: HEART_SIZE[side][size], tall: HEART_TALL[side][size] * plan.rise }));
   }
-  houses.forEach((spot, i) => parts.push(...placed(side === 'bot' ? module(spot, first + i) : spot.old ? hut(spot) : house(spot), { ...spot, scale: HOUSE_SIZE[size] })));
+  houses.forEach((spot, i) => parts.push(...placed(side === 'bot' ? module(spot, first + i) : spot.old ? hut(spot) : house(spot), { ...spot, scale: HOUSE_SIZE[size], tall: HOUSE_TALL[size] })));
   for (const lot of lots) parts.push(...placed([siteShape(lot.id, side)], lot));
   if (wall) parts.push(...wallOf(plan));
   return merged(parts.map(born));
@@ -320,7 +329,10 @@ export function lampOf(plan) {
   return lot ? { x: lot.x, y: 0.72 * lot.scale, z: lot.z } : null;
 }
 
+/** The top of the roof of its house number i. */
+export const chimneyOf = ({ houses, size }, i) => ({ x: houses[i].x + 0.03, y: (houses[i].h + 0.07) * HOUSE_SIZE[size] * HOUSE_TALL[size], z: houses[i].z - 0.02 });
+
 /** Where smoke comes out, for a plan of people: over the first hearths. */
-export const hearthsOf = plan => plan.houses.slice(0, 2).map(({ x, z, h }) => ({ x: x + 0.03, y: h + 0.1, z: z - 0.02 }));
+export const hearthsOf = plan => plan.houses.slice(0, 2).map((_, i) => chimneyOf(plan, i));
 
 export { HEART_AT, LOTS, SQUARE };
