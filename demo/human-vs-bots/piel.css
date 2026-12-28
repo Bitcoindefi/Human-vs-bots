@@ -45,7 +45,7 @@ a { color: inherit; }
 
 /* The drawing of a piece lies under what the piece says. */
 [data-skinned] { position: relative; isolation: isolate; }
-.barra, .rival, .aviso, .board-alert, .panel-drawer, .rivales, .poster-vs, .mapita { position: absolute; }
+.barra, .menu-btn, .rival, .aviso, .board-alert, .panel-drawer, .rivales, .poster-vs, .mapita { position: absolute; }
 .alto .rivales { position: relative; }
 
 .talla { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
@@ -78,7 +78,7 @@ a { color: inherit; }
 .num { font: 24px/1 var(--cut); }
 .mas { font: 15px/1 var(--cut); color: var(--pencil); }
 .turno { color: var(--paper); }
-.turno-word { font: 17px/1 var(--cut); text-transform: uppercase; }
+.turno-word, .turno-libro { font: 17px/1 var(--cut); text-transform: uppercase; }
 .turno .num { font-size: 30px; min-width: 16px; }
 .turno-ico { position: relative; color: var(--paper); }
 .turno[data-final] .num { color: var(--thinking); }
@@ -170,6 +170,9 @@ a { color: inherit; }
 /* ---- The sun ------------------------------------------------------------------------- */
 .sol { color: var(--letter, var(--ink)); font: 27px/.92 var(--cut); font-feature-settings: "calt"; text-transform: uppercase; }
 .sol .talla { z-index: 0; }
+.sol small { display: block; margin-top: 3px; font: 700 16px/1 var(--text); text-transform: none; word-spacing: .14em; }
+.mover small { word-spacing: .14em; }
+.sol:has(small) { font-size: 24px; }
 .turn-label { z-index: 1; }
 
 /* ---- Entrances: it lands crooked and straightens; the machine jumps into place ------ */
@@ -263,10 +266,10 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .sheet-body::after { content: ""; position: sticky; bottom: -10px; z-index: 1; justify-self: center; width: 46px; height: 17px; margin-block: -13px -17px; background: currentColor; clip-path: polygon(0 6%, 100% 0, 88% 34%, 53% 100%, 10% 38%); opacity: 0; pointer-events: none; animation: hay-mas linear both; animation-timeline: scroll(nearest); }
 }
 /* Several of these may be on at once: each one has its box to tick. */
-.vt[data-skinned] { min-width: 0; padding-inline: 4px; }
-.vt span { white-space: nowrap; }
-.vt span::before { content: ""; box-sizing: border-box; display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -1px; border: 2.5px solid currentColor; }
-.vt[aria-pressed="true"] span::before { padding: 2px; background: currentColor content-box; }
+.vt[data-skinned] { min-width: 0; padding-inline: 4px; font-size: 18px; letter-spacing: -.01em; }
+.vt span[data-t] { white-space: nowrap; }
+.vt span[data-t]::before { content: ""; box-sizing: border-box; display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -1px; border: 2.5px solid currentColor; }
+.vt[aria-pressed="true"] span[data-t]::before { padding: 2px; background: currentColor content-box; }
 .hoja { background: rgb(29 26 21 / .5); }
 /* Whoever was speaking waits: the portraits stand still under a sheet. */
 body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
@@ -400,6 +403,10 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 /* From further away, a hammer nobody holds. */
 .map-labels[data-size="m"] .idle-tag, .map-labels[data-size="s"] .idle-tag { align-self: stretch; width: 22px; margin-right: -8px; padding: 0; overflow: hidden; color: transparent; background: var(--ochre) var(--ico-prod) center / 15px no-repeat; }
 .map-labels[data-size="s"] .idle-tag { margin-right: -5px; }
+/* Somebody stands behind it: only how many live there. */
+.city-label.corta { padding-right: 0; gap: 0; }
+.city-label.corta .name { display: none; }
+.city-label.corta .idle-tag { align-self: stretch; width: 22px; margin: 0; padding: 0; overflow: hidden; color: transparent; background: var(--ochre) var(--ico-prod) center / 15px no-repeat; }
 .map-labels[data-size="s"] .city-label { font-size: 14px; gap: 4px; padding-right: 5px; }
 .map-hp { width: 38px; height: 7px; border: 2px solid var(--ink); background: var(--paper); }
 .map-hp span { display: block; height: 100%; background: var(--bottle); }
@@ -491,7 +498,10 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
   .yield-mark:not(.strong) { display: none; }
   .city-build [data-skinned="button"] { min-height: 86px; min-width: 0; padding: calc(1px + var(--sink, 0px)) 0 calc(var(--edge, 9px) - var(--sink, 0px) + 4px); gap: 1px; font-size: 14px; }
   .city-build .cara { width: 46px; height: 46px; }
+  .dock-row [data-chip="move"][data-skinned] { padding-inline: 6px; font-size: 16px; text-align: center; }
   .sol { font-size: 22px; }
+  .sol:has(small) { font-size: 18px; }
+  .sol small { margin-top: 2px; font-size: 14.5px; }
   .toasts .aviso { font-size: 16px; line-height: 1.14; }
   .toasts .aviso-btn { min-height: 46px; font-size: 18px; padding-inline: 9px; }
   .rivales { font-size: 15px; }

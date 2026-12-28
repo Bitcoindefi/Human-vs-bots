@@ -8,6 +8,7 @@ import { BORDER, borderSides, BORDER_RIM, BORDER_TONE, BORDER_WIDTH, DASH_SHARE,
 import { cellPosition3d, EDGE_DIRS, GROUND_Y, HEX_INRADIUS, terrainStyle, WATER_Y } from './scene-layout.js';
 import { fogStatus } from './fog.js';
 import { key } from './hex.js';
+import { LAID } from './tinta3d.js';
 
 const RIVER_LIFT = 0.014;
 // Over the crops of a farm (works3d.js).
@@ -120,7 +121,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     diffuseColor.rgb = mix( diffuseColor.rgb, uFoam, min( 0.92, foamEdge * 0.85 + foamRun * 0.5 ) );
   `);
 
-  const riverMaterial = own(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const riverMaterial = own(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, ...LAID, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   fog.dress(riverMaterial, { dims: true });
 
   const seaMesh = new THREE.Mesh(own(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2)), seaMaterial);
@@ -374,7 +375,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
     mesh.renderOrder = order;
     return { mesh, signature: '' };
   };
-  const borderMaterial = own(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  const borderMaterial = own(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...LAID, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
   fog.dress(borderMaterial, { dims: true });
   borderShader(borderMaterial, 'border', `
       diffuseColor = vec4( borderTone, 0.42 * borderTint * borderTint );
@@ -385,7 +386,7 @@ export function createTerrainLayer({ scene, fog, rings, sheenTexture }) {
   // The same lines once more, faint, right after the ground and in front of all
   // of it: they show through the mountains that hide them, and whatever stands
   // on the land is drawn over them. Not `transparent`, or they would come last.
-  const throughMaterial = own(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+  const throughMaterial = own(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, depthWrite: false, ...LAID }));
   fog.dress(throughMaterial, { dims: true });
   borderShader(throughMaterial, 'border-through', 'diffuseColor = vec4( mix( borderDark, borderTone, borderLine ), 0.55 * max( borderLine, borderBase ) );');
   const through = borderMesh(throughMaterial, 'fx', -1);

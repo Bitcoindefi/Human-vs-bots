@@ -86,6 +86,8 @@ body[data-stage="cover"] .hud { visibility: hidden; }
   gap: 8px;
 }
 .bar-res { display: flex; align-items: center; gap: 20px; }
+.menu-btn { position: absolute; left: calc(12px + var(--safe-l)); top: calc(66px + var(--safe-t)); z-index: 3; }
+body[data-notebook] .menu-btn { visibility: hidden; }
 .dato { display: flex; align-items: center; gap: 7px; position: relative; }
 
 .rival {
@@ -282,7 +284,8 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .slot { position: relative; display: block; }
 .slot > :not(.talla) { width: 100%; min-height: 46px; padding: 0 12px; }
-.slider-row { display: grid; grid-template-columns: 1fr 52px; align-items: center; gap: 10px; min-height: 44px; }
+.slider-value { padding-right: 9px; }
+.slider-row { display: grid; grid-template-columns: 1fr 58px; align-items: center; gap: 10px; min-height: 44px; }
 .log-filters { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; }
 .log { max-height: 340px; overflow-y: auto; }
 .ai-feed-list { max-height: 340px; overflow-y: auto; }
@@ -323,6 +326,9 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .poster-menu .jugar { min-height: max(56px, calc(96 * var(--u))); }
 .poster-menu :is(.seguir, .mundo) { min-height: max(54px, calc(64 * var(--u))); }
 .poster-menu .menor { grid-column: span 3; min-height: 48px; }
+/* No room for it on a phone: the board offers it on the first day. */
+.alto .mover { display: none; }
+@media (max-height: 640px) { .mover { display: none; } }
 .setup-outcome { padding: 4px 0; }
 /* Who goes, on the hill. */
 .quien { position: absolute; z-index: 3; left: max(18px, calc(50% - 633 * var(--u))); bottom: calc(16 * var(--u) + var(--safe-b)); display: grid; gap: 5px; }
@@ -346,7 +352,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .caras-fila { display: flex; gap: 12px; padding-left: 3px; }
 .caras-fila .rival-btn { width: 54px; height: 54px; }
 .caras-lista strong { min-width: 0; }
-.setup-actions { display: grid; }
+.setup-actions { display: grid; gap: 10px; }
 .victory-toggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 
 /* ---- The pause, the settings and the machine room --------------------------------- */
@@ -396,6 +402,10 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .barra { height: calc(50px + var(--safe-t)); gap: 9px; padding-right: 23px; }
   .dato .ico { width: 23px; height: 23px; }
   .turno .ico { width: 21px; height: 21px; }
+  .turno-libro { display: none; }
+  .menu-btn { left: calc(8px + var(--safe-l)); top: calc(58px + var(--safe-t)); }
+  /* The rival's strip takes the top while it thinks. */
+  .hud:has(> .rival.piensa) .menu-btn { visibility: hidden; }
   .turno { padding: 0 8px 4px calc(9px + var(--safe-l)); gap: 5px; }
   .bar-res { gap: 8px; }
   .dato { gap: 4px; }
@@ -462,8 +472,12 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 
   .turn-dock { right: calc(2px + var(--safe-r)); width: 196px; height: calc(72px + var(--safe-b)); }
   .turn-label { bottom: 10px; width: 90px; }
+  .turn-label:has(small) { width: min-content; }
   .dock-row, .sin-sol .dock-row { right: calc(9px + var(--safe-r)); bottom: calc(16px + var(--safe-b)); }
   .dock-chips:not(.sin-sol) .dock-row { right: auto; left: calc(9px + var(--safe-l)); }
+  /* Beside the face of whoever waits, and short of the rays. */
+  .dock-chips:not(.sin-sol):has(> .aviso) .dock-row { left: calc(100px + var(--safe-l)); }
+  .dock-row [data-chip="move"] { width: 92px; }
 
   /* Whoever waits shows only the face: a tap goes to them. */
   .dock-chips .aviso { left: calc(8px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); width: 84px; min-height: 58px; height: 58px; padding: 0; }

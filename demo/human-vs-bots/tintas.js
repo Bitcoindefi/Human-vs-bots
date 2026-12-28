@@ -10,6 +10,7 @@ export const INKS = Object.freeze([
   '#B9793A', '#D98A4E', '#E3A063', '#8A4B28', '#5A3A24', // rock and earth, and sand inside a red border
   '#1C3558', '#254A80', '#2B5E94', '#4D8DB4', '#86B9C4', '#CBD9DC', '#BFCDD0', // sea, foam and the paper of the unknown
   '#7E2618', '#B53A22', '#F05A36', // machines and raiders
+  '#3A7BD0', '#7FB2EA', // people: no sea and no sky is this blue
   '#465158', '#6F7A7C', '#98A2A0', '#C3CBC8', '#7D8468', '#A89E88', '#54457E', // stone, what was seen and is not in sight, and ore
 ]);
 

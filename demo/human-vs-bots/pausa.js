@@ -257,6 +257,7 @@ export function initPause() {
   // What was picked another day, unless the address says otherwise.
   urlOptions.quality ||= ['low', 'high'].find(value => value === store.get(SETTINGS_KEYS.quality)) || null;
   by('btnPause').addEventListener('click', event => openPause(event.currentTarget));
+  ui.btnMenu.addEventListener('click', event => openPause(event.currentTarget));
   by('btnPauseClose').addEventListener('click', closeSheets);
   by('btnRoomClose').addEventListener('click', closeSheets);
   by('btnPauseMachine').addEventListener('click', () => openRoom());

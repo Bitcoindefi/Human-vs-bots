@@ -1223,9 +1223,9 @@ async function afterAiAction() {
 
 export function setMotion(next, { persist = true } = {}) {
   const value = ['full', 'fast', 'off'].includes(next) ? next : 'full';
+  if (persist) store.set(SETTINGS_KEYS.motion, value);
   if (value === motion) return;
   motion = value;
-  if (persist) store.set(SETTINGS_KEYS.motion, value);
   document.body.dataset.motion = value;
   if (!animates(value)) {
     fxQueue.length = 0;
@@ -2740,8 +2740,10 @@ keepBook({
 
 export const urlOptions = parseUrlOptions(location.search);
 export const store = safeStorage(() => globalThis.localStorage);
+let reducedMotion = false;
+// Still because the system asks for it, and nobody has said otherwise here yet.
+export const stillBySystem = () => reducedMotion && motion === 'off' && !urlMotion && !store.get(SETTINGS_KEYS.motion);
 {
-  let reducedMotion = false;
   try { reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { reducedMotion = false; }
   motion = resolveMotion({ url: urlMotion, stored: store.get(SETTINGS_KEYS.motion), reducedMotion, automated: !!navigator.webdriver });
   document.body.dataset.motion = motion;

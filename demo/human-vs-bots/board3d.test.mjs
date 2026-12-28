@@ -14,7 +14,7 @@ const THREE = await import('three');
 const { createTerrainLayer } = await import('./terrain3d.js');
 const { createFogLayer } = await import('./fog3d.js');
 const { createPropsLayer } = await import('./props3d.js');
-const { TIERS } = await import('./render3d.js');
+const { pixelRatioFor, TIERS } = await import('./render3d.js');
 const { groundOf } = await import('./ground.js');
 const { hexDistance, key } = await import('./hex.js');
 const { generate } = await import('./mapgen.js');
@@ -176,5 +176,12 @@ test('another board leaves nothing of the last one behind', () => {
 
 test('a weak device gets the coarser land and the smaller shadows', () => {
   assert.ok(TIERS.low.rings <= 6 && TIERS.low.rings < TIERS.high.rings);
-  assert.ok(TIERS.low.shadowSize <= 1024 && TIERS.low.pixelRatioCap <= 1.5);
+  assert.ok(TIERS.low.shadowSize <= 1024 && TIERS.low.pixels <= 2e6);
+  // A phone gets a clean line, a large screen no more than it can pay for, and whoever asks for less gets less.
+  const phone = { width: 390, height: 844, dpr: 3 };
+  assert.ok(pixelRatioFor(TIERS.low, phone) >= 2);
+  assert.equal(pixelRatioFor(TIERS.high, { width: 1440, height: 810, dpr: 1 }), 2);
+  assert.equal(pixelRatioFor(TIERS.high, { width: 3840, height: 2160, dpr: 1 }), 1);
+  assert.ok(pixelRatioFor(TIERS.low, phone, 1) < pixelRatioFor(TIERS.low, phone));
+  assert.equal(pixelRatioFor(TIERS.low, phone, 2), 1);
 });

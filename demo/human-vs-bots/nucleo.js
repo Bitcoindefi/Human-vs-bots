@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { townPlan } from './caserio.js';
-import { HEART_AT, townShape } from './caserio3d.js';
+import { FLAG_AT, HEART_AT, townShape } from './caserio3d.js';
 import { headBox } from './gorros.js';
 import { giveKit, kitPlaces } from './pertrechos.js';
 import { box, LIT, piece, pivot, rad, relight, smoke, solid, sparks, tube } from './hecho.js';
@@ -64,7 +64,7 @@ const SOLDIER = {
   hit: t => ({ yaw: shudder(t) * 0.3, tilt: shudder(t) * 0.4, nod: -0.2 * (1 - smooth(t / 0.8)), bow: -0.12 * (1 - smooth(t / 0.8)), side: shudder(t) * 0.09 }),
   weak: t => {
     const raise = bump(t % 7, 4.2, 1.7);
-    return { yaw: 0.1 + raise * 0.2, nod: 0.36 - raise * 0.28, tilt: 0.1, bow: 0.22 - raise * 0.08, breath: wave(t, 1.5) * 1.7 };
+    return { yaw: 0.14 + raise * 0.2, nod: 0.1 - raise * 0.12, tilt: 0.2 - raise * 0.08, bow: 0.1 - raise * 0.04, breath: wave(t, 1.5) * 1.7 };
   },
   fallen: t => {
     const down = smooth(t / 0.75);
@@ -237,8 +237,8 @@ export function townFigure(side, size, built = '') {
   group.add(town);
   solid(group, [piece(tube(1.0, 1.05, 0.06, 6), '#7da05a', [0, -0.03, 0])]);
 
-  // The top of the mast, which stands beside the well in a village of people.
-  const [x, y, z] = bot ? [HEART_AT.x, [0.5, 0.64, 1.0][size], HEART_AT.z] : [HEART_AT.x - (size ? 0 : 0.15), [0.57, 0.68, 1.01][size], HEART_AT.z - (size ? 0 : 0.05)];
+  // The top of the mast.
+  const [x, y, z] = [HEART_AT.x, FLAG_AT[side][size], HEART_AT.z];
   const long = [0.22, 0.24, 0.3][size];
   const own = flag(group, [x, y, z], long, FLAGS[side]);
   const taken = flag(group, [x, y, z], long, FLAGS[bot ? 'human' : 'bot']);
@@ -249,7 +249,7 @@ export function townFigure(side, size, built = '') {
 
   return {
     group,
-    frame: { at: [0.02, [0.33, 0.41, 0.58][size], 0], half: [0.37, 0.43, 0.6][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
+    frame: { at: [0.02, [0.49, 0.47, 0.6][size], 0], half: [0.56, 0.52, 0.64][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
       const falls = mood === 'fallen';

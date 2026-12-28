@@ -63,9 +63,13 @@ const FRAGMENT = `
     gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.0122, 0.0103, 0.0074 ), clamp( fogWide * 0.5 + 0.5 - abs( fogPixel ), 0.0, 1.0 ) );
     #ifdef OPAQUE
       // For tinta3d.js: no lines of ink under it, and washed out what is not in sight.
-      gl_FragColor.a = ( 1.0 - clamp( fogPixel + fogWide + 1.0, 0.0, 1.0 ) ) * ( 1.0 - 0.25 * fogOld );
+      // Never a whole one: that is for the pieces.
+      gl_FragColor.a = ( 1.0 - clamp( fogPixel + fogWide + 1.0, 0.0, 1.0 ) ) * ( 0.94 - 0.24 * fogOld );
     #endif
   }
+  #ifdef OPAQUE
+  else gl_FragColor.a = 0.94;
+  #endif
 `;
 
 export function createFogLayer() {

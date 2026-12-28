@@ -15,6 +15,8 @@ import { ball, box, cone, merged, piece, ring, tube } from './hecho.js';
 // the portraits.
 let FINE = true;
 const fine = parts => (FINE ? parts : []);
+// And what only makes sense from far above: louder than life.
+const rough = parts => (FINE ? [] : parts);
 
 const sides = [-1, 1];
 
@@ -41,7 +43,7 @@ const RIBBON = '#ffffff'; // takes the colour of whose herd it is
 const SHAPES = {
   // Cinnamon with a white belly, a grey face and its ears always up.
   guanaco() {
-    const [COAT, BELLY, FACE, DARK] = ['#bf7f4c', '#f3e8d2', '#7b6658', '#3a2a20'];
+    const [COAT, BELLY, FACE, DARK] = FINE ? ['#bf7f4c', '#f3e8d2', '#7b6658', '#3a2a20'] : ['#d98a4e', '#f3e8d2', '#5a3a24', '#3a2a20'];
     const neck = (y, z) => (z > 0.06 ? (y - 0.27) / 0.2 : 0);
     return [
       of(piece(ball(0.1, 8, 6), COAT, [0, 0.265, 0], { size: [0.82, 0.8, 1.5] })),
@@ -64,7 +66,8 @@ const SHAPES = {
   },
   // A barrel with a brick for a head; nothing worries it.
   capybara() {
-    const [COAT, LIGHT, SNOUT, DARK] = ['#b3804e', '#cfa06a', '#94643c', '#2c1c12'];
+    const [COAT, LIGHT, SNOUT, DARK] = FINE ? ['#b3804e', '#cfa06a', '#94643c', '#2c1c12'] : ['#e3a063', '#f1dda0', '#8a4b28', '#2c1c12'];
+    const wide = FINE ? 0 : 0.045;
     const neck = (y, z) => (z - 0.05) / 0.1;
     return [
       of(piece(ball(0.1, 8, 6), COAT, [0, 0.118, -0.03], { size: [0.94, 0.88, 1.6] })),
@@ -75,7 +78,12 @@ const SHAPES = {
       ...fine([...sides.map(k => of(piece(ball(0.009, 5, 4), DARK, [k * 0.018, 0.2, 0.276]), { head: 1 })), of(piece(box(0.056, 0.008, 0.008), DARK, [0, 0.158, 0.277]), { head: 1 })]),
       ...sides.map(k => of(piece(ball(0.015, 5, 4), SNOUT, [k * 0.042, 0.232, 0.115], { size: [0.7, 1, 0.8] }), { head: 1 })),
       ...fine([...sides.map(k => of(piece(ball(0.0135, 6, 5), DARK, [k * 0.045, 0.208, 0.186]), { head: 1 })), ...sides.map(k => of(piece(ball(0.005, 4, 3), LIGHT, [k * 0.055, 0.215, 0.192]), { head: 1 }))]),
-      ...sides.flatMap(k => [0.075, -0.13].map((z, i) => of(limb(SNOUT, [k * 0.056, 0.075, z], [k * 0.058, 0, z + 0.012], 0.03, 0.024), { leg: k * (i ? -1 : 1) }))),
+      ...sides.flatMap(k => [0.075, -0.13].map((z, i) => of(limb(SNOUT, [k * (0.056 + wide), 0.075, z], [k * (0.058 + wide * 1.6), 0, z + 0.012], 0.03, 0.024), { leg: k * (i ? -1 : 1) }))),
+      ...rough([
+        of(piece(box(0.13, 0.1, 0.12), COAT, [0, 0.19, 0.19]), { head: 1 }),
+        of(piece(box(0.12, 0.085, 0.06), SNOUT, [0, 0.185, 0.275]), { head: 1 }),
+        ...sides.map(k => of(piece(ball(0.03, 5, 4), SNOUT, [k * 0.066, 0.25, 0.135]), { head: 1 })),
+      ]),
       of(piece(ribbonRing(0.077, 0.017), RIBBON, [0, 0.15, 0.105], { turn: [0.25, 0, 0] }), { head: neck(0, 0.105), ribbon: 1 }),
     ];
   },
@@ -112,9 +120,9 @@ export const BEAST_KINDS = Object.freeze(Object.keys(SHAPES));
  * goes to graze (radians), where its legs hang from, and its size on the board.
  */
 export const BENDS = Object.freeze({
-  guanaco: Object.freeze({ y: 0.28, z: 0.115, down: 2.05, hip: 0.235, size: 1.22, girth: 0.17 }),
+  guanaco: Object.freeze({ y: 0.28, z: 0.115, down: 2.05, hip: 0.235, size: 1.4, girth: 0.17 }),
   capybara: Object.freeze({ y: 0.14, z: 0.06, down: 0.5, hip: 0.08, size: 1.45, girth: 0.17 }),
-  rhea: Object.freeze({ y: 0.325, z: 0.075, down: 2.35, hip: 0.25, size: 1.14, girth: 0.14 }),
+  rhea: Object.freeze({ y: 0.325, z: 0.075, down: 2.35, hip: 0.25, size: 1.34, girth: 0.14 }),
 });
 
 /** An animal as one geometry. fine: with its eyes and nostrils, for a portrait. */

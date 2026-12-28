@@ -51,10 +51,11 @@ test('pressing changes the shape: the scored edge sinks by its whole height', ()
   }
 });
 
-test('the sun has a long ray for each one that can still act', () => {
-  const long = n => drawing('sun', 250, 108, { left: n, total: 7 }).svg.split(INKS.ochre).length;
-  assert.equal(long(3) - long(0), 3);
-  assert.equal(long(7) - long(3), 4);
+test('the sun has a long ray for each one that is done, and fills up when nobody waits', () => {
+  const lit = (done, ready) => drawing('sun', 250, 108, { done, total: 7, ready }).svg.split(INKS.ochre).length - 1;
+  assert.equal(lit(0, false), 0);
+  assert.equal(lit(3, false), 3);
+  assert.equal(lit(7, true), 8, 'its rays and its face');
 });
 
 test('life, steps and work are counted cuts', () => {
@@ -212,8 +213,8 @@ test('the letters of people and of the machine can write every label', () => {
   // buttons and titles. Lines of running text are not.
   const lines = prefix => Object.entries(TEXTS).filter(([key]) => prefix.test(key)).flatMap(([, pair]) => pair).map(line => line.replace(/\{\w+\}|\|/g, ''));
   const names = lines(/^(thing\.\w+|city\.[A-Z].*|person\.\w+|goal\.[a-z]+)$/);
-  const people = [...names, ...lines(/^(order\.\w+|sun\.(end|start|again|round|rounding|wait)|cover\.\w+|pause\.\w+|set\.[\w.]+|more\.\w+|tools\.\w+|book\.\w+|look|wait\.\w+\.do|city\.(next|pick|idle|empty|drop|more|less|change)|brief\.(first|since)|end\.(again|map|victory|defeat|draw|ended|won|head.*|ahead.*|level)|bar\.turn|first\.flag|study\.name|log\.\w+|help\.name|chip\.\w+|status\.(against|world|watch)|turns|work\.\w+)$/).filter(line => line.length < 60), '0123456789+/%'];
-  const machine = [...names, ...lines(/^(rival\.\w+|plate\.thinking|side\..*|ai\..*|cover\.machine|room\.(name|ai|match|seed|print|proofs|eyes|export|import|island|proof)|room\.(ai\.test|proofs\.export|wallet\.do)|chip\.(skip|pause|auto)|city\.holds|end\.(export|head.*)|book\.close)$/), '0123456789'];
+  const people = [...names, ...lines(/^(order\.\w+|sun\.(end|start|again|round|rounding|wait)|cover\.\w+|pause\.\w+|set\.[\w.]+|more\.\w+|tools\.\w+|book\.\w+|look|wait\.\w+\.do|city\.(next|pick|idle|empty|drop|more|less|change)|brief\.(first|since)|end\.(again|map|victory|defeat|draw|ended|won|head.*|ahead.*|level)|bar\.(turn|menu)|book\.name|first\.flag|study\.name|log\.\w+|help\.name|chip\.\w+|status\.(against|world|watch)|turns|work\.\w+)$/).filter(line => line.length < 60), '0123456789+/%'];
+  const machine = [...names, ...lines(/^(rival\.\w+|plate\.thinking|side\..*|ai\..*|cover\.machine|room\.(name|ai|match|seed|print|proofs|eyes|export|import|island|proof|chain)|room\.(ai\.test|proofs\.export|wallet\.do)|chip\.(skip|pause|auto)|city\.holds|end\.(export|head.*)|book\.close)$/), '0123456789'];
   for (const [signs, labels, name] of [[cut, people, 'Gubia'], [punched, machine, 'Troquel']]) {
     const missing = labels.flatMap(label => [...label].filter(c => c.trim() && !signs.has(c)).map(c => `${c} in ${label}`));
     assert.deepEqual(missing, [], name);

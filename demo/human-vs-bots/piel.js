@@ -245,11 +245,12 @@ function drawSwitch(w, h, { state = 'rest', focus = false, progress = 0 }) {
   return { svg: sheet(w, h, svg, clip('a', d) + scan('p', 3, '#10151a', 1, 0.55), 12), vars: { letter: light, light, sink: state === 'pressed' ? '2px' : '0px' } };
 }
 
-// The button that ends the turn: a sun, with a long ray for each one that can still do something.
-function drawSun(w, h, { left = 0, total = 7, radius = 92, state = 'rest', focus = false }) {
+// The button that ends the turn: a sun that fills up with the day. A long ray for each
+// one that is done; pale while somebody waits (ready: false), whole when nobody does.
+function drawSun(w, h, { total = 7, done = total, ready = true, radius = 92, state = 'rest', focus = false }) {
   const r = hand(41);
   const cx = w / 2;
-  const [face, letter] = { over: ['paper', 'ink'], pressed: ['ink', 'paper'], off: ['calm', 'pencil'] }[state] || ['ochre', 'ink'];
+  const [face, letter] = { over: ['thinking', 'ink'], pressed: ['ink', 'paper'], off: ['calm', 'pencil'] }[state] || [ready ? 'ochre' : 'paper', 'ink'];
   const arc = (rad, shake) => {
     const p = [];
     for (let i = 0; i <= 13; i += 1) {
@@ -267,7 +268,7 @@ function drawSun(w, h, { left = 0, total = 7, radius = 92, state = 'rest', focus
   let svg = '';
   for (let i = 0; i < total; i += 1) {
     const t = Math.PI * (1 - (i + 0.5) / total);
-    if (i < left) svg += fill(ray(t, radius + 7, radius + 37, 11, 23), ink('ink')) + fill(ray(t, radius + 11, radius + 33, 6, 15), ink('ochre'));
+    if (i < done) svg += fill(ray(t, radius + 7, radius + 37, 11, 23), ink('ink')) + fill(ray(t, radius + 11, radius + 33, 6, 15), ink('ochre'));
     else svg += fill(ray(t, radius + 8, radius + 17, 7, 9), ink('ink'));
   }
   const inner = path(arc(radius - 4, 3));

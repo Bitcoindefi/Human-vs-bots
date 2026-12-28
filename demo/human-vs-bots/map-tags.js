@@ -28,6 +28,20 @@ export function pickTagSpot({ w, h, spots, units = [], current = null }) {
   return best ? best.name : null;
 }
 
+// How much of the units around a tag may hide before it folds down to its number.
+const HIDES = 0.12;
+
+/** Whether a tag of w x h with its corner at { x, y } hides too much of somebody. */
+export function tagHides({ w, h, at, units = [] }) {
+  return !!at && units.some(unit => shared({ x: at.x, y: at.y, w, h }, unit) > unit.w * unit.h * HIDES);
+}
+
+// A city this many px past the edge still shows some of its houses.
+const REACH = 40;
+
+/** The middle of a tag of this width, kept inside the view while its city is. */
+export const tagInside = (x, w, width) => (x < -REACH || x > width + REACH || w + 12 > width ? x : Math.max(w / 2 + 6, Math.min(width - w / 2 - 6, x)));
+
 // Under this many px per hex radius the words of a sign say nothing: only its post.
 const FAR = 26;
 // Where the post goes in its hex, in hex radii, so whoever stands there is still

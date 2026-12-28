@@ -12,9 +12,10 @@ import { hearthsOf, lampOf, townShape } from './caserio3d.js';
 import { easeOutBack, timingFor } from './motion.js';
 import { cityAnchor } from './scene-layout.js';
 import { livingMaterial, sky } from './vida3d.js';
+import { LAID, LAID_LIGHT } from './tinta3d.js';
 
 // How tall each size reads, for its name and for the mouse: the mast goes on.
-const TALL = Object.freeze({ human: [0.42, 0.56, 0.88], bot: [0.55, 0.62, 0.95] });
+const TALL = Object.freeze({ human: [0.52, 0.68, 0.98], bot: [0.62, 0.74, 1.04] });
 const WIDE = Object.freeze([0.5, 0.74, 0.86]);
 const SINK_MS = 320;
 const SMOKES = 6; // puffs over the hearths of a city
@@ -27,7 +28,7 @@ const SOOTS = 12; // and over its walls in a siege
 export function createTownLayer({ scene, dust, pulse }) {
   const material = livingMaterial();
   const puffGeometry = new THREE.IcosahedronGeometry(1, 0);
-  const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true });
+  const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true, ...LAID });
   const sootMaterial = new THREE.MeshLambertMaterial({ color: '#3b342e', flatShading: true });
   // The beam of a Beacon: two fans of light that thin out.
   const beamGeometry = new THREE.BufferGeometry();
@@ -41,7 +42,7 @@ export function createTownLayer({ scene, dust, pulse }) {
     beamGeometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
     beamGeometry.setAttribute('color', new THREE.Float32BufferAttribute(light, 3));
   }
-  const beamMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const beamMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...LAID_LIGHT });
   const entries = new Map(); // city id -> entry
   // Towns out of sight, to put back as they were: they come and go with the paper.
   const stash = new Map(); // 'q,r|key' -> geometry

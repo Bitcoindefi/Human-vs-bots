@@ -9,6 +9,10 @@
 // alpha of the picture how much of the board can be seen there: nothing, all, or
 // three quarters where it was seen once, and there the print is washed out. That paper has
 // strokes too, laid on a flat plane: they never follow what is under it.
+//
+// The pieces (whoever moves, the towns, the herds) write a whole one there and the
+// ground a little less, so the press knows one from the other: a piece is printed
+// flat, with no strokes, and gets a thick line all around, like the portraits.
 
 import * as THREE from 'three';
 import { WATER_Y } from './scene-layout.js';
@@ -21,6 +25,19 @@ const STEP = 0.1;
 const WIDTH = 0.034;
 const FINEST = 0.6;
 const BROADEST = 2.6;
+// The line around a piece, in hex radii and in CSS pixels.
+const RIM = 0.05;
+const RIM_FINEST = 1.5;
+const RIM_BROADEST = 3.4;
+
+/**
+ * For whatever is laid over the board without being a piece (a shadow, smoke, a
+ * border): it takes its colour and leaves the mark of what is under it.
+ */
+export const LAID = Object.freeze({ blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+/** The same for what only gives light. */
+export const LAID_LIGHT = Object.freeze({ ...LAID, blendDst: THREE.OneFactor });
+
 // CSS pixels per hex radius where the strokes begin to show, and where they are whole.
 const CUTS_FROM = 15;
 const CUTS_WHOLE = 34;
@@ -40,7 +57,7 @@ uniform sampler2D tInks;
 uniform highp sampler2D tDepth;
 uniform mat4 uBack;
 uniform vec2 uTexel;
-uniform float uNear, uFar, uWide, uInk, uCuts;
+uniform float uNear, uFar, uWide, uRim, uInk, uCuts;
 
 const vec3 INK = vec3( 0.114, 0.102, 0.082 );
 const vec3 PAPER = vec3( 0.600, 0.690, 0.718 );
@@ -92,8 +109,25 @@ vec3 inked( vec3 c ) {
   return texture2D( tInks, vec2( ( at.b * STEPS + at.r + 0.5 ) / ( STEPS * STEPS ), ( at.g + 0.5 ) / STEPS ) ).rgb;
 }
 
+// Whether there is a piece at a place: one, or in between along its worn edge.
+float pieceAt( vec2 at ) {
+  return smoothstep( 0.955, 0.985, texture2D( tColor, at ).a );
+}
+
+// How close the nearest piece is: one within the width of its line.
+float rim() {
+  vec2 r = uTexel * uRim;
+  float m = max( max( pieceAt( vUv + vec2( r.x, 0.0 ) ), pieceAt( vUv - vec2( r.x, 0.0 ) ) ), max( pieceAt( vUv + vec2( 0.0, r.y ) ), pieceAt( vUv - vec2( 0.0, r.y ) ) ) );
+  vec2 d = r * 0.7071;
+  m = max( m, max( max( pieceAt( vUv + d ), pieceAt( vUv - d ) ), max( pieceAt( vUv + vec2( d.x, -d.y ) ), pieceAt( vUv + vec2( -d.x, d.y ) ) ) ) );
+  vec2 e = r * 0.5;
+  return max( m, max( max( pieceAt( vUv + vec2( e.x, 0.0 ) ), pieceAt( vUv - vec2( e.x, 0.0 ) ) ), max( pieceAt( vUv + vec2( 0.0, e.y ) ), pieceAt( vUv - vec2( 0.0, e.y ) ) ) ) );
+}
+
 void main() {
   vec4 here = texture2D( tColor, vUv );
+  float piece = smoothstep( 0.955, 0.985, here.a );
+  float edge = piece < 1.0 ? rim() * ( 1.0 - piece ) : 0.0;
   vec3 c = here.rgb;
   float light = dot( c, vec3( 0.299, 0.587, 0.114 ) );
   // Where two inks meet the edge is worn, not a staircase of pixels.
@@ -111,14 +145,16 @@ void main() {
 
   if ( here.a < 0.5 ) {
     float mark = cuts( LEAN * ground.xz, 1.6, 2.4, 0.45, 0.16 ) * smoothstep( 0.25, 0.5, drift( ground.xz * 0.16 ) );
-    gl_FragColor = vec4( mix( print, PAPER, mark * uCuts * ( 1.0 - here.a * 2.0 ) ), 1.0 );
+    gl_FragColor = vec4( mix( mix( print, PAPER, mark * uCuts * ( 1.0 - here.a * 2.0 ) ), INK, edge ), 1.0 );
     return;
   }
 
   // Shade: the darker the place, the more strokes of ink.
   vec2 spot = LEAN * vec2( place.x + place.y * 0.4, place.z - place.y );
   bool sea = place.y < ${(WATER_Y + 0.03).toFixed(3)} && c.b > c.r * 1.2;
-  if ( sea ) {
+  if ( piece > 0.5 ) {
+    // Flat: the shape does the talking.
+  } else if ( sea ) {
     float swell = cuts( place.xz + vec2( 0.0, 0.06 * sin( place.x * 2.3 ) ), 2.6, 1.5, 0.3, 0.2 );
     print = mix( print, print * 1.32 + 0.03, swell * uCuts * step( light, 0.5 ) );
   } else {
@@ -130,16 +166,22 @@ void main() {
   }
 
   float z = nearness( vUv );
-  vec2 w = uTexel * uWide * mix( 0.55, 1.45, drift( spot * 2.6 ) );
+  vec2 w = uTexel * uWide * ( piece > 0.5 ? 0.8 : mix( 0.55, 1.45, drift( spot * 2.6 ) ) );
   float around = nearness( vUv + vec2( w.x, 0.0 ) ) + nearness( vUv - vec2( w.x, 0.0 ) )
     + nearness( vUv + vec2( 0.0, w.y ) ) + nearness( vUv - vec2( 0.0, w.y ) );
   // Above zero only on the far side of the break: the line hugs the figure from outside.
   float gap = ( around - 4.0 * z ) / ( z * z );
   float seen = min( here.a, min( texture2D( tColor, vUv + w ).a, texture2D( tColor, vUv - w ).a ) );
-  float line = smoothstep( ${STEP.toFixed(2)}, ${(STEP * 1.6).toFixed(2)}, gap ) * step( 0.7, seen );
+  float line = smoothstep( ${STEP.toFixed(2)}, ${(STEP * 1.6).toFixed(2)}, gap ) * step( 0.62, seen );
   print = mix( print, INK, line * uInk );
-  vec3 faint = mix( vec3( dot( print, vec3( 0.299, 0.587, 0.114 ) ) ), print, 0.85 );
-  gl_FragColor = vec4( mix( print, mix( faint, OLD, 0.55 ), clamp( ( 0.97 - here.a ) * 5.0, 0.0, 1.0 ) ), 1.0 );
+  // Seen once: the same print, paler and scored with a gouge from side to side.
+  float old = clamp( ( 0.91 - here.a ) * 5.5, 0.0, 1.0 );
+  if ( old > 0.0 ) {
+    vec3 faint = mix( vec3( dot( print, vec3( 0.299, 0.587, 0.114 ) ) ), print, 0.7 );
+    float score = cuts( LEAN * ground.xz, 4.2, 1.7, 0.74, 0.46 );
+    print = mix( print, mix( mix( faint, OLD, 0.3 ), OLD, score * uCuts * 0.62 + 0.3 * ( 1.0 - uCuts ) ), old );
+  }
+  gl_FragColor = vec4( mix( print, INK, edge ), 1.0 );
 }`;
 
 /** The press: render(scene, camera, { hex }) draws the scene and prints it on the canvas. */
@@ -157,6 +199,7 @@ export function createInk(renderer, { samples = 0 } = {}) {
     uNear: { value: 1 },
     uFar: { value: 100 },
     uWide: { value: 1 },
+    uRim: { value: 1 },
     uInk: { value: 1 },
   };
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending });
@@ -201,6 +244,7 @@ export function createInk(renderer, { samples = 0 } = {}) {
       uniforms.uNear.value = camera.near;
       uniforms.uFar.value = camera.far;
       uniforms.uWide.value = css * renderer.getPixelRatio();
+      uniforms.uRim.value = Math.min(RIM_BROADEST, Math.max(RIM_FINEST, hex * RIM)) * renderer.getPixelRatio();
       uniforms.uInk.value = Math.min(1, 0.45 + hex / 60);
       uniforms.uCuts.value = Math.min(1, Math.max(0, (hex - CUTS_FROM) / (CUTS_WHOLE - CUTS_FROM)));
       uniforms.uBack.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);

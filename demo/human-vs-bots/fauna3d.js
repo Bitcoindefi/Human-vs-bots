@@ -16,6 +16,7 @@ import { HEX_DIRS, key } from './hex.js';
 import { angleGap } from './motion.js';
 import { cellHash, cellPosition3d, SIDE_COLORS } from './scene-layout.js';
 import { sky } from './vida3d.js';
+import { LAID } from './tinta3d.js';
 
 const MOST = 64; // of one kind
 const BIRDS = 40;
@@ -85,19 +86,23 @@ function birdMaterial() {
   return material;
 }
 
+// Side by side, with grass between one and the next: { x, z } from the middle of the hex.
+const APART = [[-0.3, -0.18], [0.34, 0.06], [-0.22, 0.36], [0.24, -0.46], [0.34, 0.43], [-0.32, -0.46], [-0.56, 0.08], [0.02, 0.1], [0.55, -0.2]];
+
 /** Where each animal of a herd stands in its hex: [{ dx, dz, yaw, size }], the same every time. crowded: somebody else is there. */
 export function spotsOf({ id, q, r, size, kind }, { crowded = false, hill = false } = {}) {
-  // Mostly toward whoever looks at them: the opening camera is to the south.
-  const heading = (cellHash(id, q * 3 + r, 811) - 0.5) * 4.4;
+  // In profile: from up there only its side tells one animal from another.
+  const heading = (cellHash(id, q * 3 + r, 811) < 0.5 ? -1 : 1) * Math.PI / 2;
   return Array.from({ length: size }, (_, i) => {
     const a = i * 2.39996 + cellHash(id, i, 812) * 0.7;
     // Around the middle when the hex is theirs, along its edge when it is not.
-    const far = crowded ? 0.6 + (i % 2) * 0.1 : 0.12 + 0.4 * Math.sqrt((i + 0.4) / Math.max(4, size));
+    const far = 0.6 + (i % 2) * 0.1;
+    const [x, z] = crowded ? [Math.cos(a) * far, Math.sin(a) * far * 0.94] : APART[i % APART.length].map((v, k) => v + (cellHash(id, i, 815 + k) - 0.5) * 0.06);
     const young = i > 2 && i === size - 1;
     return {
       // The mountain stands at the back of its hex: they keep to its foot.
-      dx: Math.cos(a) * far, dz: hill ? 0.26 + Math.sin(a) * far * 0.6 : Math.sin(a) * far * 0.94,
-      yaw: heading + (cellHash(id, i, 813) - 0.5) * 2.1,
+      dx: x, dz: hill ? 0.26 + z * 0.6 : z,
+      yaw: heading * (i % 3 === 2 ? -1 : 1) + (cellHash(id, i, 813) - 0.5) * 0.8,
       size: BENDS[kind].size * (young ? 0.62 : 0.92 + cellHash(id, i, 814) * 0.14),
     };
   });
@@ -143,7 +148,7 @@ export function createFaunaLayer({ scene }) {
 
   // Their shadows are patches that go with them, like the ones under people's feet:
   // the shadows of the sun are drawn again only when somebody walks.
-  const patches = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#12203a', transparent: true, opacity: 0.27, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MOST);
+  const patches = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#12203a', transparent: true, opacity: 0.27, depthWrite: false, ...LAID, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MOST);
   patches.frustumCulled = false;
   patches.count = 0;
   patches.renderOrder = 2;

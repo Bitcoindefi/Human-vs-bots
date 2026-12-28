@@ -25,9 +25,9 @@ import {
 import { fogStatus } from './fog.js';
 import { clearestShift } from './camera.js';
 import { FOG_SHEET_DEEP } from './fog-field.js';
-import { createInk } from './tinta3d.js';
+import { createInk, LAID } from './tinta3d.js';
 import { createFogLayer } from './fog3d.js';
-import { pickTagSpot } from './map-tags.js';
+import { pickTagSpot, tagHides, tagInside } from './map-tags.js';
 import { hexDistance, key } from './hex.js';
 import { createModelLibrary } from './models3d.js';
 import {
@@ -94,7 +94,8 @@ import {
 } from './scene-layout.js';
 
 const UNIT_RADIUS = 0.45;
-const UNIT_SCALE = 1.25;
+const UNIT_SCALE = 1.5;
+const FOOT = 0.29; // the base of a piece, in hex radii
 const CITY_RADIUS = 0.66;
 const SPAWN_YAW = Math.PI / 4;
 const SPAWN_MS = 420;
@@ -125,9 +126,21 @@ function chooseTier(override, viewport) {
 }
 
 export const TIERS = {
-  high: { pixelRatioCap: 2, samples: 4, shadowSize: 2048, rings: 9 },
-  low: { pixelRatioCap: 1.5, samples: 0, shadowSize: 1024, rings: 6 },
+  high: { pixelRatioCap: 2, pixels: 4.8e6, samples: 4, shadowSize: 2048, rings: 9 },
+  low: { pixelRatioCap: 2.5, pixels: 1.9e6, samples: 0, shadowSize: 1024, rings: 6 },
 };
+
+/**
+ * Pixels of the picture for each one of CSS. The line of a print has to be clean
+ * next to the letters of the page, so a screen of one gets up to two; a large
+ * window gets what it can pay for (`pixels`), never less than a screen of its own
+ * up to 1.5. eased: how many times it was asked to give way (brakes).
+ */
+export function pixelRatioFor(tier, { width, height, dpr = 1 }, eased = 0) {
+  const pays = Math.sqrt(tier.pixels / Math.max(1, width * height));
+  const wanted = Math.min(tier.pixelRatioCap, Math.max(dpr, 2), Math.max(pays, Math.min(dpr, 1.5), 1));
+  return Math.round((eased > 1 ? 1 : eased ? Math.max(1, wanted * 0.7) : wanted) * 100) / 100;
+}
 
 // deps: { container, labels, hexSize, getCamera, setCamera, getView3d,
 //         setView3d, getCameraLimits, getViewport, buildFrame, invalidate,
@@ -165,7 +178,7 @@ export function createRenderer3D(deps) {
   let shadowMoving = false; // something walked or fought in the last frame
   let shadowWait = 0; // frames since the shadows were last drawn
   let rhythm = 16.7; // ms from one frame to the next, of late
-  const brakes = createBrakes();
+  const brakes = createBrakes(3);
   let worked = 0; // ms the last frame took to work out
   const unitObjects = new Map();
   let towns = null; // the cities (pueblos3d.js)
@@ -255,11 +268,12 @@ export function createRenderer3D(deps) {
     light = createDaylight({ sun, hemi, turns: tierName === 'high' });
     light.update(NOON, 0, false);
 
-    // A hard dark patch where a unit touches the ground. It goes with the unit in
-    // every frame, which the shadows of the sun do not.
-    footGeometry = track(flatGeometry(new THREE.CircleGeometry(0.25, 12)));
-    const foot = color => track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-    footMaterials = { human: foot('#12203a'), bot: foot('#33120c'), barbarian: foot('#33220a') };
+    // The base of a piece: whose it is, by its colour and by its shape. Round for
+    // people, six sides for the machine, a splinter of wood for the raiders.
+    const base = sides => track(new THREE.CylinderGeometry(FOOT * 0.94, FOOT, 0.07, sides).translate(0, -0.02, 0));
+    footGeometry = { human: base(18), bot: base(6), barbarian: base(5) };
+    const foot = color => track(new THREE.MeshBasicMaterial({ color, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    footMaterials = { human: foot('#86B9C4'), bot: foot('#7E2618'), barbarian: foot('#5A3A24') };
 
     terrain = createTerrainLayer({ scene, fog: fogLayer, rings: TIERS[tierName].rings, sheenTexture: track(makeSheenTexture()) });
     tracks = track(createTracks());
@@ -276,7 +290,7 @@ export function createRenderer3D(deps) {
     works = createWorksLayer({ scene, dress: fogLayer.dress });
     props = createPropsLayer({ scene, dress: fogLayer.dress });
     barbs = createBarbarianLayer({ scene });
-    dustMaterial = track(new THREE.MeshLambertMaterial({ color: '#dccaa4', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true }));
+    dustMaterial = track(new THREE.MeshLambertMaterial({ color: '#dccaa4', transparent: true, opacity: 0.6, depthWrite: false, flatShading: true, ...LAID }));
     chipMaterial = track(new THREE.MeshLambertMaterial({ color: '#7a5534', flatShading: true }));
   }
 
@@ -475,10 +489,7 @@ export function createRenderer3D(deps) {
       if (!entry) {
         const group = new THREE.Group();
         group.userData.layer = 'units';
-        const foot = new THREE.Mesh(footGeometry, footMaterials[u.kind] || footMaterials.human);
-        foot.position.y = 0.012;
-        foot.renderOrder = 2;
-        group.add(foot);
+        group.add(new THREE.Mesh(footGeometry[u.kind] || footGeometry.human, footMaterials[u.kind] || footMaterials.human));
         const body = new THREE.Group();
         const model = lib.createObject(u.modelId, { acted: u.acted, person: u.person, unitType: u.unitType });
         measured(model.object);
@@ -795,7 +806,7 @@ export function createRenderer3D(deps) {
     if (!scene || !animOn()) return;
     const cell = cellAt(q, r);
     const p = cellPosition3d(q, r);
-    const material = new THREE.MeshBasicMaterial({ color: PULSE_COLORS[tone] || tone, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    const material = new THREE.MeshBasicMaterial({ color: PULSE_COLORS[tone] || tone, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, ...LAID });
     const mesh = new THREE.Mesh(pulseGeometry, material);
     mesh.position.set(p.x, (cell?.top ?? 0.25) + 0.03, p.z);
     mesh.renderOrder = 4;
@@ -1255,17 +1266,32 @@ export function createRenderer3D(deps) {
     const above = tower.y < back.y ? tower : back;
     const front = projectPoint(pose, viewport, { x: e.anchor.x + Math.sin(yaw) * 0.72, y: e.anchor.y, z: e.anchor.z + Math.cos(yaw) * 0.72 });
     if (!node.w && !node.el.hidden) {
+      node.el.classList.remove('corta');
       node.w = node.el.offsetWidth;
       node.h = node.el.offsetHeight;
+      node.el.classList.add('corta');
+      node.short = node.el.offsetWidth;
+      node.el.classList.toggle('corta', !!node.folded);
     }
-    const { w, h } = node;
+    const { h } = node;
+    let { w } = node;
     // Bottom middle of the tag at each spot, as placeNode wants it.
     const at = { above, below: { ...front, y: front.y + h }, roof };
     if (w) {
-      const corner = p => (p.visible ? { x: p.x - w / 2, y: p.y - h } : null);
-      node.spot = pickTagSpot({ w, h, spots: { above: corner(at.above), below: corner(at.below), roof: corner(at.roof) }, units: unitBoxesNear(city, frame, pose, bar), current: node.spot }) || 'above';
+      const units = unitBoxesNear(city, frame, pose, bar);
+      const corner = p => (p.visible ? { x: tagInside(p.x, w, viewport.width) - w / 2, y: p.y - h } : null);
+      const pick = () => pickTagSpot({ w, h, spots: { above: corner(at.above), below: corner(at.below), roof: corner(at.roof) }, units, current: node.spot }) || 'above';
+      node.spot = pick();
+      // With somebody under its words, only how many live there.
+      const folded = tagHides({ w, h, at: corner(at[node.spot]), units });
+      if (folded) {
+        w = node.short;
+        node.spot = pick();
+      }
+      if (folded !== !!node.folded) node.el.classList.toggle('corta', node.folded = folded);
     }
-    placeNode(node, at[node.spot]);
+    const p = at[node.spot];
+    placeNode(node, w ? { ...p, x: tagInside(p.x, w, viewport.width) } : p);
   }
 
   function updateLabels(frame, pose) {
@@ -1473,9 +1499,12 @@ export function createRenderer3D(deps) {
 
   // ---- Perf watchdog -------------------------------------------------------
 
+  // Level one only stops the shadows.
+  const ratioNow = () => pixelRatioFor(TIERS[tierName], { ...viewport, dpr: window.devicePixelRatio || 1 }, degraded ? 2 : Math.max(0, brakes.level - 1));
+
   function degrade() {
     degraded = true;
-    renderer.setPixelRatio(1);
+    renderer.setPixelRatio(ratioNow());
     renderer.shadowMap.enabled = false;
     sun.castShadow = false;
     scene.traverse(node => {
@@ -1489,7 +1518,7 @@ export function createRenderer3D(deps) {
     if (!deps.perfWatchdog || !info?.backToBack) return;
     // Frames a little slow for long: the shadows stand still, then the picture gets
     // coarser. (The portraits give way before, on their own: retratos3d.js.)
-    if (brakes.feed(now - lastNow, worked) && brakes.level === 2) renderer.setPixelRatio(Math.min(1, renderer.getPixelRatio()));
+    if (brakes.feed(now - lastNow, worked) && brakes.level > 1) renderer.setPixelRatio(ratioNow());
     perfSamples.push(info.time - info.requestedAt);
     if (perfSamples.length < 30) return;
     const sorted = [...perfSamples].sort((a, b) => a - b);
@@ -1526,7 +1555,7 @@ export function createRenderer3D(deps) {
       throw error;
     }
     canvas.addEventListener('webglcontextlost', onContextLost);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.pixelRatioCap));
+    renderer.setPixelRatio(ratioNow());
     renderer.setSize(Math.max(1, viewport.width), Math.max(1, viewport.height), false);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1696,7 +1725,9 @@ export function createRenderer3D(deps) {
       viewport.width = next.width;
       viewport.height = next.height;
       viewport.dpr = next.dpr || 1;
-      if (renderer) renderer.setSize(Math.max(1, next.width), Math.max(1, next.height), false);
+      if (!renderer) return;
+      renderer.setPixelRatio(ratioNow());
+      renderer.setSize(Math.max(1, next.width), Math.max(1, next.height), false);
     },
     render,
     pickClient(clientX, clientY) {

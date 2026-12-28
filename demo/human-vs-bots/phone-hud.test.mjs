@@ -164,6 +164,29 @@ test('the board slides just enough for the card to fit, and not at all when it f
   }
 });
 
+test('on a phone the card lies at the foot of the board, and the board slides under it', () => {
+  const card = { ...PHONE, w: 372, h: 172, rise: 50, dock: true };
+  const high = placeSheet({ ...card, ...unitAt(195, 260, 27) });
+  assert.equal(high.side, 'dock');
+  assert.ok(!high.fallback && high.point.side === null);
+  for (const box of PHONE.blocked) assert.ok(!hits({ x: high.x, y: high.y, w: 372, h: 172 }, box));
+  // Where it would hide its own, it asks for room, and with room it lies there again.
+  const at = [195, high.y + 60, 27];
+  const low = { ...card, ...unitAt(...at) };
+  assert.ok(placeSheet(low).fallback);
+  assert.notEqual(placeSheet(low).side, 'dock');
+  const by = roomFor(low);
+  assert.ok(by && by.dy < 0);
+  const after = placeSheet({ ...low, ...unitAt(at[0] + by.dx, at[1] + by.dy, at[2]) });
+  assert.deepEqual([after.side, after.fallback], ['dock', undefined]);
+  // Once there it stays while somebody drags the board about.
+  assert.equal(placeSheet({ ...low, last: 'dock' }).side, 'dock');
+  // The goal of a long trip does not stop it.
+  assert.ok(roomFor({ ...low, keep: [...low.keep, { x: 190, y: 2400, w: 112, h: 80 }] }));
+  // Too tall to lie there: beside its own, as ever.
+  assert.notEqual(placeSheet({ ...card, h: 520, ...unitAt(195, 260, 27) }).side, 'dock');
+});
+
 test('a card stays on its side while it can, so it does not jump as the board moves', () => {
   const args = { ...DESK, w: 366, h: 252, rise: 54, ...unitAt(683, 410, 56) };
   assert.equal(placeSheet(args).side, 'left');

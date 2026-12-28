@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VIEW_SLOPE } from './camera3d.js';
 import { markerSpot } from './scene-layout.js';
+import { LAID, LAID_LIGHT } from './tinta3d.js';
 
 const SEEN_DIM = 0.55;
 const R90 = Math.PI / 2;
@@ -133,9 +134,9 @@ const GEM_LIFT = 0.12;
 export function createBarbarianLayer({ scene }) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const dimMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, color: new THREE.Color(SEEN_DIM, SEEN_DIM, SEEN_DIM) });
-  const flameMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false });
-  const glowMaterial = new THREE.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending });
-  const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#4d4844', transparent: true, opacity: 0.45, depthWrite: false, flatShading: true });
+  const flameMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, ...LAID });
+  const glowMaterial = new THREE.MeshBasicMaterial({ color: '#ff9a3c', transparent: true, opacity: 0.32, depthWrite: false, ...LAID_LIGHT });
+  const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#4d4844', transparent: true, opacity: 0.45, depthWrite: false, flatShading: true, ...LAID });
   const geometries = {
     camp: campGeometry(),
     flame: flameGeometry(),

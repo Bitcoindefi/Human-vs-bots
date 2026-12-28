@@ -12,7 +12,7 @@ import { cityName, language, t } from './textos.js';
 import { ago, PEOPLE } from './voces.js';
 import { dress, poster } from './piel.js';
 import { turnLimitFor } from './victory.js';
-import { aiName, askedModel, startGame, startInFlight, state, store, usesLlmProvider } from './game.js';
+import { aiName, askedModel, setMotion, startGame, startInFlight, state, stillBySystem, store, usesLlmProvider } from './game.js';
 import { dropFace, el, enter, face, me, readVictoryToggles, resultText, syncUi, ui, victoryListText } from './ui.js';
 import { openPause, openRoom } from './pausa.js';
 
@@ -38,6 +38,8 @@ const dom = {
   rivalLine: by('rivalPickLine'),
   rivals: by('rivalPickFaces'),
   whoLine: by('whoPickLine'),
+  playHere: by('btnSetupPlay'),
+  move: by('btnMove'),
 };
 
 // ---- Who plays, in the lists and in the notebook ------------------------------
@@ -201,6 +203,8 @@ export function initCover() {
   });
   dom.options.addEventListener('click', () => openSheet(!sheetOpen));
   dom.sheetClose.addEventListener('click', () => openSheet(false));
+  // The same as the big one, for whoever comes from choosing the match.
+  dom.playHere.addEventListener('click', () => ui.btnStart.click());
   for (const list of facesOf()) pickFaces(list, Object.keys(RIVALS), LISTED);
   dom.sheet.addEventListener('click', event => {
     // A tap beside the sheet puts it away, as with the others (pausa.js).
@@ -211,6 +215,11 @@ export function initCover() {
     renderCover();
   });
   by('btnSettings').addEventListener('click', event => openPause(event.currentTarget));
+  dom.move.addEventListener('click', () => {
+    setMotion('full');
+    syncUi();
+    ui.btnStart.focus({ preventScroll: true });
+  });
   by('btnMachine').addEventListener('click', event => openRoom(event.currentTarget));
   ui.setupCard.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !sheetOpen) return;
@@ -292,6 +301,8 @@ function renderPlay(saved) {
   if (small) words.append(' ', el('small', '', small));
   ui.btnStart.replaceChildren(words);
   ui.btnStart.classList.toggle('largo', label.length > 6);
+  dom.playHere.textContent = '';
+  dom.playHere.append(words.cloneNode(true));
 }
 
 function renderSheet(saved) {
@@ -350,12 +361,13 @@ export function renderCover() {
     dom.goOn.title = saved.mode === 'world' ? t('cover.continue.world') : t('cover.continue.says', { rival: RIVALS[rivalId(saved.rival)].name });
   }
   ui.setupCard.classList.toggle('sigue', !!saved);
+  dom.move.hidden = !stillBySystem();
   renderPlay(saved);
   renderSheet(saved);
   const rival = RIVALS[rivalId(state.selectedAI)];
   write(dom.rivalName, rival.name);
   write(dom.rivalLine, rival.line);
-  write(dom.whoLine, WHO.line(me()));
+  write(dom.whoLine, `${WHO.name(me())}. ${WHO.line(me())}`);
   if (spoken !== language()) {
     spoken = language();
     sayFaces(dom.who, WHO);

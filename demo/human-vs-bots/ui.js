@@ -85,6 +85,7 @@ import {
   aiProviderLabel,
   autoPlay,
   borderShares,
+  stillBySystem,
   canManageCity,
   canUnitAttack,
   citiesOf,
@@ -151,6 +152,7 @@ export const ui = {
   // The turn bar, and the notebook it opens.
   hudStatus: document.getElementById('hudStatus'),
   btnTogglePanel: document.getElementById('btnTogglePanel'),
+  btnMenu: document.getElementById('btnMenu'),
   hudTurn: document.getElementById('hudTurn'),
   hudPhase: document.getElementById('hudPhase'),
   barRes: document.getElementById('barRes'),
@@ -851,6 +853,16 @@ export function onDrawerToggle(open) {
   syncUi();
 }
 
+// Without a city everything reads zero: the board says why, and who can mend it.
+// On the first days nobody has one yet.
+const FIRST_DAYS = 8;
+
+function homeless() {
+  if (!state.inMatch || state.matchMode !== 'human-vs-llm' || state.turn <= FIRST_DAYS || citiesOf('human').length) return null;
+  const founder = pioneerWaiting();
+  return { side: 'human', about: 'homeless', text: t(founder ? 'alert.homeless' : 'alert.lost'), full: t(founder ? 'alert.homeless.says' : 'alert.lost.says', { who: founder ? nameOf(founder) || capital(thing(founder.unitType, { side: 'human', a: true })) : '' }) };
+}
+
 // A win under way stays on the board as a small button until it is over: it
 // opens the notebook on the ways to win.
 function renderBoardAlert() {
@@ -861,15 +873,16 @@ function renderBoardAlert() {
     hold: DOMINION_HOLD_TURNS,
     beacon: state.beacons?.[side]?.turnsLeft ?? null,
   }));
-  const alert = state.inMatch && !isWorld(state) ? winAlert(sides) : null;
+  const alert = homeless() || (state.inMatch && !isWorld(state) ? winAlert(sides) : null);
   ui.boardAlert.hidden = !alert;
   if (!alert) return;
   dress(ui.boardAlert, alert.side === 'bot' ? { kind: 'plate', notch: 0.16 } : { kind: 'card', tone: 'chosen', seed: 'alert', hatch: [6, 20] });
   const text = `${alert.text}${alert.more ? ` +${alert.more}` : ''}`;
   if (ui.boardAlert.title === alert.full && ui.boardAlert.textContent === text) return;
   ui.boardAlert.dataset.side = alert.side;
+  ui.boardAlert.dataset.about = alert.about || 'wins';
   ui.boardAlert.title = alert.full;
-  ui.boardAlert.setAttribute('aria-label', t('alert.open', { what: alert.full }));
+  ui.boardAlert.setAttribute('aria-label', alert.about ? alert.full : t('alert.open', { what: alert.full }));
   ui.boardAlert.replaceChildren(el('span', '', text));
 }
 
@@ -2134,6 +2147,7 @@ let dockSignature = '';
 export let dockShownAt = 0;
 
 const SUN_RAYS = [7, 11]; // at least, at most
+const STILL_DAYS = 3; // how long the button that sets things moving is offered
 
 function renderTurnDock() {
   const manual = state.matchMode === 'human-vs-llm';
@@ -2153,9 +2167,14 @@ function renderTurnDock() {
     payoff: state.inMatch && manual ? payoffText(payoffItems(), 2) : '',
     llm: usesLlmProvider(),
   });
-  if (ui.btnTurn.dataset.sig !== model.label) {
-    ui.btnTurn.dataset.sig = model.label;
-    ui.btnTurn.replaceChildren(el('span', 'turn-label', model.label));
+  // How many still wait for an order: people and cities.
+  const waits = model.tone === 'end' && manual ? idle.length + idleCities.length : 0;
+  const sig = `${model.label}/${waits}`;
+  if (ui.btnTurn.dataset.sig !== sig) {
+    ui.btnTurn.dataset.sig = sig;
+    const label = el('span', 'turn-label', model.label);
+    if (waits) label.append(' ', el('small', '', t('sun.left', { n: waits })));
+    ui.btnTurn.replaceChildren(label);
   }
   ui.btnTurn.disabled = model.disabled;
   ui.btnTurn.dataset.tone = model.tone;
@@ -2165,10 +2184,11 @@ function renderTurnDock() {
   const title = model.action === 'end' ? t(model.payoff ? 'sun.says.next' : 'sun.says', { label: model.label, next: model.payoff, note }) : note;
   if (ui.btnTurn.title !== title) ui.btnTurn.title = title;
   if (ui.turnNote.textContent !== note) ui.turnNote.textContent = note;
-  // The rays: one long one for each that can still do something.
-  const mine = manual ? state.humans.filter(unit => unit.alive).length : 0;
+  // The rays: the share of them that did something today.
+  const mine = manual ? state.humans.filter(unit => unit.alive).length + citiesOf('human').length : 0;
   const total = Math.max(SUN_RAYS[0], Math.min(SUN_RAYS[1], mine));
-  dress(ui.btnTurn, { kind: 'sun', left: Math.min(total, idle.length), total, radius: phone ? 70 : 92 });
+  const done = waits ? Math.floor(total * Math.max(0, 1 - waits / Math.max(waits, mine))) : total;
+  dress(ui.btnTurn, { kind: 'sun', done, total, ready: !waits, radius: phone ? 70 : 92 });
   const theirs = state.inMatch && manual && model.action !== 'end';
   ui.turnDock.hidden = (!state.inMatch && state.setupOpen) || theirs;
 
@@ -2188,6 +2208,8 @@ function renderTurnDock() {
       ? { id: 'autoplay', label: t('chip.pause'), title: t('chip.pause.why'), pressed: true, machine: 'plug' }
       : { id: 'autoplay', label: t('chip.auto'), title: t('chip.auto.why'), pressed: false, machine: 'plug' });
   }
+  // Many have the effects of their system off and never knew it stills the game too.
+  if (state.inMatch && state.turn <= STILL_DAYS && canGiveOrders() && stillBySystem()) chips.push({ id: 'move', label: t('chip.move'), title: t('chip.move.why') });
   const selected = getSelectedHuman();
   const waiting = canPlay ? nextIdleUnit(idle, state.selectedUnitId) : null;
   const pioneer = canPlay ? pioneerWaiting() : null;
@@ -2937,7 +2959,7 @@ function measureHud() {
     w,
     h,
     fixed: [
-      boxOf(ui.hudStatus), boxOf(ui.rivalPlate), sun, boxOf(ui.boardAlert), ui.btnLittleMap.classList.contains('atras') ? null : boxOf(ui.btnLittleMap), boxOf(ui.wordCard),
+      boxOf(ui.hudStatus), boxOf(ui.btnMenu), boxOf(ui.rivalPlate), sun, boxOf(ui.boardAlert), ui.btnLittleMap.classList.contains('atras') ? null : boxOf(ui.btnLittleMap), boxOf(ui.wordCard),
       // The strips beside a notch (a phone held sideways).
       left && { x: 0, y: 0, w: left, h },
       right && { x: w - right, y: 0, w: right, h },
@@ -3012,6 +3034,8 @@ function cardJob(kind, r) {
       boxW: hud.w,
       boxH: hud.h,
       order: phone ? (hud.w > hud.h ? ['right', 'left', 'below', 'above'] : ['below', 'above']) : ['left', 'right', 'below', 'above'],
+      // On a phone held upright it lies over the sun, always in the same place.
+      dock: phone && hud.h > hud.w,
       last: sheet.dataset.placed || '',
       margin: phone ? 9 : 12,
       gap: kind === 'city' && !phone ? 44 : 14,
@@ -3030,7 +3054,7 @@ const NOTICE_CORNER = () => ({ x: 18 + (ui.btnLittleMap.hidden ? 0 : ui.btnLittl
 
 // Under the bar and the face of the rival, or in the free corner of a phone
 // held sideways.
-const stripSpot = ({ h, boxW, boxH }) => ({ x: 9, y: compactHud() && boxW > boxH ? boxH - h - 9 : 94, side: 'strip', point: { side: null } });
+const stripSpot = ({ h, boxW, boxH }) => ({ x: 9, y: compactHud() && boxW > boxH ? boxH - h - 9 : 108, side: 'strip', point: { side: null } });
 
 function applyPlace(job, spot) {
   const { node, sheet, args } = job;

@@ -200,19 +200,42 @@ const NEAR = 90;
 const STRAY = 70;
 const FAR = 6;
 
+// Whether a box is around the foot, and not at the end of a trip.
+const around = (foot, body) => box => Math.hypot(box.x + box.w / 2 - foot.x, box.y + box.h / 2 - foot.y) < Math.max(body.w, body.h) * 2.2;
+
+// The least of the board that stays free over a docked card.
+const FREE = 0.3;
+
+// A card at the foot of the board, over the controls that are there: { x, y,
+// over }, over being what it covers ('body', 'keep' or null). null when it is
+// too tall to lie there. The board slides under it (roomFor).
+export function dockSheet({ w, h, rise = 0, body, keep = [], blocked = [], boxW, boxH, margin = 9 }) {
+  const x = Math.max(margin, Math.round((boxW - w) / 2));
+  const floor = Math.min(boxH - margin + 4, ...blocked.filter(box => box.y > boxH * 0.55 && box.x < x + w && box.x + box.w > x).map(box => box.y));
+  const y = Math.round(floor - h - 4);
+  if (y - rise < boxH * FREE) return null;
+  const parts = [{ x, y, w, h }, ...(rise ? [{ x, y: y - rise, w: w * 0.5, h: rise }] : [])];
+  const over = list => parts.some(part => list.some(box => hits(part, box)));
+  return { x, y, over: over([body]) ? 'body' : over(keep) ? 'keep' : null };
+}
+
 // A place for a card of w x h beside its foot on the board, or the least bad
 // one. rise: how far its figure stands out over the top; body: the box of the
 // unit or city itself; keep: other boxes to leave in sight (the hexes around,
 // the goal of the trip); mind: what it would rather not hide, among sides that
 // are as good; blocked: the controls, which it never covers; order: the sides
-// to try; last: the side it is on, which it keeps while it can.
+// to try; last: the side it is on, which it keeps while it can; dock: at the foot
+// of the board (dockSheet) rather than at a side, which is for when it hides its own.
 // { x, y, side, point, fallback }: fallback when it covers something of keep.
-export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14 }) {
+export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14, dock = false }) {
+  const lies = dock && dockSheet({ w, h, rise, body, keep, blocked, boxW, boxH, margin });
+  if (lies && (lies.over !== 'body' || last === 'dock')) return { x: lies.x, y: lies.y, side: 'dock', point: { side: null }, ...(lies.over ? { fallback: true } : {}) };
+  if (lies) return { ...placeSheet({ w, h, rise, foot, body, keep, mind, blocked, boxW, boxH, order, last, margin, gap }), fallback: true };
   const minX = margin;
   const maxX = Math.max(minX, boxW - w - margin);
   const minY = margin + rise;
   const maxY = Math.max(minY, boxH - h - margin);
-  const near = [body, ...keep.filter(box => Math.hypot(box.x + box.w / 2 - foot.x, box.y + box.h / 2 - foot.y) < Math.max(body.w, body.h) * 2.2)];
+  const near = [body, ...keep.filter(around(foot, body))];
   const edge = {
     left: Math.min(...near.map(box => box.x)),
     right: Math.max(...near.map(box => box.x + box.w)),
@@ -285,12 +308,17 @@ export function roomFor(args, { step = 24, reach = 480 } = {}) {
   const steps = [];
   for (let dx = -reach; dx <= reach; dx += step) for (let dy = -reach; dy <= reach; dy += step) steps.push({ dx, dy, far: Math.hypot(dx, dy) });
   steps.sort((a, b) => a.far - b.far);
-  for (const { dx, dy } of steps) {
-    const body = move(args.body, dx, dy);
-    if (body.x < 0 || body.x + body.w > args.boxW || body.y < 0 || body.y + body.h > args.boxH) continue;
-    if (args.blocked.some(box => hits(body, box))) continue;
-    const spot = placeSheet({ ...args, foot: move(args.foot, dx, dy), body, keep: args.keep.map(box => move(box, dx, dy)), mind: [], last: '' });
-    if (!spot.fallback) return { dx, dy };
+  const docked = args.dock && dockSheet(args);
+  // The goal of a trip can be too far to keep in sight: then only what is around.
+  const kept = docked ? [args.keep, args.keep.filter(around(args.foot, args.body))] : [args.keep];
+  for (const keep of kept) {
+    for (const { dx, dy } of steps) {
+      const body = move(args.body, dx, dy);
+      if (body.x < 0 || body.x + body.w > args.boxW || body.y < 0 || body.y + body.h > args.boxH) continue;
+      if (args.blocked.some(box => hits(body, box))) continue;
+      const moved = { ...args, foot: move(args.foot, dx, dy), body, keep: keep.map(box => move(box, dx, dy)), mind: [], last: '' };
+      if (docked ? !dockSheet(moved).over : !placeSheet(moved).fallback) return { dx, dy };
+    }
   }
   return null;
 }

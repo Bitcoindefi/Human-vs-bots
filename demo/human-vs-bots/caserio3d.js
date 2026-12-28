@@ -15,15 +15,15 @@ const WINDOW = '#ffb84a'; // what shines through it after dark
 const HOT = '#ff3a1c';
 
 const HUMAN = {
-  adobe: ['#c39a63', '#b98e58', '#cda772'],
-  thatch: ['#d9b04a', '#cda23f', '#e0bb5c'],
+  adobe: ['#f0e6cf', '#e4d6b6', '#f3ead4'],
+  thatch: ['#3f86e0', '#d9b04a', '#3f86e0'],
   lime: ['#eee3c8', '#e2d4b2', '#f3ead4'],
-  tile: ['#3b6fb5', '#305d9c', '#4b82c6'],
-  wood: '#7a5230', dark: '#2a211a', glass: '#4a4238', stone: '#a9a294', pale: '#d8cbae', earth: '#b48f5c', paving: '#c2b594', lane: '#a99a78', gold: '#d9b04a', flag: '#2f6fd6',
+  tile: ['#3f86e0', '#3a78cc', '#5a9bea'],
+  wood: '#7a5230', dark: '#2a211a', glass: '#4a4238', stone: '#a9a294', pale: '#d8cbae', earth: '#b48f5c', paving: '#c2b594', lane: '#a99a78', gold: '#d9b04a', flag: '#3f86e0',
 };
 const BOT = {
-  body: ['#69737b', '#5b656d', '#77828a'],
-  lid: '#3a4147', red: '#d23c2f', dark: '#23282c', plate: '#4c555c', lane: '#3d454b', steel: '#a3adb4', flag: '#dc3c3c',
+  body: ['#3a4147', '#2f363b', '#465158'],
+  lid: '#d23c2f', red: '#d23c2f', dark: '#23282c', plate: '#a3adb4', lane: '#8b969d', steel: '#a3adb4', flag: '#dc3c3c',
 };
 // The same buildings, bolted instead of built.
 const BOT_SITE = {
@@ -94,12 +94,14 @@ function cloth(color, [x, y, z], long, tall) {
 const HEARTS = {
   human: [
     () => [
-      piece(tube(0.075, 0.08, 0.07, 9), HUMAN.stone, [0, 0.035, 0]),
-      piece(tube(0.052, 0.052, 0.074, 9), '#33475a', [0, 0.036, 0]),
-      ...[-1, 1].map(k => piece(box(0.014, 0.19, 0.014), HUMAN.wood, [k * 0.075, 0.1, 0])),
-      piece(gable(0.2, 0.06, 0.13), HUMAN.thatch[1], [0, 0.185, 0]),
-      piece(tube(0.009, 0.012, 0.62, 5), HUMAN.wood, [-0.15, 0.31, -0.05]),
-      cloth(HUMAN.flag, [-0.145, 0.55, -0.05], 0.21, 0.125),
+      // A round hall with its high roof: from afar, the village.
+      piece(tube(0.14, 0.15, 0.17, 10), HUMAN.lime[2], [0, 0.085, 0]),
+      piece(tube(0.152, 0.152, 0.02, 10), HUMAN.wood, [0, 0.16, 0]),
+      piece(cone(0.215, 0.26, 10), HUMAN.tile[0], [0, 0.295, 0]),
+      piece(box(0.06, 0.1, 0.02), HUMAN.dark, [0, 0.05, 0.142]),
+      ...[-1, 1].map(k => lit(box(0.034, 0.04, 0.02), HUMAN.glass, [k * 0.082, 0.1, 0.118], WINDOW, { turn: [0, k * 0.6, 0] })),
+      piece(tube(0.011, 0.014, 0.5, 5), HUMAN.wood, [0, 0.62, 0]),
+      cloth(HUMAN.flag, [0.008, 0.77, 0], 0.27, 0.17),
     ],
     () => [
       piece(box(0.15, 0.34, 0.15), HUMAN.lime[2], [0, 0.17, 0]),
@@ -137,12 +139,14 @@ const HEARTS = {
   ],
   bot: [
     () => [
-      piece(tube(0.1, 0.115, 0.05, 6), BOT.lid, [0, 0.025, 0]),
-      piece(tube(0.016, 0.022, 0.5, 4), BOT.steel, [0, 0.3, 0]),
-      ...[0.28, 0.4].map(y => piece(box(0.13, 0.014, 0.014), BOT.steel, [0, y, 0])),
-      ...[0, 1, 2].map(i => piece(box(0.012, 0.27, 0.012), BOT.plate, [Math.sin(i * 2.09) * 0.075, 0.13, Math.cos(i * 2.09) * 0.075], { turn: [-Math.cos(i * 2.09) * 0.5, 0, Math.sin(i * 2.09) * 0.5] })),
-      lit(ball(0.028, 7, 5), '#e8503a', [0, 0.565, 0], HOT),
-      cloth(BOT.flag, [0.02, 0.47, 0], 0.18, 0.1),
+      // A block of iron with one red eye that looks to every side.
+      piece(tube(0.17, 0.19, 0.06, 6), BOT.dark, [0, 0.03, 0]),
+      piece(tube(0.12, 0.15, 0.3, 6), BOT.body[0], [0, 0.21, 0]),
+      piece(tube(0.165, 0.13, 0.05, 6), BOT.dark, [0, 0.385, 0]),
+      lit(tube(0.135, 0.135, 0.07, 6), '#f05a36', [0, 0.445, 0], HOT),
+      piece(tube(0.05, 0.165, 0.08, 6), BOT.dark, [0, 0.52, 0]),
+      piece(tube(0.011, 0.015, 0.34, 4), BOT.dark, [0, 0.7, 0]),
+      cloth(BOT.flag, [0.008, 0.79, 0], 0.25, 0.15),
     ],
     () => [
       piece(tube(0.15, 0.17, 0.06, 6), BOT.lid, [0, 0.03, 0]),
@@ -179,6 +183,10 @@ const HEARTS = {
   ],
 };
 const HEART_AT = { x: -0.03, z: -0.08 };
+const HEART_SIZE = [1.1, 1.25, 1.06]; // of a village, a town and a city
+const HOUSE_SIZE = [1.3, 1.24, 1.12];
+/** How high the cloth on the mast flies, by side and size. */
+export const FLAG_AT = Object.freeze({ human: [0.77 * 1.1, 0.68 * 1.25, 1.01 * 1.06], bot: [0.8 * 1.1, 0.62 * 1.25, 0.98 * 1.06] });
 
 // ---- Of the machine -----------------------------------------------------------------------
 
@@ -193,7 +201,7 @@ function module({ w, d, h, tone }, i) {
   return [
     piece(box(w, h, d), BOT.body[tone], [0, h / 2, 0]),
     piece(box(w + 0.016, 0.018, d + 0.016), BOT.lid, [0, h + 0.009, 0]),
-    piece(box(w * 0.34, 0.022, d * 0.4), tone ? BOT.red : BOT.steel, [w * 0.2, h + 0.028, 0]),
+    piece(box(w * 0.34, 0.022, d * 0.4), tone ? BOT.dark : BOT.steel, [w * 0.2, h + 0.028, 0]),
     piece(box(w + 0.006, 0.014, d + 0.006), BOT.red, [0, h * 0.3, 0]),
     lit(box(w * 0.6, 0.018, 0.01), '#e8503a', [0, h * 0.66, d / 2], HOT),
     lit(box(w * 0.6, 0.018, 0.01), '#e8503a', [0, h * 0.66, -d / 2], HOT),
@@ -291,9 +299,9 @@ export function townShape(plan, { flag = true, bare = false } = {}) {
   if (!bare) {
     const heart = HEARTS[side][size]();
     if (!flag) heart.splice(heart.length - 1, 1)[0].dispose();
-    parts.push(...groundOf(plan), ...placed(heart, HEART_AT));
+    parts.push(...groundOf(plan), ...placed(heart, { ...HEART_AT, scale: HEART_SIZE[size] }));
   }
-  houses.forEach((spot, i) => parts.push(...placed(side === 'bot' ? module(spot, first + i) : spot.old ? hut(spot) : house(spot), spot)));
+  houses.forEach((spot, i) => parts.push(...placed(side === 'bot' ? module(spot, first + i) : spot.old ? hut(spot) : house(spot), { ...spot, scale: HOUSE_SIZE[size] })));
   for (const lot of lots) parts.push(...placed([siteShape(lot.id, side)], lot));
   if (wall) parts.push(...wallOf(plan));
   return merged(parts.map(born));

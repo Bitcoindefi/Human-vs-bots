@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { CHIP, MAX_MARKS, PIGMENT } from './huellas.js';
+import { LAID } from './tinta3d.js';
 
 // How far off the ground a mark lies, and the ink around it in CSS px: thinner
 // around the marks narrower than RIM_FROM.
@@ -106,7 +107,7 @@ export function createTracks() {
   const tone = attribute('tone', 3);
   geometry.instanceCount = 0;
   const uniforms = { uNow: { value: 0 }, uPixel: { value: 0.001 }, uInk: { value: new THREE.Color(PIGMENT.ink) } };
-  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, ...LAID, side: THREE.DoubleSide });
   const object = new THREE.Mesh(geometry, material);
   object.userData.layer = 'highlights';
   object.frustumCulled = false;

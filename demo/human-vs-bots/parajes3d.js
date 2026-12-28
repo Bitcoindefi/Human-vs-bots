@@ -11,6 +11,7 @@ import { easeOutBack } from './motion.js';
 import { cellHash, EDGE_DIRS, SIDE_COLORS } from './scene-layout.js';
 import { key } from './hex.js';
 import { livingMaterial } from './vida3d.js';
+import { LAID } from './tinta3d.js';
 
 const PUFFS = 4; // over each fire
 const MOST_FIRES = 10;
@@ -60,7 +61,7 @@ function shapeOf({ kind, tale, stage, by }, banks) {
 
 export function createPlacesLayer({ scene, dress, dust, pulse }) {
   const material = dress(livingMaterial(), { dims: true });
-  const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.62, depthWrite: false, flatShading: true });
+  const smokeMaterial = new THREE.MeshLambertMaterial({ color: '#d9d4cc', transparent: true, opacity: 0.62, depthWrite: false, flatShading: true, ...LAID });
   const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), smokeMaterial, PUFFS * MOST_FIRES);
   smoke.frustumCulled = false;
   smoke.count = 0;

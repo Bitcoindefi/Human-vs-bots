@@ -1398,6 +1398,10 @@ export function initInput() {
     } else if (id === 'setup') openSetup();
     else if (id === 'skip') skipAnimation();
     else if (id === 'autoplay') setAutoPlay(!autoPlay);
+    else if (id === 'move') {
+      setMotion('full');
+      syncUi();
+    }
     else if (id.startsWith('city:')) {
       const city = getCityById(Number(id.slice(5)));
       if (city) {
@@ -1481,6 +1485,10 @@ export function initInput() {
   // M9: the goals strip, the briefing and the end screen.
   ui.goalsStrip.addEventListener('click', () => setGoalsExpanded(!goalsExpanded));
   ui.boardAlert.addEventListener('click', () => {
+    if (ui.boardAlert.dataset.about === 'homeless') {
+      const founder = state.humans.find(unit => unit.alive && unit.unitType === 'settler');
+      if (founder) return selectUnit(founder, { center: true });
+    }
     setGoalsExpanded(true);
     setDrawerOpen(true);
     ui.goalsStrip.scrollIntoView({ block: 'nearest' });
