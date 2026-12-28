@@ -152,6 +152,8 @@ a { color: inherit; }
 .obra-btn { width: 100%; }
 .city-build [data-skinned="button"] { min-height: 122px; padding: calc(4px + var(--sink, 0px)) 0 calc(var(--edge, 9px) - var(--sink, 0px) + 5px); flex-direction: column; justify-content: flex-end; gap: 2px; font-size: 15.5px; line-height: .95; text-align: center; }
 .city-build .cara { width: 70px; height: 70px; }
+/* Why not yet keeps off the edges of its button: two lines rather than one across them. */
+.city-build small { max-width: calc(100% - 12px); }
 .obra-more { justify-content: center !important; }
 .city-stats { font-size: 16px; line-height: 1.2; }
 .research-change { min-height: 44px; font-size: 17px; }

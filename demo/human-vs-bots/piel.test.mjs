@@ -346,3 +346,10 @@ test('a card shows four orders, and the fourth is More when there are others', (
   assert.deepEqual(ordersShown(worker, 1).map(a => a.id), ['explore', 'wait', 'more']);
   assert.deepEqual(ordersShown(worker, 2), ordersShown(worker, 0));
 });
+
+test('a sheet taller than the screen scrolls inside it, by finger and by wheel', () => {
+  // A row that grows with the sheet makes its max-height mean nothing.
+  assert.match(css['styles.css'], /\.setup-more, \.hoja \{[^}]*grid-template-rows: minmax\(0, 1fr\)/);
+  assert.match(css['styles.css'], /\.sheet-body \{[^}]*overflow-y: auto/);
+  assert.match(read('./input.js'), /closest\('\.hud-card, \.setup-card, \.hoja'\)/);
+});

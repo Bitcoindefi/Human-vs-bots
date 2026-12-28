@@ -1076,8 +1076,8 @@ export function initInput() {
   arenaWrap.addEventListener('pointercancel', event => applyIntents(gestures.cancel(gestureEvent(event))));
   arenaWrap.addEventListener('lostpointercapture', event => applyIntents(gestures.cancel(gestureEvent(event))));
   arenaWrap.addEventListener('wheel', event => {
-    // Cards and the setup dialog scroll on their own; the map zooms elsewhere.
-    if (event.target instanceof Element && event.target.closest('.hud-card, .setup-card')) return;
+    // Cards, the setup dialog and the sheets scroll on their own; the map zooms elsewhere.
+    if (event.target instanceof Element && event.target.closest('.hud-card, .setup-card, .hoja')) return;
     event.preventDefault();
     applyIntents(gestures.wheel({
       x: event.clientX,
