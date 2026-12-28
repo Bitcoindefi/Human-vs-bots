@@ -80,6 +80,7 @@ import { aimHow, aimText, worldFavour, worldGoal, worldIdea, worldRecord } from 
 import { drawCover, initCover, renderCover } from './portada.js';
 import { initPause, renderPause } from './pausa.js';
 import {
+  humanReach,
   aiName,
   aiPacing,
   aiProviderLabel,
@@ -2951,7 +2952,7 @@ export function closeSetup() {
 // ---- Where the cards go -----------------------------------------------------
 // A card follows its unit or its city, tied to it by a point. It keeps clear
 // of the unit, the six hexes around it (its fights) and the place it is headed
-// to; with long steps it cannot also keep off everything the unit reaches.
+// to, and hides as little as it can of where the unit can walk.
 // phone-hud.js picks the place; this section measures the board and moves it.
 
 // The boxes of the controls a card must never cover, measured once and kept
@@ -3011,6 +3012,8 @@ function cardTarget(kind) {
 const LIFT = { '2d': { unit: 0.7, city: 0.75, place: 0.7 }, '3d': { unit: 1.3, city: 1.15, place: 1.1 } };
 const SHEET_OF = { unit: ['unitCard', 'unitSheet'], city: ['cityCard', 'citySheet'], place: ['placeCard', 'placeSheet'] };
 
+const placedFor = {}; // kind -> who its card was last placed beside
+
 // The card, what it is tied to and what it keeps clear, in px of the board.
 function cardJob(kind, r) {
   const target = cardTarget(kind);
@@ -3041,6 +3044,12 @@ function cardJob(kind, r) {
     const at = r.anchorClient(thing.q, thing.r, 0);
     if (at && Number.isFinite(at.x)) mind.push({ x: at.x - scale * 0.6, y: at.y - scale * 1.1, w: scale * 1.2, h: scale * 1.5 });
   }
+  // Nor where it can walk to: with the sea on one side, the card goes over the sea.
+  const ways = [];
+  for (const hex of kind === 'unit' && !phone ? humanReach(target).values() : []) {
+    const at = r.anchorClient(hex.q, hex.r, 0);
+    if (at && Number.isFinite(at.x)) ways.push({ x: at.x - scale * 0.4, y: at.y - scale * 0.3, w: scale * 0.8, h: scale * 0.6 });
+  }
   const goal = siteShown && r.anchorClient(siteShown.q, siteShown.r, 0);
   if (goal && Number.isFinite(goal.x)) mind.push({ x: goal.x, y: goal.y - 60, w: ui.siteFlag.firstElementChild.textContent.length * 10 + 24, h: 60 });
   // A city is wider than its hex: its name is on a tag.
@@ -3051,6 +3060,7 @@ function cardJob(kind, r) {
   const { w, h } = sizeOf(sheet);
   return {
     kind,
+    target,
     node: card,
     sheet,
     args: {
@@ -3062,13 +3072,15 @@ function cardJob(kind, r) {
       body,
       keep,
       mind,
+      ways,
       blocked: hud.fixed,
       boxW: hud.w,
       boxH: hud.h,
       order: phone ? (hud.w > hud.h ? ['right', 'left', 'below', 'above'] : ['below', 'above']) : ['left', 'right', 'below', 'above'],
       // On a phone held upright it lies over the sun, always in the same place.
       dock: phone && hud.h > hud.w,
-      last: sheet.dataset.placed || '',
+      // It keeps its side while it is about the same one.
+      last: placedFor[kind] === target ? sheet.dataset.placed || '' : '',
       margin: phone ? 9 : 12,
       gap: kind === 'city' && !phone ? 44 : 14,
     },
@@ -3096,6 +3108,7 @@ function applyPlace(job, spot) {
   }
   node.style.visibility = '';
   sheet.dataset.placed = spot.side;
+  placedFor[job.kind] = job.target;
   const transform = `translate(${spot.x}px, ${spot.y}px)`;
   if (node.style.transform !== transform) node.style.transform = transform;
   point(sheet, spot.point);

@@ -329,7 +329,8 @@ export function createFaunaLayer({ scene }) {
     // Something is there, under the paper: they know it before you do.
     for (const { q, r, id } of frame.rumours || []) {
       const { x, z } = cellPosition3d(q, r);
-      circles.push({ x, y: 1.15, z, radius: 0.62, count: 4, speed: 0.55, tint: '#2b2420', size: 0.5, seed: id * 7.3 });
+      // Few and big: small ones are all outline, and look like dirt on the paper.
+      circles.push({ x, y: 1.15, z, radius: 0.8, count: 3, speed: 0.5, tint: '#2b2420', size: 1, seed: id * 7.3, still: true });
     }
   }
 
@@ -362,10 +363,11 @@ export function createFaunaLayer({ scene }) {
     for (const c of circles) {
       if (!on && c.tint === '#f7f4ec') continue; // held still they would hang in the air
       for (let i = 0; i < c.count; i++) {
-        const own = c.seed + i * 2.4;
-        const a = t * c.speed * (1 + 0.12 * Math.sin(own)) + own;
+        // Evenly apart, so that they never make a single blot.
+        const own = c.still ? c.seed + i * 2.094 : c.seed + i * 2.4;
+        const a = t * c.speed * (c.still ? 1 : 1 + 0.12 * Math.sin(own)) + own;
         const radius = c.radius * (1 + 0.28 * Math.sin(t * 0.23 + own * 1.7));
-        const glides = Math.sin(t * 0.7 + own) > 0.1;
+        const glides = Math.sin(t * 0.7 + own) > (c.still ? -0.7 : 0.1);
         put(c.x + Math.cos(a) * radius, c.y + 0.16 * Math.sin(t * 0.5 + own), c.z + Math.sin(a) * radius, -a, -0.42, c.size * (0.9 + 0.2 * Math.sin(own * 5)), c.tint, glides ? 0.18 + 0.04 * Math.sin(t * 3 + own) : 0.55 * Math.sin(t * 9 + own * 3));
       }
     }

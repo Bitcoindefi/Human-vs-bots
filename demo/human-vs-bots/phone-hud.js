@@ -201,6 +201,8 @@ function pointTo(side, x, y, { w, h, foot, body }) {
 const NEAR = 90;
 const STRAY = 70;
 const FAR = 6;
+// A hex to walk to that is hidden weighs this much of somebody hidden.
+const STEP = 0.08;
 
 // Whether a box is around the foot, and not at the end of a trip.
 const around = (foot, body) => box => Math.hypot(box.x + box.w / 2 - foot.x, box.y + box.h / 2 - foot.y) < Math.max(body.w, body.h) * 2.2;
@@ -225,14 +227,15 @@ export function dockSheet({ w, h, rise = 0, body, keep = [], blocked = [], boxW,
 // one. rise: how far its figure stands out over the top; body: the box of the
 // unit or city itself; keep: other boxes to leave in sight (the hexes around,
 // the goal of the trip); mind: what it would rather not hide, among sides that
-// are as good; blocked: the controls, which it never covers; order: the sides
+// are as good; ways: the hexes it can walk to, of which it hides as few as it
+// can; blocked: the controls, which it never covers; order: the sides
 // to try; last: the side it is on, which it keeps while it can; dock: at the foot
 // of the board (dockSheet) rather than at a side, which is for when it hides its own.
 // { x, y, side, point, fallback }: fallback when it covers something of keep.
-export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14, dock = false }) {
+export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], ways = [], blocked = [], boxW, boxH, order = ['left', 'right', 'below', 'above'], last = '', margin = 12, gap = 14, dock = false }) {
   const lies = dock && dockSheet({ w, h, rise, body, keep, blocked, boxW, boxH, margin });
   if (lies && (lies.over !== 'body' || last === 'dock')) return { x: lies.x, y: lies.y, side: 'dock', point: { side: null }, ...(lies.over ? { fallback: true } : {}) };
-  if (lies) return { ...placeSheet({ w, h, rise, foot, body, keep, mind, blocked, boxW, boxH, order, last, margin, gap }), fallback: true };
+  if (lies) return { ...placeSheet({ w, h, rise, foot, body, keep, mind, ways, blocked, boxW, boxH, order, last, margin, gap }), fallback: true };
   const minX = margin;
   const maxX = Math.max(minX, boxW - w - margin);
   const minY = margin + rise;
@@ -248,7 +251,8 @@ export function placeSheet({ w, h, rise = 0, foot, body, keep = [], mind = [], b
   // The figure leans over the top left of the card.
   const boxes = (x, y) => [{ x, y, w, h }, ...(rise ? [{ x, y: y - rise, w: w * 0.5, h: rise }] : [])];
   const covers = (x, y, list, pad) => boxes(x, y).some(box => list.some(b => hits(box, b, pad)));
-  const hides = (x, y) => mind.filter(b => boxes(x, y).some(box => hits(box, b))).length;
+  const hidden = (x, y, list) => list.filter(b => boxes(x, y).some(box => hits(box, b))).length;
+  const hides = (x, y) => hidden(x, y, mind) + hidden(x, y, ways) * STEP;
   const reaches = (flat, along) => {
     const [at, span] = flat ? [foot.x, w] : [foot.y, h];
     return at > along - 20 && at < along + span + 20;
@@ -318,7 +322,7 @@ export function roomFor(args, { step = 24, reach = 480 } = {}) {
       const body = move(args.body, dx, dy);
       if (body.x < 0 || body.x + body.w > args.boxW || body.y < 0 || body.y + body.h > args.boxH) continue;
       if (args.blocked.some(box => hits(body, box))) continue;
-      const moved = { ...args, foot: move(args.foot, dx, dy), body, keep: keep.map(box => move(box, dx, dy)), mind: [], last: '' };
+      const moved = { ...args, foot: move(args.foot, dx, dy), body, keep: keep.map(box => move(box, dx, dy)), mind: [], ways: [], last: '' };
       if (docked ? !dockSheet(moved).over : !placeSheet(moved).fallback) return { dx, dy };
     }
   }

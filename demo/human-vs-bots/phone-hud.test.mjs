@@ -146,6 +146,16 @@ test('a card stays by its unit even in a crowd: it would rather hide somebody th
   }
 });
 
+test('a card goes over the sea rather than over where its unit can walk', () => {
+  const unit = unitAt(683, 330, 40);
+  const side = way => [1, 2, 3].flatMap(n => [-60, 0, 60].map(dy => ({ x: 683 + way * n * 90 - 16, y: 330 + dy, w: 32, h: 24 })));
+  const at = way => placeSheet({ ...DESK, w: 366, h: 252, rise: 54, ...unit, ways: side(way) }).side;
+  assert.equal(at(1), 'left');
+  assert.equal(at(-1), 'right');
+  // It does not jump to the other side of the same unit for a hex or two.
+  assert.equal(placeSheet({ ...DESK, w: 366, h: 252, rise: 54, ...unit, ways: side(-1), last: 'left' }).side, 'left');
+});
+
 test('a card too tall for either side still leaves the controls alone', () => {
   const spot = placeSheet({ ...PHONE, w: 372, h: 633, ...unitAt(195, 400, 27) });
   assert.equal(spot.side, 'corner');

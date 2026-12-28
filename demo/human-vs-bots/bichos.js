@@ -139,7 +139,7 @@ export function beastShape(kind, { fine: whole = true } = {}) {
 export function birdShape() {
   const wing = k => {
     const g = new THREE.BufferGeometry();
-    const p = [[0.03, 0, 0.1], [0.03, 0, -0.1], [0.28, 0.03, -0.05], [0.28, 0.03, 0.1], [0.5, 0, -0.12]];
+    const p = [[0.03, 0, 0.12], [0.03, 0, -0.1], [0.27, 0.03, -0.03], [0.25, 0.03, 0.17], [0.5, 0, -0.14]];
     const faces = [[0, 1, 2], [0, 2, 3], [3, 2, 4]];
     const at = faces.flatMap(face => (k > 0 ? face : [...face].reverse()).flatMap(i => [p[i][0] * k, p[i][1], p[i][2]]));
     g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
