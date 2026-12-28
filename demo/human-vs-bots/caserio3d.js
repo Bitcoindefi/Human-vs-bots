@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 
-import { LOTS, SQUARE, WALL_AT } from './caserio.js';
+import { LOTS, SQUARE, THREE_QUARTERS, WALL_AT } from './caserio.js';
 import { alive, baked, ball, box, cone, gable, merged, piece, ring, tube } from './hecho.js';
 import { siteOf } from './edificios.js';
 
@@ -61,8 +61,9 @@ function hut({ w, d, h, tone }) {
   const wall = HUMAN.adobe[tone];
   return [
     piece(box(w, h, d), wall, [0, h / 2, 0]),
-    piece(gable(w + 0.055, 0.085, d + 0.075), HUMAN.thatch[tone], [0, h - 0.008, 0]),
-    piece(box(w + 0.05, 0.014, 0.02), HUMAN.wood, [0, h + 0.075, 0]),
+    // Steep, and cut short at the ends: low and square they were crates from above.
+    piece(cone(0.5, 0.125, 4), HUMAN.thatch[tone], [0, h + 0.052, 0], { turn: [0, Math.PI / 4, 0], size: [(w + 0.075) * 1.414, 1, (d + 0.09) * 1.414] }),
+    piece(ball(0.02, 6, 4), HUMAN.wood, [0, h + 0.112, 0]),
     piece(box(0.036, h * 0.72, 0.012), HUMAN.dark, [w * 0.16, h * 0.36, d / 2]),
     lit(box(0.026, 0.028, 0.012), HUMAN.glass, [-w * 0.24, h * 0.55, d / 2], WINDOW),
   ];
@@ -98,18 +99,19 @@ const HEARTS = {
     // to the square, with the wood for the winter piled against a side.
     () => {
       const hall = [
-        piece(box(0.23, 0.18, 0.27), HUMAN.lime[2], [0, 0.09, 0]),
-        piece(gable(0.33, 0.24, 0.32), HUMAN.tile[0], [0, 0.155, -0.005], { turn: [0, Math.PI / 2, 0] }),
+        // Tall and shallow: from above, whatever is long is all roof.
+        piece(box(0.22, 0.29, 0.18), HUMAN.lime[2], [0, 0.145, 0]),
+        piece(gable(0.215, 0.15, 0.285), HUMAN.tile[0], [0, 0.275, -0.012], { turn: [0, Math.PI / 2, 0] }),
         // Few lines on its face: at the size of the board each one is a blot.
-        piece(gable(0.35, 0.174, 0.232), HUMAN.lime[0], [0, 0.166, -0.005], { turn: [0, Math.PI / 2, 0] }),
-        piece(box(0.09, 0.125, 0.02), HUMAN.dark, [0, 0.062, 0.137]),
-        piece(box(0.15, 0.02, 0.06), HUMAN.stone, [0, 0.01, 0.165]),
-        lit(tube(0.027, 0.027, 0.02, 9), HUMAN.glass, [0, 0.225, 0.166], WINDOW, { turn: [Math.PI / 2, 0, 0] }),
-        ...[-0.06, 0.06].map(z => lit(box(0.014, 0.044, 0.04), HUMAN.glass, [0.115, 0.095, z], WINDOW)),
-        ...[[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [2, 0]].map(([row, i]) => piece(tube(0.017, 0.017, 0.075, 6), row % 2 ? '#8d6640' : HUMAN.gold, [0.155, 0.017 + row * 0.029, -0.115 + i * 0.035 + row * 0.0175], { turn: [0, 0, Math.PI / 2] })),
-        piece(box(0.05, 0.17, 0.05), HUMAN.stone, [0.09, 0.33, -0.09]),
-      ].map(part => part.rotateY(-0.16));
-      return [...hall, piece(tube(0.011, 0.014, 0.3, 5), HUMAN.wood, [0, 0.505, 0]), cloth(HUMAN.flag, [0.008, 0.578, 0], 0.23, 0.14)];
+        piece(gable(0.235, 0.11, 0.22), HUMAN.lime[0], [0, 0.285, -0.008], { turn: [0, Math.PI / 2, 0] }),
+        piece(box(0.085, 0.15, 0.02), HUMAN.dark, [0, 0.075, 0.09]),
+        piece(box(0.13, 0.02, 0.06), HUMAN.stone, [0, 0.01, 0.12]),
+        lit(tube(0.026, 0.026, 0.02, 9), HUMAN.glass, [0, 0.3, 0.104], WINDOW, { turn: [Math.PI / 2, 0, 0] }),
+        lit(box(0.014, 0.06, 0.05), HUMAN.glass, [-0.11, 0.17, 0], WINDOW),
+        ...[[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [2, 0]].map(([row, i]) => piece(tube(0.017, 0.017, 0.075, 6), row % 2 ? '#8d6640' : HUMAN.gold, [-0.15, 0.017 + row * 0.029, -0.07 + i * 0.035 + row * 0.0175], { turn: [0, 0, Math.PI / 2] })),
+        piece(box(0.045, 0.15, 0.045), HUMAN.stone, [-0.08, 0.38, -0.055]),
+      ].map(part => part.rotateY(THREE_QUARTERS));
+      return [...hall, piece(tube(0.011, 0.014, 0.28, 5), HUMAN.wood, [0, 0.545, 0]), cloth(HUMAN.flag, [0.008, 0.61, 0], 0.23, 0.14)];
     },
     () => [
       piece(box(0.15, 0.34, 0.15), HUMAN.lime[2], [0, 0.17, 0]),
@@ -191,13 +193,13 @@ const HEARTS = {
   ],
 };
 const HEART_AT = { x: -0.03, z: -0.08 };
-const HEART_SIZE = { human: [1.75, 1.5, 1.08], bot: [1.3, 1.5, 1.08] }; // of a village, a town and a city
-const HEART_TALL = { human: [1.05, 1.25, 1.15], bot: [1.05, 1.3, 1.15] };
-const HOUSE_SIZE = [1.78, 1.5, 1.32];
-const HOUSE_TALL = [1.12, 1.25, 1.35];
+const HEART_SIZE = { human: [2.05, 1.5, 1.08], bot: [1.3, 1.5, 1.08] }; // of a village, a town and a city
+const HEART_TALL = { human: [1, 1.25, 1.15], bot: [1.05, 1.3, 1.15] };
+const HOUSE_SIZE = [1.65, 1.5, 1.32];
+const HOUSE_TALL = [1.35, 1.25, 1.35];
 // Where the roof in the middle ends and where the cloth on its mast flies, before all that.
-const ROOF = { human: [0.43, 0.52, 0.84], bot: [0.57, 0.47, 0.83] };
-const MAST = { human: [0.578, 0.68, 1.01], bot: [0.8, 0.62, 0.98] };
+const ROOF = { human: [0.46, 0.52, 0.84], bot: [0.57, 0.47, 0.83] };
+const MAST = { human: [0.61, 0.68, 1.01], bot: [0.8, 0.62, 0.98] };
 const upTo = (what, { side, size, rise }) => what[side][size] * HEART_SIZE[side][size] * HEART_TALL[side][size] * rise;
 /** How high the roof in the middle of a town ends. */
 export const roofOf = plan => upTo(ROOF, plan);
@@ -253,7 +255,7 @@ function groundOf(plan) {
     piece(ring(0.07, 0.008, 12), BOT.red, [SQUARE.x, 0.02, SQUARE.z], { turn: [Math.PI / 2, 0, 0], size: [1, 1, 0.5] }),
     ...[0, 1, 2, 3, 4, 5].map(i => piece(box(0.012, 0.004, [0.26, 0.36, 0.42][size]), '#626c73', [Math.sin(i * Math.PI / 3) * [0.45, 0.58, 0.66][size], 0.0135, Math.cos(i * Math.PI / 3) * [0.45, 0.58, 0.66][size]], { turn: [0, i * Math.PI / 3, 0] })),
   ];
-  if (size === 0) return [flat(0.62, 18, HUMAN.earth, 0.0, 0.07), flat(0.4, 14, HUMAN.paving, 0.004, 0.05)];
+  if (size === 0) return [flat(0.6, 18, HUMAN.earth, 0.0, 0.07), flat(0.52, 18, HUMAN.paving, 0.004, 0.07)];
   if (size === 1) return [flat(0.7, 18, HUMAN.earth, 0.0, 0.055), warm(flat(0.33, 12, HUMAN.paving, 0.004, 0.03), '#5a3a14')];
   // Up to the wall when there is one; without it the streets run out unevenly.
   return [plan.wall ? flat(0.88, 6, HUMAN.paving, 0.0) : flat(0.79, 22, HUMAN.paving, 0.0, 0.035), flat(0.47, 18, HUMAN.lane, 0.003), warm(flat(0.4, 18, HUMAN.paving, 0.006), '#6b4518')];

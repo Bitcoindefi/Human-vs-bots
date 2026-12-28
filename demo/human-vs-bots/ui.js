@@ -2974,7 +2974,10 @@ export function overTheBoard() {
 }
 
 /** Boxes of the interface over the board, for what must not peep out from under it. */
-export const hudPanels = () => measureHud().fixed.filter(Boolean);
+export const hudPanels = () => [...measureHud().fixed, sheetBox, noticeBox].filter(Boolean);
+// The open sheet and the news of a phone, where they were put last.
+let sheetBox = null;
+let noticeBox = null;
 
 function measureHud() {
   if (hudBoxes) return hudBoxes;
@@ -3112,6 +3115,7 @@ function applyPlace(job, spot) {
   placedFor[job.kind] = job.target;
   const transform = `translate(${spot.x}px, ${spot.y}px)`;
   if (node.style.transform !== transform) node.style.transform = transform;
+  sheetBox = { x: spot.x, y: spot.y, w: args.w, h: args.h };
   point(sheet, spot.point);
   if (spot.point?.side) {
     const [x, y] = [[args.foot.x, spot.x, args.w], [args.foot.y, spot.y, args.h]].map(([at, from, size]) => Math.max(from, Math.min(from + size, at)));
@@ -3130,7 +3134,7 @@ export function positionCards() {
   // Several fights are told apart by their side of the screen.
   if (!ui.unitCard.hidden && Number(ui.unitCardHint.dataset.foes) > 1) renderUnitHint(getSelectedHuman());
   let away = false;
-  tailBox = null;
+  tailBox = sheetBox = null;
   for (const kind of ['unit', 'city', 'place']) {
     const job = cardJob(kind, r);
     if (!job) continue;
@@ -3206,6 +3210,7 @@ const OVER_SKIP = 76; // px from the bottom, clear of the button that hurries th
 // not shown (the event log has it). It runs with every frame, since the board
 // moves under the message.
 function placeMessages() {
+  noticeBox = null;
   const node = liveNotice();
   if (!node) {
     if (noticeQueue.length) showQueuedNotice();
@@ -3237,7 +3242,9 @@ function placeMessages() {
     avoid: [...measureHud().fixed, ...cards, ...jobs.map(job => job.args.body), boxOf(ui.setupCard)],
   });
   style.visibility = spot ? '' : 'hidden';
-  if (spot) style.transform = `translate(${spot.x}px, ${spot.y}px)`;
+  if (!spot) return;
+  style.transform = `translate(${spot.x}px, ${spot.y}px)`;
+  noticeBox = { x: spot.x, y: spot.y, w: node.offsetWidth, h: node.offsetHeight };
 }
 
 // Moves the map by dx, dy CSS px; (x, y) is where the moved point ends up,

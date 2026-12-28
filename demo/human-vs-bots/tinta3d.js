@@ -83,14 +83,25 @@ vec3 placeAt( float depth ) {
   return placeOf( vUv, depth );
 }
 
-// Which way the ground looks here.
-vec3 sideAt() {
-  vec2 r = uTexel * 2.0;
+// Which way the ground looks here, over this many pixels: over many, a mountain
+// has only a few big planes.
+vec3 sideAt( float far ) {
+  vec2 r = uTexel * far;
   vec2 x = vec2( r.x, 0.0 );
   vec2 y = vec2( 0.0, r.y );
   vec3 across = placeOf( vUv + x, texture2D( tDepth, vUv + x ).x ) - placeOf( vUv - x, texture2D( tDepth, vUv - x ).x );
   vec3 up = placeOf( vUv + y, texture2D( tDepth, vUv + y ).x ) - placeOf( vUv - y, texture2D( tDepth, vUv - y ).x );
   return normalize( cross( across, up ) );
+}
+
+// Whether the ground goes on without a break this many pixels around: beside a tree
+// or a stone, which way it looks from afar says nothing.
+float wholeAround( float far ) {
+  vec2 r = uTexel * far;
+  float z = nearness( vUv );
+  float around = nearness( vUv + vec2( r.x, 0.0 ) ) + nearness( vUv - vec2( r.x, 0.0 ) )
+    + nearness( vUv + vec2( 0.0, r.y ) ) + nearness( vUv - vec2( 0.0, r.y ) );
+  return 1.0 - smoothstep( 0.17, 0.27, abs( around - 4.0 * z ) / ( z * z ) );
 }
 
 float chance( vec2 p ) {
@@ -180,14 +191,17 @@ void main() {
     float comb = cuts( place.xz + vec2( 0.05 * sin( place.z * 5.0 ), 0.0 ), 11.0, 0.34, 0.5 * shoal, 0.42 );
     print = mix( print, DEEP, comb * uCuts * 0.75 );
   } else {
-    vec3 side = sideAt();
+    vec3 side = sideAt( 2.0 );
+    float far = 4.0 + uWide * 3.0;
+    float whole = wholeAround( far );
+    vec3 broad = mix( side, sideAt( far ), whole );
     float dark = 1.0 - smoothstep( 0.16, 0.31, light );
     float shade = cuts( spot, 8.0, 0.55, 0.75 * dark, 0.62 );
     // Bare rock turned away from the sun is cut with the gouge, row after row, the
     // same strokes that shade the signs. What is green keeps to its shape.
     float bare = 1.0 - smoothstep( 0.03, 0.10, c.g - max( c.r, c.b ) );
-    float steep = ( 1.0 - smoothstep( 0.80, 0.86, side.y ) ) * bare * smoothstep( 0.52, 0.60, place.y );
-    float lit = dot( side, HAND );
+    float steep = ( 1.0 - smoothstep( 0.80, 0.86, broad.y ) ) * bare * smoothstep( 0.52, 0.60, place.y );
+    float lit = dot( broad, HAND );
     // The mountain in two planes, one lit from the left, as every print is, and one in the shade.
     vec3 rock = mix( SHADED, LIT, smoothstep( 0.30, 0.36, lit ) );
     // The stone of the desert keeps its own ink.
@@ -199,6 +213,9 @@ void main() {
     float floorOf = smoothstep( 0.93, 0.98, side.y ) * smoothstep( 0.05, 0.10, c.g - c.r ) * ( 1.0 - smoothstep( 0.33, 0.40, light ) );
     shade = max( shade, cuts( spot, 9.0, 0.36, 0.34 * floorOf, 0.5 ) );
     print = mix( print, INK, shade * uCuts * 0.9 );
+    // Where the rock comes out of the hill it is cut all around, as thick as the line of its ridge.
+    float foot = smoothstep( 0.02, 0.25, steep ) * ( 1.0 - smoothstep( 0.45, 0.85, steep ) );
+    print = mix( print, INK, foot * cold * whole * uCuts );
   }
 
   float z = nearness( vUv );

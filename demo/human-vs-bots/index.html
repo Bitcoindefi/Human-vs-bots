@@ -119,8 +119,8 @@
     <link rel="modulepreload" href="./hecho.js" fetchpriority="low">
     <link rel="modulepreload" href="./pertrechos.js" fetchpriority="low">
     <link rel="modulepreload" href="./cabezas.js" fetchpriority="low">
-    <link rel="modulepreload" href="./gorros.js" fetchpriority="low">
     <link rel="modulepreload" href="./personas.js" fetchpriority="low">
+    <link rel="modulepreload" href="./gorros.js" fetchpriority="low">
     <link rel="modulepreload" href="./terrain3d.js" fetchpriority="low">
     <link rel="modulepreload" href="./props3d.js" fetchpriority="low">
     <link rel="modulepreload" href="./luz3d.js" fetchpriority="low">
@@ -461,9 +461,6 @@
                             <input id="matchFile" type="file" accept="application/json,.json,.txt" hidden aria-hidden="true" tabindex="-1">
                         </div>
                         <p class="room-says" id="roomSays" role="status"></p>
-                        <dl class="room-list">
-                            <dt data-t="room.print" data-t-title="room.print.why"></dt><dd><code id="roomPrint"></code></dd>
-                        </dl>
                     </section>
 
                     <section class="room-part" aria-labelledby="roomSeed">
@@ -513,13 +510,21 @@
 </select></span>
                     </section>
 
+                    <!-- What only somebody checking a match looks at, folded. -->
+                    <details class="menu-group">
+                    <summary><span data-t="room.more"></span></summary>
+                    <div class="group-body">
                     <section class="room-part" aria-labelledby="roomProofs">
                         <h3 id="roomProofs"><span data-t="room.proofs"></span></h3>
                         <div class="btn-row">
                             <button id="btnProof" class="chapa-btn" type="button" data-t-title="room.proof.why" data-skin="switch"><span data-t="room.proof"></span></button>
                             <button id="btnExportProofs" class="chapa-btn" type="button" data-t-title="room.proofs.export.why" data-skin="switch"><span data-t="room.proofs.export"></span></button>
                         </div>
-                        <p class="room-note"><span id="roomRules"></span>. <span id="proofCount"></span>.</p>
+                        <p class="room-note"><span id="proofCount"></span></p>
+                        <dl class="room-list">
+                            <dt data-t="room.print" data-t-title="room.print.why"></dt><dd><code id="roomPrint"></code></dd>
+                        </dl>
+                        <p class="room-note"><span id="roomRules"></span></p>
                     </section>
 
                     <section class="room-part" aria-labelledby="roomChain">
@@ -529,6 +534,8 @@
                             <dt data-t="room.contract"></dt><dd><code>CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG</code></dd>
                         </dl>
                     </section>
+                    </div>
+                    </details>
                 </div></div>
             </div>
 
@@ -570,6 +577,7 @@
                 </section>
 
                 <div class="goals-stack" id="goalsStack" hidden>
+                    <h2 data-t="goals.title"></h2>
                     <button type="button" class="goals-strip plain" id="goalsStrip" aria-expanded="false" aria-controls="goalsDetail" data-t-title="goals.name">
                         <span class="goal goal-who"><span class="goal-name"></span><span class="goal-vals"><b class="gv human"></b><b class="gv bot"></b></span></span>
                         <span class="goal" data-goal="conquest">

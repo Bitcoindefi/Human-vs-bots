@@ -181,7 +181,7 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
   if (state === 'off') {
     const vars = { letter: ink('pencil'), light: ink('pencil'), sink: '0px', edge: `${edge}px` };
     const line2 = path(cutBox(1, 3, w - 1, h - edge + 1, r, { shake: 1 }));
-    return { vars, svg: sheet(w, h, `<path d="${line2}" fill="none" stroke="${ink('pencil')}" stroke-width="1.6" stroke-dasharray="9 5 3 5"/>${focus ? ring(w, h, r) : ''}`, '', 18) };
+    return { vars, svg: sheet(w, h, `<path d="${line2}" fill="${ink('hurt')}" stroke="${ink('pencil')}" stroke-width="1.6" stroke-dasharray="9 5 3 5"/>${focus ? ring(w, h, r) : ''}`, '', 18) };
   }
   // The second ink comes in under the pointer; ochre, which has it already, gives it back.
   if (state === 'over') [face, letter] = tone === 'gold' ? ['paper', 'ink'] : ['ochre', 'ink'];
@@ -195,9 +195,11 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
   if (edge > sink) {
     const under = path(cutBox(1, H - 8, w - 1, h, r, { shake: 1, corner: 4 }));
     let scores = '';
+    // Scored for what matters or for what is under the pointer: on every button it was wallpaper.
+    const scored = state === 'over' || (tone !== 'plain' && tone !== 'face');
     // Nobody cuts every block the same: all along the edge, at one end, or hardly.
     const [from, to] = cut < 0.34 ? [0, 1] : cut < 0.67 ? [0.5 + cut * 0.3, 1] : [0, cut * 0.3];
-    for (let x = 6 + r() * 4 + w * from; x < w * to - 6; x += 7 + r() * 5) scores += gouge(x, h - 1, x + 7 + r() * 3, H - 1, 2.3);
+    for (let x = 6 + r() * 4 + w * from; scored && x < w * to - 6; x += 7 + r() * 5) scores += gouge(x, h - 1, x + 7 + r() * 3, H - 1, 2.3);
     defs += clip('b', under);
     svg += fill(under, ink('ink')) + fill(scores, ink(state === 'over' ? 'ochre' : 'calm'), ' clip-path="url(#@b)"');
   }

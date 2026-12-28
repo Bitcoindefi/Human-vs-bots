@@ -218,7 +218,8 @@ function digger(model, seed) {
 
 const FLAGS = { human: '#3b82f6', bot: '#dc3c3c' };
 
-const CITY_YAW = 35;
+// From where one sees it: a village already stands with a corner toward whoever looks.
+const CITY_YAW = [-4, 35, 35];
 
 // A flag that waves: a strip of narrow slats, each one a step behind the last.
 function flag(parent, at, size, color) {
@@ -260,7 +261,7 @@ export function townFigure(side, size, built = '') {
 
   return {
     group,
-    frame: { at: [0.02, [0.67, 0.82, 0.94][size], 0], half: [0.78, 0.91, 1.05][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
+    frame: { at: [0.02, [0.76, 0.82, 0.94][size], 0], half: [0.93, 0.91, 1.05][size], fov: 22, yaw: CITY_YAW[size], pitch: 14, deep: 2.4 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
       const falls = mood === 'fallen';
@@ -272,7 +273,7 @@ export function townFigure(side, size, built = '') {
       taken.pole.visible = up > 0;
       taken.pole.position.y = y - (1 - up) * drop;
       for (const cloth of [own, taken]) {
-        cloth.pole.rotation.y = rad(CITY_YAW);
+        cloth.pole.rotation.y = rad(CITY_YAW[size]);
         cloth.wave(t * (mood === 'chosen' || under ? 1.7 : 1), mood === 'chosen' || under ? 1.5 : 0.8);
       }
       hearth(t, !under && !falls && !bot);

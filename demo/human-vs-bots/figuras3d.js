@@ -8,9 +8,11 @@
 import * as THREE from 'three';
 import { ball, box, cone, dome, merged, piece, ring, slab, tube } from './hecho.js';
 import { tankParts } from './pertrechos.js';
+import { SKIN_SEEN } from './personas.js';
 
 const sides = [-1, 1];
 const ACROSS = [0, 0, Math.PI / 2];
+const ACROSS_FLAT = [Math.PI / 2, 0, 0];
 
 const SKY = '#3f86e0';
 const DEEP = '#234f94';
@@ -42,6 +44,44 @@ function limb(from, to, thick, thin, color, faces = 7) {
     .translate(a.x + way.x / 2, a.y + way.y / 2, a.z + way.z / 2);
 }
 
+// The clothes of the four, as their portraits have them (personas.js).
+const torso = color => piece(tube(0.13, 0.104, 0.18, 9), color, [0.02, 0.555, 0.036], { size: [1, 1, 0.8] });
+const round = color => at => [piece(ball(0.058, 9, 7), color, at)];
+const WARDROBE = {
+  // A short cape over a pale shirt, and the scarf.
+  alba: { skin: SKIN_SEEN.tan, legs: WOOD, hip: PAPER, arms: PAPER, shoulders: round(SKY), chest: () => [
+    torso(PAPER),
+    piece(tube(0.085, 0.2, 0.14, 9), SKY, [0.02, 0.585, 0.02], { size: [1, 1, 0.8] }),
+    piece(tube(0.201, 0.206, 0.018, 9), OCHRE, [0.02, 0.512, 0.02], { size: [1, 1, 0.8] }),
+    piece(ring(0.066, 0.03, 10), RED, [0.02, 0.655, 0.03], { turn: ACROSS_FLAT }),
+    piece(cone(0.03, 0.09, 4), RED, [-0.02, 0.59, 0.125], { turn: [-0.35, 0, -0.4] }),
+  ] },
+  // A sailor's coat with its brass, open on the stripes.
+  tomas: { skin: SKIN_SEEN.fair, legs: PAPER, hip: DEEP, arms: DEEP, shoulders: (at, k) => [piece(ball(0.058, 9, 7), DEEP, at), piece(box(0.1, 0.028, 0.1), OCHRE, [at[0], at[1] + 0.05, at[2]], { turn: [0, 0, -k * 0.24] })], chest: () => [
+    torso(DEEP),
+    piece(box(0.08, 0.16, 0.02), PAPER, [0.02, 0.56, 0.132]),
+    ...[0.6, 0.56, 0.52].map(y => piece(box(0.082, 0.014, 0.02), INK, [0.02, y, 0.135])),
+    ...sides.flatMap(k => [0.58, 0.52].map(y => piece(ball(0.014, 6, 5), OCHRE, [0.02 + k * 0.066, y, 0.13]))),
+  ] },
+  // Sleeves up and overalls, one strap undone.
+  ines: { skin: SKIN_SEEN.dark, legs: SKY, hip: SKY, arms: PAPER, shoulders: round(PAPER), chest: () => [
+    torso(PAPER),
+    piece(box(0.15, 0.11, 0.022), SKY, [0.02, 0.525, 0.128]),
+    piece(box(0.07, 0.05, 0.016), OCHRE, [0.02, 0.53, 0.142]),
+    piece(tube(0.007, 0.007, 0.08, 5), RED, [0.036, 0.56, 0.148], { turn: [0, 0, -0.15] }),
+    piece(box(0.03, 0.12, 0.02), SKY, [-0.036, 0.615, 0.112], { turn: [-0.35, 0, 0.1] }),
+    piece(ball(0.013, 6, 5), OCHRE, [-0.036, 0.572, 0.136]),
+    piece(box(0.028, 0.06, 0.018), SKY, [0.094, 0.565, 0.13], { turn: [0, 0, -0.75] }),
+  ] },
+  // On guard: a padded jacket and a plate on each shoulder.
+  bruno: { skin: SKIN_SEEN.fair, legs: NAVY, hip: SKY, arms: SKY, shoulders: (at, k) => [piece(dome(0.074), PALE, [at[0], at[1] - 0.004, at[2]], { turn: [0, 0, -k * 0.3] }), piece(tube(0.076, 0.082, 0.022, 9), STEEL, [at[0] + k * 0.003, at[1] - 0.012, at[2]], { turn: [0, 0, -k * 0.3] })], chest: () => [
+    torso(SKY),
+    ...[-0.05, 0, 0.05].map(x => piece(box(0.01, 0.13, 0.012), INK, [0.02 + x, 0.54, 0.137 - Math.abs(x) * 0.25])),
+    piece(tube(0.062, 0.1, 0.05, 9), PALE, [0.02, 0.645, 0.03]),
+    piece(box(0.034, 0.034, 0.014), RED, [0.02, 0.628, 0.122], { turn: [-0.5, 0, 0.785] }),
+  ] },
+};
+
 // Each one in the space of its model, standing in its idle pose and looking toward +z.
 const DOLLS = {
   // A soldier: pale tunic, blue coat, brown boots. The sign, the saucepan and the
@@ -72,33 +112,35 @@ const DOLLS = {
   }),
   // Whoever goes off to found a city takes the house along: a pack taller than
   // its back, with the bedroll on top and the pan hanging, and a staff to lean on.
-  'unit-pioneer': () => ({
-    L_Thigh: [limb([0.082, 0.39, 0.038], [0.075, 0.2, 0.042], 0.052, 0.046, WOOD)],
-    R_Thigh: [limb([-0.04, 0.388, 0.04], [-0.033, 0.2, 0.08], 0.052, 0.046, WOOD)],
-    L_Calf: [limb([0.075, 0.215, 0.043], [0.067, 0.04, 0.03], 0.053, 0.052, BOOT), piece(box(0.092, 0.055, 0.155), BOOT, [0.07, 0.03, 0.055])],
-    R_Calf: [limb([-0.033, 0.215, 0.08], [-0.034, 0.045, 0.028], 0.053, 0.052, BOOT), piece(box(0.092, 0.055, 0.155), BOOT, [-0.038, 0.034, 0.05])],
-    Hip: [
-      piece(tube(0.102, 0.138, 0.12, 9), SKY, [0.02, 0.395, 0.041], { size: [1, 1, 0.86] }),
-      piece(tube(0.115, 0.118, 0.032, 9), BOOT, [0.02, 0.458, 0.041], { size: [1, 1, 0.86] }),
-    ],
-    Spine02: [
-      piece(tube(0.13, 0.104, 0.18, 9), SKY, [0.02, 0.555, 0.036], { size: [1, 1, 0.8] }),
-      piece(box(0.05, 0.17, 0.02), PAPER, [0.02, 0.555, 0.128]),
-      ...sides.map(k => piece(box(0.03, 0.19, 0.02), WOOD, [0.02 + k * 0.066, 0.565, 0.125], { turn: [-0.06, 0, 0] })),
-      piece(box(0.25, 0.32, 0.15), OCHRE, [0.02, 0.55, -0.135]),
-      piece(box(0.26, 0.075, 0.165), WOOD, [0.02, 0.695, -0.135]),
-      piece(box(0.12, 0.1, 0.03), WOOD, [0.02, 0.5, -0.215]),
-      piece(tube(0.065, 0.065, 0.32, 9), PAPER, [0.02, 0.79, -0.135], { turn: ACROSS }),
-      ...sides.map(k => piece(tube(0.068, 0.068, 0.035, 9), SKY, [0.02 + k * 0.09, 0.79, -0.135], { turn: ACROSS })),
-      piece(tube(0.062, 0.055, 0.02, 10), STEEL, [0.158, 0.53, -0.14], { turn: ACROSS }),
-      piece(box(0.012, 0.1, 0.018), STEEL, [0.16, 0.44, -0.14]),
-    ],
-    L_Upperarm: [piece(ball(0.058, 9, 7), SKY, [0.158, 0.585, 0.004]), limb([0.164, 0.575, 0.001], [0.175, 0.43, -0.015], 0.044, 0.04, SKY)],
-    R_Upperarm: [piece(ball(0.058, 9, 7), SKY, [-0.115, 0.585, 0.004]), limb([-0.121, 0.576, 0.001], [-0.145, 0.432, -0.01], 0.044, 0.04, SKY)],
-    L_Forearm: [limb([0.175, 0.44, -0.015], [0.195, 0.33, 0.032], 0.037, 0.032, SKIN), piece(ball(0.041, 7, 6), SKIN, [0.194, 0.305, 0.042])],
-    R_Forearm: [limb([-0.145, 0.442, -0.01], [-0.186, 0.285, 0.056], 0.037, 0.032, SKIN), piece(ball(0.041, 7, 6), SKIN, [-0.188, 0.26, 0.068])],
-    R_Hand: [piece(tube(0.015, 0.018, 0.86, 6), BOOT, [-0.2, 0.42, 0.085]), piece(ball(0.03, 7, 5), OCHRE, [-0.2, 0.86, 0.085])],
-  }),
+  // What each one wears is what it wears in its portrait.
+  'unit-pioneer': person => {
+    const { skin, legs, hip, arms, shoulders, chest } = WARDROBE[person] || WARDROBE.alba;
+    return {
+      L_Thigh: [limb([0.082, 0.39, 0.038], [0.075, 0.2, 0.042], 0.052, 0.046, legs)],
+      R_Thigh: [limb([-0.04, 0.388, 0.04], [-0.033, 0.2, 0.08], 0.052, 0.046, legs)],
+      L_Calf: [limb([0.075, 0.215, 0.043], [0.067, 0.04, 0.03], 0.053, 0.052, BOOT), piece(box(0.092, 0.055, 0.155), BOOT, [0.07, 0.03, 0.055])],
+      R_Calf: [limb([-0.033, 0.215, 0.08], [-0.034, 0.045, 0.028], 0.053, 0.052, BOOT), piece(box(0.092, 0.055, 0.155), BOOT, [-0.038, 0.034, 0.05])],
+      Hip: [
+        piece(tube(0.102, 0.138, 0.12, 9), hip, [0.02, 0.395, 0.041], { size: [1, 1, 0.86] }),
+        piece(tube(0.115, 0.118, 0.032, 9), BOOT, [0.02, 0.458, 0.041], { size: [1, 1, 0.86] }),
+      ],
+      Spine02: [
+        ...chest(),
+        piece(box(0.25, 0.32, 0.15), OCHRE, [0.02, 0.55, -0.135]),
+        piece(box(0.26, 0.075, 0.165), WOOD, [0.02, 0.695, -0.135]),
+        piece(box(0.12, 0.1, 0.03), WOOD, [0.02, 0.5, -0.215]),
+        piece(tube(0.065, 0.065, 0.32, 9), PAPER, [0.02, 0.79, -0.135], { turn: ACROSS }),
+        ...sides.map(k => piece(tube(0.068, 0.068, 0.035, 9), SKY, [0.02 + k * 0.09, 0.79, -0.135], { turn: ACROSS })),
+        piece(tube(0.062, 0.055, 0.02, 10), STEEL, [0.158, 0.53, -0.14], { turn: ACROSS }),
+        piece(box(0.012, 0.1, 0.018), STEEL, [0.16, 0.44, -0.14]),
+      ],
+      L_Upperarm: [...shoulders([0.158, 0.585, 0.004], 1), limb([0.164, 0.575, 0.001], [0.175, 0.43, -0.015], 0.044, 0.04, arms)],
+      R_Upperarm: [...shoulders([-0.115, 0.585, 0.004], -1), limb([-0.121, 0.576, 0.001], [-0.145, 0.432, -0.01], 0.044, 0.04, arms)],
+      L_Forearm: [limb([0.175, 0.44, -0.015], [0.195, 0.33, 0.032], 0.037, 0.032, skin), piece(ball(0.041, 7, 6), skin, [0.194, 0.305, 0.042])],
+      R_Forearm: [limb([-0.145, 0.442, -0.01], [-0.186, 0.285, 0.056], 0.037, 0.032, skin), piece(ball(0.041, 7, 6), skin, [-0.188, 0.26, 0.068])],
+      R_Hand: [piece(tube(0.015, 0.018, 0.86, 6), BOOT, [-0.2, 0.42, 0.085]), piece(ball(0.03, 7, 5), OCHRE, [-0.2, 0.86, 0.085])],
+    };
+  },
   // A boiler on two legs: all three robots are this one, and what each of them
   // carries (pertrechos.js) says which, and the head who it plays for (cabezas.js).
   'unit-robot': () => ({
@@ -137,9 +179,10 @@ export const hasDoll = id => Object.hasOwn(DOLLS, id);
 /**
  * The body of a kind, ready to take the place of the skin of its file. standing:
  * the figure in its idle pose, where the shapes were drawn; each one goes back
- * from there to where the skeleton had it when it was bound.
+ * from there to where the skeleton had it when it was bound. person: whose
+ * clothes a pioneer has on.
  */
-export function dollShape(standing, id) {
+export function dollShape(standing, id, person = null) {
   standing.updateMatrixWorld(true);
   let skin = null;
   standing.traverse(node => { if (node.isSkinnedMesh && !skin) skin = node; });
@@ -147,7 +190,7 @@ export function dollShape(standing, id) {
   const { bones, boneInverses } = skin.skeleton;
   const unbound = skin.bindMatrix.clone().invert();
   const parts = [];
-  for (const [name, pieces] of Object.entries(DOLLS[id]())) {
+  for (const [name, pieces] of Object.entries(DOLLS[id](person))) {
     const at = bones.findIndex(bone => bone.name === name);
     const shape = merged(pieces);
     if (at < 0) continue;

@@ -21,11 +21,12 @@ const INK = '#1f1812';
 const GREEN = '#4f8a5c';
 const WHITE = '#f4efe4';
 const EYE = '#fffaf0';
+const CURLS = '#2c1e17';
 
 export const PEOPLE = Object.freeze({
   alba: { skin: 'tan', hair: '#3a2a1c', hat: 'brim', mark: 'braids', tool: 'spyglass', coat: 'cape' },
-  tomas: { skin: 'fair', hair: '#e9e2d2', hat: 'cap', mark: 'beard', tool: 'spyglass', coat: 'reefer' },
-  ines: { skin: 'dark', hair: '#241a14', hat: 'scarf', mark: 'hoops', tool: 'pick', coat: 'overalls' },
+  tomas: { skin: 'fair', brow: '#f4efe4', hair: '#e9e2d2', hat: 'cap', mark: 'beard', tool: 'spyglass', coat: 'reefer' },
+  ines: { skin: 'dark', hair: '#2c1e17', hat: 'curls', mark: 'studs', tool: 'pick', coat: 'overalls' },
   bruno: { skin: 'fair', hair: '#2a211a', hat: 'helmet', mark: 'moustache', tool: 'pick', coat: 'plates' },
 });
 
@@ -81,10 +82,18 @@ const HATS = {
     piece(tube(0.2, 0.2, 0.02, 12), INK, [0, 0.5, 0.17], { turn: [0.18, 0, 0], size: [1, 1, 0.75] }),
     piece(ball(0.035, 8, 6), STRAW, [0, 0.56, 0.275]),
   ],
-  scarf: () => [
-    piece(dome(0.295), RED, [0, 0.39, -0.035], { turn: [-0.54, 0, 0] }),
-    piece(cone(0.07, 0.2, 6), RED, [0.24, 0.4, -0.18], { turn: [0.4, 0, -2.2] }),
-    ...[[-0.1, 0.62], [0.09, 0.64], [0, 0.55]].map(([x, y]) => piece(ball(0.022, 6, 5), PAPER, [x, y, 0.19 - (y - 0.55) * 0.9])),
+  // Her own hair, all of it, and a band so that it stays out of the way.
+  curls: () => [
+    ...[[0, 0.5, -0.1, 0.27], [-0.2, 0.5, -0.07, 0.165], [0.2, 0.5, -0.07, 0.165], [-0.11, 0.62, -0.07, 0.15], [0.1, 0.625, -0.08, 0.155], [-0.275, 0.37, -0.09, 0.13], [0.275, 0.37, -0.09, 0.13], [-0.24, 0.6, -0.14, 0.11], [0.25, 0.59, -0.14, 0.12], [0, 0.42, -0.24, 0.2]]
+      .map(([x, y, z, r]) => piece(ball(r, 10, 7), CURLS, [x, y, z])),
+    // A few curls where the light comes from, cut with the gouge.
+    ...[[-0.2, 0.61, 0.065, 0.6], [-0.09, 0.71, 0.05, 2.1], [0.045, 0.705, 0.055, 0.2], [-0.29, 0.5, 0.05, 1.4], [0.15, 0.675, 0.07, 1.1], [0.3, 0.47, 0.045, 2.6]]
+      .map(([x, y, z, turn]) => piece(ring(0.034, 0.0085, 10, 3.6), WOOD, [x, y, z], { turn: [-0.35, x * 0.9, turn] })),
+    piece(tube(0.262, 0.279, 0.075, 18), STRAW, [0, 0.492, -0.03], { turn: [-0.34, 0, 0], size: [0.96, 1, 0.98] }),
+    // The pencil of whoever is always measuring.
+    piece(tube(0.0175, 0.0175, 0.3, 6), RED, [0.2, 0.62, 0.12], { turn: [0.1, 0, -0.95] }),
+    piece(cone(0.0185, 0.055, 6), PAPER, [0.342, 0.721, 0.134], { turn: [0.1, 0, -0.95] }),
+    piece(tube(0.0195, 0.0195, 0.035, 6), PAPER, [0.075, 0.532, 0.105], { turn: [0.1, 0, -0.95] }),
   ],
   // Her own hair, put up in a hurry with a pencil and forgotten.
   bun: () => [
@@ -128,10 +137,7 @@ const MARKS = {
     ...[[-0.15, 0.4], [-0.055, 0.14], [0.055, -0.14], [0.15, -0.4]].map(([x, lean]) => piece(cone(0.062, 0.16, 6), hair, [x, -0.055 + Math.abs(x) * 0.42, 0.115], { turn: [Math.PI - 0.12, 0, lean] })),
     ...sides.map(k => piece(cone(0.052, 0.19, 7), hair, [k * 0.085, 0.212, 0.25], { turn: [0, k * 0.2, -k * 2.02] })),
   ],
-  hoops: hair => [
-    ...sides.map(k => piece(ring(0.045, 0.012, 12), STRAW, [k * 0.262, 0.225, 0.01])),
-    piece(ball(0.12, 8, 6), hair, [0, 0.3, -0.26]),
-  ],
+  studs: () => sides.map(k => piece(ball(0.023, 7, 5), STRAW, [k * 0.268, 0.258, 0.018])),
   // Round glasses, and the lines of whoever laughs alone.
   glasses: hair => [
     ...sides.map(k => piece(ring(0.088, 0.011, 18), INK, [k * 0.1, 0.372, 0.268])),
@@ -143,8 +149,10 @@ const MARKS = {
 };
 
 // The same head as the bust, simpler: seen from far above, on the board.
-const SHAPE_SEEN = { alba: [0.84, 0.8], tomas: [1.02, 1.16], ines: [0.96, 1.05], bruno: [0.9, 1.02] }; // how wide the skull and the jaw
-const SKIN_SEEN = { fair: '#ebc49a', tan: '#d29a66', dark: '#a86a44' };
+const SHAPE_SEEN = { alba: [0.84, 0.8], tomas: [1.02, 1.16], ines: [0.92, 0.96], bruno: [0.9, 1.02] }; // how wide the skull and the jaw
+// How high each brow is, right and left, and how much they frown.
+const BROW_SEEN = { alba: [-0.006, 0.022, 0.06], tomas: [0, 0, -0.14], ines: [-0.004, 0.024, -0.04], bruno: [-0.012, -0.012, 0.22] };
+export const SKIN_SEEN = { fair: '#ebc49a', tan: '#d29a66', dark: '#a86a44' };
 
 /** The head of a person for a figure of the board: one geometry, its centre at 0 and its radius 1. */
 export function headOf(name) {
@@ -155,8 +163,14 @@ export function headOf(name) {
     piece(ball(0.27, 9, 7), skin, [0, 0.33, 0], { size: [SHAPE_SEEN[name][0], 1, 0.94] }),
     piece(ball(0.2, 8, 6), skin, [0, 0.19, 0.045], { size: [SHAPE_SEEN[name][1], 1, 1] }),
     piece(cone(0.07, 0.2, 4), skin, [0, 0.31, 0.27], { turn: [-0.28, 0.78, 0] }),
-    ...sides.map(k => piece(ball(0.064, 8, 6), EYE, [k * 0.105, 0.382, 0.206])),
-    ...sides.map(k => piece(ball(0.038, 6, 5), INK, [k * 0.103, 0.38, 0.25])),
+    // Lids and brows, as in the portrait: with bare eyes everybody looked startled.
+    ...sides.flatMap((k, i) => [
+      piece(ball(0.06, 8, 6), EYE, [k * 0.103, 0.366, 0.21], { size: [1, 0.86, 1] }),
+      piece(ball(0.036, 6, 5), INK, [k * 0.101, 0.357, 0.25]),
+      piece(dome(0.069, 0.5), skin, [k * 0.103, 0.374, 0.208], { turn: [0.12, 0, 0] }),
+      piece(box(0.128, 0.014, 0.06), INK, [k * 0.105, 0.374, 0.247], { turn: [0.12, k * 0.3, 0] }),
+      piece(box(0.13, 0.032, 0.04), who.brow || INK, [k * 0.107, 0.449 + BROW_SEEN[name][i], 0.236], { turn: [0, k * 0.3, k * BROW_SEEN[name][2]] }),
+    ]),
     ...HATS[who.hat](),
     ...MARKS[who.mark](who.hair),
   ];
@@ -350,39 +364,37 @@ const FACES = {
     temper: { brow: [-0.004, -0.004], frown: [0.14, 0.14], tilt: 0.03 },
     wound: 0.29,
   },
-  // Round, everything big and nothing kept to herself.
+  // High cheeks and a wide jaw, one brow up: she has already done the sum and is
+  // waiting for you to finish yours.
   ines: {
     flesh: () => [
-      piece(ball(0.27, 18, 14), SKIN, [0, 0.335, 0], { size: [0.95, 1, 0.94] }),
-      piece(ball(0.2, 14, 10), SKIN, [0, 0.2, 0.035], { size: [1.03, 0.84, 0.94] }),
-      piece(ball(0.05, 10, 8), SKIN, [0, 0.062, 0.15], { size: [1.1, 0.7, 0.8] }),
-      ...sides.map(k => piece(ball(0.09, 12, 9), SKIN, [k * 0.135, 0.236, 0.138], { size: [1, 0.86, 0.86] })),
-      piece(cone(0.038, 0.13, 5), SKIN, [0, 0.335, 0.252], { turn: [-0.34, 0.63, 0] }),
-      piece(ball(0.043, 10, 8), SKIN, [0, 0.284, 0.274], { size: [1.05, 0.85, 0.9] }),
-      ...sides.map(k => piece(ball(0.03, 8, 6), SKIN, [k * 0.045, 0.278, 0.252], { size: [1.1, 0.85, 1] })),
+      piece(ball(0.27, 18, 14), SKIN, [0, 0.335, 0], { size: [0.91, 1.02, 0.93] }),
+      piece(ball(0.2, 14, 10), SKIN, [0, 0.185, 0.035], { size: [0.94, 0.9, 0.94] }),
+      piece(ball(0.058, 10, 8), SKIN, [0, 0.045, 0.145], { size: [1.15, 0.72, 0.85] }),
+      ...sides.map(k => piece(ball(0.082, 12, 9), SKIN, [k * 0.146, 0.268, 0.134], { size: [1, 0.62, 0.92] })),
+      piece(cone(0.042, 0.17, 5), SKIN, [0, 0.33, 0.258], { turn: [-0.32, 0.63, 0] }),
+      piece(ball(0.041, 10, 8), SKIN, [0, 0.277, 0.276], { size: [1.05, 0.82, 0.9] }),
+      ...sides.map(k => piece(ball(0.029, 8, 6), SKIN, [k * 0.044, 0.27, 0.254], { size: [1.1, 0.85, 1] })),
     ],
     lines: () => [
-      ...sides.map(k => piece(ball(0.0095, 6, 5), INK, [k * 0.024, 0.263, 0.3])),
-      // The pencil of whoever is always measuring.
-      piece(tube(0.015, 0.015, 0.24, 6), STRAW, [0.262, 0.4, 0.07], { turn: [Math.PI / 2 - 0.22, 0, 0.1] }),
-      piece(cone(0.016, 0.045, 6), INK, [0.262, 0.43, 0.205], { turn: [Math.PI / 2 - 0.22, 0, 0] }),
-      piece(tube(0.017, 0.017, 0.035, 6), RED, [0.262, 0.373, -0.06], { turn: [Math.PI / 2 - 0.22, 0, 0] }),
+      ...sides.map(k => piece(ball(0.0085, 6, 5), INK, [k * 0.024, 0.255, 0.3])),
+      ...sides.map(k => piece(cone(0.011, 0.045, 4), INK, [k * 0.16, 0.386, 0.198], { turn: [0, 0, -k * 1.1] })),
     ],
-    eyes: { apart: 0.103, at: [0.358, 0.218], ball: 0.061, tall: 1.02, lid: 0.047, pupil: 0.036 },
-    brow: { at: [0.462, 0.232], color: INK, pieces: (k, color) => [
-      piece(box(0.066, 0.02, 0.03), color, [-k * 0.027, -0.002, 0], { turn: [0, 0, k * 0.36] }),
-      piece(box(0.066, 0.017, 0.03), color, [k * 0.03, -0.003, -0.012], { turn: [0, 0, -k * 0.4] }),
+    eyes: { apart: 0.096, at: [0.364, 0.218], ball: 0.054, tall: 0.84, lid: 0.017, pupil: 0.032 },
+    brow: { at: [0.441, 0.236], color: INK, pieces: (k, color) => [
+      piece(box(0.07, 0.024, 0.03), color, [-k * 0.027, -0.002, 0], { turn: [0, 0, k * 0.22] }),
+      piece(box(0.064, 0.018, 0.03), color, [k * 0.034, -0.002, -0.012], { turn: [0, 0, -k * 0.38] }),
     ] },
-    mouth: { at: [0.178, 0.226], laugh: [1.08, 1.05], rest: () => [
-      piece(slab(crescent(0.1, 0.078, -0.004), 0.02), RED, [0, 0.013, 0]),
-      piece(slab(crescent(0.082, 0.05, 0.01), 0.018), EYE, [0, 0.002, 0.014]),
-      piece(box(0.008, 0.036, 0.012), INK, [0, -0.024, 0.03]),
+    mouth: { at: [0.146, 0.23], laugh: [0.95, 0.95], rest: () => [
+      stroke(0.088, 0.0115, 1.2, INK, [0.004, -0.004, 0], { tilt: 0.28 }),
+      piece(box(0.012, 0.036, 0.012), INK, [0.09, 0.032, -0.018], { turn: [0, 0, 0.35] }),
+      stroke(0.05, 0.0075, 0.9, INK, [0, -0.044, -0.006]),
     ], smile: () => [
-      piece(slab(crescent(0.112, 0.098, 0), 0.02), RED, [0, 0.02, 0]),
-      piece(slab(crescent(0.093, 0.068, 0.012), 0.018), EYE, [0, 0.008, 0.014]),
-      piece(box(0.008, 0.05, 0.012), INK, [0, -0.028, 0.03]),
+      piece(slab(crescent(0.092, 0.056, 0.012), 0.02), INK, [0, 0.016, 0]),
+      piece(slab(crescent(0.076, 0.036, 0.016), 0.018), EYE, [0, 0.009, 0.012]),
+      piece(box(0.007, 0.028, 0.012), INK, [0, -0.012, 0.026]),
     ] },
-    temper: { brow: [0.006, 0.006], frown: [-0.08, -0.08], tilt: 0.06 },
+    temper: { brow: [-0.004, 0.022], frown: [0.06, -0.12], tilt: 0.05 },
   },
   // A long jaw split at the chin, a nose somebody broke and a scar to show for it.
   bruno: {

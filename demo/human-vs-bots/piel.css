@@ -163,7 +163,7 @@ a { color: inherit; }
 .ajena .city-next { font-family: var(--punched); color: var(--glow); }
 
 /* ---- Who speaks -------------------------------------------------------------------- */
-.aviso { font-size: 17px; color: var(--ink); }
+.aviso { font-size: 17px; color: var(--ink); word-spacing: .12em; }
 .aviso-btn { min-height: 50px; }
 .aviso-breve { display: none; }
 .dock-chips .aviso:hover { color: var(--ink); }
@@ -294,6 +294,10 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .room-card { color: var(--glow); }
 .room-card h2 { font: 34px/.95 var(--punched); letter-spacing: .02em; color: var(--watching); }
 .room-line { margin-top: 5px; font-size: 16px; }
+.room-card .menu-group { border-top: 2px solid var(--rivet); }
+.room-card .menu-group > summary { font: 20px/1 var(--punched); letter-spacing: .02em; color: var(--thinking); }
+.room-card .menu-group > summary:hover { color: var(--glow); }
+.room-card .group-body > .room-part:first-child { border-top: 0; }
 .room-part { border-top: 2px solid var(--rivet); }
 .room-part h3 { font: 20px/1 var(--punched); text-transform: uppercase; letter-spacing: .02em; color: var(--thinking); }
 .room-says { font-size: 16px; color: var(--glow); }
@@ -355,7 +359,8 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .quien-tx { color: var(--paper); font-size: 15px; line-height: 1.12; white-space: nowrap; }
 .quien-tx strong { flex: none; font: 20px/1 var(--cut); text-transform: uppercase; }
 .caras-lista strong { font: 19px/1 var(--cut); text-transform: uppercase; }
-.opciones [data-skinned="button"]:has(small) { min-height: 58px; }
+.opciones [data-skinned="button"]:has(small) { min-height: 62px; }
+.opciones [aria-pressed="true"]:has(small) .dos { margin-top: -5px; }
 .opciones .dos { align-items: center; }
 .opciones small, .caras-lista small { font: 500 14px/1 var(--text); word-spacing: .13em; text-transform: none; }
 .quien-btn[data-skinned] { min-width: 0; min-height: 0; padding: 0; }
@@ -376,7 +381,6 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .alto .tandas .vt[data-skinned] { min-height: 74px; }
 /* A way to win that does not count is crossed out. */
 .tandas .vt { flex-direction: column; gap: 5px; }
-.tandas .vt span[data-t]::before { content: none; }
 .tandas .vt[aria-pressed="false"] span[data-t] { text-decoration: line-through 3px; }
 .partida #btnSetupPlay[data-skinned] { min-height: 62px; font-size: 32px; }
 .setup-sheet [data-skinned="button"] { font-size: 18px; padding-inline: 10px; }
@@ -427,7 +431,7 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .city-label.corta .name { display: none; }
 .city-label.corta .idle-tag { align-self: stretch; width: 22px; margin: 0; padding: 0; overflow: hidden; color: transparent; background: var(--ochre) var(--ico-prod) center / 15px no-repeat; }
 .map-labels[data-size="s"] .city-label { font-size: 14px; gap: 4px; padding-right: 5px; }
-.map-hp { width: 38px; height: 7px; border: 2px solid var(--ink); background: var(--paper); }
+.map-hp { width: 40px; height: 10px; border: 2.5px solid var(--ink); background: var(--paper); }
 .map-hp span { display: block; height: 100%; background: var(--bottle); }
 .map-hp span.mid { background: var(--ochre); }
 .map-hp span.low { background: var(--red); }
@@ -464,13 +468,14 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .focus-ping.go::before { animation: marca 1.2s ease-out both; }
 /* The land of the first task: a flag planted in it. */
 .site-flag::before { content: ""; position: absolute; left: -2px; bottom: -4px; width: 5px; height: calc(62px + var(--lift, 0px)); background: var(--ink); clip-path: polygon(0 0, 100% 2%, 70% 100%, 20% 100%); }
-.site-flag span { position: absolute; left: 2px; bottom: calc(30px + var(--lift, 0px)); padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
+.site-flag span { position: absolute; left: 2px; bottom: calc(30px + var(--lift, 0px)); padding: 4px 20px 5px 9px; background: var(--ink); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, calc(100% - 9px) 50%, 98% 100%, 0 96%); isolation: isolate; }
 .site-flag.sola span { display: none; }
 .vt[data-skinned] { padding-inline: 4px; font-size: 16px; letter-spacing: 0; }
 /* The first city of each side has a star. */
 .city-label .name.primera::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-left: 6px; background: currentColor; clip-path: polygon(50% 0, 62% 35%, 100% 37%, 70% 59%, 81% 97%, 50% 75%, 20% 96%, 31% 59%, 0 38%, 38% 35%); }
-.site-flag.izq span { left: auto; right: -2px; padding: 4px 9px 5px 20px; clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 10% 50%); }
-.site-flag span::before { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--ink); }
+.site-flag.izq span { left: auto; right: -2px; padding: 4px 9px 5px 20px; clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 9px 50%); }
+.site-flag.izq span::before { clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 9px 50%); }
+.site-flag span::before { content: ""; position: absolute; inset: 2.5px; z-index: -1; background: var(--ochre); clip-path: polygon(0 0, 100% 5%, calc(100% - 9px) 50%, 98% 100%, 0 96%); }
 .turn-banner { padding: 9px 26px 11px; background: var(--ink); color: var(--paper); font: 27px/1 var(--cut); text-transform: uppercase; clip-path: polygon(1% 8%, 99% 0, 100% 92%, 0 100%); }
 @keyframes cartel { from { opacity: 0; transform: translateX(-50%) rotate(-1.5deg); } 12% { opacity: 1; transform: translateX(-50%); } 85% { opacity: 1; } to { opacity: 0; transform: translateX(-50%); } }
 /* The plate of the rival says it already. */
@@ -520,8 +525,8 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
   .city-build .cara { width: 46px; height: 46px; }
   .dock-row [data-chip="move"][data-skinned] { padding-inline: 6px; font-size: 16px; text-align: center; }
   .sol { font-size: 22px; }
-  .sol:has(small) { font-size: 18px; }
-  .sol small { margin-top: 2px; font-size: 14.5px; }
+  .sol:has(small) { padding-top: 9px; font-size: 17px; }
+  .sol small { margin-top: 1px; font-size: 14px; }
   .toasts .aviso { font-size: 16px; line-height: 1.14; }
   .toasts .aviso-btn { min-height: 46px; font-size: 18px; padding-inline: 9px; }
   .rivales { font-size: 15px; }

@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { dollShape, hasDoll, wearDoll, wholeOf } from './figuras3d.js';
+import { PEOPLE, SKIN_SEEN } from './personas.js';
 import { giveHead, headPart, headPlace } from './gorros.js';
 import { merged, part } from './hecho.js';
 import { gearOf, giveKit, kitHeight, kitPlaces, woundsOf } from './pertrechos.js';
@@ -92,37 +93,49 @@ const HANDLE = '#8a5a2b';
 // A worker is somebody: with a person (gorros.js) the plain head and the yellow
 // hat give way to theirs.
 const PROCEDURAL_BUILDERS = {
-  'unit-worker': person => [
-    { name: 'legL', at: [-0.065, 0.22, 0], parts: [
-      part(new THREE.BoxGeometry(0.075, 0.2, 0.085), '#2c4f8f', { y: -0.1 }),
-      part(new THREE.BoxGeometry(0.085, 0.045, 0.12), '#4a3122', { y: -0.2, z: 0.015 }),
-    ] },
-    { name: 'legR', at: [0.065, 0.22, 0], parts: [
-      part(new THREE.BoxGeometry(0.075, 0.2, 0.085), '#2c4f8f', { y: -0.1 }),
-      part(new THREE.BoxGeometry(0.085, 0.045, 0.12), '#4a3122', { y: -0.2, z: 0.015 }),
-    ] },
-    { name: 'body', at: [0, 0, 0], parts: [
-      part(new THREE.CylinderGeometry(0.12, 0.14, 0.27, 8), HUMAN, { y: 0.345 }),
-      part(new THREE.BoxGeometry(0.15, 0.12, 0.02), CREAM, { y: 0.43, z: 0.12 }),
-      part(new THREE.BoxGeometry(0.14, 0.16, 0.08), BRONZE, { y: 0.36, z: -0.14 }),
-      part(new THREE.CylinderGeometry(0.145, 0.145, 0.03, 8), '#6b4a2b', { y: 0.24 }),
-      ...(person ? [headPart(person, { y: 0.6, radius: 0.13 })] : [
-        part(new THREE.SphereGeometry(0.09, 8, 6), SKIN, { y: 0.56 }),
-        part(new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), HAT, { y: 0.585 }),
-        part(new THREE.CylinderGeometry(0.13, 0.13, 0.014, 10), HAT, { y: 0.588, z: 0.012 }),
-      ]),
-      part(new THREE.BoxGeometry(0.06, 0.2, 0.07), HUMAN, { x: -0.165, y: 0.36, rz: -0.18 }),
-    ] },
-    // The tool arm: pivot at the shoulder; a pickaxe in the hand.
-    { name: 'arm', at: [0.165, 0.44, 0], parts: [
-      part(new THREE.BoxGeometry(0.06, 0.19, 0.07), HUMAN, { y: -0.09 }),
-      part(new THREE.SphereGeometry(0.035, 6, 4), SKIN, { y: -0.2 }),
-      part(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 5), HANDLE, { y: -0.31 }),
-      part(new THREE.BoxGeometry(0.03, 0.035, 0.2), STEEL, { y: -0.47 }),
-      part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: 0.125, rx: R90 }),
-      part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: -0.125, rx: -R90 }),
-    ] },
-  ],
+  'unit-worker': person => {
+    // Overalls and sleeves up, or a padded jacket with its plates: as in the portrait.
+    const guard = person === 'bruno';
+    const skin = person ? SKIN_SEEN[PEOPLE[person].skin] : SKIN;
+    const [sleeve, leg] = guard ? [HUMAN, '#2c4f8f'] : [CREAM, HUMAN];
+    return [
+      ...[['legL', -0.065], ['legR', 0.065]].map(([name, x]) => ({ name, at: [x, 0.22, 0], parts: [
+        part(new THREE.BoxGeometry(0.075, 0.2, 0.085), leg, { y: -0.1 }),
+        part(new THREE.BoxGeometry(0.085, 0.045, 0.12), '#4a3122', { y: -0.2, z: 0.015 }),
+      ] })),
+      { name: 'body', at: [0, 0, 0], parts: [
+        part(new THREE.CylinderGeometry(0.12, 0.14, 0.27, 8), sleeve, { y: 0.345 }),
+        ...(guard ? [
+          part(new THREE.CylinderGeometry(0.07, 0.115, 0.05, 8), STEEL, { y: 0.475 }),
+          ...[-1, 1].map(k => part(new THREE.SphereGeometry(0.075, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), STEEL, { x: k * 0.15, y: 0.435, rz: -k * 0.3 })),
+        ] : [
+          part(new THREE.CylinderGeometry(0.128, 0.146, 0.12, 8), HUMAN, { y: 0.275 }),
+          part(new THREE.BoxGeometry(0.15, 0.12, 0.02), HUMAN, { y: 0.4, z: 0.122 }),
+          part(new THREE.BoxGeometry(0.07, 0.05, 0.02), BRONZE, { y: 0.4, z: 0.134 }),
+          part(new THREE.BoxGeometry(0.03, 0.1, 0.02), HUMAN, { x: -0.055, y: 0.465, z: 0.105, rx: -0.35 }),
+        ]),
+        part(new THREE.BoxGeometry(0.14, 0.16, 0.08), BRONZE, { y: 0.36, z: -0.14 }),
+        part(new THREE.CylinderGeometry(0.147, 0.147, 0.03, 8), '#6b4a2b', { y: 0.24 }),
+        ...(person ? [headPart(person, { y: 0.6, radius: 0.13 })] : [
+          part(new THREE.SphereGeometry(0.09, 8, 6), SKIN, { y: 0.56 }),
+          part(new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), HAT, { y: 0.585 }),
+          part(new THREE.CylinderGeometry(0.13, 0.13, 0.014, 10), HAT, { y: 0.588, z: 0.012 }),
+        ]),
+        part(new THREE.BoxGeometry(0.06, 0.11, 0.07), sleeve, { x: -0.155, y: 0.405, rz: -0.18 }),
+        part(new THREE.BoxGeometry(0.05, 0.12, 0.06), skin, { x: -0.178, y: 0.3, rz: -0.18 }),
+      ] },
+      // The tool arm: pivot at the shoulder; a pickaxe in the hand.
+      { name: 'arm', at: [0.165, 0.44, 0], parts: [
+        part(new THREE.BoxGeometry(0.06, 0.11, 0.07), sleeve, { y: -0.05 }),
+        part(new THREE.BoxGeometry(0.05, 0.1, 0.06), skin, { y: -0.15 }),
+        part(new THREE.SphereGeometry(0.035, 6, 4), skin, { y: -0.2 }),
+        part(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 5), HANDLE, { y: -0.31 }),
+        part(new THREE.BoxGeometry(0.03, 0.035, 0.2), STEEL, { y: -0.47 }),
+        part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: 0.125, rx: R90 }),
+        part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: -0.125, rx: -R90 }),
+      ] },
+    ];
+  },
 };
 
 // M8: the neutral raider, an original low-poly shape: hooded rust cloak, a
@@ -487,8 +500,11 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
     if (template) {
       const object = SkeletonUtils.clone(template.object);
       if (hasDoll(id)) {
-        if (template.doll === undefined) template.doll = dollShape(standing(template), id);
-        if (template.doll) wearDoll(object, track(geometries, template.doll), materials.normal);
+        const own = id === 'unit-pioneer' ? person : null;
+        template.dolls ||= new Map();
+        if (!template.dolls.has(own)) template.dolls.set(own, dollShape(standing(template), id, own));
+        const doll = template.dolls.get(own);
+        if (doll) wearDoll(object, track(geometries, doll), materials.normal);
       }
       if (person && id === 'unit-pioneer') {
         template.head ||= headPlace(standing(template), template.height);

@@ -41,15 +41,19 @@ const LOT_SIZE = Object.freeze({ granary: 0.43, library: 0.42, datahall: 0.4, be
 /** Where the wall runs, from the middle to each side; its towers stand at the corners. */
 export const WALL_AT = HEX_INRADIUS - 0.075;
 
+/** How a village stands: its front and one of its sides in sight. */
+export const THREE_QUARTERS = 0.62;
+
 /** Room for whoever stands in the city. */
 export const SQUARE = Object.freeze({ x: UNIT_ON_CITY_OFFSET / Math.SQRT2, z: UNIT_ON_CITY_OFFSET / Math.SQRT2, radius: 0.2 });
 
 const at = (way, far, aside = 0) => ({ x: Math.cos(way * DEG) * far - Math.sin(way * DEG) * aside, z: Math.sin(way * DEG) * far + Math.cos(way * DEG) * aside });
 
-// The places for houses, in the order they are taken: first around the well,
+// The places for houses, in the order they are taken: first around the well, at
+// its sides, where one sees them from above and they hide nothing,
 // then two on each side of the hex. side: which road would run over it.
 const PLACES = [
-  ...[[177, 0.46], [243, 0.41], [302, 0.41], [130, 0.44], [354, 0.43]].map(([way, far]) => ({ ...at(way, far), way, side: null })),
+  ...[[177, 0.47], [354, 0.43], [243, 0.41], [302, 0.41], [130, 0.44]].map(([way, far]) => ({ ...at(way, far), way, side: null })),
   ...[3, 2, 4, 5, 0, 1].flatMap(side => [-1, 1].map(k => ({ ...at(side * 60, 0.69, k * 0.115), way: side * 60, side }))),
 ];
 export const MOST_HOUSES = PLACES.length;
@@ -74,8 +78,9 @@ export function townPlan(city, { roads = [] } = {}) {
   const houses = free.slice(0, housesFor(city.pop ?? 1)).map((place, i) => {
     const floors = size === 2 && !(i < 2) ? 1 + Math.floor(dice(i, 1) * 2.3) : 1;
     const jitter = square ? 0 : (dice(i, 2) - 0.5) * 0.5;
-    // The ones by the road look at it; the rest look at the well.
-    const yaw = -(place.way - 90) * DEG + jitter;
+    // The ones by the road look at it. The first ones stand as the hall does, a
+    // corner toward the camera: front on, all one sees from above is a roof.
+    const yaw = square || place.side !== null ? -(place.way - 90) * DEG + jitter : THREE_QUARTERS + jitter * 0.7;
     return {
       x: place.x + (square ? 0 : (dice(i, 3) - 0.5) * 0.03),
       z: place.z + (square ? 0 : (dice(i, 4) - 0.5) * 0.03),

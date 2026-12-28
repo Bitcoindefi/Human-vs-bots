@@ -10,7 +10,7 @@ function shared(a, b) {
 }
 
 // How much worse than the first choice each spot is, as a share of the tag.
-const DISLIKE = { above: 0, below: 0.05, high: 0.12, roof: 0.22 };
+const DISLIKE = { above: 0, below: 0.02, high: 0.12, roof: 0.22 };
 // A tag stays where it is unless another spot is clearly better.
 const STAY = 0.06;
 
@@ -38,7 +38,7 @@ export function tagHides({ w, h, at, units = [] }) {
 }
 
 /** Whether a tag lies under a panel of the interface: half a name says nothing. */
-export const tagUnder = (tag, panels = []) => panels.some(panel => shared(tag, panel) > tag.w * tag.h * 0.12);
+export const tagUnder = (tag, panels = []) => panels.some(panel => shared(tag, panel) > tag.w * tag.h * 0.05);
 
 // A city this many px past the edge still shows some of its houses.
 const REACH = 40;

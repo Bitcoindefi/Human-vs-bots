@@ -330,7 +330,7 @@ export function createFaunaLayer({ scene }) {
     for (const { q, r, id } of frame.rumours || []) {
       const { x, z } = cellPosition3d(q, r);
       // Few and big: small ones are all outline, and look like dirt on the paper.
-      circles.push({ x, y: 1.15, z, radius: 0.8, count: 3, speed: 0.5, tint: '#2b2420', size: 1, seed: id * 7.3, still: true });
+      circles.push({ x, y: 1.15, z, radius: 0.8, count: 3, speed: 0.5, tint: '#6f7a7d', size: 0.78, seed: id * 7.3, still: true });
     }
   }
 

@@ -106,12 +106,16 @@ const standingYaw = u => (u.kind === 'bot' ? -1 : 1) * (0.16 + 0.62 * ((u.id * 0
 // Nobody on foot is left with its back to us: it turns, up to this much to the side.
 const SIDEWAYS = 0.72;
 const showing = yaw => Math.min(SIDEWAYS, Math.max(-SIDEWAYS, Math.atan2(Math.sin(yaw), Math.cos(yaw))));
+// Several that came the same way do not end up in a row, like toys out of one box.
+const askew = u => ((u.id * 0.618) % 1 - 0.5) * 0.8;
 // How each one stands: turns of the head and the arms, in radians, as one sees it.
 const STANCES = {
   bot: [
     { Head: [0, 0.3, 0] },
     { Head: [0, -0.34, 0.08], R_Upperarm: [-1.35, 0, -0.25] }, // the saw held out
     { Head: [0, 0.1, -0.16], L_Upperarm: [-0.15, 0, 0.75], R_Upperarm: [-0.15, 0, -0.75] }, // arms wide
+    { Head: [-0.2, 0.22, 0.06], L_Upperarm: [-1.15, 0, 0.3] }, // the other one out
+    { Head: [0.14, -0.12, 0.05], R_Upperarm: [-2.2, 0, -0.3], L_Upperarm: [-0.1, 0, 0.35] }, // the saw up high
   ],
   human: [
     { Head: [0, 0.16, 0] },
@@ -544,7 +548,7 @@ export function createRenderer3D(deps) {
         setOff(entry, u, path);
       }
       if (entry.q !== u.q || entry.r !== u.r) {
-        if (!fx.walks.has(u.id)) entry.restYaw = showing(yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r)));
+        if (!fx.walks.has(u.id)) entry.restYaw = showing(yawBetween(cellPosition3d(entry.q, entry.r), cellPosition3d(u.q, u.r)) + askew(u));
         entry.q = u.q;
         entry.r = u.r;
       }
@@ -1297,8 +1301,8 @@ export function createRenderer3D(deps) {
     const head = projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z });
     if (!foot.visible || !head.visible) return null;
     const w = Math.max(14, bar * 0.9);
-    const top = head.y - (u.damaged || u.selected ? 6 : 0);
-    return { x: foot.x - w / 2, y: top, w, h: Math.max(4, foot.y - top) + bar * 0.2 }; // down to the front of its disc
+    const top = head.y;
+    return { x: foot.x - w / 2, y: top, w, h: Math.max(4, foot.y - top) + (u.damaged || u.selected ? bar * 0.3 + 11 : bar * 0.2) }; // down to the front of its disc
   }
 
   // The boxes on screen of the units around a city (not the one inside it). The one
@@ -1419,7 +1423,9 @@ export function createRenderer3D(deps) {
         node.width = width;
       }
       const at = e.group.position;
-      placeNode(node, projectPoint(pose, viewport, { x: at.x, y: at.y + e.model.height + 0.12, z: at.z }));
+      // At its feet: over its head it lay on the horns of whoever has them.
+      const foot = projectPoint(pose, viewport, { x: at.x, y: at.y, z: at.z });
+      placeNode(node, { ...foot, y: foot.y + Math.round(bar * 0.3) + 11 });
     }
     // M8: a hurt camp shows its HP over the palisade.
     for (const camp of barbs ? barbs.camps() : []) {
@@ -1887,7 +1893,7 @@ export function createRenderer3D(deps) {
       const bar = Math.round(parseFloat(labels.style.getPropertyValue('--hp-w')) || 30);
       const tags = [
         ...[...labelNodes.values()].map(node => ({ node, w: node.w, h: node.h })),
-        ...[...hpNodes.values()].map(node => ({ node, w: bar, h: 5 })),
+        ...[...hpNodes.values()].map(node => ({ node, w: 40, h: 10 })),
       ].filter(({ node }) => node.at).map(({ node, w, h }) => ({ x: node.at.x - w / 2, y: node.at.y - h, w, h }));
       const on = (list, tall, wide) => list.map(({ q, r }) => cellAt(q, r) && standingBox(pose, { ...cellPosition3d(q, r), y: cellAt(q, r).top }, tall, wide));
       return [
