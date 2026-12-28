@@ -547,3 +547,6 @@ body[data-motion="off"] :is(*, *::before, *::after) { animation: none !important
   .talla { display: none; }
   [data-skinned="button"], [data-skinned="switch"], .ficha { border: 2px solid; }
 }
+
+/* The narrowest phones: the names of the orders keep off the edge of their buttons. */
+@media (max-width: 374px) { .unit-card .btn-label { font-size: 14px; letter-spacing: -.03em; } }
