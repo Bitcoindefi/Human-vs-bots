@@ -61,7 +61,7 @@ test('the sheet covers every point of every unknown hex, rough edge included', (
   assert.ok(points > 500);
 });
 
-test('the middle of a known hex is always clear and its rim fades', () => {
+test('the middle of a known hex is always clear and its rim is cut, with a soft edge of a point or so', () => {
   const alpha = fogCoverPixels(field, fogNoise());
   let partial = 0;
   eachPoint(field, (x, z, o) => {
@@ -71,7 +71,7 @@ test('the middle of a known hex is always clear and its rim fades', () => {
     if (Math.hypot(x - p.x, z - p.z) < HEX_INRADIUS - FOG_RIM) assert.equal(alpha[o + 3], 0, `${q},${r}`);
     if (alpha[o + 3] > 20 && alpha[o + 3] < 235) partial += 1;
   });
-  assert.ok(partial > 40, `${partial} points in between`);
+  assert.ok(partial > 10 && partial < 60, `${partial} points in between`);
 });
 
 test('only seen hexes are marked to dim', () => {

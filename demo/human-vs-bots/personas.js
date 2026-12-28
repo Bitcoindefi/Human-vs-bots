@@ -136,7 +136,7 @@ const COATS = {
     piece(cone(0.055, 0.17, 4), RED, [-0.115, 0.105, 0.26], { turn: [-0.35, 0, -0.5] }),
     piece(cone(0.05, 0.15, 4), RED, [-0.015, 0.095, 0.27], { turn: [-0.35, 0, 0.35] }),
   ],
-  // Tomás was at sea: square shoulders, wide lapels over a striped shirt and two
+  // Tomas was at sea: square shoulders, wide lapels over a striped shirt and two
   // rows of brass.
   reefer: () => [
     piece(box(0.78, 0.42, 0.42), COAT, [0, -0.02, -0.03]),
@@ -148,7 +148,7 @@ const COATS = {
     ...sides.flatMap(k => [0.0, -0.1].map(y => piece(ball(0.03, 8, 6), STRAW, [k * 0.19, y, 0.26]))),
     ...sides.map(k => piece(box(0.17, 0.04, 0.2), STRAW, [k * 0.35, 0.255, -0.03], { turn: [0, 0, -k * 0.24] })),
   ],
-  // Inés builds: a shirt with the sleeves up and overalls with one strap undone.
+  // Ines builds: a shirt with the sleeves up and overalls with one strap undone.
   overalls: () => [
     piece(tube(0.23, 0.36, 0.44, 12), PAPER, [0, 0.0, 0], { size: [1, 1, 0.72] }),
     ...sides.map(k => piece(ball(0.13, 10, 8), PAPER, [k * 0.31, 0.09, 0], { size: [1, 1.05, 1] })),

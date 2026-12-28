@@ -23,7 +23,7 @@ Turn-based strategy game with a Web3-ready flow on Stellar.
 From repo root:
 
 ```bash
-python3 -m http.server 4180 --directory /workspaces/Human-vs-bots
+node scripts/serve.mjs 4180
 "$BROWSER" http://127.0.0.1:4180/
 ```
 

@@ -65,6 +65,7 @@ function fileOf(name) {
     const file = { image, ready: false, missing: false };
     image.onload = () => { file.ready = true; };
     image.onerror = () => { file.missing = true; };
+    image.fetchPriority = 'high'; // a face on screen goes before the files of the 3D view
     image.src = new URL(`${name}.webp`, BASE).href;
     files.set(name, file);
   }

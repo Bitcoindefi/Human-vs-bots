@@ -305,6 +305,17 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 /* The picture brings its own dark ground: the lighter of the two shows, so
    the plate has no seams of its own at any width. */
 .setup-card > .poster-bot { mix-blend-mode: lighten; z-index: 1; left: calc(50% + 65 * var(--u)); bottom: calc(14 * var(--u)); height: var(--face); width: var(--face); }
+/* While the files come: the title on its two grounds, and three cuts that come and go. */
+.telon > :not(.poster-title, script, .telon-aviso) { visibility: hidden; }
+.telon-aviso { position: absolute; z-index: 5; left: max(18px, calc(50% - 633 * var(--u))); bottom: 12%; max-width: 300px; min-height: 56px; padding: 12px 18px 14px; border: 0; background: var(--paper); color: var(--ink); font: 700 18px/1.2 var(--text); text-align: left; box-shadow: 0 0 0 3px var(--ink); cursor: pointer; }
+.telon.cortado::after { display: none; }
+.telon .poster-vs { background: var(--red); }
+.telon::before { content: ""; position: absolute; inset: 0; background: var(--metal);
+  clip-path: polygon(calc(50% + 158 * var(--u)) 0, 100% 0, 100% 100%, calc(50% + 98 * var(--u)) 100%, calc(50% + 112 * var(--u)) 58%, calc(50% + 140 * var(--u)) 46%, calc(50% + 130 * var(--u)) 22%); }
+.telon.alto::before { clip-path: polygon(calc(var(--ox) + 82 * var(--u)) calc(122 * var(--u)), 100% calc(120 * var(--u)), 100% 100%, calc(var(--ox) + 150 * var(--u)) 100%, calc(var(--ox) + 112 * var(--u)) calc(235 * var(--u)), calc(var(--ox) + 107 * var(--u)) calc(200 * var(--u)), calc(var(--ox) + 87 * var(--u)) calc(172 * var(--u))); }
+.telon::after { content: ""; position: absolute; left: max(18px, calc(50% - 633 * var(--u))); bottom: 12%; width: 132px; height: 34px; background: var(--ink);
+  clip-path: polygon(0 100%, 14% 0, 20% 0, 9% 100%, 36% 100%, 50% 0, 57% 0, 46% 100%, 72% 100%, 87% 0, 95% 0, 83% 100%); animation: tallando 1.5s steps(4, jump-none) infinite; }
+@keyframes tallando { from { width: 0; } to { width: 132px; } }
 .poster-foot { display: contents; }
 .poster-foot > .talla { display: none; }
 .poster-menu { position: absolute; z-index: 4; left: max(18px, calc(50% - 633 * var(--u))); top: calc(250 * var(--u)); width: max(calc(300 * var(--u)), 250px); display: grid; grid-template-columns: repeat(6, 1fr); gap: 11px 9px; }
@@ -329,8 +340,13 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .setup-sheet { width: min(560px, 100%); max-height: 100%; display: flex; }
 .sheet-body { width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 18px 24px 22px; display: grid; gap: 13px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.setup-grid { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 9px 14px; }
+.setup-grid { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 9px 14px; }
 .setup-card:not(.two-ais) .setup-llm-a { display: none; }
+.caras-lista { display: flex; align-items: center; gap: 16px; min-height: 66px; }
+.caras-fila { display: flex; gap: 12px; padding-left: 3px; }
+.caras-fila .rival-btn { width: 54px; height: 54px; }
+.caras-lista strong { min-width: 0; }
+.setup-actions { display: grid; }
 .victory-toggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 
 /* ---- The pause, the settings and the machine room --------------------------------- */
@@ -468,7 +484,12 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .rival-btn { width: 56px; height: 56px; }
   .setup-more, .hoja { padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); }
   .sheet-body { padding: 14px 15px 18px; }
-  .setup-grid, .setup-world { grid-template-columns: 96px 1fr; gap: 8px 10px; }
+  .setup-grid, .setup-world { grid-template-columns: 84px minmax(0, 1fr); gap: 8px 10px; }
+  .setup-more .sheet-body { padding: 16px 16px 18px; }
+  .caras-lista { flex-wrap: wrap; gap: 7px 12px; }
+  .caras-lista .dos { flex-direction: row; align-items: baseline; gap: 7px; }
+  .caras-fila { gap: 10px; }
+  .caras-fila .rival-btn { width: 48px; height: 48px; }
   #victoryLabel, .victory-toggles { grid-column: 1 / -1; }
   .ajustes { grid-template-columns: 88px 1fr; gap: 6px 10px; }
   .faena { min-height: 112px; padding: 16px 16px 16px 138px; }

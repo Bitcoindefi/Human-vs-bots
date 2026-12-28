@@ -65,6 +65,8 @@ const FRAGMENT = `
     vec3 fogSheet = mix( uFogDeep, uFogSheet, smoothstep( 0.25, 0.75, fogTone ) );
     float fogLevel = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_LINE_SCALE)} + ${glsl(FOG_LINE_OFFSET)} ).r * ${glsl(FOG_LINE_LEVELS)};
     float fogLine = 1.0 - smoothstep( 0.0, 1.6, abs( fract( fogLevel ) - 0.5 ) / max( fwidth( fogLevel ), 0.0001 ) );
+    // From afar the lines would touch: they go before they turn into noise.
+    fogLine *= 1.0 - smoothstep( 0.045, 0.08, length( fwidth( vFogSpot ) ) );
     fogSheet *= 1.0 + fogLine * ${glsl(FOG_LINE_LIGHT)};
     // The sheet is cut out by hand: a clean lip of paper, then the line of ink.
     float fogWide = clamp( 0.05 / max( length( fwidth( vFogSpot ) ), 0.0001 ), 1.0, 5.0 );

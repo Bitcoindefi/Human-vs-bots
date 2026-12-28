@@ -16,6 +16,129 @@
     <link rel="preload" href="./letra/Gubia.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./letra/Troquel.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./letra/AlegreyaSans-Medium.woff2" as="font" type="font/woff2" crossorigin>
+    <!-- carga.test.mjs writes this list: every file of the game is asked for at once. -->
+    <!-- precarga -->
+    <link rel="modulepreload" href="./game.js">
+    <link rel="modulepreload" href="./ai-opponent.js">
+    <link rel="modulepreload" href="./lugares.js">
+    <link rel="modulepreload" href="../engine/resource-model.js">
+    <link rel="modulepreload" href="./fog.js">
+    <link rel="modulepreload" href="./hex.js">
+    <link rel="modulepreload" href="./terrain-work.js">
+    <link rel="modulepreload" href="./mundo.js">
+    <link rel="modulepreload" href="./rng.js">
+    <link rel="modulepreload" href="../engine/barbarian-model.js">
+    <link rel="modulepreload" href="./textos.js">
+    <link rel="modulepreload" href="./settings.js">
+    <link rel="modulepreload" href="./audio-events.js">
+    <link rel="modulepreload" href="./rules.js">
+    <link rel="modulepreload" href="../engine/city-model.js">
+    <link rel="modulepreload" href="../engine/combat-model.js">
+    <link rel="modulepreload" href="./empire.js">
+    <link rel="modulepreload" href="../engine/production-model.js">
+    <link rel="modulepreload" href="./tech-tree.js">
+    <link rel="modulepreload" href="../engine/tech-model.js">
+    <link rel="modulepreload" href="./hub-bridge.js">
+    <link rel="modulepreload" href="./rival-labels.js">
+    <link rel="modulepreload" href="./obra.js">
+    <link rel="modulepreload" href="./rumbo.js">
+    <link rel="modulepreload" href="./ciclo.js">
+    <link rel="modulepreload" href="./barbarians.js">
+    <link rel="modulepreload" href="./ai-heuristic.js">
+    <link rel="modulepreload" href="./encargos.js">
+    <link rel="modulepreload" href="./fauna.js">
+    <link rel="modulepreload" href="./mapgen.js">
+    <link rel="modulepreload" href="./metas.js">
+    <link rel="modulepreload" href="./voces.js">
+    <link rel="modulepreload" href="./victory.js">
+    <link rel="modulepreload" href="../engine/setup-model.js">
+    <link rel="modulepreload" href="./foto.js">
+    <link rel="modulepreload" href="./libro.js">
+    <link rel="modulepreload" href="./proof.js">
+    <link rel="modulepreload" href="./sello.js">
+    <link rel="modulepreload" href="./caserio.js">
+    <link rel="modulepreload" href="./scene-layout.js">
+    <link rel="modulepreload" href="./novedades.js">
+    <link rel="modulepreload" href="./retratos.js">
+    <link rel="modulepreload" href="./gestos.js">
+    <link rel="modulepreload" href="./model-manifest.js">
+    <link rel="modulepreload" href="./motion.js">
+    <link rel="modulepreload" href="./retratos-hojas.js">
+    <link rel="modulepreload" href="./retratos-sello.js">
+    <link rel="modulepreload" href="./ui.js">
+    <link rel="modulepreload" href="./briefing.js">
+    <link rel="modulepreload" href="./minimapa.js">
+    <link rel="modulepreload" href="./piel.js">
+    <link rel="modulepreload" href="./iconos.js">
+    <link rel="modulepreload" href="./renglon.js">
+    <link rel="modulepreload" href="./input.js">
+    <link rel="modulepreload" href="./hallazgo.js">
+    <link rel="modulepreload" href="./context-actions.js">
+    <link rel="modulepreload" href="./phone-hud.js">
+    <link rel="modulepreload" href="./gestures.js">
+    <link rel="modulepreload" href="./render.js">
+    <link rel="modulepreload" href="./camera.js">
+    <link rel="modulepreload" href="./camera3d.js">
+    <link rel="modulepreload" href="./pick3d.js">
+    <link rel="modulepreload" href="./frame-scheduler.js">
+    <link rel="modulepreload" href="./render2d.js">
+    <link rel="modulepreload" href="./fog-field.js">
+    <link rel="modulepreload" href="./ground.js">
+    <link rel="modulepreload" href="./rivers.js">
+    <link rel="modulepreload" href="./terrain2d.js">
+    <link rel="modulepreload" href="./borders.js">
+    <link rel="modulepreload" href="./land2d.js">
+    <link rel="modulepreload" href="./dressing.js">
+    <link rel="modulepreload" href="./props2d.js">
+    <link rel="modulepreload" href="./tiles2d.js">
+    <link rel="modulepreload" href="./fichas2d.js">
+    <link rel="modulepreload" href="./huellas.js">
+    <link rel="modulepreload" href="./paisaje.js">
+    <link rel="modulepreload" href="./uncover.js">
+    <link rel="modulepreload" href="./yields.js">
+    <link rel="modulepreload" href="./yield-marks.js">
+    <link rel="modulepreload" href="./map-tags.js">
+    <link rel="modulepreload" href="../engine/ux-model.js">
+    <link rel="modulepreload" href="./chronicle.js">
+    <link rel="modulepreload" href="./portada.js">
+    <link rel="modulepreload" href="./pausa.js">
+    <link rel="modulepreload" href="./opciones.js">
+    <link rel="modulepreload" href="./audio.js">
+    <link rel="modulepreload" href="./toques.js">
+    <link rel="modulepreload" href="./render3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="../vendor/three/build/three.module.min.js" fetchpriority="low">
+    <link rel="modulepreload" href="./tinta3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./fog3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./models3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="../vendor/three/examples/jsm/loaders/GLTFLoader.js" fetchpriority="low">
+    <link rel="modulepreload" href="../vendor/three/examples/jsm/utils/BufferGeometryUtils.js" fetchpriority="low">
+    <link rel="modulepreload" href="../vendor/three/examples/jsm/utils/SkeletonUtils.js" fetchpriority="low">
+    <link rel="modulepreload" href="./gorros.js" fetchpriority="low">
+    <link rel="modulepreload" href="./personas.js" fetchpriority="low">
+    <link rel="modulepreload" href="./hecho.js" fetchpriority="low">
+    <link rel="modulepreload" href="./pertrechos.js" fetchpriority="low">
+    <link rel="modulepreload" href="./terrain3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./props3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./luz3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./vida3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./works3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./fauna3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./bichos.js" fetchpriority="low">
+    <link rel="modulepreload" href="./parajes3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./parajes.js" fetchpriority="low">
+    <link rel="modulepreload" href="./pueblos3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./caserio3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./edificios.js" fetchpriority="low">
+    <link rel="modulepreload" href="./barbarians3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./huellas3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./retratos3d.js" fetchpriority="low">
+    <link rel="modulepreload" href="./filtro.js" fetchpriority="low">
+    <link rel="modulepreload" href="./sujetos.js" fetchpriority="low">
+    <link rel="modulepreload" href="./nucleo.js" fetchpriority="low">
+    <link rel="modulepreload" href="./manadas.js" fetchpriority="low">
+    <link rel="modulepreload" href="./durmiente.js" fetchpriority="low">
+    <link rel="modulepreload" href="./rivales.js" fetchpriority="low">
+    <!-- /precarga -->
     <link rel="stylesheet" href="./styles.css">
     <link rel="stylesheet" href="./piel.css">
 </head>
@@ -125,10 +248,39 @@
             </div>
 
             <!-- The cover: a poster split by a seam (portada.js). -->
-            <div class="setup-card" id="setupCard" role="dialog" aria-labelledby="setupTitle">
+            <div class="setup-card telon" id="setupCard" role="dialog" aria-labelledby="setupTitle">
                 <svg class="afiche" id="posterArt" aria-hidden="true" focusable="false"></svg>
                 <span class="cara poster-bot" id="posterBot" aria-hidden="true"></span>
                 <h1 class="poster-title" id="setupTitle"><span class="poster-h">Human</span> <span class="poster-vs" data-skin="stamp" data-seed="vs"><span>vs</span></span> <span class="poster-b">Bots</span></h1>
+                <script>
+                // The title takes its place before the rest of the game arrives; drawCover (portada.js) goes on from here.
+                (() => {
+                    const card = document.getElementById('setupCard'), w = innerWidth, h = innerHeight, tall = w <= 760 && h > w;
+                    const u = tall ? Math.min(w / 390, h / 780) : Math.min(w / 1366, h / 820);
+                    card.classList.toggle('alto', tall);
+                    card.style.setProperty('--u', `${u}px`);
+                    card.style.setProperty('--ox', `${tall ? (w - 390 * u) / 2 : 0}px`);
+                    // One file that does not arrive leaves no game: all of it is asked for once more, and then it is said.
+                    window.faltaAlgo = () => {
+                        try {
+                            if (!sessionStorage.getItem('hvb-otra-vez')) {
+                                sessionStorage.setItem('hvb-otra-vez', '1');
+                                location.reload();
+                                return;
+                            }
+                            sessionStorage.removeItem('hvb-otra-vez');
+                        } catch { /* no storage: it is said right away */ }
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'telon-aviso';
+                        const es = /[?&]lang=es/.test(location.search) || (!/[?&]lang=/.test(location.search) && /^es/i.test(navigator.language));
+                        button.textContent = es ? 'Se cort\u00f3 la conexi\u00f3n. Toc\u00e1 para probar de nuevo.' : 'The connection dropped. Tap to try again.';
+                        button.onclick = () => location.reload();
+                        card.append(button);
+                        card.classList.add('cortado');
+                    };
+                })();
+                </script>
                 <span class="cara poster-human" id="posterHuman" aria-hidden="true"></span>
                 <div class="poster-foot" id="posterFoot">
                     <div class="poster-menu" id="posterMenu">
@@ -153,41 +305,31 @@
                     <div class="ficha setup-sheet" data-skin="card" data-seed="options" data-hatch="12,44"><div class="sheet-body">
                         <div class="sheet-head"><h2 id="moreTitle" data-t="more.name"></h2><button id="btnMoreClose" class="card-close" type="button" data-skin="button" data-smooth data-seed="close options"><span data-ico="cross" data-size="18"></span><span class="sr" data-t="more.close"></span></button></div>
                         <div class="setup-grid">
-                            <label class="field-label" for="modeSelect" data-t="more.who"></label>
-                            <span class="slot" data-skin="slot" data-seed="mode"><select id="modeSelect">
-    <option value="human-vs-llm" selected data-t="more.who.you"></option>
-    <option value="llm-vs-llm" data-t="more.who.two"></option>
-</select></span>
+                            <span class="field-label" id="modeLabel" data-t="more.who"></span>
+                            <div class="opciones dos-op" role="group" aria-labelledby="modeLabel" data-list="modeSelect">
+                                <button type="button" data-skin="button" data-smooth data-seed="one rival" data-value="human-vs-llm" aria-pressed="false"><span class="dos"><span data-t="more.who.you"></span><small data-t="more.who.you.line"></small></span></button>
+                                <button type="button" data-skin="button" data-smooth data-seed="two machines" data-value="llm-vs-llm" aria-pressed="false"><span class="dos"><span data-t="more.who.two"></span><small data-t="more.who.two.line"></small></span></button>
+                            </div>
 
-                            <label class="field-label setup-llm-a" for="llmHumanSelect" data-t="more.humans"></label>
-                            <span class="slot setup-llm-a" data-skin="slot" data-seed="ai a"><select id="llmHumanSelect">
-    <option value="balanced" data-t="rival.balanced"></option>
-    <option value="aggressive" data-t="rival.aggressive"></option>
-    <option value="swarm" data-t="rival.swarm"></option>
-    <option value="defensive" data-t="rival.defensive"></option>
-</select></span>
+                            <span class="field-label setup-llm-a" id="humansLabel" data-t="more.humans"></span>
+                            <div class="caras-lista setup-llm-a"><div class="caras-fila" role="group" aria-labelledby="humansLabel" data-list="llmHumanSelect"></div><span class="dos"><strong></strong><small></small></span></div>
 
-                            <label class="field-label" for="aiSelect" data-t="more.rival"></label>
-                            <span class="slot" data-skin="slot" data-seed="rival"><select id="aiSelect">
-    <option value="balanced" selected data-t="rival.balanced"></option>
-    <option value="aggressive" data-t="rival.aggressive"></option>
-    <option value="swarm" data-t="rival.swarm"></option>
-    <option value="defensive" data-t="rival.defensive"></option>
-</select></span>
+                            <span class="field-label" id="rivalLabel" data-t="more.rival"></span>
+                            <div class="caras-lista"><div class="caras-fila" role="group" aria-labelledby="rivalLabel" data-list="aiSelect"></div><span class="dos"><strong></strong><small></small></span></div>
 
-                            <label class="field-label" for="difficultySelect" data-t="more.difficulty"></label>
-                            <span class="slot" data-skin="slot" data-seed="difficulty"><select id="difficultySelect" data-t-title="more.difficulty.why">
-    <option value="easy" data-t="more.easy"></option>
-    <option value="normal" selected data-t="more.normal"></option>
-    <option value="hard" data-t="more.hard"></option>
-</select></span>
+                            <span class="field-label" id="difficultyLabel" data-t="more.difficulty" data-t-title="more.difficulty.why"></span>
+                            <div class="opciones" role="group" aria-labelledby="difficultyLabel" data-list="difficultySelect">
+                                <button type="button" data-skin="button" data-smooth data-seed="calm" data-value="easy" aria-pressed="false"><span class="dos"><span data-t="more.easy"></span><small data-t="more.easy.line"></small></span></button>
+                                <button type="button" data-skin="button" data-smooth data-seed="even" data-value="normal" aria-pressed="false"><span class="dos"><span data-t="more.normal"></span><small data-t="more.normal.line"></small></span></button>
+                                <button type="button" data-skin="button" data-smooth data-seed="rough" data-value="hard" aria-pressed="false"><span class="dos"><span data-t="more.hard"></span><small data-t="more.hard.line"></small></span></button>
+                            </div>
 
-                            <label class="field-label" for="mapSizeSelect" data-t="more.size"></label>
-                            <span class="slot" data-skin="slot" data-seed="size"><select id="mapSizeSelect">
-    <option value="small" data-t="size.small"></option>
-    <option value="standard" selected data-t="size.standard"></option>
-    <option value="large" data-t="size.large"></option>
-</select></span>
+                            <span class="field-label" id="sizeLabel" data-t="more.size"></span>
+                            <div class="opciones" role="group" aria-labelledby="sizeLabel" data-list="mapSizeSelect">
+                                <button type="button" data-skin="button" data-smooth data-seed="islet" data-value="small" aria-pressed="false"><span class="dos"><span data-t="size.small"></span><small data-t="size.small.line"></small></span></button>
+                                <button type="button" data-skin="button" data-smooth data-seed="island" data-value="standard" aria-pressed="false"><span class="dos"><span data-t="size.standard"></span><small data-t="size.standard.line"></small></span></button>
+                                <button type="button" data-skin="button" data-smooth data-seed="mainland" data-value="large" aria-pressed="false"><span class="dos"><span data-t="size.large"></span><small data-t="size.large.line"></small></span></button>
+                            </div>
 
                             <span class="field-label" id="victoryLabel" data-t="more.ways"></span>
                             <div class="victory-toggles" id="victoryToggles" role="group" aria-labelledby="victoryLabel">
@@ -203,6 +345,14 @@
                                 <button type="button" data-skin="button" data-smooth data-seed="nobody else" data-value="none" aria-pressed="true"><span data-t="more.world.none"></span></button>
                                 <button type="button" data-skin="button" data-smooth data-seed="calm neighbour" data-value="calm" aria-pressed="false" data-t-title="cover.world.calm.line"><span data-t="more.world.calm"></span></button>
                             </div>
+                        </div>
+                        <!-- What was picked, for the rest of the game to read; the buttons above write it (portada.js). -->
+                        <div hidden>
+                            <select id="modeSelect"><option value="human-vs-llm" selected></option><option value="llm-vs-llm"></option></select>
+                            <select id="llmHumanSelect"><option value="balanced"></option><option value="aggressive"></option><option value="swarm"></option><option value="defensive"></option></select>
+                            <select id="aiSelect"><option value="balanced" selected></option><option value="aggressive"></option><option value="swarm"></option><option value="defensive"></option></select>
+                            <select id="difficultySelect"><option value="easy"></option><option value="normal" selected></option><option value="hard"></option></select>
+                            <select id="mapSizeSelect"><option value="small"></option><option value="standard" selected></option><option value="large"></option></select>
                         </div>
                         <div class="setup-actions">
                             <button id="btnSetupClose" class="ghost-btn" type="button" data-skin="button" data-smooth data-seed="look at the map"><span data-t="more.look"></span></button>
@@ -541,6 +691,6 @@
         </aside>
     </main>
 
-    <script type="module" src="./game.js"></script>
+    <script type="module" src="./game.js" onerror="faltaAlgo()"></script>
 </body>
 </html>

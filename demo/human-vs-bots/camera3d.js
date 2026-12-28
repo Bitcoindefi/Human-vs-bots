@@ -20,7 +20,7 @@ export const TARGET_Y = GROUND_Y;
 // than at the middle of the screen: a marker keeps clear of mountains there too.
 export const VIEW_SLOPE = Math.tan(DEFAULT_PITCH - Math.PI / 12);
 // 3D may zoom out further than 2D (a tilted board needs more room).
-export const OUT_ZOOM_FACTOR = 2.6;
+export const OUT_ZOOM_FACTOR = 1.5;
 
 const TAN_HALF = Math.tan((FOV_DEG * DEG) / 2);
 

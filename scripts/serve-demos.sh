@@ -11,4 +11,4 @@ fi
 
 echo "[serve-demos] Serving $ROOT_DIR on http://127.0.0.1:$PORT"
 echo "[serve-demos] Game: http://127.0.0.1:$PORT/demo/human-vs-bots/ (/ and the retired /demo/civ-lite/ redirect there)"
-python3 -m http.server "$PORT" --directory "$ROOT_DIR"
+exec node "$ROOT_DIR/scripts/serve.mjs" "$PORT"

@@ -68,6 +68,7 @@ function openSheet(open) {
   dom.sheet.hidden = !open;
   dom.options.setAttribute('aria-expanded', String(open));
   if (open) {
+    renderCover();
     enter(dom.sheet.firstElementChild);
     dom.sheetClose.focus({ preventScroll: true });
   } else dom.options.focus({ preventScroll: true });
@@ -107,11 +108,18 @@ function pickPerson(id) {
   syncUi();
 }
 
-function pickRival(id) {
-  if (state.inMatch) return;
-  ui.aiSelect.value = id;
-  ui.aiSelect.dispatchEvent(new Event('change', { bubbles: true }));
+// The lists of the match are out of sight: a button writes in its own, and the
+// rest of the game (input.js) hears the change as ever.
+function choose(select, value) {
+  if (state.inMatch || select.value === value) return;
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
 }
+
+const pickRival = id => choose(ui.aiSelect, id);
+const LISTED = { ...AGAINST, mark: 'value' };
+const listsOf = () => [...dom.sheet.querySelectorAll('[data-list]')];
+const facesOf = () => listsOf().filter(list => list.className === 'caras-fila');
 
 // ---- The buttons -----------------------------------------------------------------------
 
@@ -193,6 +201,15 @@ export function initCover() {
   });
   dom.options.addEventListener('click', () => openSheet(!sheetOpen));
   dom.sheetClose.addEventListener('click', () => openSheet(false));
+  for (const list of facesOf()) pickFaces(list, Object.keys(RIVALS), LISTED);
+  dom.sheet.addEventListener('click', event => {
+    // A tap beside the sheet puts it away, as with the others (pausa.js).
+    if (event.target === dom.sheet) return openSheet(false);
+    const button = event.target instanceof Element ? event.target.closest('[data-list] [data-value]') : null;
+    if (!button) return;
+    choose(ui[button.closest('[data-list]').dataset.list], button.dataset.value);
+    renderCover();
+  });
   by('btnSettings').addEventListener('click', event => openPause(event.currentTarget));
   by('btnMachine').addEventListener('click', event => openRoom(event.currentTarget));
   ui.setupCard.addEventListener('keydown', event => {
@@ -253,6 +270,7 @@ export function drawCover({ again = false } = {}) {
   face(dom.human, { subject: me(), mood: 'calm', px: Math.round(Math.min((tall ? 392 : 668) * u, room)), live: true });
   face(dom.bot, { subject: rival, mood: 'chosen', px: Math.round(tall ? 330 * u : Math.min(Math.max(618 * u, w / 2 - 65 * u), 720 * u)), live: true });
   if (same) return;
+  ui.setupCard.classList.remove('telon');
   // The machine never crosses the seam.
   const at = dom.bot.getBoundingClientRect();
   const own = ui.setupCard.getBoundingClientRect();
@@ -281,6 +299,14 @@ function renderSheet(saved) {
   const limit = turnLimitFor(size);
   const ways = victoryListText(readVictoryToggles());
   write(dom.ways, t(ways ? 'more.note' : 'more.note.score', { limit, ways }));
+  for (const list of listsOf()) {
+    const { value } = ui[list.dataset.list];
+    for (const button of list.children) button.setAttribute('aria-pressed', String(button.dataset.value === value));
+    if (list.className !== 'caras-fila') continue;
+    const [name, style] = list.nextElementSibling.children;
+    write(name, RIVALS[value]?.name || '');
+    write(style, t(`rival.${rivalId(value)}.style`));
+  }
   const calm = state.worldRival === 'calm';
   for (const button of dom.worldRival.children) button.setAttribute('aria-pressed', String((button.dataset.value === 'calm') === calm));
   const asks = asked === 'world' && saved;
@@ -334,6 +360,7 @@ export function renderCover() {
     spoken = language();
     sayFaces(dom.who, WHO);
     sayFaces(dom.rivals, AGAINST);
+    for (const list of facesOf()) sayFaces(list, LISTED);
   }
   for (const button of dom.who.children) button.setAttribute('aria-pressed', String(button.dataset.person === me()));
   for (const button of dom.rivals.children) button.setAttribute('aria-pressed', String(button.dataset.rival === rival.id));
@@ -341,4 +368,5 @@ export function renderCover() {
   // After the cover, which says how much room each one has.
   for (const button of dom.who.children) face(button.querySelector('.cara'), { subject: button.dataset.person, mood: 'calm', px: Math.max(40, button.clientWidth - 6) });
   for (const button of dom.rivals.children) face(button.firstElementChild, { subject: button.dataset.rival, mood: 'calm', px: button.clientWidth || 70 });
+  if (sheetOpen) for (const button of facesOf().flatMap(list => [...list.children])) face(button.firstElementChild, { subject: button.dataset.value, mood: 'calm', px: button.clientWidth || 54 });
 }

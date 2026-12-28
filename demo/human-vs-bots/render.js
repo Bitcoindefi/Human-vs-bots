@@ -195,9 +195,9 @@ function panelRects() {
 // answer; the 3D view works its own out from the rest.
 function computeFit() {
   const land = landBounds();
-  const landFit = fitToView(land, viewport, CAMERA_MARGIN_PX, state.cameraLimits);
+  const landFit = fitToView(land, viewport, CAMERA_MARGIN_PX, { ...state.cameraLimits, minZoom: 0.05 });
   // The player can always zoom back out to the whole island.
-  state.cameraLimits = { minZoom: Math.min(0.35, landFit.zoom * 0.9), maxZoom: 2.5 };
+  state.cameraLimits = { minZoom: Math.min(1, landFit.zoom * 0.9), maxZoom: 2.5 };
   const { frame, known, outline } = frameBounds();
   // A tilted board is drawn less tall than it is.
   const tall = activeRenderer?.kind === '3d' ? Math.sin(DEFAULT_PITCH) : 1;

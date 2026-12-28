@@ -11,5 +11,5 @@ if [[ ! -f "$DEMO_DIR/index.html" ]]; then
   exit 1
 fi
 
-echo "[serve-human-vs-bots] Serving $DEMO_DIR on http://127.0.0.1:$PORT"
-python3 -m http.server "$PORT" --directory "$DEMO_DIR"
+echo "[serve-human-vs-bots] http://127.0.0.1:$PORT/demo/human-vs-bots/"
+exec node "$ROOT_DIR/scripts/serve.mjs" "$PORT"

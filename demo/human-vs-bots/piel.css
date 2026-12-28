@@ -34,7 +34,7 @@
   --text: "Alegreya Sans", Candara, "Gill Sans", "Trebuchet MS", sans-serif;
 }
 
-body { background: var(--calm); color: var(--ink); font: 500 17px/1.22 var(--text); font-variant-numeric: lining-nums; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+body { background: var(--calm); color: var(--ink); font: 500 17px/1.22 var(--text); word-spacing: .13em; font-variant-numeric: lining-nums; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 button, input, select { font: inherit; color: inherit; }
 /* The font shorthand puts the old style figures back (6 and 0 like small letters). */
 *, *::before, *::after { font-variant-numeric: lining-nums !important; }
@@ -210,9 +210,11 @@ option { background: var(--paper); color: var(--ink); }
 .credits { font-size: 14px; }
 .slider-value { font: 17px/1 var(--cut); text-align: right; }
 input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 44px; background: none; cursor: pointer; outline: 0; }
-input[type="range"]::-webkit-slider-runnable-track { height: 6px; background: var(--ink); }
-input[type="range"]::-moz-range-track { height: 6px; background: var(--ink); }
-input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 32px; margin-top: -13px; background: var(--ochre); border: 3px solid var(--ink); border-radius: 0; }
+/* A groove cut by hand, with a notch at each quarter. */
+:root { --surco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 16' preserveAspectRatio='none'%3E%3Cpath fill='%231D1A15' d='M0 6l58-2 74 2 61-1.500 88 2.200 66-2.200 53 1.500v4l-49 1.500-71-1.800-83 2-68-2.200-72 2L0 10zM98 10l4 0-1 6h-2zM198 10l4 0-1 6h-3zM298 10l4 0-2 6h-1z'/%3E%3C/svg%3E"); }
+input[type="range"]::-webkit-slider-runnable-track { height: 16px; background: var(--surco) center / 100% 100% no-repeat; }
+input[type="range"]::-moz-range-track { height: 16px; background: var(--surco) center / 100% 100% no-repeat; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 32px; margin-top: -8px; background: var(--ochre); border: 4px solid var(--ink); border-radius: 0; clip-path: polygon(6% 0, 100% 4%, 92% 100%, 0 96%); }
 input[type="range"]::-moz-range-thumb { width: 16px; height: 26px; background: var(--ochre); border: 3px solid var(--ink); border-radius: 0; }
 input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow: 0 0 0 6px var(--ink); }
 
@@ -331,6 +333,10 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 .rivales-tx strong { font: 30px/.95 var(--punched); text-transform: uppercase; letter-spacing: .02em; color: var(--thinking); }
 .quien-tx { color: var(--paper); font-size: 15px; line-height: 1.12; white-space: nowrap; }
 .quien-tx strong { flex: none; font: 20px/1 var(--cut); text-transform: uppercase; }
+.caras-lista strong { font: 19px/1 var(--cut); text-transform: uppercase; }
+.opciones [data-skinned="button"]:has(small) { min-height: 58px; }
+.opciones .dos { align-items: center; }
+.opciones small, .caras-lista small { font: 500 14px/1 var(--text); word-spacing: .13em; text-transform: none; }
 .quien-btn[data-skinned] { min-width: 0; min-height: 0; padding: 0; }
 .alto .quien-tx { color: var(--ink); white-space: normal; }
 .alto .quien-tx strong { font-size: 21px; }
@@ -379,7 +385,9 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
 /* A punched figure this small is a blot: the number is set in the running text. */
 .city-label.bot .pop { background: var(--watching); color: var(--metal); font-family: var(--text); font-weight: 700; letter-spacing: 0; }
 .city-label .idle-tag { padding: 0 5px; background: var(--ochre); color: var(--ink); font: 14px/1.4 var(--text); font-weight: 700; text-transform: none; }
-.map-labels[data-size="m"] .idle-tag, .map-labels[data-size="s"] .idle-tag { width: 12px; padding: 0; overflow: hidden; color: transparent; }
+/* From further away, a hammer nobody holds. */
+.map-labels[data-size="m"] .idle-tag, .map-labels[data-size="s"] .idle-tag { align-self: stretch; width: 22px; margin-right: -8px; padding: 0; overflow: hidden; color: transparent; background: var(--ochre) var(--ico-prod) center / 15px no-repeat; }
+.map-labels[data-size="s"] .idle-tag { margin-right: -5px; }
 .map-labels[data-size="s"] .city-label { font-size: 14px; gap: 4px; padding-right: 5px; }
 .map-hp { width: 38px; height: 7px; border: 2px solid var(--ink); background: var(--paper); }
 .map-hp span { display: block; height: 100%; background: var(--bottle); }
@@ -477,6 +485,7 @@ input[type="range"]:focus-visible { outline: 3px solid var(--ochre); box-shadow:
   .alto .rivales-tx { gap: 3px; line-height: 1.05; }
   .hoja .sheet-head h2 { font-size: 28px; }
   .opciones [data-skinned="button"] { padding-inline: 2px; font-size: 15px; }
+  .opciones small { letter-spacing: -.02em; word-spacing: .08em; }
   .alto .rivales-tx strong { font-size: 22px; }
   .result-plate { font-size: 32px; }
 }
