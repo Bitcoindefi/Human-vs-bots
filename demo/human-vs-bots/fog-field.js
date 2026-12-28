@@ -4,8 +4,7 @@
 // Nothing of an unknown hex is ever drawn. What the player sees there is one
 // even sheet, and this module says where it lies: a small grid over the map
 // with, per point, how much the sheet covers it. The cover is full over every
-// unknown hex and fades out inside the rim of the known ones, so the edge is
-// soft and no terrain shows through it.
+// unknown hex and ends inside the rim of the known ones, where the sheet is cut.
 
 import { key } from './hex.js';
 import { EDGE_DIRS, HEX_INRADIUS, SQRT3 } from './scene-layout.js';
@@ -27,10 +26,11 @@ export const FOG_LINE_OFFSET = 0.37;
 export const FOG_LINE_LEVELS = 11;
 // Under zero: the lines are drawn darker than the paper.
 export const FOG_LINE_LIGHT = -0.42;
-// How rough the edge is, and where the cover starts and is complete.
+// How rough the edge is, and how much cover makes the sheet: it is a paper cut
+// out by hand, there or not there.
 export const FOG_ROUGH_SCALE = 0.31;
 export const FOG_ROUGH = 3.2;
-export const FOG_EDGE = Object.freeze([0.12, 0.8]);
+export const FOG_CUT = 0.46;
 export const FOG_NOISE_SIZE = 128;
 // How far the sheet reaches into a known hex (hex radii): well short of the
 // centre, where units, cities and markers stand.
@@ -203,7 +203,7 @@ export function fogCoverPixels(field, noise) {
       const x = minX + ((i + 0.5) / width) * spanX;
       const c = data[o] / 255;
       const rough = sampleNoise(noise, FOG_NOISE_SIZE, x * FOG_ROUGH_SCALE, z * FOG_ROUGH_SCALE) - 0.5;
-      out[o + 3] = Math.round(255 * smooth(FOG_EDGE[0], FOG_EDGE[1], c + rough * FOG_ROUGH * c * (1 - c)));
+      out[o + 3] = Math.round(255 * smooth(FOG_CUT - 0.09, FOG_CUT + 0.09, c + rough * FOG_ROUGH * c * (1 - c)));
     }
   }
   return out;

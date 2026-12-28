@@ -97,6 +97,8 @@ vec4 carved(vec2 u) {
 
   vec3 k = toScreen(key.rgb / max(key.a, .02));
   float dark = max(k.r, max(k.g, k.b));
+  // A face keeps its shade in the second ink: gouges on it read as a beard.
+  if (skin > .22) dark = min(1., dark * 1.42);
   float drawn = step(.5, key.a);
   float black = step(dark, uBlack);
   if (uCell > 0. && dark < uHatch) {

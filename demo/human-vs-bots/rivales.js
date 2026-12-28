@@ -90,19 +90,55 @@ const HEADS = {
   },
 };
 
+// What each one stands on. Told apart by the outline alone, with the head off.
+const BODIES = {
+  // A beam across the chest with the same weight hanging from each end.
+  balanced: () => [
+    piece(box(0.4, 0.26, 0.36), DARK, [0, -0.06, -0.03]),
+    piece(box(1.0, 0.07, 0.16), STEEL, [0, 0.05, 0]),
+    ...sides.flatMap(k => [
+      piece(tube(0.012, 0.012, 0.1, 5), DARK, [k * 0.43, 0, 0.02]),
+      piece(tube(0.1, 0.13, 0.2, 10), RED, [k * 0.43, -0.12, 0.02]),
+      piece(ball(0.045, 8, 6), STEEL, [k * 0.43, 0.09, 0]),
+    ]),
+    piece(tube(0.07, 0.07, 0.05, 12), RED, [0, 0.0, 0.16], { turn: FLAT }),
+    piece(tube(0.1, 0.12, 0.14, 10), DARK, [0, 0.12, 0]),
+  ],
+  // A bull's hump: two slopes that climb to the neck, with spikes along them.
+  aggressive: () => [
+    piece(tube(0.24, 0.5, 0.34, 4), DARK, [0, -0.05, -0.05], { turn: [0, Math.PI / 4, 0], size: [1.15, 1, 0.7] }),
+    ...sides.flatMap(k => [
+      piece(box(0.44, 0.1, 0.42), RED, [k * 0.33, 0.07, -0.04], { turn: [0, 0, -k * 0.5] }),
+      ...[0, 1, 2].map(i => piece(tube(0, 0.045, 0.15, 5), STEEL, [k * (0.24 + i * 0.12), 0.215 - i * 0.066, 0], { turn: [0, 0, -k * 0.5] })),
+    ]),
+    piece(box(0.2, 0.2, 0.06), STEEL, [0, -0.06, 0.24], { turn: [-0.25, 0, Math.PI / 4] }),
+    piece(tube(0.12, 0.17, 0.16, 6), DARK, [0, 0.12, 0]),
+  ],
+  // A bunker: one round wall from side to side, with its rivets and a hatch.
+  defensive: () => [
+    piece(tube(0.44, 0.52, 0.22, 16), STEEL, [0, -0.09, -0.04], { size: [1, 1, 0.72] }),
+    piece(tube(0.47, 0.47, 0.05, 16), RED, [0, 0.03, -0.04], { size: [1, 1, 0.72] }),
+    piece(tube(0.3, 0.44, 0.07, 16), DARK, [0, 0.085, -0.04], { size: [1, 1, 0.72] }),
+    piece(tube(0.26, 0.28, 0.14, 14), DARK, [0, 0.16, 0]),
+    ...[-0.9, -0.6, 0.6, 0.9].map(a => piece(ball(0.026, 6, 5), DARK, [Math.sin(a) * 0.485, -0.05, -0.04 + Math.cos(a) * 0.35])),
+    piece(box(0.2, 0.14, 0.04), DARK, [0, -0.09, 0.32]),
+    ...[-0.05, 0, 0.05].map(x => piece(box(0.018, 0.1, 0.02), STEEL, [x, -0.09, 0.345])),
+  ],
+  // No chest at all: a stalk of cables that spreads out, with a cell on some.
+  swarm: () => [
+    piece(tube(0.05, 0.075, 0.42, 8), DARK, [0, 0.03, 0]),
+    ...[-2, -1, 1, 2].map(k => piece(tube(0.026, 0.036, 0.52, 7), k % 2 ? STEEL : DARK, [k * 0.115, -0.03, 0.02 - Math.abs(k) * 0.03], { turn: [0, 0, k * 0.36] })),
+    ...[[-0.36, -0.1, RED], [0.36, -0.1, RED], [-0.17, -0.12, STEEL], [0.17, -0.12, STEEL]].map(([x, y, color]) => piece(tube(0.085, 0.075, 0.12, 6), color, [x, y, 0.08], { turn: FLAT })),
+    ...[-0.36, 0.36, -0.17, 0.17].map(x => piece(tube(0.045, 0.045, 0.02, 8), DARK, [x, x * x > 0.1 ? -0.1 : -0.12, 0.15], { turn: FLAT })),
+  ],
+};
+
 export const RIVALS = Object.freeze(Object.keys(HEADS));
 
 /** The portrait of a rival: { group, frame, pose(mood, seconds) }. */
 export function rival(style, seed = 0) {
   const group = new THREE.Group();
-  solid(group, [
-    piece(box(0.74, 0.22, 0.4), DARK, [0, -0.04, -0.03]),
-    ...sides.flatMap(k => [
-      piece(box(0.24, 0.26, 0.42), RED, [k * 0.42, 0, -0.03]),
-      piece(ball(0.026, 6, 5), STEEL, [k * 0.42, 0.04, 0.19]),
-    ]),
-    piece(tube(0.1, 0.12, 0.14, 10), DARK, [0, 0.12, 0]),
-  ]);
+  solid(group, BODIES[style]());
   const head = pivot(group, 0, 0.08, 0);
   const { lamps, move } = HEADS[style](head);
   const spark = sparks(group, [0.2, 0.2, 0.4]);

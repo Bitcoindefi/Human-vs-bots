@@ -23,10 +23,10 @@ const WHITE = '#f4efe4';
 const EYE = '#fffaf0';
 
 export const PEOPLE = Object.freeze({
-  alba: { skin: 'tan', hair: '#3a2a1c', hat: 'brim', mark: 'braids', tool: 'spyglass' },
-  tomas: { skin: 'fair', hair: '#e9e2d2', hat: 'cap', mark: 'beard', tool: 'spyglass' },
-  ines: { skin: 'dark', hair: '#241a14', hat: 'scarf', mark: 'hoops', tool: 'pick' },
-  bruno: { skin: 'fair', hair: '#2a211a', hat: 'helmet', mark: 'moustache', tool: 'pick' },
+  alba: { skin: 'tan', hair: '#3a2a1c', hat: 'brim', mark: 'braids', tool: 'spyglass', coat: 'cape' },
+  tomas: { skin: 'fair', hair: '#e9e2d2', hat: 'cap', mark: 'beard', tool: 'spyglass', coat: 'reefer' },
+  ines: { skin: 'dark', hair: '#241a14', hat: 'scarf', mark: 'hoops', tool: 'pick', coat: 'overalls' },
+  bruno: { skin: 'fair', hair: '#2a211a', hat: 'helmet', mark: 'moustache', tool: 'pick', coat: 'plates' },
 });
 
 // Who lives on the island and is nobody's: the hermit. Not one of the four, and
@@ -44,7 +44,7 @@ const HATS = {
   brim: () => [
     piece(tube(0.4, 0.4, 0.026, 18), STRAW, [0, 0.525, -0.03], { turn: [-0.2, 0, 0.04], size: [1.05, 1, 0.92] }),
     piece(tube(0.19, 0.25, 0.19, 14), STRAW, [0, 0.615, -0.045], { turn: [-0.2, 0, 0.04] }),
-    piece(tube(0.247, 0.26, 0.05, 14), COAT, [0, 0.555, -0.035], { turn: [-0.2, 0, 0.04] }),
+    piece(tube(0.218, 0.238, 0.062, 14), COAT, [0, 0.632, -0.048], { turn: [-0.2, 0, 0.04] }),
   ],
   helmet: () => [
     piece(dome(0.305), STEEL, [0, 0.41, -0.01]),
@@ -120,25 +120,77 @@ export function headOf(name) {
 
 // ---- The bust ------------------------------------------------------------------
 
+// Nobody dresses alike: the clothes say what each one does before the face is
+// seen. Blue is the colour of the four, and each wears it somewhere else.
+const COATS = {
+  // Alba walks: a short cape that slopes from the neck, a knotted scarf and the
+  // strap of a bag.
+  cape: () => [
+    piece(tube(0.2, 0.36, 0.5, 14), PAPER, [0, -0.02, 0.02], { size: [1, 1, 0.72] }),
+    piece(tube(0.17, 0.53, 0.34, 9), COAT, [0, 0.1, -0.05], { size: [1, 1, 0.74] }),
+    piece(tube(0.532, 0.545, 0.035, 9), STRAW, [0, -0.075, -0.05], { size: [1, 1, 0.74] }),
+    piece(box(0.075, 0.66, 0.03), WOOD, [0.02, 0.02, 0.315], { turn: [-0.62, 0, 0.72] }),
+    piece(box(0.1, 0.075, 0.035), STRAW, [0.0, 0.035, 0.335], { turn: [-0.62, 0, 0.72] }),
+    piece(ring(0.155, 0.062, 14), RED, [0, 0.235, 0.015], { turn: [Math.PI / 2 - 0.1, 0, 0], size: [1, 0.95, 1] }),
+    piece(ball(0.052, 8, 6), RED, [-0.05, 0.19, 0.215]),
+    piece(cone(0.055, 0.17, 4), RED, [-0.115, 0.105, 0.26], { turn: [-0.35, 0, -0.5] }),
+    piece(cone(0.05, 0.15, 4), RED, [-0.015, 0.095, 0.27], { turn: [-0.35, 0, 0.35] }),
+  ],
+  // Tomás was at sea: square shoulders, wide lapels over a striped shirt and two
+  // rows of brass.
+  reefer: () => [
+    piece(box(0.78, 0.42, 0.42), COAT, [0, -0.02, -0.03]),
+    ...sides.map(k => piece(box(0.3, 0.13, 0.4), COAT, [k * 0.31, 0.19, -0.03], { turn: [0, 0, -k * 0.24] })),
+    piece(box(0.24, 0.34, 0.04), PAPER, [0, 0.06, 0.2], { turn: [-0.12, 0, 0] }),
+    ...[0.13, 0.065, 0].map(y => piece(box(0.24, 0.024, 0.02), INK, [0, y, 0.222 - y * 0.12], { turn: [-0.12, 0, 0] })),
+    ...sides.map(k => piece(box(0.155, 0.36, 0.05), COAT, [k * 0.145, 0.075, 0.235], { turn: [-0.12, 0, k * 0.36] })),
+    ...sides.map(k => piece(box(0.17, 0.05, 0.055), STRAW, [k * 0.205, 0.17, 0.225], { turn: [-0.12, 0, k * 0.36] })),
+    ...sides.flatMap(k => [0.0, -0.1].map(y => piece(ball(0.03, 8, 6), STRAW, [k * 0.19, y, 0.26]))),
+    ...sides.map(k => piece(box(0.17, 0.04, 0.2), STRAW, [k * 0.35, 0.255, -0.03], { turn: [0, 0, -k * 0.24] })),
+  ],
+  // Inés builds: a shirt with the sleeves up and overalls with one strap undone.
+  overalls: () => [
+    piece(tube(0.23, 0.36, 0.44, 12), PAPER, [0, 0.0, 0], { size: [1, 1, 0.72] }),
+    ...sides.map(k => piece(ball(0.13, 10, 8), PAPER, [k * 0.31, 0.09, 0], { size: [1, 1.05, 1] })),
+    ...sides.map(k => piece(tube(0.108, 0.108, 0.05, 10), COAT, [k * 0.4, -0.06, 0.01], { turn: [0, 0, k * 0.4] })),
+    ...sides.map(k => piece(tube(0.085, 0.08, 0.26, 10), SKIN, [k * 0.43, -0.16, 0.02], { turn: [0, 0, k * 0.15] })),
+    piece(box(0.4, 0.3, 0.05), COAT, [0, -0.09, 0.265], { turn: [-0.2, 0, 0] }),
+    piece(box(0.18, 0.13, 0.03), STRAW, [0, -0.07, 0.297], { turn: [-0.2, 0, 0] }),
+    piece(tube(0.014, 0.014, 0.17, 6), RED, [0.045, 0.01, 0.312], { turn: [-0.2, 0, -0.12] }),
+    piece(box(0.075, 0.33, 0.035), COAT, [-0.155, 0.13, 0.2], { turn: [-0.62, 0, 0.1] }),
+    piece(ball(0.03, 8, 6), STRAW, [-0.155, 0.035, 0.28]),
+    piece(box(0.07, 0.13, 0.03), COAT, [0.2, 0.0, 0.29], { turn: [-0.2, 0, -0.75] }),
+    piece(ring(0.125, 0.032, 14), PAPER, [0, 0.215, 0.02], { turn: [Math.PI / 2 - 0.25, 0, 0] }),
+  ],
+  // Bruno stands guard: a padded jacket, a plate on each shoulder and a gorget.
+  plates: () => [
+    piece(tube(0.29, 0.43, 0.44, 12), COAT, [0, 0, 0], { size: [1, 1, 0.74] }),
+    ...[-0.16, 0, 0.16].map(x => piece(box(0.02, 0.3, 0.02), INK, [x, -0.04, 0.3 - Math.abs(x) * 0.28], { turn: [-0.22, 0, 0] })),
+    ...sides.flatMap(k => [
+      piece(dome(0.2, 0.5), STEEL, [k * 0.37, 0.05, 0], { size: [1, 0.95, 1], turn: [0, 0, -k * 0.35] }),
+      piece(tube(0.205, 0.225, 0.05, 12), STEEL, [k * 0.385, 0.03, 0], { turn: [0, 0, -k * 0.35] }),
+      piece(tube(0.19, 0.2, 0.09, 12), STEEL, [k * 0.42, -0.07, 0], { turn: [0, 0, -k * 0.35] }),
+      piece(ball(0.024, 6, 5), STRAW, [k * 0.35, 0.14, 0.17]),
+    ]),
+    piece(tube(0.165, 0.25, 0.15, 12), STEEL, [0, 0.19, 0.01], { size: [1, 1, 0.92] }),
+    piece(tube(0.175, 0.17, 0.03, 12), STEEL, [0, 0.27, 0.01], { size: [1, 1, 0.92] }),
+    piece(box(0.08, 0.075, 0.03), RED, [0, 0.165, 0.225], { turn: [-0.5, 0, 0.785] }),
+  ],
+  // Woven at home by the hermit: bands, a fringe and a scarf.
+  poncho: () => [
+    piece(tube(0.2, 0.62, 0.52, 14), GREEN, [0, -0.03, 0], { size: [1, 1, 0.78] }),
+    ...[[-0.02, STRAW, 0.05], [-0.1, RED, 0.04], [-0.17, PAPER, 0.022]].map(([y, color, high]) => piece(tube(0.408 - (y + 0.03) * 0.81 - high * 0.4 + 0.006, 0.408 - (y + 0.03) * 0.81 + high * 0.4 + 0.006, high, 14), color, [0, y, 0], { size: [1, 1, 0.78] })),
+    piece(ring(0.185, 0.08, 14), RED, [0, 0.23, 0.01], { turn: [Math.PI / 2, 0, 0], size: [1, 0.9, 1] }),
+    piece(box(0.1, 0.24, 0.05), RED, [-0.09, 0.09, 0.27], { turn: [-0.42, 0, -0.14] }),
+    ...[-0.03, 0, 0.03].map(x => piece(box(0.012, 0.05, 0.02), STRAW, [-0.108 + x, -0.045, 0.33], { turn: [-0.42, 0, -0.14] })),
+  ],
+};
+// The sleeve seen when the arm comes up with the tool.
+const SLEEVES = { cape: PAPER, reefer: COAT, overalls: PAPER, plates: COAT, poncho: GREEN };
+
 function buildBody(group, coat) {
   const body = pivot(group);
-  if (coat === 'poncho') { // woven at home: bands, a fringe and a scarf
-    solid(body, [
-      piece(tube(0.2, 0.62, 0.52, 14), GREEN, [0, -0.03, 0], { size: [1, 1, 0.78] }),
-      ...[[-0.02, STRAW, 0.05], [-0.1, RED, 0.04], [-0.17, PAPER, 0.022]].map(([y, color, high]) => piece(tube(0.408 - (y + 0.03) * 0.81 - high * 0.4 + 0.006, 0.408 - (y + 0.03) * 0.81 + high * 0.4 + 0.006, high, 14), color, [0, y, 0], { size: [1, 1, 0.78] })),
-      piece(ring(0.185, 0.08, 14), RED, [0, 0.23, 0.01], { turn: [Math.PI / 2, 0, 0], size: [1, 0.9, 1] }),
-      piece(box(0.1, 0.24, 0.05), RED, [-0.09, 0.09, 0.27], { turn: [-0.42, 0, -0.14] }),
-      ...[-0.03, 0, 0.03].map(x => piece(box(0.012, 0.05, 0.02), STRAW, [-0.108 + x, -0.045, 0.33], { turn: [-0.42, 0, -0.14] })),
-    ]);
-    return body;
-  }
-  solid(body, [
-    piece(tube(0.3, 0.5, 0.42, 14), COAT, [0, 0.02, 0], { size: [1, 1, 0.72] }),
-    ...sides.map(k => piece(ball(0.17, 10, 8), COAT, [k * 0.36, 0.08, 0])),
-    piece(ring(0.17, 0.065, 16), STRAW, [0, 0.25, 0.01], { turn: [Math.PI / 2, 0, 0], size: [1, 0.9, 1] }),
-    piece(box(0.09, 0.26, 0.05), STRAW, [0.07, 0.1, 0.3], { turn: [-0.35, 0, 0.12] }),
-    ...[-0.02, 0.1].map(y => piece(ball(0.022, 6, 5), PAPER, [-0.08, y, 0.35 - y * 0.3])),
-  ]);
+  solid(body, COATS[coat]());
   return body;
 }
 
@@ -179,7 +231,7 @@ function buildHead(group, who) {
   });
   const lipsAt = who.mark === 'beard' ? 0.245 : 0.232;
   const mouth = {
-    flat: solid(head, [piece(box(0.115, 0.022, 0.03), INK)], { at: [0, 0.165, lipsAt] }),
+    flat: solid(head, [piece(ring(0.105, 0.0105, 14, 1.15), INK, [0, 0.1, 0], { turn: [0, 0, Math.PI * 1.5 - 0.575], size: [1, 1, 1] })], { at: [0, 0.165, lipsAt + 0.006] }),
     open: solid(head, [piece(ball(0.05, 12, 8), INK)], { at: [0, 0.16, lipsAt - 0.004] }),
     laugh: solid(head, laughPieces(), { at: [0, 0.19, 0.225] }),
   };
@@ -192,24 +244,24 @@ function buildHead(group, who) {
 
 const TOOLS = {
   // A brass spyglass at the right eye, held by a fist: it turns with the head.
-  spyglass(head) {
+  spyglass(head, sleeve) {
     const tool = pivot(head, 0.098, 0.375, 0.25);
     solid(tool, [
       piece(tube(0.052, 0.044, 0.2, 12), STRAW, [0, 0, 0.1], { turn: [Math.PI / 2, 0, 0] }),
       piece(tube(0.076, 0.064, 0.2, 12), RED, [0, 0, 0.28], { turn: [Math.PI / 2, 0, 0] }),
       piece(tube(0.092, 0.092, 0.045, 12), STRAW, [0, 0, 0.39], { turn: [Math.PI / 2, 0, 0] }),
       piece(ball(0.085, 10, 8), SKIN, [0.01, -0.05, 0.17]),
-      piece(tube(0.08, 0.13, 0.62, 10), COAT, [0.1, -0.38, 0.06], { turn: [0.25, 0, 0.3] }),
+      piece(tube(0.08, 0.13, 0.62, 10), sleeve, [0.1, -0.38, 0.06], { turn: [0.25, 0, 0.3] }),
     ]);
     return () => {};
   },
   // A pickaxe over the shoulder that comes down in front.
-  pick(group) {
+  pick(group, sleeve) {
     const tool = pivot(group, 0.33, 0.05, 0.24);
     const arm = pivot(tool);
     solid(arm, [
-      piece(ball(0.125, 10, 8), COAT, [0, 0, 0]),
-      piece(tube(0.075, 0.115, 0.32, 10), COAT, [0, 0.15, 0]),
+      piece(ball(0.125, 10, 8), sleeve, [0, 0, 0]),
+      piece(tube(0.075, 0.115, 0.32, 10), sleeve, [0, 0.15, 0]),
       piece(ball(0.085, 10, 8), SKIN, [0, 0.34, 0.02]),
       piece(tube(0.024, 0.028, 0.66, 7), WOOD, [0, 0.52, 0.03]),
       piece(ring(0.26, 0.04, 12, 1.9), STEEL, [0, 0.62, 0.03], { turn: [0, 0, 0.62], size: [1, 0.85, 1] }),
@@ -313,7 +365,7 @@ export function person(name, seed = 0) {
   const body = buildBody(group, who.coat);
   const { head, eyes, mouth, bandage, hat } = buildHead(group, who);
   const holding = pivot(who.tool === 'spyglass' ? head : group);
-  const work = TOOLS[who.tool](holding);
+  const work = TOOLS[who.tool](holding, SLEEVES[who.coat]);
 
   return {
     group,

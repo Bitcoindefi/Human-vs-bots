@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import {
-  FOG_EDGE,
+  FOG_CUT,
   FOG_LINE_LEVELS,
   FOG_LINE_LIGHT,
   FOG_LINE_OFFSET,
@@ -52,7 +52,9 @@ const FRAGMENT = `
   if ( uFogOn > 0.5 ) {
     vec4 fogKnown = texture2D( uFogField, ( vFogSpot - uFogBox.xy ) / uFogBox.zw );
     float fogRough = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_ROUGH_SCALE)} ).r - 0.5;
-    float fogCover = smoothstep( ${glsl(FOG_EDGE[0])}, ${glsl(FOG_EDGE[1])}, fogKnown.r + fogRough * ${glsl(FOG_ROUGH)} * fogKnown.r * ( 1.0 - fogKnown.r ) );
+    float fogRise = fogKnown.r + fogRough * ${glsl(FOG_ROUGH)} * fogKnown.r * ( 1.0 - fogKnown.r ) - ${glsl(FOG_CUT)};
+    float fogPixel = fogRise / max( fwidth( fogRise ), 0.0001 );
+    float fogCover = clamp( fogPixel + 0.5, 0.0, 1.0 );
     #ifdef FOG_DIMS
       float fogGrey = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
       vec3 fogDim = mix( gl_FragColor.rgb, fogGrey * vec3( ${SEEN_GREY.map(glsl).join(', ')} ), ${glsl(SEEN_FADE)} ) * ${glsl(SEEN_LIGHT)};
@@ -64,7 +66,14 @@ const FRAGMENT = `
     float fogLevel = texture2D( uFogNoise, vFogSpot * ${glsl(FOG_LINE_SCALE)} + ${glsl(FOG_LINE_OFFSET)} ).r * ${glsl(FOG_LINE_LEVELS)};
     float fogLine = 1.0 - smoothstep( 0.0, 1.6, abs( fract( fogLevel ) - 0.5 ) / max( fwidth( fogLevel ), 0.0001 ) );
     fogSheet *= 1.0 + fogLine * ${glsl(FOG_LINE_LIGHT)};
+    // The sheet is cut out by hand: a clean lip of paper, then the line of ink.
+    float fogWide = clamp( 0.05 / max( length( fwidth( vFogSpot ) ), 0.0001 ), 1.0, 5.0 );
+    fogSheet = mix( fogSheet, uFogSheet * 1.35, 1.0 - smoothstep( fogWide * 2.2, fogWide * 2.2 + 1.0, fogPixel ) );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fogSheet, fogCover );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.0122, 0.0103, 0.0074 ), clamp( fogWide * 0.5 + 0.5 - abs( fogPixel ), 0.0, 1.0 ) );
+    #ifdef OPAQUE
+      gl_FragColor.a = 1.0 - clamp( fogPixel + fogWide + 1.0, 0.0, 1.0 ); // no lines of ink under it (tinta3d.js)
+    #endif
   }
 `;
 

@@ -25,6 +25,7 @@ import {
 import { fogStatus } from './fog.js';
 import { clearestShift } from './camera.js';
 import { FOG_SHEET_DEEP } from './fog-field.js';
+import { createInk } from './tinta3d.js';
 import { createFogLayer } from './fog3d.js';
 import { pickTagSpot } from './map-tags.js';
 import { hexDistance, key } from './hex.js';
@@ -124,8 +125,8 @@ function chooseTier(override, viewport) {
 }
 
 export const TIERS = {
-  high: { pixelRatioCap: 2, antialias: true, shadowSize: 2048, rings: 9 },
-  low: { pixelRatioCap: 1.5, antialias: false, shadowSize: 1024, rings: 6 },
+  high: { pixelRatioCap: 2, samples: 4, shadowSize: 2048, rings: 9 },
+  low: { pixelRatioCap: 1.5, samples: 0, shadowSize: 1024, rings: 6 },
 };
 
 // deps: { container, labels, hexSize, getCamera, setCamera, getView3d,
@@ -137,6 +138,7 @@ export function createRenderer3D(deps) {
   const viewport = { width: 1, height: 1, dpr: 1 };
   let canvas = null;
   let renderer = null;
+  let press = null; // prints the board in ink (tinta3d.js)
   let scene = null;
   let camera = null;
   let lib = null;
@@ -1515,7 +1517,7 @@ export function createRenderer3D(deps) {
     canvas.setAttribute('aria-label', say('map.says.3d'));
     container.insertBefore(canvas, labels);
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: tier.antialias, powerPreference: 'default', alpha: false });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'default', alpha: false });
     } catch (error) {
       canvas.remove();
       canvas = null;
@@ -1527,6 +1529,7 @@ export function createRenderer3D(deps) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
+    press = createInk(renderer, { samples: tier.samples });
     buildStatic();
     lib = createModelLibrary({ onChange: () => deps.invalidate(), warn });
     await lib.loadManifest();
@@ -1560,6 +1563,8 @@ export function createRenderer3D(deps) {
     owned.clear();
     lib?.dispose();
     if (sun?.shadow?.map) sun.shadow.map.dispose();
+    press?.dispose();
+    press = null;
     if (renderer) {
       renderer.dispose();
       // Free the GPU context now (browsers cap live contexts), unless it is
@@ -1654,7 +1659,8 @@ export function createRenderer3D(deps) {
     }
     shadowMoving = moving;
     const pose = applyPose(currentRig());
-    renderer.render(scene, camera);
+    if (degraded) renderer.render(scene, camera);
+    else press.render(scene, camera, hexSize * deps.getCamera().zoom);
     worked = performance.now() - began;
     updateLabels(frame, pose);
     placeFlag(flagAt, pose);
