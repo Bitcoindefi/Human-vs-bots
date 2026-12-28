@@ -24,7 +24,7 @@ import {
   turnsToResearch,
 } from './tech-tree.js';
 import { HEX_DIRS, hexDistance, hexToPixelRaw, key } from './hex.js';
-import { combatPreview, improveBlocker, movesLeftOf, SIEGE, siegeLeft, siegeMax, THIRDS } from './rules.js';
+import { besiegedNow, combatPreview, improveBlocker, movesLeftOf, SIEGE, siegeLeft, siegeMax, THIRDS } from './rules.js';
 import {
   IMPROVEMENT_IDS,
   IMPROVEMENTS,
@@ -450,6 +450,8 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   if (!showToast || (busy && !always && !toastWorthy(entry))) return;
   const small = compactHud();
   if (small && !phone) return;
+  // With the enemy at the gates nobody comes to tell what can wait: the log has it.
+  if (rank < 2 && !['combat', 'system'].includes(entry.kind) && underSiege()) return;
   notice(short || (small ? brief || shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at, who });
 }
 
@@ -769,6 +771,12 @@ function renderBar() {
     }
     return node;
   }));
+  // What comes in each day goes first on a narrow bar, before it reaches the rival.
+  ui.hudStatus.classList.remove('justa');
+  if (compactHud() && !ui.rivalPlate.hidden) {
+    const theirs = ui.rivalPlate.getBoundingClientRect();
+    if (theirs.width && ui.hudStatus.getBoundingClientRect().right > theirs.left - 6) ui.hudStatus.classList.add('justa');
+  }
 }
 
 export function initPhoneLayout() {
@@ -857,6 +865,16 @@ export function onDrawerToggle(open) {
 // On the first days nobody has one yet.
 const FIRST_DAYS = 8;
 
+const underSiege = () => (state.inMatch && state.matchMode === 'human-vs-llm' ? citiesOf('human').find(city => besiegedNow(city, state.turn)) : null) || null;
+
+// A city with the enemy at its gates: how long it holds, and the way to it.
+function besieged() {
+  const city = underSiege();
+  if (!city) return null;
+  const words = { city: cityName(city.name), left: siegeLeft(city, state.turn), max: siegeMax(city) };
+  return { side: 'human', about: 'siege', text: t('alert.siege', words), full: t('alert.siege.says', words) };
+}
+
 function homeless() {
   if (!state.inMatch || state.matchMode !== 'human-vs-llm' || state.turn <= FIRST_DAYS || citiesOf('human').length) return null;
   const founder = pioneerWaiting();
@@ -873,10 +891,10 @@ function renderBoardAlert() {
     hold: DOMINION_HOLD_TURNS,
     beacon: state.beacons?.[side]?.turnsLeft ?? null,
   }));
-  const alert = homeless() || (state.inMatch && !isWorld(state) ? winAlert(sides) : null);
+  const alert = homeless() || besieged() || (state.inMatch && !isWorld(state) ? winAlert(sides) : null);
   ui.boardAlert.hidden = !alert;
   if (!alert) return;
-  dress(ui.boardAlert, alert.side === 'bot' ? { kind: 'plate', notch: 0.16 } : { kind: 'card', tone: 'chosen', seed: 'alert', hatch: [6, 20] });
+  dress(ui.boardAlert, alert.side === 'bot' ? { kind: 'plate', notch: 0.16 } : { kind: 'card', tone: alert.about ? 'danger' : 'chosen', seed: 'alert', hatch: [3, 8] });
   const text = `${alert.text}${alert.more ? ` +${alert.more}` : ''}`;
   if (ui.boardAlert.title === alert.full && ui.boardAlert.textContent === text) return;
   ui.boardAlert.dataset.side = alert.side;
@@ -2218,8 +2236,7 @@ function renderTurnDock() {
   const favour = canPlay && isWorld(state) ? worldFavour(state) : null;
   aimed = isWorld(state) && state.inMatch ? favour || worldIdea(state) : null;
   siteShown = task?.site || (favour?.q != null ? { q: favour.q, r: favour.r } : null);
-  const flagSays = t(!task?.site ? 'favour.flag' : phone ? 'first.flag.short' : 'first.flag');
-  if (ui.siteFlag.firstElementChild.textContent !== flagSays) ui.siteFlag.firstElementChild.textContent = flagSays;
+  siteSays = t(!task?.site ? 'favour.flag' : 'first.flag');
   const who = standing({
     canPlay,
     cardOpen: !ui.cityCard.hidden || !ui.placeCard.hidden || (!!selected && !unitAway),
@@ -3103,13 +3120,17 @@ export function positionCards() {
 // The land the first task points at, or where a favour is; and what somebody of the
 // World wants, for the little map.
 let siteShown = null;
+let siteSays = ''; // what its flag says when there is room
 let siteLift = 0;
+let siteWords = null; // the box of its words on screen, for what must not lie under it
+export const siteBox = () => siteWords;
 let aimed = null;
 
 function positionSite(r) {
   const at = siteShown ? r.anchorClient(siteShown.q, siteShown.r, 0) : null;
   const show = !!at && at.visible !== false && Number.isFinite(at.x);
   if (ui.siteFlag.hidden === show) ui.siteFlag.hidden = !show;
+  siteWords = null;
   if (!show) return;
   // Where the names are, or where they may be while nobody has drawn them.
   const tags = r.tagBoxes?.() || [];
@@ -3120,7 +3141,20 @@ function positionSite(r) {
   const who = ui.unitCard.hidden ? null : getSelectedHuman();
   const feet = who && r.anchorClient(who.q, who.r, 0);
   if (feet && ui.unitSheet.dataset.placed === 'below') tags.push({ x: feet.x - 14, y: feet.y, w: 28, h: 140 });
-  const spot = flagSpot(at, ui.siteFlag.firstElementChild.textContent, { cities, units, panels: [...hud.fixed, ...tags], width: hud.w });
+  const around = { cities, units, panels: [...hud.fixed, ...tags], width: hud.w };
+  // All its words, or a single one where they do not fit.
+  let words = siteSays;
+  let spot = flagSpot(at, words, around);
+  if (spot.folded && compactHud() && siteSays === t('first.flag')) {
+    const less = flagSpot(at, t('first.flag.short'), around);
+    if (!less.folded) [words, spot] = [t('first.flag.short'), less];
+  }
+  const label = ui.siteFlag.firstElementChild;
+  if (label.textContent !== words) label.textContent = words;
+  if (!spot.folded) {
+    const w = words.length * 10 + 29;
+    siteWords = { x: spot.left ? spot.x - w : spot.x, y: spot.y - 60 - spot.lift, w, h: 32 };
+  }
   ui.siteFlag.classList.toggle('izq', spot.left);
   ui.siteFlag.classList.toggle('sola', spot.folded);
   if (siteLift !== spot.lift) ui.siteFlag.style.setProperty('--lift', `${siteLift = spot.lift}px`);

@@ -19,6 +19,8 @@ const iconSize = wide => Math.round(Math.max(13, Math.min(15, wide * 0.2)));
 const WIDE_ENOUGH = 38;
 const WIDE_FOR_FAR = 70;
 const FAR = 3;
+// Of the ones further off, only land that gives this much is worth a mark.
+const RICH = 5;
 
 const clash = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > SLACK && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > SLACK;
 const boxOf = (plate, spot) => ({ x: spot.x - plate.w / 2, y: spot.y - plate.h / 2, w: plate.w, h: plate.h });
@@ -108,11 +110,13 @@ export function createYieldMarks(layer) {
         const p = anchor(mark.q, mark.r);
         if (!p?.visible) continue;
         const across = p.scale * Math.sqrt(3);
+        if (!mark.strong && mark.food + mark.prod + mark.sci < RICH) continue;
         if (!mark.strong && (across < WIDE_ENOUGH || (mark.far >= FAR && across < WIDE_FOR_FAR))) continue;
         const kinds = KINDS.filter(kind => mark[kind] > 0);
         if (!kinds.length) continue;
-        const w = kinds.length * (icon + 1) + (mark.strong ? 6 : 0);
-        const h = icon * 2 + (mark.strong ? 3 : 1);
+        // The plate: 3 px of paper at the sides, 3 over and under, and its line.
+        const w = kinds.length * (icon + 2) + 9;
+        const h = icon * 2 + 7;
         const own = (dx, dy) => {
           if (!insideHex(dx, dy, { scale: p.scale, tilt, yaw })) return false;
           const hit = hexAt?.(p.x + dx, p.y + dy);

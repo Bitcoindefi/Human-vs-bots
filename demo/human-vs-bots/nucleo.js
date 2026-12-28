@@ -249,7 +249,7 @@ export function townFigure(side, size, built = '') {
 
   return {
     group,
-    frame: { at: [0.02, [0.49, 0.47, 0.6][size], 0], half: [0.56, 0.52, 0.64][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
+    frame: { at: [0.02, [0.57, 0.57, 0.61][size], 0], half: [0.66, 0.65, 0.66][size], fov: 22, yaw: CITY_YAW, pitch: 14, deep: 2.4 },
     alarm: mood => mood === 'hit',
     pose(mood, t) {
       const falls = mood === 'fallen';

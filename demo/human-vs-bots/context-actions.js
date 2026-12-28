@@ -297,6 +297,14 @@ export function nextIdleUnit(units, currentId = null, busy = () => false) {
   return idle.find(unit => unit.id > currentId) || idle[0];
 }
 
+// Where a day of the player opens: null when anything of theirs is in sight (the view
+// is theirs to choose), or else what needs them first: a city under siege, somebody
+// without orders, a city that makes nothing, and home.
+export function dayOpensOn({ units = [], waiting = [], cities = [], idleCities = [], besieged = () => false, inView = () => true }) {
+  if ([...cities, ...units].some(inView)) return null;
+  return cities.find(besieged) || nextIdleUnit(waiting) || idleCities[0] || cities[0] || units[0] || null;
+}
+
 // Whole turns until an item is done: null when the city makes no
 // production, 0 when it is already paid for.
 export function turnsToBuild(cost, progress, prodPerTurn) {

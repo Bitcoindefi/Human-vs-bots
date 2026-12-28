@@ -7,8 +7,8 @@
 //
 // What the player does not know has no lines: the fog (fog3d.js) writes in the
 // alpha of the picture how much of the board can be seen there: nothing, all, or
-// three quarters where it was seen once, and there the print is washed out. That paper has
-// strokes too, laid on a flat plane: they never follow what is under it.
+// three quarters where it was seen once, and there the print is worn pale, with a few
+// scratches laid on a flat plane: they never follow what is under it.
 //
 // The pieces (whoever moves, the towns, the herds) write a whole one there and the
 // ground a little less, so the press knows one from the other: a piece is printed
@@ -144,8 +144,8 @@ void main() {
   const mat2 LEAN = mat2( 0.906, -0.423, 0.423, 0.906 );
 
   if ( here.a < 0.5 ) {
-    float mark = cuts( LEAN * ground.xz, 1.6, 2.4, 0.45, 0.16 ) * smoothstep( 0.25, 0.5, drift( ground.xz * 0.16 ) );
-    gl_FragColor = vec4( mix( mix( print, PAPER, mark * uCuts * ( 1.0 - here.a * 2.0 ) ), INK, edge ), 1.0 );
+    // Blank: nobody has been there. Strokes are for what was seen once.
+    gl_FragColor = vec4( mix( print, INK, edge ), 1.0 );
     return;
   }
 
@@ -160,9 +160,7 @@ void main() {
   } else {
     float dark = 1.0 - smoothstep( 0.2, 0.44, light );
     float shade = cuts( spot, 8.0, 0.55, 0.75 * dark, 0.62 );
-    float gleam = cuts( spot + 5.0, 4.0, 0.8, 0.13, 0.3 ) * step( 0.45, light );
     print = mix( print, INK, shade * uCuts * 0.85 );
-    print = mix( print, min( print * 1.16 + 0.02, 1.0 ), gleam * uCuts );
   }
 
   float z = nearness( vUv );
@@ -174,12 +172,13 @@ void main() {
   float seen = min( here.a, min( texture2D( tColor, vUv + w ).a, texture2D( tColor, vUv - w ).a ) );
   float line = smoothstep( ${STEP.toFixed(2)}, ${(STEP * 1.6).toFixed(2)}, gap ) * step( 0.62, seen );
   print = mix( print, INK, line * uInk );
-  // Seen once: the same print, paler and scored with a gouge from side to side.
+  // Seen once: the same print worn pale, with a scratch here and there. Long strokes
+  // all leaning one way were taken for rain.
   float old = clamp( ( 0.91 - here.a ) * 5.5, 0.0, 1.0 );
   if ( old > 0.0 ) {
     vec3 faint = mix( vec3( dot( print, vec3( 0.299, 0.587, 0.114 ) ) ), print, 0.7 );
-    float score = cuts( LEAN * ground.xz, 4.2, 1.7, 0.74, 0.46 );
-    print = mix( print, mix( mix( faint, OLD, 0.3 ), OLD, score * uCuts * 0.62 + 0.3 * ( 1.0 - uCuts ) ), old );
+    float score = cuts( ground.xz, 3.4, 0.62, 0.2, 0.3 );
+    print = mix( print, mix( mix( faint, OLD, 0.42 ), OLD, score * uCuts * 0.5 + 0.18 * ( 1.0 - uCuts ) ), old );
   }
   gl_FragColor = vec4( mix( print, INK, edge ), 1.0 );
 }`;

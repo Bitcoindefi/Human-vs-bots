@@ -70,6 +70,8 @@ function beastMaterial(kind) {
       .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}`)
       .replace('#include <color_vertex>', `#include <color_vertex>\n${TINT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERTEX}`);
+    // The mark of the land (tinta3d.js): no thick line around them, that is for pieces.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a = 0.94;');
   };
   material.customProgramCacheKey = () => 'beast';
   return material;

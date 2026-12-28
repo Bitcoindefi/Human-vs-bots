@@ -16,7 +16,7 @@ const HOT = '#ff3a1c';
 
 const HUMAN = {
   adobe: ['#f0e6cf', '#e4d6b6', '#f3ead4'],
-  thatch: ['#3f86e0', '#d9b04a', '#3f86e0'],
+  thatch: ['#e8c766', '#d9b04a', '#e8c766'],
   lime: ['#eee3c8', '#e2d4b2', '#f3ead4'],
   tile: ['#3f86e0', '#3a78cc', '#5a9bea'],
   wood: '#7a5230', dark: '#2a211a', glass: '#4a4238', stone: '#a9a294', pale: '#d8cbae', earth: '#b48f5c', paving: '#c2b594', lane: '#a99a78', gold: '#d9b04a', flag: '#3f86e0',
@@ -100,8 +100,8 @@ const HEARTS = {
       piece(cone(0.215, 0.26, 10), HUMAN.tile[0], [0, 0.295, 0]),
       piece(box(0.06, 0.1, 0.02), HUMAN.dark, [0, 0.05, 0.142]),
       ...[-1, 1].map(k => lit(box(0.034, 0.04, 0.02), HUMAN.glass, [k * 0.082, 0.1, 0.118], WINDOW, { turn: [0, k * 0.6, 0] })),
-      piece(tube(0.011, 0.014, 0.5, 5), HUMAN.wood, [0, 0.62, 0]),
-      cloth(HUMAN.flag, [0.008, 0.77, 0], 0.27, 0.17),
+      piece(tube(0.011, 0.014, 0.34, 5), HUMAN.wood, [0, 0.54, 0]),
+      cloth(HUMAN.flag, [0.008, 0.63, 0], 0.24, 0.15),
     ],
     () => [
       piece(box(0.15, 0.34, 0.15), HUMAN.lime[2], [0, 0.17, 0]),
@@ -183,10 +183,10 @@ const HEARTS = {
   ],
 };
 const HEART_AT = { x: -0.03, z: -0.08 };
-const HEART_SIZE = [1.1, 1.25, 1.06]; // of a village, a town and a city
-const HOUSE_SIZE = [1.3, 1.24, 1.12];
+const HEART_SIZE = { human: [1.62, 1.5, 1.08], bot: [1.3, 1.5, 1.08] }; // of a village, a town and a city
+const HOUSE_SIZE = [1.55, 1.36, 1.2];
 /** How high the cloth on the mast flies, by side and size. */
-export const FLAG_AT = Object.freeze({ human: [0.77 * 1.1, 0.68 * 1.25, 1.01 * 1.06], bot: [0.8 * 1.1, 0.62 * 1.25, 0.98 * 1.06] });
+export const FLAG_AT = Object.freeze({ human: [0.63, 0.68, 1.01].map((y, i) => y * HEART_SIZE.human[i]), bot: [0.8, 0.62, 0.98].map((y, i) => y * HEART_SIZE.bot[i]) });
 
 // ---- Of the machine -----------------------------------------------------------------------
 
@@ -237,7 +237,7 @@ function groundOf(plan) {
     piece(ring(0.07, 0.008, 12), BOT.red, [SQUARE.x, 0.02, SQUARE.z], { turn: [Math.PI / 2, 0, 0], size: [1, 1, 0.5] }),
     ...[0, 1, 2, 3, 4, 5].map(i => piece(box(0.012, 0.004, [0.26, 0.36, 0.42][size]), '#626c73', [Math.sin(i * Math.PI / 3) * [0.45, 0.58, 0.66][size], 0.0135, Math.cos(i * Math.PI / 3) * [0.45, 0.58, 0.66][size]], { turn: [0, i * Math.PI / 3, 0] })),
   ];
-  if (size === 0) return [flat(0.5, 16, HUMAN.earth, 0.0, 0.09)];
+  if (size === 0) return [flat(0.62, 18, HUMAN.earth, 0.0, 0.07), flat(0.4, 14, HUMAN.paving, 0.004, 0.05)];
   if (size === 1) return [flat(0.7, 18, HUMAN.earth, 0.0, 0.055), warm(flat(0.33, 12, HUMAN.paving, 0.004, 0.03), '#5a3a14')];
   // Up to the wall when there is one; without it the streets run out unevenly.
   return [plan.wall ? flat(0.88, 6, HUMAN.paving, 0.0) : flat(0.79, 22, HUMAN.paving, 0.0, 0.035), flat(0.47, 18, HUMAN.lane, 0.003), warm(flat(0.4, 18, HUMAN.paving, 0.006), '#6b4518')];
@@ -299,7 +299,7 @@ export function townShape(plan, { flag = true, bare = false } = {}) {
   if (!bare) {
     const heart = HEARTS[side][size]();
     if (!flag) heart.splice(heart.length - 1, 1)[0].dispose();
-    parts.push(...groundOf(plan), ...placed(heart, { ...HEART_AT, scale: HEART_SIZE[size] }));
+    parts.push(...groundOf(plan), ...placed(heart, { ...HEART_AT, scale: HEART_SIZE[side][size] }));
   }
   houses.forEach((spot, i) => parts.push(...placed(side === 'bot' ? module(spot, first + i) : spot.old ? hut(spot) : house(spot), { ...spot, scale: HOUSE_SIZE[size] })));
   for (const lot of lots) parts.push(...placed([siteShape(lot.id, side)], lot));

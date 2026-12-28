@@ -18,6 +18,10 @@ const OCHRE = '#d9b04a';
 const RED = '#cf3a2c';
 const PLATE = '#5d676f';
 const PALE = '#a9b3b9';
+const PAPER = '#ebe2cd';
+const SKY = '#3f86e0';
+const WOOD = '#8a5a34';
+const EYES = '#f1dda0';
 const LAMP = '#ff2a10'; // the filter of the portraits prints this red as a light
 
 // A track around both wheels of a side: they are still in there.
@@ -120,9 +124,56 @@ const KITS = {
     },
     height: 1.02,
   },
+  // ---- For the board only: what each one is known by from afar ----
+  // A pale helmet with its crest, a round shield and a lance with a pennant.
+  warrior: {
+    on: {
+      Head: () => [
+        piece(ball(0.12, 10, 7), PAPER, [0.044, 0.765, 0.01], { size: [1, 0.86, 1.06] }),
+        piece(tube(0.148, 0.156, 0.024, 12), SKY, [0.044, 0.752, 0.016]),
+        piece(box(0.034, 0.075, 0.2), OCHRE, [0.044, 0.875, -0.005]),
+      ],
+      L_Forearm: () => [
+        piece(tube(0.185, 0.185, 0.03, 16), SKY, [0, 0, 0], { turn: FRONT }),
+        piece(tube(0.146, 0.146, 0.036, 16), PAPER, [0, 0, 0.006], { turn: FRONT }),
+        piece(tube(0.062, 0.062, 0.05, 10), OCHRE, [0, 0, 0.01], { turn: FRONT }),
+      ].map(part => part.rotateX(-0.25).rotateY(0.55).translate(0.235, 0.42, 0.1)),
+      R_Hand: () => [
+        piece(tube(0.017, 0.019, 0.98, 6), WOOD, [-0.2, 0.5, 0.03]),
+        piece(cone(0.055, 0.19, 4), PAPER, [-0.2, 1.07, 0.03], { size: [1, 1, 0.6] }),
+        piece(box(0.2, 0.12, 0.014), OCHRE, [-0.31, 0.9, 0.03]),
+      ],
+    },
+    height: 1.02,
+  },
+  // A black visor with two pale eyes, and a saw for a hand.
+  visor: {
+    on: {
+      Head: () => [
+        piece(box(0.3, 0.1, 0.05), DARK, [-0.03, 0.762, 0.2], { turn: [-0.62, 0, 0] }),
+        ...sides.map(k => piece(box(0.075, 0.05, 0.05), EYES, [-0.03 + k * 0.075, 0.768, 0.212], { turn: [-0.62, 0, 0] })),
+      ],
+    },
+    height: 0.9,
+  },
+  saw: {
+    on: {
+      Spine02: () => sides.map(k => piece(box(0.1, 0.06, 0.15), PALE, [-0.03 + k * 0.215, 0.8, -0.01], { turn: [0, 0, -k * 0.25] })),
+      R_Hand: () => [
+        piece(box(0.06, 0.07, 0.2), DARK, [-0.31, 0.4, 0.11]),
+        piece(tube(0.19, 0.19, 0.024, 18), PALE, [-0.35, 0.39, 0.23], { turn: [0, 0, Math.PI / 2] }),
+        ...Array.from({ length: 9 }, (_, i) => piece(box(0.024, 0.07, 0.07), PALE, [-0.35, 0.39 + Math.sin(i * 0.698) * 0.185, 0.23 + Math.cos(i * 0.698) * 0.185], { turn: [-i * 0.698 + 0.785, 0, 0] })),
+        piece(tube(0.07, 0.07, 0.05, 10), RED, [-0.35, 0.39, 0.23], { turn: [0, 0, Math.PI / 2] }),
+      ],
+    },
+    height: 0.9,
+  },
 };
+// The gear a model has on the board when its kind has none of its own.
+const FAMILY = Object.freeze({ 'unit-warrior': ['warrior'], 'unit-robot': ['saw', 'visor'] });
+const OWN = Object.freeze(['tank', 'robot_mk2', 'sentinel']);
 
-export const KIT_IDS = Object.freeze(Object.keys(KITS));
+export const KIT_IDS = OWN;
 
 const shapes = new Map(); // kit -> [{ bone, geometry }]
 function shapesOf(kit) {
@@ -161,7 +212,9 @@ export function giveKit(object, kit, places, material) {
 
 export const kitHeight = kit => KITS[kit].height;
 /** The gear of a kind of unit, or null: 'tank', 'robot_mk2' and 'sentinel' have their own. */
-export const kitOf = unitType => (Object.hasOwn(KITS, unitType || '') ? unitType : null);
+export const kitOf = unitType => (OWN.includes(unitType) ? unitType : null);
+/** All that a unit wears on the board, the one that gives its height first. */
+export const gearOf = (unitType, model) => (kitOf(unitType) ? [unitType, ...(unitType === 'robot_mk2' && model === 'unit-robot' ? ['visor'] : [])] : FAMILY[model] || []);
 
 /**
  * What whoever stays for some days at a place puts up beside it, as one geometry

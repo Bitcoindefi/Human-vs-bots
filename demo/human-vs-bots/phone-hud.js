@@ -115,10 +115,10 @@ export function winAlert(sides = []) {
   return { text: lines[0].text, side: lines[0].side, more: lines.length - 1, full: lines.map(l => l.full).join('. ') };
 }
 
-// Messages, one at a time. rank 2 is news the player must not miss
-// (a city lost, a Beacon, the last turns), 0 is a receipt for an order whose
+// Messages, one at a time. rank 3 is danger (a city under siege or lost), 2 is news
+// the player must not miss (a Beacon, the last turns), 0 is a receipt for an order whose
 // result is on the board anyway. `at` is when it came, in ms.
-const STALE_MS = [4000, 9000, 25000];
+const STALE_MS = [4000, 9000, 25000, 40000];
 const READ_MS = 1000;
 const QUEUE_MAX = 3;
 

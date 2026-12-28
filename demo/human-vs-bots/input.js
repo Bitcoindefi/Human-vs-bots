@@ -9,6 +9,7 @@ import { isOpen, placeName as findName } from './lugares.js';
 import { askMark, askName, askSign, closeWords, initWords, pickFlag, wordsOpen } from './renglon.js';
 import { hexDistance, key } from './hex.js';
 import {
+  besiegedNow,
   BARBARIAN,
   CAMP_REWARD,
   combatPreview,
@@ -110,6 +111,7 @@ import {
   TILT_STEP,
 } from './render.js';
 import {
+  focusHex,
   applyBudgetFromUi,
   canPickResearch,
   closeSetup,
@@ -1488,6 +1490,10 @@ export function initInput() {
     if (ui.boardAlert.dataset.about === 'homeless') {
       const founder = state.humans.find(unit => unit.alive && unit.unitType === 'settler');
       if (founder) return selectUnit(founder, { center: true });
+    }
+    if (ui.boardAlert.dataset.about === 'siege') {
+      const city = citiesOf('human').find(one => besiegedNow(one, state.turn));
+      if (city) return focusHex(city.q, city.r);
     }
     setGoalsExpanded(true);
     setDrawerOpen(true);

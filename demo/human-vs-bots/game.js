@@ -50,7 +50,7 @@ import {
 } from './ciclo.js';
 import { photoOf } from './foto.js';
 import { bookText, bookTrouble, exportMatch, forgetMatch, importMatch, keepBook, openBook, playBook, resumeMatch, savedMatch, saveMatch, savePhoto, sealNow } from './libro.js';
-import { BARBARIAN, CAMP_ATTACK, CAMP_REWARD, movesLeftOf, queueContext, reachable, SIEGE, THIRDS } from './rules.js';
+import { BARBARIAN, besiegedNow, CAMP_ATTACK, CAMP_REWARD, movesLeftOf, queueContext, reachable, SIEGE, THIRDS } from './rules.js';
 import { chooseCityBuild, cityRests } from './ai-heuristic.js';
 import { createSeededRng } from './rng.js';
 import { normalizeMapSize, normalizeSeed } from './mapgen.js';
@@ -71,7 +71,7 @@ import {
   turnsLeft,
 } from './victory.js';
 import { capital, cityName, eraWord, givesText, has, inLine, listText, t, techName, thing } from './textos.js';
-import { payoffText } from './context-actions.js';
+import { dayOpensOn, payoffText } from './context-actions.js';
 import { DEFAULT_VIEW3D } from './camera3d.js';
 import { createAudioEngine } from './audio.js';
 import { followMotion, subjectOf } from './retratos.js';
@@ -164,6 +164,7 @@ import {
   attackPreviewText,
   gestures,
   hidePathTip,
+  idleHumanUnits,
   initInput,
   pathTip,
   rotateView,
@@ -686,12 +687,12 @@ const HEARD = {
   built: ({ side, city, item }) => {
     if (side === 'human') noteBriefing({ kind: 'built', city: city.name, item: item.id, q: city.q, r: city.r });
     if (item.kind === 'unit') return;
-    if (item.kind !== 'project' && cityNewsVisible(city)) log(t(ours(side) ? 'news.built' : 'news.built.other', { city: cityName(city.name), what: thing(item.id, { side, a: true }), who: doer(side) }), toneOf(side), { kind: 'city', side });
+    if (item.kind !== 'project' && cityNewsVisible(city)) log(t(ours(side) ? 'news.built' : 'news.built.other', { city: cityName(city.name), what: thing(item.id, { side, a: true }), who: doer(side) }), toneOf(side), { kind: 'city', side, toast: ours(side) });
     emitGameEvent('production.building', { side });
   },
   trained: ({ side, city, item, unit }) => {
     if (inSight(unit.q, unit.r)) pushFx({ type: 'spawn', unitId: unit.id });
-    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.trained' : 'news.trained.other', { city: cityName(city.name), what: thing(item.unitType, { side, a: true }), who: doer(side) }), toneOf(side), { kind: 'city', side });
+    if (cityNewsVisible(city)) log(t(ours(side) ? 'news.trained' : 'news.trained.other', { city: cityName(city.name), what: thing(item.unitType, { side, a: true }), who: doer(side) }), toneOf(side), { kind: 'city', side, toast: ours(side) });
     emitGameEvent('production.unit', { side });
   },
   crowded: ({ side, city, item }) => {
@@ -879,7 +880,8 @@ function reportEvents(events, source) {
         if (state.cityCardId === ev.cityId) state.cityCardId = null;
         log(ours(ev.by)
           ? t('news.razed', { city: cityName(ev.cityName) })
-          : t('news.razed.other', { who: doer(ev.by), city: cityName(ev.cityName) }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
+          : t('news.razed.other', { who: doer(ev.by), city: cityName(ev.cityName) }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: ev.from === 'human' ? 3 : 2 });
+        if (ev.from === 'human') tellLastCity();
         emitGameEvent('city.razed', { side: ev.by });
         break;
       case 'captured':
@@ -889,7 +891,8 @@ function reportEvents(events, source) {
         }
         log(ours(ev.by)
           ? t('news.captured', { city: cityName(ev.cityName), n: ev.pop })
-          : t('news.captured.other', { who: doer(ev.by), city: cityName(ev.cityName), n: ev.pop }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: 2 });
+          : t('news.captured.other', { who: doer(ev.by), city: cityName(ev.cityName), n: ev.pop }), ev.by === 'human' ? 'ok' : 'warn', { kind, side: ev.by, rank: ev.from === 'human' ? 3 : 2 });
+        if (ev.from === 'human') tellLastCity();
         emitGameEvent('city.captured', { side: ev.by });
         break;
       case 'founded':
@@ -908,7 +911,7 @@ function reportEvents(events, source) {
         const at = { q: ev.q, r: ev.r };
         // What the player chose is told where it happened, whole; of the others
         // only that they were there first, and only to whoever sees it.
-        if (ours(ev.side)) log(visitLine(ev), 'ok', { always: true, kind: 'place', side: ev.side, rank: 2, at });
+        if (ours(ev.side)) log(visitLine(ev), 'ok', { always: true, kind: 'place', side: ev.side, rank: 1, at });
         else if (seenBy(viewer, ev.side, ev.q, ev.r)) log(t('news.place.other', { who: doer(ev.side), what: inLine(placeName(place)) }), '', { kind: 'place', side: ev.side, at });
         if (ev.joined != null) dressUnit(getUnitById(ev.joined));
         emitGameEvent('place.visited', { side: ev.side, kind: ev.kind, choice: ev.choice });
@@ -948,6 +951,13 @@ function reportEvents(events, source) {
 // A blow in a siege. The player's own is a receipt with what the city has left;
 // a rival at the gates of one of the player's cities is news: it floats up once
 // a turn, and the turn briefing says how long the city still holds.
+// The last city is gone: who can found another one, and the way to them.
+function tellLastCity() {
+  if (!ours('human') || citiesOf('human').length) return;
+  const founder = state.humans.find(unit => unit.alive && unit.unitType === 'settler');
+  log(t(founder ? 'news.homeless' : 'news.homeless.lost', { who: founder ? capital(combatantName(founder)) : '' }), 'warn', { kind: 'combat', side: 'human', always: true, rank: 3, at: founder ? { q: founder.q, r: founder.r } : null });
+}
+
 const siegeTold = new Map(); // city id -> the turn it was last said
 function reportSiege(ev, unit, viewer, kind) {
   const city = getCityById(ev.cityId);
@@ -960,7 +970,7 @@ function reportSiege(ev, unit, viewer, kind) {
     log(t('news.siege.ours', blow), ev.side === 'human' ? 'ok' : '', { kind, side: ev.side });
     return;
   }
-  if (siegeTold.get(city.id) !== state.turn) log(t('news.siege', blow), 'warn', { kind, side: ev.side, rank: 2, at: { q: ev.q, r: ev.r } });
+  if (siegeTold.get(city.id) !== state.turn) log(t('news.siege', blow), 'warn', { kind, side: ev.side, rank: 3, at: { q: city.q, r: city.r } });
   siegeTold.set(city.id, state.turn);
   noteBriefing({ kind: 'besieged', city: city.name, left: ev.left, max: ev.max, q: ev.q, r: ev.r });
   log(t('news.siege.blow', blow), 'warn', { kind, side: ev.side, toast: false });
@@ -1586,7 +1596,7 @@ function tellStop(unit, order, stop, foe, source) {
     if (order.kind === 'explore') saturated.set(unit.id, state.fog.human.seen.size);
     const done = t(order.kind === 'explore' ? 'news.explored' : 'news.arrived', { who: name });
     if (source !== 'player' || order.kind === 'explore') {
-      log(done, 'ok', { kind: 'move', side: 'human', rank: 1, at: { q: unit.q, r: unit.r } });
+      log(done, 'ok', { kind: 'move', side: 'human', rank: order.kind === 'explore' ? 0 : 1, at: { q: unit.q, r: unit.r } });
       noteBriefing({ kind: 'arrived', text: done, id: unit.id, q: unit.q, r: unit.r });
     }
     return;
@@ -2126,8 +2136,26 @@ function openTurn() {
   if (state.matchMode === 'human-vs-llm') {
     finishBriefingRound();
     showTurnBanner(t('news.banner', { n: state.turn }), 'human');
+    openOnOurs();
   }
   keepPhoto();
+}
+
+// The day opens on something of the player's: with none of it in sight, the camera
+// goes to whoever needs them first. A view with anyone of theirs in it stays put.
+const DAY_GLIDE_MS = 420;
+function openOnOurs() {
+  const { camera, anchorClient } = activeRenderer || {};
+  if (!camera || !anchorClient) return;
+  const { clientWidth: w, clientHeight: h } = arenaWrap;
+  const inView = ({ q, r }) => {
+    const at = activeRenderer.anchorClient(q, r, 0);
+    return !!at?.visible && at.x > 0 && at.x < w && at.y > h * 0.1 && at.y < h * 0.85;
+  };
+  const to = dayOpensOn({ units: state.humans.filter(unit => unit.alive), waiting: idleHumanUnits(), cities: citiesOf('human'), idleCities: idleHumanCities(), besieged: city => besiegedNow(city, state.turn), inView });
+  if (!to) return;
+  if (camera.glideTo) camera.glideTo(to.q, to.r, DAY_GLIDE_MS);
+  else camera.centerOnHex(to.q, to.r);
 }
 
 // The board goes to the machine: no card of ours stays over it. walkMs: how long

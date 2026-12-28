@@ -67,6 +67,7 @@ import {
   positionCards,
   syncUi,
   ui,
+  siteBox,
 } from './ui.js';
 import {
   aimedHex,
@@ -212,7 +213,7 @@ function computeFit() {
     weight: cell.terrain !== 'water' && state.fog?.[fogViewer()]?.visible.has(key(cell.q, cell.r)) ? 1 : 0.35,
   })));
   // On a phone held upright the sheet of whoever is selected opens under the board.
-  if (compactHud() && viewport.height > viewport.width) rect.bottom = Math.min(rect.bottom, viewport.height * 0.64);
+  if (compactHud() && viewport.height > viewport.width) rect.bottom = Math.min(rect.bottom, viewport.height * 0.74);
   const room = { width: rect.right - rect.left, height: rect.bottom - rect.top };
   const fit = fitToView(frame, room, 0, state.cameraLimits);
   // A phone cannot show it all: the selected unit stays in view, so the
@@ -221,7 +222,7 @@ function computeFit() {
   const centred = tapFriendlyFit(fit, room, {
     // 44 CSS px touch targets, plus a pixel of headroom for rounding. Upright there
     // is height to spare, and the land fills it.
-    minHexCss: viewport.height > viewport.width ? 60 : 45,
+    minHexCss: viewport.height > viewport.width ? 66 : 45,
     hexWidthWorld: Math.sqrt(3) * HEX_SIZE,
     narrowMaxWidth: viewport.width <= 700 || compactHud() ? Infinity : 0, // a phone on its side too
     focus: focus ? hexToPixel(focus.q, focus.r) : null,
@@ -351,7 +352,7 @@ export const scheduler = createFrameScheduler({
       anchor: activeRenderer.anchorClient,
       tilt: tilted ? Math.sin(state.view3d.pitch) : 1,
       yaw: tilted ? state.view3d.yaw : 0,
-      taken: frame.yields.length ? activeRenderer.takenBoxes(frame) : [],
+      taken: frame.yields.length ? [...activeRenderer.takenBoxes(frame), siteBox()].filter(Boolean) : [],
       hexAt: activeRenderer.groundAt,
     });
     marksOnLand.update(frame.signs, activeRenderer.anchorClient, frame.cities);

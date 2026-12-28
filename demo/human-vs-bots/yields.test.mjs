@@ -127,7 +127,7 @@ test('a mark sits in its own hex at every turn of the camera, and a tap on it is
   const layer = fakeLayer();
   const { cells, workAt, q, r } = board();
   const marks = yieldMarks({ cells, focus: { for: 'found', q, r }, isKnown: everything, workAt });
-  const scale = 27;
+  const scale = 44;
   for (const yaw of [0, 0.7, 2.4, Math.PI]) {
     for (const tilt of [0.6, 0.8, 1]) {
       const plates = createYieldMarks(layer);
@@ -140,7 +140,7 @@ test('a mark sits in its own hex at every turn of the camera, and a tap on it is
       // What stands on the board hides nothing, and nothing hides it.
       plates.update(marks, { anchor: at, tilt, yaw, taken: [body] });
       const boxes = layer.children.map(el => boxOf(el));
-      assert.ok(boxes.length >= 7, `${boxes.length} marks`);
+      assert.ok(boxes.length >= 6, `${boxes.length} marks`);
       for (const [i, box] of boxes.entries()) {
         assert.ok(!covers(box, body));
         for (const other of boxes.slice(i + 1)) assert.ok(!covers(box, other));
@@ -158,7 +158,7 @@ test('a mark sits in its own hex at every turn of the camera, and a tap on it is
 test('a mark never sits on a mountain drawn in front of its hex, and small hexes show less', () => {
   const layer = fakeLayer();
   const plates = createYieldMarks(layer);
-  const mark = (q, r, far, strong) => ({ q, r, food: 2, prod: 1, sci: 1, far, strong });
+  const mark = (q, r, far, strong) => ({ q, r, food: 3, prod: 1, sci: 1, far, strong });
   const at = scale => (q, r) => { const p = hexToPixelRaw(q, r, scale); return { x: p.x, y: p.y, scale, visible: true }; };
   // The front half of the hex is behind the mountain of its neighbour.
   plates.update([mark(0, 0, 0, true)], { anchor: at(40), hexAt: (x, y) => (y > -5 ? { q: 0, r: 1 } : { q: 0, r: 0 }) });
@@ -167,6 +167,8 @@ test('a mark never sits on a mountain drawn in front of its hex, and small hexes
   const all = [mark(0, 0, 0, true), mark(2, 0, 1, false), mark(4, 0, 3, false)];
   const count = scale => { plates.update(all, { anchor: at(scale) }); return layer.children.length; };
   assert.deepEqual([count(50), count(30), count(20)], [3, 2, 1]);
+  all[1].food = 1;
+  assert.equal(count(50), 2, 'poor land away from the unit has no mark');
 });
 
 // Just enough of a page for the marks: elements that keep their class, their

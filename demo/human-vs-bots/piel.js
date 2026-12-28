@@ -250,7 +250,7 @@ function drawSwitch(w, h, { state = 'rest', focus = false, progress = 0 }) {
 function drawSun(w, h, { total = 7, done = total, ready = true, radius = 92, state = 'rest', focus = false }) {
   const r = hand(41);
   const cx = w / 2;
-  const [face, letter] = { over: ['thinking', 'ink'], pressed: ['ink', 'paper'], off: ['calm', 'pencil'] }[state] || [ready ? 'ochre' : 'paper', 'ink'];
+  const [face, letter] = { over: [ready ? 'thinking' : 'calm', 'ink'], pressed: ['ink', 'paper'], off: ['calm', 'pencil'] }[state] || [ready ? 'ochre' : 'paper', 'ink'];
   const arc = (rad, shake) => {
     const p = [];
     for (let i = 0; i <= 13; i += 1) {

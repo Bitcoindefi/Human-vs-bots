@@ -409,7 +409,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .turno { padding: 0 8px 4px calc(9px + var(--safe-l)); gap: 5px; }
   .bar-res { gap: 8px; }
   .dato { gap: 4px; }
-  .dato-people, .dato .mas { display: none; }
+  .dato-people, .justa .mas { display: none; }
 
   .rival { padding: calc(7px + var(--safe-t)) calc(7px + var(--safe-r)) 9px 9px; }
   .rival .rival-tx { display: none; }
@@ -426,7 +426,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .rival.piensa .rival-plan { grid-column: 2; min-width: 0; }
   .rival.piensa .rival-plan > .hecho:not(:only-child) { display: none; }
   /* Between the menu and the face of the rival. */
-  .board-alert { top: calc(59px + var(--safe-t)); left: calc(97px + var(--safe-l)); max-width: 206px; padding: 7px 12px 9px; transform: none; }
+  .board-alert { top: calc(59px + var(--safe-t)); left: calc(97px + var(--safe-l)); max-width: 206px; padding: 7px 12px 9px; transform: none; text-wrap: balance; }
   .view-note { top: calc(110px + var(--safe-t)); }
 
   .unit-card .ficha { width: min(372px, calc(100vw - 18px)); min-height: 172px; padding: 13px 9px 10px; grid-template-columns: 154px 1fr; }
@@ -474,6 +474,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .turn-dock { right: calc(2px + var(--safe-r)); width: 196px; height: calc(72px + var(--safe-b)); }
   .turn-label { bottom: 10px; width: 90px; }
   .turn-label:has(small) { width: min-content; }
+  .turn-label small { white-space: nowrap; }
   .dock-row, .sin-sol .dock-row { right: calc(9px + var(--safe-r)); bottom: calc(16px + var(--safe-b)); }
   .dock-chips:not(.sin-sol) .dock-row { right: auto; left: calc(9px + var(--safe-l)); }
   /* Beside the face of whoever waits, and short of the rays. */

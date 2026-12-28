@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  dayOpensOn,
   nextIdleUnit,
   screenWay,
   tapMeaning,
@@ -135,6 +136,19 @@ test('turnButtonModel: LLM vs LLM runs rounds', () => {
   const running = turnButtonModel({ inMatch: true, manual: false, roundInFlight: true });
   assert.equal(running.disabled, true);
   assert.equal(running.label, 'Round running');
+});
+
+test('a day opens on something of the player only when none of it is in sight', () => {
+  const city = { id: 'a', q: 1, r: 1 };
+  const idleCity = { id: 'b', q: 5, r: 1 };
+  const unit = { id: 4, alive: true, acted: false, q: 2, r: 3 };
+  const away = { units: [unit], waiting: [unit], cities: [city, idleCity], idleCities: [idleCity], inView: () => false };
+  assert.equal(dayOpensOn({ ...away, inView: at => at === unit }), null);
+  assert.equal(dayOpensOn(away), unit);
+  assert.equal(dayOpensOn({ ...away, besieged: one => one === city }), city);
+  assert.equal(dayOpensOn({ ...away, waiting: [] }), idleCity);
+  assert.equal(dayOpensOn({ ...away, waiting: [], idleCities: [] }), city);
+  assert.equal(dayOpensOn({ inView: () => false }), null);
 });
 
 test('nextIdleUnit cycles by id and skips dead or acted units', () => {

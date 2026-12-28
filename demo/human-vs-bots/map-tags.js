@@ -10,12 +10,12 @@ function shared(a, b) {
 }
 
 // How much worse than the first choice each spot is, as a share of the tag.
-const DISLIKE = { above: 0, below: 0.05, roof: 0.22 };
+const DISLIKE = { above: 0, below: 0.05, high: 0.12, roof: 0.22 };
 // A tag stays where it is unless another spot is clearly better.
 const STAY = 0.06;
 
-// spots: { above, below, roof }, each the top left corner { x, y } of the tag
-// (above the city, in front of it, or over its roofs). Returns the name of
+// spots: { above, below, high, roof }, each the top left corner { x, y } of the
+// tag (above the city, in front of it, a line higher, or over its roofs). Returns the name of
 // the one that hides the least of the units around.
 export function pickTagSpot({ w, h, spots, units = [], current = null }) {
   let best = null;
@@ -28,8 +28,9 @@ export function pickTagSpot({ w, h, spots, units = [], current = null }) {
   return best ? best.name : null;
 }
 
-// How much of the units around a tag may hide before it folds down to its number.
-const HIDES = 0.12;
+// How much of one of the units around a tag may hide before it folds down to its
+// number: a city without its name is nobody's.
+const HIDES = 0.45;
 
 /** Whether a tag of w x h with its corner at { x, y } hides too much of somebody. */
 export function tagHides({ w, h, at, units = [] }) {

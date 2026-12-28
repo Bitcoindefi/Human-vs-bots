@@ -1276,11 +1276,11 @@ export function createRenderer3D(deps) {
     const { h } = node;
     let { w } = node;
     // Bottom middle of the tag at each spot, as placeNode wants it.
-    const at = { above, below: { ...front, y: front.y + h }, roof };
+    const at = { above, below: { ...front, y: front.y + h }, high: { ...above, y: above.y - h - 6 }, roof };
     if (w) {
       const units = unitBoxesNear(city, frame, pose, bar);
       const corner = p => (p.visible ? { x: tagInside(p.x, w, viewport.width) - w / 2, y: p.y - h } : null);
-      const pick = () => pickTagSpot({ w, h, spots: { above: corner(at.above), below: corner(at.below), roof: corner(at.roof) }, units, current: node.spot }) || 'above';
+      const pick = () => pickTagSpot({ w, h, spots: { above: corner(at.above), below: corner(at.below), high: corner(at.high), roof: corner(at.roof) }, units, current: node.spot }) || 'above';
       node.spot = pick();
       // With somebody under its words, only how many live there.
       const folded = tagHides({ w, h, at: corner(at[node.spot]), units });

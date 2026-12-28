@@ -15,8 +15,8 @@ import { livingMaterial, sky } from './vida3d.js';
 import { LAID, LAID_LIGHT } from './tinta3d.js';
 
 // How tall each size reads, for its name and for the mouse: the mast goes on.
-const TALL = Object.freeze({ human: [0.52, 0.68, 0.98], bot: [0.62, 0.74, 1.04] });
-const WIDE = Object.freeze([0.5, 0.74, 0.86]);
+const TALL = Object.freeze({ human: [0.74, 0.82, 1.1], bot: [0.86, 0.88, 1.16] });
+const WIDE = Object.freeze([0.62, 0.76, 0.86]);
 const SINK_MS = 320;
 const SMOKES = 6; // puffs over the hearths of a city
 const SOOTS = 12; // and over its walls in a siege

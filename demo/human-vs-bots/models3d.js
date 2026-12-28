@@ -9,7 +9,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { giveHead, headPart, headPlace } from './gorros.js';
 import { merged, part } from './hecho.js';
-import { giveKit, kitHeight, kitOf, kitPlaces } from './pertrechos.js';
+import { gearOf, giveKit, kitHeight, kitPlaces } from './pertrechos.js';
 import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
 import { hasPaint, painted } from './pintura3d.js';
 
@@ -464,9 +464,13 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   const actedVariants = new Map();
   // The flat colours of the board (pintura3d.js), once per material and state.
   const boardPaint = new Map();
-  function boardMaterial(material, id, acted) {
+  function boardMaterial(material, id, acted, geometry) {
     const name = `${material.uuid}${acted ? '+' : ''}`;
-    if (!boardPaint.has(name)) boardPaint.set(name, track(materialsSet, painted(material, id, { acted })));
+    if (!boardPaint.has(name)) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox;
+      boardPaint.set(name, track(materialsSet, painted(material, id, { acted, span: [min.y, max.y] })));
+    }
     return boardPaint.get(name);
   }
   function actedMaterial(material) {
@@ -496,7 +500,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       if (!baseMaterials.has(node)) baseMaterials.set(node, node.material);
       const base = baseMaterials.get(node);
       if (hasPaint(id) && base.map) {
-        node.material = boardMaterial(base, id, acted);
+        node.material = boardMaterial(base, id, acted, node.geometry);
         return;
       }
       node.material = acted ? (Array.isArray(base) ? base.map(actedMaterial) : actedMaterial(base)) : base;
@@ -506,7 +510,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   // A unit or city model: the GLB clone when loaded, else the placeholder.
   // Rigged GLBs come with an animator (see createAnimator); others get null.
   // person: whose head a pioneer or a worker wears (retratos.js, subjectOf).
-  // unitType: a tank, a second robot and a sentinel carry their own (pertrechos.js).
+  // unitType: what each kind carries, to be told from afar (pertrechos.js).
   function createObject(id, { acted = false, person = null, unitType = null } = {}) {
     const template = templates.get(id);
     if (template) {
@@ -515,8 +519,8 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
         template.head ||= headPlace(standing(template), template.height);
         giveHead(object, person, template.head, materials.normal);
       }
-      const kit = kitOf(unitType);
-      if (kit) {
+      const gear = gearOf(unitType, id);
+      for (const kit of gear) {
         template.kits ||= {};
         template.kits[kit] ||= kitPlaces(standing(template), kit);
         giveKit(object, kit, template.kits[kit], materials.normal);
@@ -526,7 +530,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       applyGlbActed(object, acted, id);
       const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
       // The pioneer of the file ends at the shoulders.
-      const height = kit ? kitHeight(kit) : template.height * (person && template.head ? 1.17 : 1);
+      const height = gear.length ? kitHeight(gear[0]) : template.height * (person && template.head ? 1.17 : 1);
       return { object, height: head ? height * 1.05 : height, source: 'glb', animator, id };
     }
     if (PROCEDURAL_BUILDERS[id]) {

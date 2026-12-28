@@ -43,7 +43,7 @@ const RIBBON = '#ffffff'; // takes the colour of whose herd it is
 const SHAPES = {
   // Cinnamon with a white belly, a grey face and its ears always up.
   guanaco() {
-    const [COAT, BELLY, FACE, DARK] = FINE ? ['#bf7f4c', '#f3e8d2', '#7b6658', '#3a2a20'] : ['#d98a4e', '#f3e8d2', '#5a3a24', '#3a2a20'];
+    const [COAT, BELLY, FACE, DARK] = FINE ? ['#bf7f4c', '#f3e8d2', '#7b6658', '#3a2a20'] : ['#a89e88', '#f3e8d2', '#5a3a24', '#3a2a20'];
     const neck = (y, z) => (z > 0.06 ? (y - 0.27) / 0.2 : 0);
     return [
       of(piece(ball(0.1, 8, 6), COAT, [0, 0.265, 0], { size: [0.82, 0.8, 1.5] })),
@@ -66,7 +66,7 @@ const SHAPES = {
   },
   // A barrel with a brick for a head; nothing worries it.
   capybara() {
-    const [COAT, LIGHT, SNOUT, DARK] = FINE ? ['#b3804e', '#cfa06a', '#94643c', '#2c1c12'] : ['#e3a063', '#f1dda0', '#8a4b28', '#2c1c12'];
+    const [COAT, LIGHT, SNOUT, DARK] = FINE ? ['#b3804e', '#cfa06a', '#94643c', '#2c1c12'] : ['#8a4b28', '#b9793a', '#5a3a24', '#2c1c12'];
     const wide = FINE ? 0 : 0.045;
     const neck = (y, z) => (z - 0.05) / 0.1;
     return [
@@ -120,9 +120,9 @@ export const BEAST_KINDS = Object.freeze(Object.keys(SHAPES));
  * goes to graze (radians), where its legs hang from, and its size on the board.
  */
 export const BENDS = Object.freeze({
-  guanaco: Object.freeze({ y: 0.28, z: 0.115, down: 2.05, hip: 0.235, size: 1.4, girth: 0.17 }),
-  capybara: Object.freeze({ y: 0.14, z: 0.06, down: 0.5, hip: 0.08, size: 1.45, girth: 0.17 }),
-  rhea: Object.freeze({ y: 0.325, z: 0.075, down: 2.35, hip: 0.25, size: 1.34, girth: 0.14 }),
+  guanaco: Object.freeze({ y: 0.28, z: 0.115, down: 2.05, hip: 0.235, size: 1.12, girth: 0.17 }),
+  capybara: Object.freeze({ y: 0.14, z: 0.06, down: 0.5, hip: 0.08, size: 1.18, girth: 0.17 }),
+  rhea: Object.freeze({ y: 0.325, z: 0.075, down: 2.35, hip: 0.25, size: 1.1, girth: 0.14 }),
 });
 
 /** An animal as one geometry. fine: with its eyes and nostrils, for a portrait. */

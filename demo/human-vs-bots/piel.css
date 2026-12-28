@@ -431,9 +431,9 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .banderin.mudo span { width: 25px; height: 18px; padding: 0; }
 .banderin.mudo span b { height: 14px; margin: 2px 3px 2px 0; padding: 0; }
 /* What a hex gives: a sign over a figure. yield-marks.js knows these sizes. */
-.yield-mark { display: flex; gap: 0; color: var(--ink); font: calc(var(--yield-icon, 13px) + 1px)/.95 var(--cut); text-align: center; -webkit-text-stroke: 3px var(--paper); paint-order: stroke fill; }
+.yield-mark { display: flex; gap: 1px; padding: 2px 3px 1px; background: var(--paper); box-shadow: 0 0 0 2px var(--ink); color: var(--ink); font: calc(var(--yield-icon, 13px) + 1px)/.95 var(--cut); text-align: center; }
 /* The ones further off speak lower: the route and the flag come first. */
-.yield-mark:not(.strong) { opacity: .7; }
+.yield-mark:not(.strong) { box-shadow: 0 0 0 1px var(--ink); }
 .yield-mark span { display: block; width: calc(var(--yield-icon, 13px) + 1px); }
 .yield-mark span::before { content: ""; display: block; width: var(--yield-icon, 13px); height: var(--yield-icon, 13px); background: center / contain no-repeat; }
 .yield-mark .yield-food::before { background-image: var(--ico-food); }
@@ -447,6 +447,7 @@ body:has(.hoja:not([hidden])) .aviso { visibility: hidden; }
 .site-flag::before { content: ""; position: absolute; left: -2px; bottom: -4px; width: 5px; height: calc(62px + var(--lift, 0px)); background: var(--ink); clip-path: polygon(0 0, 100% 2%, 70% 100%, 20% 100%); }
 .site-flag span { position: absolute; left: 2px; bottom: calc(30px + var(--lift, 0px)); padding: 4px 20px 5px 9px; background: var(--ochre); color: var(--ink); font: 17px/1 var(--cut); text-transform: uppercase; white-space: nowrap; clip-path: polygon(0 0, 100% 5%, 90% 50%, 98% 100%, 0 96%); }
 .site-flag.sola span { display: none; }
+.vt[data-skinned] { padding-inline: 4px; font-size: 16px; letter-spacing: 0; }
 /* The first city of each side has a star. */
 .city-label .name.primera::after { content: ""; display: inline-block; width: 13px; height: 13px; margin-left: 6px; background: currentColor; clip-path: polygon(50% 0, 62% 35%, 100% 37%, 70% 59%, 81% 97%, 50% 75%, 20% 96%, 31% 59%, 0 38%, 38% 35%); }
 .site-flag.izq span { left: auto; right: -2px; padding: 4px 9px 5px 20px; clip-path: polygon(0 5%, 100% 0, 100% 96%, 2% 100%, 10% 50%); }
