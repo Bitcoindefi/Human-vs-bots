@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
+import { dollShape, hasDoll, wearDoll, wholeOf } from './figuras3d.js';
 import { giveHead, headPart, headPlace } from './gorros.js';
 import { merged, part } from './hecho.js';
 import { gearOf, giveKit, kitHeight, kitPlaces } from './pertrechos.js';
 import { EMPTY_MANIFEST, MODEL_IDS, normalizeFit, parseManifest, resolveModel } from './model-manifest.js';
-import { hasPaint, painted } from './pintura3d.js';
 
 const HUMAN = '#3b82f6';
 const BRONZE = '#b0793a';
@@ -345,12 +345,12 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   }
 
   // A worker template: a group of named nodes sharing one material.
-  function proceduralTemplate(id, person) {
+  function proceduralTemplate(id, person, whole = null) {
     const name = person ? `${id}/${person}` : id;
     if (!procedural.has(name)) {
       const root = new THREE.Group();
       const nodes = new Map();
-      for (const spec of PROCEDURAL_BUILDERS[id](person)) {
+      for (const spec of whole ? whole.nodes() : PROCEDURAL_BUILDERS[id](person)) {
         const geometry = track(geometries, merged(spec.parts));
         const mesh = new THREE.Mesh(geometry, materials.normal);
         mesh.name = spec.name;
@@ -368,13 +368,18 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
 
   function rigOf(object) {
     const wheels = [];
-    object.traverse(node => { if (node.name.startsWith('wheel')) wheels.push(node); });
+    const rotors = [];
+    object.traverse(node => {
+      if (node.name.startsWith('wheel')) wheels.push(node);
+      else if (node.name.startsWith('rotor')) rotors.push(node);
+    });
     return {
       arm: object.getObjectByName('arm') || null,
       drill: object.getObjectByName('drill') || null,
       legL: object.getObjectByName('legL') || null,
       legR: object.getObjectByName('legR') || null,
       wheels,
+      rotors,
     };
   }
 
@@ -462,17 +467,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   // "Already acted" look for GLB models: one darker, less saturated copy of
   // each GLB material, shared by every clone and made on first use.
   const actedVariants = new Map();
-  // The flat colours of the board (pintura3d.js), once per material and state.
-  const boardPaint = new Map();
-  function boardMaterial(material, id, acted, geometry) {
-    const name = `${material.uuid}${acted ? '+' : ''}`;
-    if (!boardPaint.has(name)) {
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      const { min, max } = geometry.boundingBox;
-      boardPaint.set(name, track(materialsSet, painted(material, id, { acted, span: [min.y, max.y] })));
-    }
-    return boardPaint.get(name);
-  }
   function actedMaterial(material) {
     if (!actedVariants.has(material)) {
       const copy = track(materialsSet, material.clone());
@@ -494,15 +488,11 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   }
 
   const baseMaterials = new WeakMap();
-  function applyGlbActed(object, acted, id) {
+  function applyGlbActed(object, acted) {
     object.traverse(node => {
       if (!node.isMesh) return;
       if (!baseMaterials.has(node)) baseMaterials.set(node, node.material);
       const base = baseMaterials.get(node);
-      if (hasPaint(id) && base.map) {
-        node.material = boardMaterial(base, id, acted, node.geometry);
-        return;
-      }
       node.material = acted ? (Array.isArray(base) ? base.map(actedMaterial) : actedMaterial(base)) : base;
     });
   }
@@ -512,9 +502,19 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   // person: whose head a pioneer or a worker wears (retratos.js, subjectOf).
   // unitType: what each kind carries, to be told from afar (pertrechos.js).
   function createObject(id, { acted = false, person = null, unitType = null } = {}) {
+    const whole = wholeOf(id, unitType);
+    if (whole) {
+      const object = proceduralTemplate(`${id}/${unitType}`, null, whole).object.clone(true);
+      if (acted) object.traverse(node => { if (node.isMesh) node.material = materials.acted; });
+      return { object, height: whole.height, source: 'procedural', whole: true, animator: null, rig: rigOf(object) };
+    }
     const template = templates.get(id);
     if (template) {
       const object = SkeletonUtils.clone(template.object);
+      if (hasDoll(id)) {
+        if (template.doll === undefined) template.doll = dollShape(standing(template), id);
+        if (template.doll) wearDoll(object, track(geometries, template.doll), materials.normal);
+      }
       if (person && id === 'unit-pioneer') {
         template.head ||= headPlace(standing(template), template.height);
         giveHead(object, person, template.head, materials.normal);
@@ -527,11 +527,11 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       }
       const head = object.getObjectByName('Head');
       if (head) head.scale.multiplyScalar(HEAD_SCALE);
-      applyGlbActed(object, acted, id);
+      applyGlbActed(object, acted);
       const animator = Object.keys(template.clips).length ? createAnimator(object, template.clips) : null;
       // The pioneer of the file ends at the shoulders.
       const height = gear.length ? kitHeight(gear[0]) : template.height * (person && template.head ? 1.17 : 1);
-      return { object, height: head ? height * 1.05 : height, source: 'glb', animator, id };
+      return { object, height: head ? height * 1.05 : height, source: 'glb', animator };
     }
     if (PROCEDURAL_BUILDERS[id]) {
       const template = proceduralTemplate(id, id === 'unit-worker' ? person : null);
@@ -547,7 +547,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
 
   function setActed(entry, acted) {
     if (entry.source === 'glb') {
-      applyGlbActed(entry.object, acted, entry.id);
+      applyGlbActed(entry.object, acted);
       return;
     }
     // Placeholders are one mesh; procedural workers are a group of them.
@@ -582,7 +582,6 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       procedural.clear();
       templates.clear();
       actedVariants.clear();
-      boardPaint.clear();
     },
   };
   onBoard = library;

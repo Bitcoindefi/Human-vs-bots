@@ -1,7 +1,7 @@
-// The portraits of what the board already draws: soldiers and robots with a
-// skeleton, vehicles, the procedural figures and the cities. They are copies of
-// the loaded models (models3d.js) or made by the same code, so a portrait never
-// downloads anything.
+// The portraits of what the board already draws: robots with the skeleton of their
+// file, vehicles, the procedural figures and the cities. They are made by the same
+// code as the pieces (figuras3d.js), so the one on the card is the one on the map
+// and a portrait never downloads anything.
 // Every model stands on y = 0 and looks toward +z.
 
 import * as THREE from 'three';
@@ -9,8 +9,10 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 import { townPlan } from './caserio.js';
 import { FLAG_AT, HEART_AT, townShape } from './caserio3d.js';
+import { dollShape, wearDoll, wholeOf } from './figuras3d.js';
 import { headBox } from './gorros.js';
-import { giveKit, kitPlaces } from './pertrechos.js';
+import { gearOf, giveKit, kitPlaces } from './pertrechos.js';
+import { person } from './personas.js';
 import { box, LIT, piece, pivot, rad, relight, smoke, solid, sparks, tube } from './hecho.js';
 import { bump, chance, flicker, glance, shudder, smooth, sweep, swing, wave } from './gestos.js';
 
@@ -18,15 +20,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const FRONT = new THREE.Vector3(0, 0, 1);
 
-// A copy with its own materials: the lights of the portraits are not those of
-// the board, and a material used under both is prepared again on every frame.
 function copyOf(template) {
   const object = SkeletonUtils.clone(template.object);
-  object.traverse(node => {
-    if (!node.isMesh) return;
-    node.material = node.material.clone();
-    node.frustumCulled = false;
-  });
+  object.traverse(node => { node.frustumCulled = false; });
   object.updateMatrixWorld(true);
   return object;
 }
@@ -85,8 +81,14 @@ const MACHINE = {
   },
 };
 
+const bodies = new Map(); // the shape of a kind, the same for all its portraits
+function bodyOf(standing, id) {
+  if (!bodies.has(id)) bodies.set(id, dollShape(standing, id));
+  return bodies.get(id);
+}
+
 /** A soldier or a robot, from the shoulders up: the idle clip there and back, and the gesture on top. */
-function bust(template, { machine, seed, zoom, kit = null, lift = 0 }) {
+function bust(template, { machine, seed, zoom, id, unitType, lift = 0 }) {
   const group = new THREE.Group();
   const object = copyOf(template);
   group.add(object);
@@ -95,7 +97,10 @@ function bust(template, { machine, seed, zoom, kit = null, lift = 0 }) {
   idle.play();
   mixer.update(0);
   object.updateMatrixWorld(true);
-  if (kit) giveKit(object, kit, kitPlaces(object, kit), LIT);
+  wearDoll(object, bodyOf(object, id), LIT);
+  const gear = gearOf(unitType, id);
+  // Up close the eyes are lamps: they turn amber, flicker and go out (filtro.js).
+  for (const kit of [...gear, gear.includes('visor') ? 'stare' : 'slit']) giveKit(object, kit, kitPlaces(object, kit), LIT);
   const head = headBox(object) || boxOf(object);
   const size = head.getSize(new THREE.Vector3());
   const middle = head.getCenter(new THREE.Vector3());
@@ -143,18 +148,18 @@ function bust(template, { machine, seed, zoom, kit = null, lift = 0 }) {
 
 // ---- Vehicles and procedural figures -----------------------------------------------
 
-function vehicle(template, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed = 0, kit = null }) {
+function vehicle({ nodes }, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed = 0 }) {
   const group = new THREE.Group();
   const body = pivot(group);
-  const figure = copyOf(template);
-  if (kit) giveKit(figure, kit, kitPlaces(figure, kit), LIT);
-  body.add(figure);
+  const turning = nodes().map(({ name, at, parts }) => ({ name, mesh: solid(body, parts, { at }) }));
+  const wheels = turning.filter(({ name }) => name.startsWith('wheel'));
+  const rotors = turning.filter(({ name }) => name.startsWith('rotor'));
   const bounds = boxOf(body);
   const size = bounds.getSize(new THREE.Vector3());
   const middle = bounds.getCenter(new THREE.Vector3());
   const reach = 0.5 * Math.hypot(size.x, size.y, size.z);
   const spark = sparks(group, [middle.x, middle.y + size.y * 0.3, middle.z + size.z * 0.4], reach * 1.5);
-  const puff = smoke(group, { at: [middle.x, middle.y + size.y * 0.25, middle.z - size.z * 0.1], size: reach * 0.13, color: '#2b2622', rise: reach * (hovers ? 0.3 : 0.5), lean: reach * 0.35, period: 2.2 });
+  const puff = smoke(group, { at: [middle.x, middle.y + size.y * 0.2, middle.z - size.z * (hovers ? 0.1 : 0.42)], size: reach * 0.13, color: '#2b2622', rise: reach * (hovers ? 0.3 : 0.5), lean: reach * 0.35, period: 2.2 });
   return {
     group,
     frame: { at: [middle.x, middle.y + lift * reach, middle.z], half: reach * 0.88 * zoom, fov: 22, yaw, pitch: 18 },
@@ -167,38 +172,40 @@ function vehicle(template, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed 
       const looks = mood === 'chosen' ? rad(yaw * 0.6) * smooth(t / 0.3) : mood === 'calm' || mood === 'think' ? (hovers ? sweep(t, seed) * rad(7.5) : glance(t, seed) * 0.07) : 0;
       body.position.set(jolt * reach * 0.12, (idling - down * (hovers ? 0.35 : 0.1)) * reach, 0);
       body.rotation.set(0, looks, jolt * 0.2 + down * 0.3 + (mood === 'weak' ? 0.09 + (hovers ? wave(t, 0.9) * 0.05 : 0) : 0) + (hovers ? wave(t, 3.7) * 0.05 : 0));
+      const running = mood === 'fallen' ? 0 : mood === 'weak' ? 0.4 : 1;
+      rotors.forEach(({ mesh }, i) => { mesh.rotation.y = i + t * 17 * running; });
+      wheels.forEach(({ mesh }) => { mesh.rotation.x = mood === 'work' ? t * 5 : 0; });
       spark(mood === 'hit' ? t / 0.5 : -1);
       puff(t, mood === 'weak' || (mood === 'fallen' && t > 0.3));
     },
   };
 }
 
-/** The digger and the raider: the board's own figures made by code, with their arm. */
-function figure(model, { machine, seed }) {
+/** The digger: the board's own figure, with its arm and its drill. */
+function digger(model, seed) {
   const group = new THREE.Group();
-  const object = relight(model.object);
   const inner = pivot(group);
-  inner.add(object);
-  const { arm, drill, wheels } = model.rig;
-  const hold = arm ? arm.rotation.x : 0;
-  const spark = sparks(group, machine ? [0, 0.36, 0.2] : [0.1, 0.55, 0.2], 0.5);
-  const at = machine ? [0, 0.24, 0.06] : [0.02, 0.48, 0];
-  const half = machine ? 0.38 : 0.24;
+  inner.add(relight(model.object));
+  const { arm, drill } = model.rig;
+  const hold = arm.rotation.x;
+  const spark = sparks(group, [0, 0.36, 0.2], 0.5);
+  const half = 0.38;
   return {
     group,
-    frame: { at, half, fov: machine ? 22 : 20, yaw: machine ? 40 : 22, pitch: machine ? 18 : 5 },
+    frame: { at: [0, 0.24, 0.06], half, fov: 22, yaw: 40, pitch: 18 },
     pose(mood, t) {
       const down = mood === 'fallen' ? smooth(t / 0.6) : 0;
       const jolt = mood === 'hit' ? shudder(t) : 0;
       const working = mood === 'work';
       const blow = swing(t, 1.1);
-      if (arm) arm.rotation.x = hold + (machine ? (working ? 0.35 - blow.lift * 0.3 + blow.hit * 0.05 : 0.08 + sweep(t, seed, 2) * 0.09) : (working ? -1.5 + (1 - blow.lift) * 1.2 : -0.25 + wave(t, 3) * 0.06));
-      if (drill) drill.rotation.y = working ? t * 22 : down ? 0 : Math.floor(t * 6) * rad(20); // it never quite stops
-      for (const wheel of wheels) wheel.rotation.x = 0;
-      const turn = mood === 'chosen' ? rad(machine ? 24 : 22) * smooth(t / 0.25) : working || down ? 0 : machine ? sweep(t, seed + 1, 1) * rad(7.5) : glance(t, seed) * 0.3;
-      inner.rotation.set(down * (machine ? 0.12 : 0.2) + (mood === 'weak' ? 0.12 : 0), turn, jolt * 0.25 + down * (machine ? 0.35 : -0.12) + (mood === 'weak' ? 0.12 : 0));
-      inner.position.set(jolt * half * 0.2, (machine ? (working ? Math.round(wave(t, 0.18)) * 0.004 : down ? 0 : Math.round(wave(t, 0.7)) * 0.003) : wave(t, mood === 'weak' ? 1.5 : 3.1) * 0.006) - down * half * (machine ? 0.35 : 0.95), 0);
-      spark(machine && mood === 'hit' ? t / 0.5 : -1);
+      arm.rotation.x = hold + (working ? 0.35 - blow.lift * 0.3 + blow.hit * 0.05 : 0.08 + sweep(t, seed, 2) * 0.09);
+      drill.rotation.y = working ? t * 22 : down ? 0 : Math.floor(t * 6) * rad(20); // it never quite stops
+      const turn = mood === 'chosen' ? rad(24) * smooth(t / 0.25) : working || down ? 0 : sweep(t, seed + 1, 1) * rad(7.5);
+      const lean = mood === 'weak' ? 0.12 : 0;
+      inner.rotation.set(down * 0.12 + lean, turn, jolt * 0.25 + down * 0.35 + lean);
+      const shake = working ? Math.round(wave(t, 0.18)) * 0.004 : down ? 0 : Math.round(wave(t, 0.7)) * 0.003;
+      inner.position.set(jolt * half * 0.2, shake - down * half * 0.35, 0);
+      spark(mood === 'hit' ? t / 0.5 : -1);
     },
   };
 }
@@ -274,25 +281,24 @@ export function townFigure(side, size, built = '') {
 // ---- By name ----------------------------------------------------------------------------
 
 const MODELS = {
-  'unit-warrior': (lib, seed) => bust(lib.template('unit-warrior'), { machine: false, seed, zoom: 1.12 }),
-  'unit-robot': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.12 }),
-  'unit-car': (lib, seed) => vehicle(lib.template('unit-car'), { yaw: 38, zoom: 0.92, seed }),
-  'unit-tank': (lib, seed) => vehicle(lib.template('unit-car'), { yaw: 36, zoom: 0.94, lift: 0.1, seed, kit: 'tank' }),
-  'unit-mk2': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.6, lift: 0.52, kit: 'robot_mk2' }),
-  'unit-sentinel': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.62, lift: 0.42, kit: 'sentinel' }),
-  'unit-seeder': (lib, seed) => vehicle(lib.template('unit-seeder'), { yaw: 32, zoom: 0.68, lift: 0.06, hovers: true, seed }),
-  'unit-digger': (lib, seed) => figure(lib.createObject('unit-digger'), { machine: true, seed }),
-  'unit-raider': (lib, seed) => figure(lib.createObject('unit-raider'), { machine: false, seed }),
+  'unit-warrior': (lib, seed) => person('soldier', seed),
+  'unit-robot': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.5, lift: 0.1, id: 'unit-robot', unitType: 'robot' }),
+  'unit-car': (lib, seed) => vehicle(wholeOf('unit-car', 'car'), { yaw: 42, zoom: 1.02, lift: 0.05, seed }),
+  'unit-tank': (lib, seed) => vehicle(wholeOf('unit-car', 'tank'), { yaw: 58, zoom: 0.98, lift: 0.06, seed }),
+  'unit-mk2': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.78, lift: 0.48, id: 'unit-robot', unitType: 'robot_mk2' }),
+  'unit-sentinel': (lib, seed) => bust(lib.template('unit-robot'), { machine: true, seed, zoom: 1.78, lift: 0.36, id: 'unit-robot', unitType: 'sentinel' }),
+  'unit-seeder': (lib, seed) => vehicle(wholeOf('unit-seeder'), { yaw: 32, zoom: 0.8, lift: 0.06, hovers: true, seed }),
+  'unit-digger': (lib, seed) => digger(lib.createObject('unit-digger'), seed),
+  'unit-raider': (lib, seed) => person('raider', seed),
 };
 
-const BY_CODE = ['unit-digger', 'unit-raider'];
-// Whose model each one is.
-const MODEL_OF = { 'unit-tank': 'unit-car', 'unit-mk2': 'unit-robot', 'unit-sentinel': 'unit-robot' };
+// The ones that need the skeleton of a file, and whose it is.
+const SKELETON_OF = { 'unit-robot': 'unit-robot', 'unit-mk2': 'unit-robot', 'unit-sentinel': 'unit-robot' };
 
 export const BOARD_MODELS = Object.freeze(Object.keys(MODELS));
 
 /** The portrait of a model of the board, or null while the board has not loaded it. */
 export function boardFigure(id, lib, seed = 0) {
-  if (!lib || !(BY_CODE.includes(id) || lib.template(MODEL_OF[id] || id))) return null;
+  if (!lib || (SKELETON_OF[id] && !lib.template(SKELETON_OF[id]))) return null;
   return MODELS[id](lib, seed);
 }

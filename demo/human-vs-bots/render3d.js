@@ -480,7 +480,7 @@ export function createRenderer3D(deps) {
       seen.add(u.id);
       let entry = unitObjects.get(u.id);
       const wantGlb = lib.hasTemplate(u.modelId);
-      if (entry && (entry.modelId !== u.modelId || entry.person !== u.person || (wantGlb && entry.model.source !== 'glb'))) {
+      if (entry && (entry.modelId !== u.modelId || entry.person !== u.person || (wantGlb && !entry.model.whole && entry.model.source !== 'glb'))) {
         const keepYaw = entry.yaw;
         removeEntry(unitObjects, u.id);
         entry = null;
@@ -732,6 +732,7 @@ export function createRenderer3D(deps) {
     if (rig.legL) rig.legL.rotation.x = stride;
     if (rig.legR) rig.legR.rotation.x = -stride;
     for (const wheel of rig.wheels) wheel.rotation.x = entry.rolled / 0.12;
+    rig.rotors.forEach((rotor, i) => { rotor.rotation.y = on ? (i % 2 ? 1 : -1) * now / 60 : i * 0.4; });
     // The blow lands: a puff of dust and a few chips where the tool hits.
     const d = working && on ? workDust(phase) : null;
     if (d === null) {

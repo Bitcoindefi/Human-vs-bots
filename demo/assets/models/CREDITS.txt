@@ -6,5 +6,9 @@ unit-pioneer.glb and unit-robot.glb were also rigged and given idle, walk,
 attack, hurt and fall animations with Tripo AI, then trimmed, downscaled and
 quantized for the web.
 
+The game moves those three skeletons with their clips; the bodies one sees on
+the board and in the portraits are shaped in code (figuras3d.js), as are the
+cars, the tanks, the seeders and the cities.
+
 Trees, rocks, mesas and scrub on the hexes are shaped in code (props3d.js), not
 loaded from files.

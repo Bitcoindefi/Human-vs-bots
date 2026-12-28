@@ -7,7 +7,7 @@ import { MODEL_IDS, modelIdFor, normalizeFit, parseManifest, resolveModel } from
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} != ${b}`);
 const manifestText = readFileSync(new URL('../assets/models/manifest.json', import.meta.url), 'utf8');
 
-test('the shipped manifest parses and lists exactly the 7 ids, each with a licence, and the cities are not asked for', () => {
+test('the shipped manifest parses and lists exactly the 7 ids, each with a licence, and only what has a skeleton is asked for', () => {
   const raw = JSON.parse(manifestText);
   assert.deepEqual(Object.keys(raw.models).sort(), [...MODEL_IDS].sort());
   const m = parseManifest(manifestText);
@@ -15,8 +15,9 @@ test('the shipped manifest parses and lists exactly the 7 ids, each with a licen
   for (const id of MODEL_IDS) {
     const entry = m.models[id];
     assert.equal(entry.file, `${id}.glb`);
-    // Cities are made by code (caserio3d.js): nobody downloads their files.
-    assert.equal(entry.available, id.startsWith('unit-'), id);
+    // Cities (caserio3d.js), cars and seeders (figuras3d.js) are made by code:
+    // nobody downloads their files.
+    assert.equal(entry.available, ['unit-warrior', 'unit-pioneer', 'unit-robot'].includes(id), id);
     assert.equal(entry.kind, id.split('-')[0], id);
     assert.match(entry.license, /Tripo/, id);
     // What the manifest says must survive parsing (no silent fallback).
@@ -53,7 +54,8 @@ test('modelIdFor covers units, cities and unknown types', () => {
 
 test('resolveModel: url only for available entries; unknown ids use the side placeholder', () => {
   const m = parseManifest(manifestText);
-  assert.equal(resolveModel(m, 'unit-car').url, '../assets/models/unit-car.glb');
+  assert.equal(resolveModel(m, 'unit-robot').url, '../assets/models/unit-robot.glb');
+  assert.equal(resolveModel(m, 'unit-car').url, null);
   const off = parseManifest({ models: { 'unit-car': { available: false } } });
   assert.equal(resolveModel(off, 'unit-car').url, null);
   assert.equal(resolveModel(off, 'unit-car').placeholder, 'unit-car');

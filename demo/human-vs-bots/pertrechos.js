@@ -5,7 +5,7 @@
 // portraits (nucleo.js).
 
 import * as THREE from 'three';
-import { alive, ball, box, cone, gable, merged, piece, ring, tube } from './hecho.js';
+import { alive, ball, box, cone, dome, gable, merged, piece, ring, tube } from './hecho.js';
 
 const sides = [-1, 1];
 const FRONT = [Math.PI / 2, 0, 0]; // a tube that points forward
@@ -129,9 +129,9 @@ const KITS = {
   warrior: {
     on: {
       Head: () => [
-        piece(ball(0.12, 10, 7), PAPER, [0.044, 0.765, 0.01], { size: [1, 0.86, 1.06] }),
-        piece(tube(0.148, 0.156, 0.024, 12), SKY, [0.044, 0.752, 0.016]),
-        piece(box(0.034, 0.075, 0.2), OCHRE, [0.044, 0.875, -0.005]),
+        piece(dome(0.118), PAPER, [0.044, 0.762, 0], { turn: [-0.16, 0, 0], size: [1, 0.92, 1.04] }),
+        piece(tube(0.13, 0.137, 0.024, 12), SKY, [0.044, 0.764, 0.002], { turn: [-0.16, 0, 0] }),
+        piece(box(0.036, 0.085, 0.2), OCHRE, [0.044, 0.885, -0.025], { turn: [-0.16, 0, 0] }),
       ],
       L_Forearm: () => [
         piece(tube(0.185, 0.185, 0.03, 16), SKY, [0, 0, 0], { turn: FRONT }),
@@ -156,6 +156,15 @@ const KITS = {
     },
     height: 0.9,
   },
+  // For the portraits only: the light behind those eyes, or behind the slit.
+  stare: {
+    on: { Head: () => sides.map(k => piece(box(0.079, 0.054, 0.05), LAMP, [-0.03 + k * 0.075, 0.77, 0.2145], { turn: [-0.62, 0, 0] })) },
+    height: 0.9,
+  },
+  slit: {
+    on: { Head: () => [piece(box(0.156, 0.03, 0.02), LAMP, [-0.031, 0.795, 0.186])] },
+    height: 0.9,
+  },
   saw: {
     on: {
       Spine02: () => sides.map(k => piece(box(0.1, 0.06, 0.15), PALE, [-0.03 + k * 0.215, 0.8, -0.01], { turn: [0, 0, -k * 0.25] })),
@@ -174,6 +183,8 @@ const FAMILY = Object.freeze({ 'unit-warrior': ['warrior'], 'unit-robot': ['saw'
 const OWN = Object.freeze(['tank', 'robot_mk2', 'sentinel']);
 
 export const KIT_IDS = OWN;
+/** The tracks, the turret and the gun, for whoever makes the whole tank (figuras3d.js). */
+export const tankParts = () => KITS.tank.on['']();
 
 const shapes = new Map(); // kit -> [{ bone, geometry }]
 function shapesOf(kit) {

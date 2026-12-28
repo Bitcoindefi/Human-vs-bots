@@ -45,7 +45,7 @@ const at = (way, far, aside = 0) => ({ x: Math.cos(way * DEG) * far - Math.sin(w
 // The places for houses, in the order they are taken: first around the well,
 // then two on each side of the hex. side: which road would run over it.
 const PLACES = [
-  ...[[186, 0.36], [243, 0.37], [122, 0.38], [302, 0.38], [352, 0.4]].map(([way, far]) => ({ ...at(way, far), way, side: null })),
+  ...[[177, 0.46], [243, 0.41], [302, 0.41], [130, 0.44], [354, 0.43]].map(([way, far]) => ({ ...at(way, far), way, side: null })),
   ...[3, 2, 4, 5, 0, 1].flatMap(side => [-1, 1].map(k => ({ ...at(side * 60, 0.69, k * 0.115), way: side * 60, side }))),
 ];
 export const MOST_HOUSES = PLACES.length;

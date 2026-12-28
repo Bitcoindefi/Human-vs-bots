@@ -93,16 +93,23 @@ function cloth(color, [x, y, z], long, tall) {
 // In the middle: a well and a mast; a church with its bell; a tower with a clock.
 const HEARTS = {
   human: [
-    () => [
-      // A round hall with its high roof: from afar, the village.
-      piece(tube(0.14, 0.15, 0.17, 10), HUMAN.lime[2], [0, 0.085, 0]),
-      piece(tube(0.152, 0.152, 0.02, 10), HUMAN.wood, [0, 0.16, 0]),
-      piece(cone(0.215, 0.26, 10), HUMAN.tile[0], [0, 0.295, 0]),
-      piece(box(0.06, 0.1, 0.02), HUMAN.dark, [0, 0.05, 0.142]),
-      ...[-1, 1].map(k => lit(box(0.034, 0.04, 0.02), HUMAN.glass, [k * 0.082, 0.1, 0.118], WINDOW, { turn: [0, k * 0.6, 0] })),
-      piece(tube(0.011, 0.014, 0.34, 5), HUMAN.wood, [0, 0.54, 0]),
-      cloth(HUMAN.flag, [0.008, 0.63, 0], 0.24, 0.15),
-    ],
+    // The hall of whoever came first: its face, white and as high as the roof, looks
+    // to the square, with the wood for the winter piled against a side.
+    () => {
+      const hall = [
+        piece(box(0.23, 0.18, 0.27), HUMAN.lime[2], [0, 0.09, 0]),
+        piece(gable(0.33, 0.24, 0.32), HUMAN.tile[0], [0, 0.155, -0.005], { turn: [0, Math.PI / 2, 0] }),
+        // Few lines on its face: at the size of the board each one is a blot.
+        piece(gable(0.35, 0.174, 0.232), HUMAN.lime[0], [0, 0.166, -0.005], { turn: [0, Math.PI / 2, 0] }),
+        piece(box(0.09, 0.125, 0.02), HUMAN.dark, [0, 0.062, 0.137]),
+        piece(box(0.15, 0.02, 0.06), HUMAN.stone, [0, 0.01, 0.165]),
+        lit(tube(0.027, 0.027, 0.02, 9), HUMAN.glass, [0, 0.225, 0.166], WINDOW, { turn: [Math.PI / 2, 0, 0] }),
+        ...[-0.06, 0.06].map(z => lit(box(0.014, 0.044, 0.04), HUMAN.glass, [0.115, 0.095, z], WINDOW)),
+        ...[[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [2, 0]].map(([row, i]) => piece(tube(0.017, 0.017, 0.075, 6), row % 2 ? '#8d6640' : HUMAN.gold, [0.155, 0.017 + row * 0.029, -0.115 + i * 0.035 + row * 0.0175], { turn: [0, 0, Math.PI / 2] })),
+        piece(box(0.05, 0.17, 0.05), HUMAN.stone, [0.09, 0.33, -0.09]),
+      ].map(part => part.rotateY(-0.16));
+      return [...hall, piece(tube(0.011, 0.014, 0.3, 5), HUMAN.wood, [0, 0.505, 0]), cloth(HUMAN.flag, [0.008, 0.578, 0], 0.23, 0.14)];
+    },
     () => [
       piece(box(0.15, 0.34, 0.15), HUMAN.lime[2], [0, 0.17, 0]),
       piece(box(0.17, 0.02, 0.17), HUMAN.pale, [0, 0.235, 0]),
@@ -183,10 +190,10 @@ const HEARTS = {
   ],
 };
 const HEART_AT = { x: -0.03, z: -0.08 };
-const HEART_SIZE = { human: [1.62, 1.5, 1.08], bot: [1.3, 1.5, 1.08] }; // of a village, a town and a city
+const HEART_SIZE = { human: [1.75, 1.5, 1.08], bot: [1.3, 1.5, 1.08] }; // of a village, a town and a city
 const HOUSE_SIZE = [1.55, 1.36, 1.2];
 /** How high the cloth on the mast flies, by side and size. */
-export const FLAG_AT = Object.freeze({ human: [0.63, 0.68, 1.01].map((y, i) => y * HEART_SIZE.human[i]), bot: [0.8, 0.62, 0.98].map((y, i) => y * HEART_SIZE.bot[i]) });
+export const FLAG_AT = Object.freeze({ human: [0.578, 0.68, 1.01].map((y, i) => y * HEART_SIZE.human[i]), bot: [0.8, 0.62, 0.98].map((y, i) => y * HEART_SIZE.bot[i]) });
 
 // ---- Of the machine -----------------------------------------------------------------------
 
