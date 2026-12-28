@@ -67,6 +67,7 @@ import {
   positionCards,
   syncUi,
   ui,
+  hudPanels,
   siteBox,
 } from './ui.js';
 import {
@@ -345,6 +346,7 @@ export const scheduler = createFrameScheduler({
     frameStart = start;
     const { frame, more } = uncover.slice(buildFrame(), { from: state.camera, lastMs });
     uncovering = more;
+    frame.panels = hudPanels();
     const out = activeRenderer.render(frame, info);
     drawMs = performance.now() - start;
     const tilted = activeRenderer.kind === '3d';

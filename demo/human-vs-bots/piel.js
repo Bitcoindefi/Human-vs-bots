@@ -42,6 +42,8 @@ export const BUTTON_TONES = Object.freeze({
   main: ['indigo', 'paper'],
   gold: ['ochre', 'ink'],
   harm: ['red', 'paper'],
+  // Somebody's face: chosen, it stands on ochre. On ink it looked switched off.
+  face: ['paper', 'ink'],
 });
 
 const ink = name => INKS[name] || name;
@@ -183,7 +185,7 @@ function drawButton(w, h, { tone = 'plain', state = 'rest', seed = 'button', foc
   }
   // The second ink comes in under the pointer; ochre, which has it already, gives it back.
   if (state === 'over') [face, letter] = tone === 'gold' ? ['paper', 'ink'] : ['ochre', 'ink'];
-  if (state === 'pressed' || state === 'chosen') [face, letter] = ['ink', 'paper'];
+  if (state === 'pressed' || state === 'chosen') [face, letter] = tone === 'face' ? ['ochre', 'ink'] : ['ink', 'paper'];
   if (state === 'working') [face, letter] = ['paper', 'ink'];
   const H = h - edge;
   const outer = path(cutBox(0, sink, w, H + sink, r, { shake: 1.2, step: 40 }));
@@ -250,7 +252,9 @@ function drawSwitch(w, h, { state = 'rest', focus = false, progress = 0 }) {
 function drawSun(w, h, { total = 7, done = total, ready = true, radius = 92, state = 'rest', focus = false }) {
   const r = hand(41);
   const cx = w / 2;
-  const [face, letter] = { over: [ready ? 'thinking' : 'calm', 'ink'], pressed: ['ink', 'paper'], off: ['calm', 'pencil'] }[state] || [ready ? 'ochre' : 'paper', 'ink'];
+  // Under the pointer its line gets thicker: in any paler ink it would fade into the sky.
+  const grown = state === 'over' ? 4 : 0;
+  const [face, letter] = { over: [ready ? 'thinking' : 'paper', 'ink'], pressed: ['ink', 'paper'], off: ['calm', 'pencil'] }[state] || [ready ? 'ochre' : 'paper', 'ink'];
   const arc = (rad, shake) => {
     const p = [];
     for (let i = 0; i <= 13; i += 1) {
@@ -272,7 +276,7 @@ function drawSun(w, h, { total = 7, done = total, ready = true, radius = 92, sta
     else svg += fill(ray(t, radius + 8, radius + 17, 7, 9), ink('ink'));
   }
   const inner = path(arc(radius - 4, 3));
-  svg += fill(path(arc(radius, 3.4)), ink('ink')) + fill(inner, ink('paper'))
+  svg += fill(path(arc(radius + grown, 3.4)), ink('ink')) + fill(inner, ink('paper'))
     + `<g clip-path="url(#@a)">${fill(inner, ink(face), ' transform="translate(1.6 -1.4)"')}${fill(hatchBelow(cx - radius, cx + radius, h, r, { long: [12, 44], width: 2.6 }), ink(state === 'pressed' ? 'ochre' : 'ink'))}</g>`;
   if (focus) {
     const line = path(arc(radius + 3, 0).slice(1, -1).concat([[cx - radius - 3, h - 4]]));

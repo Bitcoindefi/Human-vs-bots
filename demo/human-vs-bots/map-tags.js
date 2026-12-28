@@ -37,8 +37,14 @@ export function tagHides({ w, h, at, units = [] }) {
   return !!at && units.some(unit => shared({ x: at.x, y: at.y, w, h }, unit) > unit.w * unit.h * HIDES);
 }
 
+/** Whether a tag lies under a panel of the interface: half a name says nothing. */
+export const tagUnder = (tag, panels = []) => panels.some(panel => shared(tag, panel) > tag.w * tag.h * 0.12);
+
 // A city this many px past the edge still shows some of its houses.
 const REACH = 40;
+
+/** Whether the middle of a city is out of the view: its name would lie over somebody else's land. */
+export const tagPast = (x, width) => x < 0 || x > width;
 
 /** The middle of a tag of this width, kept inside the view while its city is. */
 export const tagInside = (x, w, width) => (x < -REACH || x > width + REACH || w + 12 > width ? x : Math.max(w / 2 + 6, Math.min(width - w / 2 - 6, x)));

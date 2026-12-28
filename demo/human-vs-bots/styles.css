@@ -112,7 +112,7 @@ body[data-notebook] .menu-btn { visibility: hidden; }
 .rival-plan > span { display: flex; align-items: center; gap: 10px; }
 .rival-plan > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.board-alert { position: absolute; left: 50%; top: calc(10px + var(--safe-t)); transform: translateX(-50%); z-index: 4; min-height: 44px; padding: 8px 18px 10px; }
+.board-alert { position: absolute; left: 50%; top: calc(10px + var(--safe-t)); transform: translateX(-50%); z-index: 4; min-height: 44px; padding: 8px 26px 10px 18px; }
 .view-note { position: absolute; left: 50%; top: calc(70px + var(--safe-t)); transform: translateX(-50%); z-index: 3; max-width: min(520px, 86vw); }
 .focus-ping, .site-flag { position: absolute; left: 0; top: 0; z-index: 1; }
 .turn-banner { position: absolute; left: 50%; top: 26%; z-index: 3; white-space: nowrap; }
@@ -366,13 +366,13 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
 .opciones.dos-op { grid-template-columns: 1fr 1fr; }
 .ajuste-sonido { display: grid; }
 .room-card { width: min(640px, 100%); }
-.room-card .sheet-body { padding: 24px 28px 26px; gap: 18px; }
+.room-card .sheet-body { padding: 22px 28px 20px; gap: 12px; }
 .faena { width: min(470px, 100%); min-height: 132px; padding: 18px 22px 18px 176px; display: flex; align-items: center; }
 #workSheet { z-index: 13; }
 .faena-cara { position: absolute; left: 10px; bottom: 0; width: 150px; height: 0; }
 .faena-cara .cara { position: absolute; left: 0; bottom: 0; height: 0; }
 .faena-tx { display: grid; gap: 6px; }
-.room-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding-top: 14px; }
+.room-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding-top: 11px; }
 .room-seed { display: grid; grid-template-columns: 1fr auto; gap: 9px; align-items: center; }
 .room-fields { display: grid; gap: 7px; }
 .room-list { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; align-items: baseline; }
@@ -426,7 +426,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .rival.piensa .rival-plan { grid-column: 2; min-width: 0; }
   .rival.piensa .rival-plan > .hecho:not(:only-child) { display: none; }
   /* Between the menu and the face of the rival. */
-  .board-alert { top: calc(59px + var(--safe-t)); left: calc(97px + var(--safe-l)); max-width: 206px; padding: 7px 12px 9px; transform: none; text-wrap: balance; }
+  .board-alert { top: calc(59px + var(--safe-t)); left: calc(97px + var(--safe-l)); max-width: 206px; padding: 7px 20px 9px 12px; transform: none; text-wrap: balance; }
   .view-note { top: calc(110px + var(--safe-t)); }
 
   .unit-card .ficha { width: min(372px, calc(100vw - 18px)); min-height: 172px; padding: 13px 9px 10px; grid-template-columns: 154px 1fr; }
@@ -440,7 +440,7 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .unit-card .ficha.larga { min-height: 150px; }
   .card-actions { grid-template-columns: repeat(4, 1fr); gap: 5px; }
   /* Each one as wide as its word asks for. */
-  .opciones:not(.dos-op) { grid-template-columns: repeat(3, auto); }
+  .opciones:not(.dos-op) { grid-template-columns: repeat(3, 1fr); }
 
   /* Over the board there is only room for the words and the two buttons under them. */
   .unit-card .ficha.trazo { width: min(372px, calc(100vw - 18px)); padding: 8px 9px 8px; grid-template-columns: 66px 1fr; row-gap: 6px; }
@@ -481,10 +481,14 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .dock-chips:not(.sin-sol):has(> .aviso) .dock-row { left: calc(100px + var(--safe-l)); }
   .dock-row [data-chip="move"] { width: 92px; }
 
-  /* Whoever waits shows only the face: a tap goes to them. */
+  /* Whoever waits shows the face, and with room beside it what for: a tap goes to them. */
   .dock-chips .aviso { left: calc(8px + var(--safe-l)); bottom: calc(12px + var(--safe-b)); width: 84px; min-height: 58px; height: 58px; padding: 0; }
   .dock-chips .aviso .cara { left: -2px; }
   .dock-chips .aviso :is(.aviso-tx, .aviso-btn) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dock-chips:not(.sin-sol):not(:has(.dock-row)) .aviso { width: auto; max-width: calc(100vw - 190px); padding: 4px 25px 6px 84px; }
+  .dock-chips:not(.sin-sol):not(:has(.dock-row)) .aviso-tx { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .dock-chips:not(.sin-sol):not(:has(.dock-row)) .aviso-tx .toast-text { display: none; }
+  .dock-chips:not(.sin-sol):not(:has(.dock-row)) .aviso-breve { display: block; font-size: 15px; line-height: 1.05; }
   .toasts { inset: 0 auto auto 0; }
   .toasts .aviso { left: 0; top: 0; bottom: auto; width: min(372px, calc(100vw - 18px)); min-height: 62px; padding: 7px 10px 8px 92px; }
   .toasts .aviso .cara { left: 1px; }
@@ -585,3 +589,14 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .end-body { grid-template-columns: minmax(min-content, 1fr) minmax(0, 240px); }
   .end-timeline .tl-chip:nth-child(n + 2) { display: none; }
 }
+
+/* A narrow phone: a little less air, and whoever waits says it without a name. */
+@media (max-width: 380px) {
+  .setup-grid, .setup-world { grid-template-columns: 76px minmax(0, 1fr); gap: 8px 6px; }
+  .opciones { gap: 4px; }
+  .dock-chips .aviso-tx b { display: none; }
+}
+
+/* Two lines when a match is waiting: in the middle, with room for both. */
+#btnSetupPlay .dos { align-items: center; }
+#btnSetupPlay:has(small) { min-height: 64px; }

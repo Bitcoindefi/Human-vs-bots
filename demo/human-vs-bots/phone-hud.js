@@ -58,8 +58,8 @@ export function tapIsStale(id, shownAt, now) {
 // the next one that waits for orders, then a city with idle hands.
 export function standing({ canPlay = false, cardOpen = false, away = null, task = null, unit = null, idle = 0, cities = [], nameOf = u => u.name, faceOf = u => u.unitType } = {}) {
   if (!canPlay || cardOpen) return null;
-  if (away) return { id: 'show', who: faceOf(away), name: nameOf(away), text: t('wait.away'), look: t('wait.away.do'), title: t('wait.away.why') };
-  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, look: task.look, title: t('wait.task.why') };
+  if (away) return { id: 'show', who: faceOf(away), name: nameOf(away), text: t('wait.away'), brief: t('wait.away.brief'), look: t('wait.away.do'), title: t('wait.away.why') };
+  if (task) return { id: 'next', who: faceOf(task.unit), name: nameOf(task.unit), text: task.text, brief: t('wait.task.brief'), look: task.look, title: t('wait.task.why') };
   if (unit) {
     const more = idle - 1;
     return {
@@ -67,6 +67,7 @@ export function standing({ canPlay = false, cardOpen = false, away = null, task 
       who: faceOf(unit),
       name: nameOf(unit),
       text: more > 0 ? t('wait.units', { n: more }) : t('wait.unit'),
+      brief: t('wait.unit.brief'),
       look: t('look'),
       title: t('wait.unit.why'),
     };
@@ -78,6 +79,7 @@ export function standing({ canPlay = false, cardOpen = false, away = null, task 
       who: 'ines',
       name: city.name,
       text: cities.length > 1 ? t('wait.cities', { n: cities.length - 1 }) : t('wait.city'),
+      brief: t('wait.city.brief'),
       look: t('wait.city.do'),
       title: t('wait.city.why'),
     };

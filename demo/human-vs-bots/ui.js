@@ -452,6 +452,8 @@ export function log(text, cls = '', { toast: showToast = !!cls, kind = 'system',
   if (small && !phone) return;
   // With the enemy at the gates nobody comes to tell what can wait: the log has it.
   if (rank < 2 && !['combat', 'system'].includes(entry.kind) && underSiege()) return;
+  // Nor with no city left, not even about who fell: there is one thing to do.
+  if (rank < 3 && !['beacon', 'system'].includes(entry.kind) && homeless()) return;
   notice(short || (small ? brief || shortToast(text) : text), cls, { kind: entry.kind, side: entry.side, title: text, rank, at, who });
 }
 
@@ -525,13 +527,15 @@ function showQueuedNotice() {
 }
 
 // A card with somebody who says something: { who, name, text, ground, look }.
-function noticeNode(tag, { who, name, text, ground = 'calm', look = '' }) {
+function noticeNode(tag, { who, name, text, ground = 'calm', look = '', brief = '' }) {
   const node = el(tag, 'aviso');
   node.dataset.tone = ground;
   const slot = el('span', 'cara');
   slot.setAttribute('aria-hidden', 'true');
   const words = el('span', 'aviso-tx');
   words.append(el('b', '', name), el('span', 'toast-text', text));
+  // On a phone, a couple of words by the face.
+  if (brief) words.append(el('span', 'aviso-breve', brief));
   node.append(slot, words);
   node._face = slot;
   if (look) {
@@ -1004,6 +1008,7 @@ function renderGoals() {
       node.title = `${t(`goal.${cell.id}`)}: ${goalSentence(cell)}`;
     }
   }
+  for (const side of ['human', 'bot']) ui.goalsStrip.querySelector(`.goal-who .${side}`).textContent = sideLabel(side);
   ui.goalsStrip.setAttribute('aria-expanded', String(goalsExpanded));
   ui.goalsDetail.hidden = !goalsExpanded;
   if (goalsExpanded) {
@@ -1169,8 +1174,15 @@ export function finishBriefingRound() {
   setBriefing(items);
   // The most urgent line is told over the board, unless news of the rival's
   // turn is still up.
+  if (liveNotice() || noticeQueue.length) return;
+  // With no city left it is always the same: who can found another one, and the way.
+  const founder = homeless() && pioneerWaiting();
+  if (founder) {
+    notice(t('news.homeless', { who: nameOf(founder) || capital(thing(founder.unitType, { side: 'human', a: true })) }), '', { kind: 'besieged', who: 'bruno', ground: 'danger', rank: 3, at: { q: founder.q, r: founder.r } });
+    return;
+  }
   const [first] = items;
-  if (!first || liveNotice() || noticeQueue.length) return;
+  if (!first) return;
   const danger = newsGround(first.kind) === 'danger' || first.kind === 'besieged';
   notice(first.text, '', {
     kind: first.kind,
@@ -2958,6 +2970,9 @@ function boxOf(node) {
 export function overTheBoard() {
   return [boxOf(ui.rivalPlate), boxOf(liveNotice())].filter(Boolean);
 }
+
+/** Boxes of the interface over the board, for what must not peep out from under it. */
+export const hudPanels = () => measureHud().fixed.filter(Boolean);
 
 function measureHud() {
   if (hudBoxes) return hudBoxes;

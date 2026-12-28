@@ -27,7 +27,7 @@ import { clearestShift } from './camera.js';
 import { FOG_SHEET_DEEP } from './fog-field.js';
 import { createInk, LAID } from './tinta3d.js';
 import { createFogLayer } from './fog3d.js';
-import { pickTagSpot, tagHides, tagInside } from './map-tags.js';
+import { pickTagSpot, tagHides, tagInside, tagPast, tagUnder } from './map-tags.js';
 import { hexDistance, key } from './hex.js';
 import { createModelLibrary } from './models3d.js';
 import {
@@ -1283,7 +1283,7 @@ export function createRenderer3D(deps) {
       const pick = () => pickTagSpot({ w, h, spots: { above: corner(at.above), below: corner(at.below), high: corner(at.high), roof: corner(at.roof) }, units, current: node.spot }) || 'above';
       node.spot = pick();
       // With somebody under its words, only how many live there.
-      const folded = tagHides({ w, h, at: corner(at[node.spot]), units });
+      const folded = tagPast(above.x, viewport.width) || tagHides({ w, h, at: corner(at[node.spot]), units });
       if (folded) {
         w = node.short;
         node.spot = pick();
@@ -1291,7 +1291,11 @@ export function createRenderer3D(deps) {
       if (folded !== !!node.folded) node.el.classList.toggle('corta', node.folded = folded);
     }
     const p = at[node.spot];
-    placeNode(node, w ? { ...p, x: tagInside(p.x, w, viewport.width) } : p);
+    const x = w ? tagInside(p.x, w, viewport.width) : p.x;
+    placeNode(node, w ? { ...p, x } : p);
+    if (!w || !node.at || !tagUnder({ x: x - w / 2, y: p.y - h, w, h }, frame.panels)) return;
+    node.el.hidden = true;
+    node.at = null;
   }
 
   function updateLabels(frame, pose) {
@@ -1318,11 +1322,13 @@ export function createRenderer3D(deps) {
       }
       const tag = say('city.idle.tag');
       if (node.idle.textContent !== tag) node.idle.textContent = tag;
-      if (node.idle.hidden !== !c.idle) node.w = 0;
+      // With the enemy at the gates that is what its tag tells, not a chore.
+      const idle = !!c.idle && !c.siege;
+      if (node.idle.hidden !== !idle) node.w = 0;
       node.el.classList.toggle('bot', c.owner === 'bot');
       node.el.classList.toggle('human', c.owner !== 'bot');
-      node.el.classList.toggle('idle', !!c.idle);
-      node.idle.hidden = !c.idle;
+      node.el.classList.toggle('idle', idle);
+      node.idle.hidden = !idle;
       const e = towns.entries.get(c.id);
       if (!e?.anchor) continue;
       placeTag(node, c, e, frame, pose, bar);

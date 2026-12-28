@@ -228,7 +228,7 @@ export function initCover() {
   });
   pickFaces(dom.who, Object.keys(PEOPLE), WHO);
   pickFaces(dom.rivals, Object.keys(RIVALS), AGAINST);
-  for (const button of dom.who.children) dress(button, { kind: 'button', smooth: true, seed: `who ${button.dataset.person}` });
+  for (const button of dom.who.children) dress(button, { kind: 'button', tone: 'face', smooth: true, seed: `who ${button.dataset.person}` });
   for (const [host, mark, pick] of [[dom.who, 'person', pickPerson], [dom.rivals, 'rival', pickRival]]) {
     host.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest(`[data-${mark}]`) : null;
