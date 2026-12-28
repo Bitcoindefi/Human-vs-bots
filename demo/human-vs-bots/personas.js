@@ -83,9 +83,9 @@ const HATS = {
     piece(ball(0.035, 8, 6), STRAW, [0, 0.56, 0.275]),
   ],
   // Her own hair, all of it, and a band so that it stays out of the way.
-  curls: () => [
+  curls: (round = 1) => [
     ...[[0, 0.5, -0.1, 0.27], [-0.2, 0.5, -0.07, 0.165], [0.2, 0.5, -0.07, 0.165], [-0.11, 0.62, -0.07, 0.15], [0.1, 0.625, -0.08, 0.155], [-0.275, 0.37, -0.09, 0.13], [0.275, 0.37, -0.09, 0.13], [-0.24, 0.6, -0.14, 0.11], [0.25, 0.59, -0.14, 0.12], [0, 0.42, -0.24, 0.2]]
-      .map(([x, y, z, r]) => piece(ball(r, 10, 7), CURLS, [x, y, z])),
+      .map(([x, y, z, r]) => piece(ball(r, 10 * round, 7 * round), CURLS, [x, y, z])),
     // A few curls where the light comes from, cut with the gouge.
     ...[[-0.2, 0.61, 0.065, 0.6], [-0.09, 0.71, 0.05, 2.1], [0.045, 0.705, 0.055, 0.2], [-0.29, 0.5, 0.05, 1.4], [0.15, 0.675, 0.07, 1.1], [0.3, 0.47, 0.045, 2.6]]
       .map(([x, y, z, turn]) => piece(ring(0.034, 0.0085, 10, 3.6), WOOD, [x, y, z], { turn: [-0.35, x * 0.9, turn] })),
@@ -116,12 +116,10 @@ const MARKS = {
     piece(cone(0.055, 0.19, 7), hair, [0, -0.045, 0.2], { turn: [Math.PI - 0.12, 0, 0] }),
     piece(tube(0.034, 0.034, 0.036, 8), STRAW, [0, -0.082, 0.212]),
   ],
-  // What the helmet does not hold in, and the strap that holds the helmet.
+  // What the helmet does not hold in.
   tuft: hair => [
     ...[[-0.1, 0.35], [-0.045, 0.1], [0.02, -0.25]].map(([x, lean]) => piece(cone(0.036, 0.13, 5), hair, [x, 0.402, 0.238], { turn: [Math.PI - 0.25, 0, lean] })),
-    ...sides.map(k => piece(cone(0.05, 0.16, 5), hair, [k * 0.235, 0.36, -0.06], { turn: [Math.PI, 0, k * 0.35] })),
-    piece(ring(0.262, 0.014, 20, Math.PI), WOOD, [0, 0.335, 0.06], { turn: [0.18, 0, Math.PI], size: [0.94, 1.16, 1] }),
-    piece(box(0.05, 0.042, 0.03), STRAW, [0.2, 0.17, 0.05], { turn: [0, 0.6, 0.75] }),
+    ...sides.map(k => piece(cone(0.05, 0.13, 5), hair, [k * 0.232, 0.375, -0.05], { turn: [Math.PI, 0, k * 0.35] })),
   ],
   braids: hair => sides.flatMap(k => [0, 1, 2, 3].map(i => piece(ball(0.062 - i * 0.007, 8, 6), hair, [k * (0.25 + i * 0.012), 0.24 - i * 0.085, 0.06 + i * 0.035]))),
   // Waxed: it hangs from the nose and both ends come up again.
@@ -331,7 +329,7 @@ const FACES = {
     ] },
     mouth: { at: [0.13, 0.226], laugh: [0.86, 0.95], rest: () => [
       stroke(0.085, 0.0105, 1.25, INK, [0.01, -0.008, 0], { tilt: 0.34 }),
-      piece(box(0.011, 0.034, 0.012), INK, [0.086, 0.034, -0.016], { turn: [0, 0, 0.35] }),
+      piece(box(0.011, 0.038, 0.012), INK, [0.081, 0.032, -0.014], { turn: [0, 0, 0.35] }),
     ], smile: () => [
       stroke(0.076, 0.0115, 1.9, INK, [0, -0.02, 0], { tilt: 0.12 }),
       ...sides.map(k => piece(box(0.011, 0.034, 0.012), INK, [k * 0.075, 0.026 + k * 0.01, -0.018], { turn: [0, 0, k * 0.4] })),
@@ -386,9 +384,8 @@ const FACES = {
       piece(box(0.064, 0.018, 0.03), color, [k * 0.034, -0.002, -0.012], { turn: [0, 0, -k * 0.38] }),
     ] },
     mouth: { at: [0.146, 0.23], laugh: [0.95, 0.95], rest: () => [
-      stroke(0.088, 0.0115, 1.2, INK, [0.004, -0.004, 0], { tilt: 0.28 }),
-      piece(box(0.012, 0.036, 0.012), INK, [0.09, 0.032, -0.018], { turn: [0, 0, 0.35] }),
-      stroke(0.05, 0.0075, 0.9, INK, [0, -0.044, -0.006]),
+      stroke(0.088, 0.013, 1.35, INK, [0.002, -0.004, 0], { tilt: 0.26 }),
+      piece(box(0.013, 0.044, 0.012), INK, [0.078, 0.032, -0.012], { turn: [0, 0, 0.4] }),
     ], smile: () => [
       piece(slab(crescent(0.092, 0.056, 0.012), 0.02), INK, [0, 0.016, 0]),
       piece(slab(crescent(0.076, 0.036, 0.016), 0.018), EYE, [0, 0.009, 0.012]),
@@ -438,15 +435,11 @@ const FACES = {
     ],
     lines: () => [
       ...sides.flatMap(k => [[0.1, 0.25, 0.226], [0.142, 0.262, 0.206]].map(at => piece(ball(0.0095, 6, 5), INK, [k * at[0], at[1], at[2]]))),
-      // The first wound of the campaign: shaving.
-      piece(box(0.082, 0.03, 0.012), PAPER, [0.098, 0.115, 0.206], { turn: [0.2, 0.42, 0.62] }),
-      piece(box(0.03, 0.082, 0.012), PAPER, [0.098, 0.115, 0.206], { turn: [0.2, 0.42, 0.62] }),
     ],
     eyes: { apart: 0.096, at: [0.34, 0.214], ball: 0.056, tall: 1.12, lid: 0.052, pupil: 0.03 },
     brow: { at: [0.424, 0.24], color: WOOD, pieces: (k, color) => [piece(box(0.085, 0.02, 0.03), color, [0, 0, 0], { turn: [0, 0, 0] })] },
     mouth: { at: [0.142, 0.232], laugh: [0.92, 0.95], rest: () => [
-      stroke(0.05, 0.0105, 1.0, INK, [-0.026, -0.004, 0]),
-      stroke(0.05, 0.0105, 0.9, INK, [0.026, 0.002, 0], { down: true }),
+      stroke(0.06, 0.0115, 1.3, INK, [0.004, -0.004, 0], { tilt: 0.22 }),
     ], smile: () => [
       piece(slab(crescent(0.088, 0.062, 0.004), 0.02), INK, [0, 0.014, 0]),
       piece(slab(crescent(0.074, 0.04, 0.01), 0.018), EYE, [0, 0.008, 0.012]),
@@ -535,7 +528,7 @@ function buildHead(group, who, look) {
     laugh: solid(head, laughPieces(), { at: [0, lipsY + 0.026, lipsAt - 0.012] }),
   };
   const bandage = solid(head, [piece(tube(look.wound || 0.262, look.wound || 0.262, 0.07, 14), PAPER, [0, 0, 0], { turn: [0, 0, 0.22] })], { at: [0, 0.455, 0] });
-  const hat = solid(head, HATS[who.hat]());
+  const hat = solid(head, HATS[who.hat](2));
   return { head, eyes, mouth, bandage, hat };
 }
 

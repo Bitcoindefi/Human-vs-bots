@@ -84,15 +84,22 @@ vec4 carved(vec2 u) {
   vec4 plate = soft(u - vec2(uShift / uSize, 0.)) * block(u);
   vec3 s = toScreen(plate.rgb / max(plate.a, .02));
   float v = max(s.r, max(s.g, s.b));
+  // Black has no plate of its own: moved with the colours, every brow and lash
+  // came out with a rim of straw at one end.
+  if (v < uBlack && key.a > .5) {
+    s = toScreen(key.rgb / key.a);
+    v = max(s.r, max(s.g, s.b));
+  }
   float warm = (s.r - s.b) / v, red = (s.r - s.g) / v, blue = (s.b - s.r) / v, green = (s.g - max(s.r, s.b)) / v, skin = (min(s.r, s.b) - s.g) / v;
   float lit = step(uLight, v);
   vec3 p = mix(SHADE, PAPER, lit * .62);
   if (warm > .22) p = mix(mix(OCHRE, PAPER, .42), PAPER, lit * .55);
   if (warm > .60) p = mix(OCHRE, PAPER, lit * .45);
-  if (red > .42) p = mix(RED, PAPER, lit * .30);
+  // Where skin meets straw the mix looks red, and it is still skin.
+  if (red > .42 && skin < .05) p = mix(RED, PAPER, lit * .30);
   if (green > .10) p = mix(BOTTLE, PAPER, lit * .34);
   if (blue > .13) p = mix(INDIGO, PAPER, lit * .34);
-  if (skin > .22) p = mix(uSkinShade, uSkinLight, lit);
+  if (skin > .12) p = mix(uSkinShade, uSkinLight, lit);
   else if (v > .93 && abs(warm) < .2) p = PAPER;
 
   vec3 k = toScreen(key.rgb / max(key.a, .02));

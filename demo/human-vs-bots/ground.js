@@ -67,17 +67,17 @@ export function noise(x, z, salt) {
 // level spot as seen from the default camera.
 const FORMS = Object.freeze([
   // A lone horn with two shoulders.
-  [[268, 0.48, 0.62, 1.2, 0], [205, 0.6, 0.4, 0.5, 0.15], [336, 0.62, 0.36, 0.4, 0.2]],
+  [[268, 0.52, 0.6, 1.2, 0], [217, 0.64, 0.42, 0.56, 0.15], [323, 0.66, 0.4, 0.46, 0.2]],
   // Twins with a saddle between them.
-  [[230, 0.55, 0.5, 0.86, 0], [308, 0.53, 0.54, 1.1, 0]],
+  [[232, 0.58, 0.5, 0.86, 0], [306, 0.56, 0.54, 1.1, 0]],
   // A long crest.
-  [[192, 0.64, 0.38, 0.52, 0.1], [236, 0.56, 0.45, 0.86, 0], [282, 0.54, 0.48, 1.0, 0], [330, 0.62, 0.4, 0.62, 0.1]],
+  [[211, 0.68, 0.38, 0.54, 0.1], [240, 0.58, 0.45, 0.86, 0], [282, 0.56, 0.48, 1.0, 0], [322, 0.67, 0.4, 0.62, 0.1]],
   // A crag that leans to one side.
-  [[222, 0.52, 0.58, 1.16, 0], [288, 0.6, 0.44, 0.7, 0.1], [342, 0.64, 0.32, 0.36, 0.3]],
+  [[228, 0.56, 0.56, 1.16, 0], [286, 0.6, 0.46, 0.72, 0.1], [325, 0.69, 0.36, 0.42, 0.3]],
   // A high table with a broken edge.
-  [[298, 0.5, 0.6, 0.86, 0.6], [234, 0.58, 0.44, 0.68, 0.3], [188, 0.65, 0.3, 0.32, 0.4]],
+  [[298, 0.55, 0.58, 0.86, 0.6], [240, 0.6, 0.44, 0.68, 0.3], [211, 0.71, 0.34, 0.38, 0.4]],
   // Old round domes.
-  [[254, 0.5, 0.62, 0.72, 0.9], [322, 0.58, 0.48, 0.56, 0.9], [194, 0.63, 0.36, 0.36, 0.9]],
+  [[256, 0.56, 0.6, 0.72, 0.9], [314, 0.63, 0.46, 0.56, 0.9], [213, 0.69, 0.38, 0.4, 0.9]],
 ]);
 export const HILL_FORMS = FORMS.length;
 
@@ -106,7 +106,8 @@ function mountain(peaks, dx, dz, rough) {
   let h = 0;
   for (const p of peaks) {
     const x = dx - p.x;
-    const z = dz - p.z;
+    // Steeper to the south, where it is seen from: the foot is one line and not a bay.
+    const z = (dz - p.z) * (dz > p.z ? 1.35 : 1);
     const d = Math.sqrt(x * x + z * z);
     if (d >= p.reach * 1.25) continue;
     // Ribs run down the sides.
@@ -127,10 +128,13 @@ const SAND = rgb('#e2c67c');
 const WET_SAND = rgb('#a98f62');
 const ROCK = [rgb('#8d8272'), rgb('#57504a')];
 const SNOW = rgb('#eef3f7');
-const TURF = rgb('#8b9560');
+// Between the peaks there is grass: all of it grey, the foot of a mountain looked
+// like the mouth of a cave.
+const TURF = rgb('#86a552');
+const DUNE = rgb('#ddba64');
 const BANK = rgb('#4f7f43');
 // A second tone each terrain wanders to.
-const SECOND = { plains: rgb('#8fb552'), forest: rgb('#2f6a35'), desert: rgb('#c79a55'), hill: rgb('#7d8259') };
+const SECOND = { plains: rgb('#8fb552'), forest: rgb('#2f6a35'), desert: rgb('#c39a3c'), hill: rgb('#8d9a5e') };
 
 function mixInto(c, to, t) {
   c[0] += (to[0] - c[0]) * t;
@@ -208,8 +212,10 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
     const main = rgb(cellColor({ terrain, owner }));
     const second = [...SECOND[terrain] || SECOND.plains];
     const untinted = rgb(style.color);
+    const plain = { hill: TURF, desert: DUNE }[terrain] || untinted;
+    for (let i = 0; i < 3; i++) main[i] = clamp(plain[i] + main[i] - untinted[i], 0, 1);
     // The second tone carries the owner's tint as well.
-    for (let i = 0; i < 3; i++) second[i] = clamp(second[i] + main[i] - untinted[i], 0, 1);
+    for (let i = 0; i < 3; i++) second[i] = clamp(second[i] + main[i] - plain[i], 0, 1);
     return {
       top: style.top,
       terrain,
@@ -267,6 +273,8 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
     let rock = 0;
     let light = 0;
     const patch = wantColour ? noise(x * 1.3, z * 1.3, 3) * 0.6 + noise(x * 4.1, z * 4.1, 4) * 0.4 : 0;
+    // What the wind does to sand: long, all one way, thin at the ends.
+    const drift = wantColour ? noise(x * 0.62 + z * 0.5, z * 3.1 - x * 0.9, 13) * 0.75 + noise(x * 1.6, z * 6.4 - x * 1.8, 14) * 0.25 : 0;
     for (let i = -1; i < 6; i++) {
       if (i >= 0 && !(near & (1 << i))) continue;
       const s = i < 0 ? spot : spot.near[i];
@@ -290,7 +298,7 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
       height += w * (look.top + up);
       relief += w * up;
       if (wantColour) {
-        const t = smooth(-0.15, 0.75, patch);
+        const t = look.terrain === 'desert' ? smooth(0.12, 0.3, drift) : smooth(-0.15, 0.75, patch);
         r += w * (look.main[0] + (look.second[0] - look.main[0]) * t);
         g += w * (look.main[1] + (look.second[1] - look.main[1]) * t);
         b += w * (look.main[2] + (look.second[2] - look.main[2]) * t);
@@ -324,7 +332,6 @@ export function createGround(cells, { rings = 8, mountains = true } = {}) {
     if (rock > 0) {
       const high = at.relief + 0.03 * fine;
       const share = rock * k;
-      mixInto(colour, TURF, 0.4 * share * (1 - smooth(0.02, 0.1, high)) * smooth(-0.3, 0.5, patch));
       const bare = smooth(0.05, 0.2, high) * share;
       mixInto(colour, ROCK[0], bare * 0.85);
       mixInto(colour, ROCK[1], bare * smooth(-0.2, 0.6, fine) * 0.75);

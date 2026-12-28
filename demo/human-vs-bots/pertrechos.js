@@ -132,16 +132,14 @@ const KITS = {
         piece(ball(0.1, 9, 7), FACE, [0, -0.075, 0.034], { size: [1.02, 0.85, 1] }),
         piece(cone(0.038, 0.1, 5), FACE_DARK, [0, -0.012, 0.15], { turn: [-0.35, 0, 0] }),
         ...sides.flatMap(k => [
-          piece(ball(0.034, 8, 6), PAPER, [k * 0.058, 0.03, 0.117]),
-          piece(ball(0.02, 7, 5), DARK, [k * 0.056, 0.025, 0.141]),
-          piece(dome(0.038, 0.5), FACE, [k * 0.058, 0.035, 0.117], { turn: [0.12, 0, 0] }),
-          piece(box(0.072, 0.009, 0.03), DARK, [k * 0.059, 0.036, 0.14], { turn: [0.12, k * 0.3, 0] }),
-          piece(box(0.07, 0.019, 0.022), OCHRE, [k * 0.06, 0.079, 0.13], { turn: [0, 0, -k * 0.26] }),
-          piece(ball(0.03, 6, 5), FACE, [k * 0.142, -0.005, -0.005]),
-          piece(cone(0.034, 0.1, 5), OCHRE, [k * 0.13, 0.02, -0.03], { turn: [Math.PI, 0, k * 0.3] }),
+          piece(ball(0.041, 9, 7), PAPER, [k * 0.058, 0.026, 0.113]),
+          piece(ball(0.024, 7, 5), DARK, [k * 0.053, 0.026, 0.142]),
+          piece(box(0.062, 0.013, 0.022), WOOD, [k * 0.062, 0.082, 0.132], { turn: [0, k * 0.3, -k * 0.2] }),
+          piece(ball(0.036, 7, 5), FACE, [k * 0.148, -0.01, -0.005]),
         ]),
-        piece(box(0.07, 0.016, 0.02), DARK, [0.006, -0.088, 0.128], { turn: [0, 0, 0.1] }),
-        piece(cone(0.026, 0.075, 4), OCHRE, [-0.03, 0.09, 0.132], { turn: [Math.PI - 0.2, 0, 0.4] }),
+        // Half a smile: a straight mouth under so much saucepan was an old man's.
+        piece(ring(0.042, 0.0085, 8, 1.5), DARK, [0.004, -0.05, 0.13], { turn: [0.2, 0, 1.5 * Math.PI - 0.75] }),
+        piece(cone(0.026, 0.075, 4), OCHRE, [-0.03, 0.095, 0.132], { turn: [Math.PI - 0.2, 0, 0.4] }),
         ...[
           piece(tube(0.142, 0.166, 0.13, 14), PAPER, [0, 0.16, 0]),
           piece(tube(0.122, 0.142, 0.018, 14), PAPER, [0, 0.234, 0]),

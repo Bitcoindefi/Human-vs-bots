@@ -1254,7 +1254,7 @@ export function createRenderer3D(deps) {
     let node = hpNodes.get(unit.id);
     if (!node) {
       const el = document.createElement('div');
-      el.className = 'map-hp';
+      el.className = unit.kind === 'human' ? 'map-hp' : 'map-hp foe';
       const fillEl = document.createElement('span');
       el.appendChild(fillEl);
       labels.appendChild(el);

@@ -187,8 +187,11 @@ export function dressHex(cell, around = {}) {
   const out = [];
   plan.forEach(([shape, way, dist, size, wide = 1], i) => {
     const angle = known ? way + (cellHash(q, r, 310 + i) - 0.5) * 16 : terrain === 'hill' ? (flip ? 180 - way : way) + (cellHash(q, r, 310 + i) - 0.5) * 16 : (flip ? -way : way) + turn + (cellHash(q, r, 310 + i) - 0.5) * 22;
-    const scale = size * (0.94 + cellHash(q, r, 330 + i) * 0.12);
-    const reach = SHAPES[shape].reach * scale * wide;
+    // No two tables alike: from a column to a slab.
+    const spread = shape === 'mesa' ? 0.68 + cellHash(q, r, 336 + i) * 0.72 : 1;
+    const scale = (size * (0.94 + cellHash(q, r, 330 + i) * 0.12)) / Math.sqrt(spread);
+    const broad = wide * spread;
+    const reach = SHAPES[shape].reach * scale * broad;
     const tall = SHAPES[shape].tall * scale;
     const far = Math.min(RIM - reach * 0.4, dist * (0.95 + cellHash(q, r, 350 + i) * 0.1));
     // A piece in the way of something looks for room a little further round.
@@ -202,7 +205,7 @@ export function dressHex(cell, around = {}) {
         continue;
       }
       const coats = COATS[terrain][shape] || ['#8a8a80'];
-      out.push({ shape, dx, dz, yaw: ((known ? 0 : turn) + (cellHash(q, r, 390 + i) - 0.5) * 36) * DEG, size: scale, wide, reach, tall, color: coats[Math.floor(cellHash(q, r, 370 + i) * coats.length)], main: i === 0 });
+      out.push({ shape, dx, dz, yaw: ((known ? 0 : turn) + (cellHash(q, r, 390 + i) - 0.5) * 36) * DEG, size: scale, wide: broad, reach, tall, color: coats[Math.floor(cellHash(q, r, 370 + i) * coats.length)], main: i === 0 });
       break;
     }
   });

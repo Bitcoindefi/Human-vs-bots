@@ -121,16 +121,19 @@ const SCULPT = {
     }
   },
   mesa(s) {
-    let low = s.ring(0, -0.05, 0, 0.27, 8, { rough: 0.1, seed: 1 });
-    // Bands of harder and softer stone.
-    for (const [y, r, out, shade] of [[0.07, 0.25, 0.225, 0.86], [0.13, 0.215, 0.24, 1.12], [0.23, 0.225, 0.19, 0.8], [0.29, 0.18, 0.18, 1.08]]) {
-      const high = s.ring(0.012, y, -0.008, r, 8, { rough: 0.1, seed: 1 });
-      s.wall(low, high, shade * 0.86, shade);
-      const next = s.ring(0.012, y, -0.008, out, 8, { rough: 0.1, seed: 1 });
-      if (out !== r) s.wall(high, next, shade * 1.1, shade * 1.1);
-      low = next;
-    }
-    s.lid(low, 1.22);
+    // A step somebody could sit on, and what is left standing on one side of it: with
+    // the bands all round it was the stump of a tree.
+    const block = (x, z, floors, seed) => {
+      let low = s.ring(x, -0.05, z, floors[0][1] * 1.08, 7, { rough: 0.24, seed });
+      for (const [y, r, shade] of floors) {
+        const high = s.ring(x, y, z, r, 7, { rough: 0.24, seed });
+        s.wall(low, high, shade * 0.8, shade);
+        low = high;
+      }
+      s.lid(low, 1.24);
+    };
+    block(0.035, 0.03, [[0.04, 0.245, 0.8], [0.115, 0.215, 1.02]], 2);
+    block(-0.055, -0.035, [[0.13, 0.15, 0.78], [0.2, 0.165, 1.1], [0.3, 0.125, 0.92]], 5);
   },
   cactus(s) {
     const stem = (x, z, y0, y1, r) => {

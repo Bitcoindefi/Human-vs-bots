@@ -135,7 +135,8 @@ function drawCard(w, h, { tone = 'calm', seed = 'card', bleed = '', hatch = [16,
   const [x0, y0, x1, y1] = box(w, h, bleed);
   const outer = cutBox(x0, y0, x1, y1, r, { shake: 1.7 });
   const inner = path(cutBox(x0 + line, y0 + line, x1 - line, y1 - line, r, { shake: 1.3, step: 38, corner: 5 }));
-  const strokes = hatch
+  // Hatching calls: only on a sheet that wants something. On all of them it was wallpaper.
+  const strokes = hatch && tone !== 'calm'
     ? hatchBelow(x0, x1, y1 - line, r, { every: 7, long: hatch, width: 2.6 }) + hatchRight(y0 + h * 0.35, x1 - line, y1, r, { long: side })
     : '';
   const all = `x="${x0 - 9}" y="${y0 - 9}" width="${x1 - x0 + 18}" height="${y1 - y0 + 18}"`;
