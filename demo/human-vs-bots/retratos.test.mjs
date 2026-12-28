@@ -20,6 +20,7 @@ const { CUT } = await import('./hecho.js');
 const { clipsByRole, createModelLibrary } = await import('./models3d.js');
 const { MODEL_IDS, normalizeFit, parseManifest } = await import('./model-manifest.js');
 const { figureOf, SUBJECTS } = await import('./sujetos.js');
+const { TALE_IDS } = await import('./lugares.js');
 const { createStudio } = await import('./retratos3d.js');
 const page = await import('./retratos.js');
 const { CELL, poseAt, posesOf, POSTERS, sheetOf } = await import('./retratos-hojas.js');
@@ -163,6 +164,33 @@ test('people never hold still: every drawing of a calm second differs from the l
     const changes = shown.filter((value, i) => i && value !== shown[i - 1]).length;
     assert.ok(changes / 4 >= 8, `${subject} changes ${changes / 4} times a second`);
   }
+});
+
+// How many of the drawings of the first seconds differ from the one before.
+const liveliness = (studio, figure, mood, seconds = 4) => {
+  const shown = Array.from({ length: DRAWINGS.people * seconds }, (_, i) => draw(studio, figure, mood, i / DRAWINGS.people).moved.toFixed(2));
+  return shown.filter((value, i) => i && value !== shown[i - 1]).length / (shown.length - 1);
+};
+
+test('nothing in the gallery is a still picture: units, rivals, cities, buildings, herds and places', () => {
+  const studio = createStudio();
+  const still = SUBJECTS.map(subject => [subject, liveliness(studio, figureOf(subject, board), 'calm')]).filter(([, share]) => share < 0.3);
+  assert.deepEqual(still, []);
+});
+
+test('every tale of every place moves however it stands, and fits in its picture', () => {
+  const studio = createStudio();
+  const wrong = [];
+  for (const [kind, tales] of Object.entries(TALE_IDS)) {
+    for (const tale of tales) {
+      const figure = figureOf(`place-${kind}-${tale}`, board);
+      for (const mood of ['calm', 'lit', 'done']) {
+        if (liveliness(studio, figure, mood, 2) < 0.3) wrong.push(`${kind} ${tale} ${mood} is still`);
+        for (const seconds of [0, 1.4, 3.9, 5.7]) if (draw(studio, figure, mood, seconds).topped) wrong.push(`${kind} ${tale} ${mood} ${seconds} loses its top`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test('a building goes up with its real progress, scaffold and all', () => {
@@ -393,7 +421,7 @@ test('every face has its sheet for the views without 3D, and it is light', () =>
     }
   }
   for (const subject of POSTERS.subjects) assert.deepEqual(webpSize(new URL(`${subject}-poster.webp`, sheets)), [POSTERS.side, POSTERS.side], subject);
-  assert.ok(total < 1100 * 1024, `${total} bytes`);
+  assert.ok(total < 1150 * 1024, `${total} bytes`);
 });
 
 test('the timing helpers stay in their range', () => {

@@ -192,12 +192,12 @@ function figure(model, { machine, seed }) {
       const jolt = mood === 'hit' ? shudder(t) : 0;
       const working = mood === 'work';
       const blow = swing(t, 1.1);
-      if (arm) arm.rotation.x = hold + (machine ? (working ? 0.35 - blow.lift * 0.3 + blow.hit * 0.05 : 0.08 + sweep(t, seed, 1) * 0.07) : (working ? -1.5 + (1 - blow.lift) * 1.2 : -0.25 + wave(t, 3) * 0.06));
-      if (drill) drill.rotation.y = working ? t * 22 : 0;
+      if (arm) arm.rotation.x = hold + (machine ? (working ? 0.35 - blow.lift * 0.3 + blow.hit * 0.05 : 0.08 + sweep(t, seed, 2) * 0.09) : (working ? -1.5 + (1 - blow.lift) * 1.2 : -0.25 + wave(t, 3) * 0.06));
+      if (drill) drill.rotation.y = working ? t * 22 : down ? 0 : Math.floor(t * 6) * rad(20); // it never quite stops
       for (const wheel of wheels) wheel.rotation.x = 0;
       const turn = mood === 'chosen' ? rad(machine ? 24 : 22) * smooth(t / 0.25) : working || down ? 0 : machine ? sweep(t, seed + 1, 1) * rad(7.5) : glance(t, seed) * 0.3;
       inner.rotation.set(down * (machine ? 0.12 : 0.2) + (mood === 'weak' ? 0.12 : 0), turn, jolt * 0.25 + down * (machine ? 0.35 : -0.12) + (mood === 'weak' ? 0.12 : 0));
-      inner.position.set(jolt * half * 0.2, (machine ? (working ? Math.round(wave(t, 0.18)) * 0.004 : 0) : wave(t, mood === 'weak' ? 1.5 : 3.1) * 0.006) - down * half * (machine ? 0.35 : 0.95), 0);
+      inner.position.set(jolt * half * 0.2, (machine ? (working ? Math.round(wave(t, 0.18)) * 0.004 : down ? 0 : Math.round(wave(t, 0.7)) * 0.003) : wave(t, mood === 'weak' ? 1.5 : 3.1) * 0.006) - down * half * (machine ? 0.35 : 0.95), 0);
       spark(machine && mood === 'hit' ? t / 0.5 : -1);
     },
   };

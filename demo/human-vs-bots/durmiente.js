@@ -27,7 +27,7 @@ const OWN = {
   flower: group => solid(group, [piece(tube(0.012, 0.014, 0.36, 5), LEAF, [0.5, 0.42, 0.12], { turn: [0.1, 0, -0.18] }), piece(ball(0.045, 8, 6), STRAW, [0.535, 0.62, 0.15]), ...[0, 1, 2, 3, 4, 5].map(i => piece(ball(0.05, 6, 5), RED, [0.535 + Math.sin(i * 1.047) * 0.075, 0.62 + Math.cos(i * 1.047) * 0.075, 0.135], { size: [1, 1, 0.5] })), piece(ball(0.05, 6, 4), LEAF, [0.47, 0.42, 0.14], { size: [1.5, 0.4, 0.7], turn: [0, 0, 0.5] })]),
   waterer: group => solid(group, [piece(tube(0.1, 0.12, 0.17, 9), '#3b6fb5', [0.5, 0.17, 0.2]), piece(tube(0.02, 0.026, 0.24, 6), '#3b6fb5', [0.35, 0.24, 0.24], { turn: [0, 0, 0.9] }), piece(tube(0.055, 0.03, 0.04, 8), '#3b6fb5', [0.25, 0.32, 0.25], { turn: [0, 0, 0.9] }), piece(ring(0.075, 0.016, 10), DARK, [0.6, 0.2, 0.2])]),
   counter: group => solid(group, [0, 1, 2, 3].map(i => piece(box(0.022, 0.16, 0.014), PAPER, [0.3 + i * 0.05, 0.0, 0.335], { turn: [-0.3, 0, 0] })).concat(piece(box(0.25, 0.02, 0.014), PAPER, [0.375, 0, 0.342], { turn: [-0.3, 0, 0.55] }))),
-  guard: group => solid(group, [piece(tube(0.022, 0.022, 1.3, 6), DARK, [0.53, 0.4, 0.16]), piece(cone(0.055, 0.2, 4), STEEL, [0.53, 1.02, 0.16]), piece(tube(0.04, 0.04, 0.05, 7), STRAW, [0.53, 0.9, 0.16])]),
+  guard: group => solid(group, [piece(tube(0.022, 0.022, 0.92, 6), DARK, [0.53, 0.21, 0.16]), piece(cone(0.06, 0.2, 4), STEEL, [0.53, 0.77, 0.16]), piece(tube(0.04, 0.04, 0.05, 7), STRAW, [0.53, 0.655, 0.16])]),
   postman: group => solid(group, [piece(box(0.08, 0.6, 0.03), WOOD, [0.22, 0.02, 0.32], { turn: [-0.25, 0, -0.75] }), piece(box(0.2, 0.13, 0.01), PAPER, [-0.3, 0.05, 0.36], { turn: [-0.25, 0.1, 0.25] }), piece(box(0.04, 0.035, 0.012), RED, [-0.24, 0.09, 0.37], { turn: [-0.25, 0.1, 0.25] })]),
 };
 

@@ -316,12 +316,12 @@
 
                     <section class="room-part" id="providerGroup" aria-labelledby="roomAi">
                         <h3 id="roomAi" data-t="room.ai"></h3>
-                        <select id="aiProviderSelect" aria-labelledby="roomAi">
+                        <span class="perilla"><select id="aiProviderSelect" aria-labelledby="roomAi">
     <option value="heuristic" selected data-t="room.ai.heuristic"></option>
     <option value="proxy" data-t="room.ai.proxy"></option>
     <option value="local-openai" data-t="room.ai.local"></option>
     <option value="mcp" data-t="room.ai.mcp"></option>
-</select>
+</select></span>
                         <div class="room-fields" id="aiModelFields" hidden>
                             <label for="aiEndpointInput" data-t="room.ai.endpoint"></label>
                             <input id="aiEndpointInput" type="text" value="/api/ai-opponent/decide" spellcheck="false">
@@ -345,11 +345,11 @@
 
                     <section class="room-part only-llm" aria-labelledby="roomEyes">
                         <h3 id="roomEyes" data-t="room.eyes"></h3>
-                        <select id="fogViewSelect" aria-labelledby="roomEyes" data-t-title="room.eyes.why">
+                        <span class="perilla"><select id="fogViewSelect" aria-labelledby="roomEyes" data-t-title="room.eyes.why">
     <option value="human" selected data-t="room.eyes.a"></option>
     <option value="bot" data-t="room.eyes.b"></option>
     <option value="all" data-t="room.eyes.all"></option>
-</select>
+</select></span>
                     </section>
 
                     <section class="room-part" aria-labelledby="roomProofs">

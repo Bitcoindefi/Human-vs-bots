@@ -411,7 +411,9 @@ body[data-notebook] :is(.toasts, .dock-chips) .aviso { visibility: hidden; }
   .unit-card .dice .card-steps { display: flex; }
   .unit-card .dice:has(.combat) .card-steps, .unit-card[data-status="working"] .ficha:not(.larga) .card-steps { display: none; }
   .unit-card .ficha.larga { min-height: 150px; }
-  .card-actions { grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .card-actions { grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  /* Each one as wide as its word asks for. */
+  .opciones:not(.dos-op) { grid-template-columns: repeat(3, auto); }
 
   /* Over the board there is only room for the words and the two buttons under them. */
   .unit-card .ficha.trazo { width: min(372px, calc(100vw - 18px)); padding: 8px 9px 8px; grid-template-columns: 66px 1fr; row-gap: 6px; }

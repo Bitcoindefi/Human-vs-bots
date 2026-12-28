@@ -63,6 +63,8 @@
     // A herd grazes and looks up on its own time; a hermit has her mate.
     if (subject.startsWith('herd-')) return { calm: ['calm', 0.2], turn2: ['calm', 2.9], turn3: ['calm', 4.7], chosen: ['chosen', 1.4], work: ['work', 0.6], hit: ['hit', 0.16], weak: ['weak', 0.9] }[pose];
     if (subject === 'place-hermit' && pose === 'work') return ['calm', 2.9];
+    // The crow pecks and the duck dives: moments apart enough to tell on paper.
+    if (subject.startsWith('place-') && !/hermit|sleeper/.test(subject) && /turn/.test(pose)) return ['calm', { turn2: 1.9, turn3: 3.85 }[pose]];
     const looks = isMachine(subject) ? t => sweep(t, seed) / 2 : t => glance(t, seed);
     const when = test => { for (let t = 0; t < 200; t += 1 / 12) if (test(t)) return t; return 0; };
     const steady = t => !blink(t, seed) && looks(t) === looks(t - 0.4) && looks(t) === looks(t + 0.2);

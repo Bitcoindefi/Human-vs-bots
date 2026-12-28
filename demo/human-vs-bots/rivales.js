@@ -3,7 +3,7 @@
 // seven ways at once. Shapes made by code, no marks of any company.
 
 import * as THREE from 'three';
-import { ball, box, dome, piece, pivot, rad, ring, solid, sparks, TAU, tube } from './hecho.js';
+import { ball, box, dome, piece, pivot, rad, ring, smoke, solid, sparks, TAU, tube } from './hecho.js';
 import { flicker, shudder, smooth, sweep, wave } from './gestos.js';
 
 const STEEL = '#a3adb4';
@@ -14,7 +14,8 @@ const LAMP = '#ff2a10'; // the filter prints this red as a light (filtro.js)
 const FLAT = [Math.PI / 2, 0, 0]; // a tube that faces the front
 const sides = [-1, 1];
 
-// Each head returns its lamps and what moves while it thinks (thinking) or idles.
+// Each head returns its lamps and what moves while it thinks (thinking) or idles:
+// Ballast never stops weighing, Ram snorts, Deadbolt keeps watch from its roof.
 const HEADS = {
   balanced(head) { // Two equal lenses on a beam that tips one way and the other.
     solid(head, [
@@ -25,23 +26,30 @@ const HEADS = {
     const beam = pivot(head, 0, 0.38, 0.2);
     solid(beam, sides.map(k => piece(tube(0.115, 0.115, 0.08, 14), DARK, [k * 0.14, 0, 0], { turn: FLAT })));
     const lamps = sides.map(k => solid(beam, [piece(tube(0.07, 0.07, 0.1, 14), LAMP, [k * 0.14, 0, 0.01], { turn: FLAT })], { glow: true }));
-    return { lamps, move(t, thinking) { beam.rotation.z = thinking ? Math.round(wave(t, 2) * 3) * 0.1 : 0; } };
+    return { lamps, move(t, thinking) { beam.rotation.z = thinking ? Math.round(wave(t, 2) * 3) * 0.1 : Math.round(wave(t, 4.2) * 5) * 0.028; } };
   },
   aggressive(head) { // A wedge of a face, two slashes of light, a steel brow and horns.
     solid(head, [
       piece(tube(0.36, 0.21, 0.44, 4), RED, [0, 0.36, 0], { turn: [0, Math.PI / 4, 0], size: [1, 1, 0.82] }),
       piece(box(0.54, 0.075, 0.44), STEEL, [0, 0.595, 0]),
-      piece(tube(0.115, 0.09, 0.26, 6), STEEL, [0, 0.25, 0.2], { turn: [0.1, 0, 0] }),
-      ...[0.2, 0.27].map(y => piece(box(0.13, 0.018, 0.02), DARK, [0, y, 0.305])),
       ...sides.map(k => piece(ring(0.15, 0.05, 12, Math.PI * 1.05), STEEL, [k * 0.36, 0.56, 0], { turn: [0, k > 0 ? 0 : Math.PI, -0.5] })),
       ...sides.map(k => piece(tube(0.075, 0.075, 0.1, 8), DARK, [k * 0.27, 0.46, 0], { turn: [0, 0, Math.PI / 2] })),
     ]);
+    const snout = pivot(head, 0, 0.25, 0.2);
+    solid(snout, [piece(tube(0.115, 0.09, 0.26, 6), STEEL, [0, 0, 0], { turn: [0.1, 0, 0] }), ...[-0.05, 0.02].map(y => piece(box(0.13, 0.018, 0.02), DARK, [0, y, 0.105]))]);
+    const steam = sides.map(k => smoke(head, { at: [k * 0.09, 0.2, 0.33], size: 0.032, count: 3, rise: 0.1, lean: k * 0.3, period: 0.9 }));
     const lamps = sides.map(k => {
       const lamp = solid(head, [piece(box(0.19, 0.055, 0.04), LAMP)], { at: [k * 0.125, 0.455, 0.232], glow: true });
       lamp.rotation.z = k * 0.38;
       return lamp;
     });
-    return { lamps, move(t, thinking) { lamps.forEach((lamp, i) => { lamp.scale.x = thinking ? 0.35 + 0.65 * ((Math.floor(t * 6 + i * 2) % 4) / 3) : 1; }); } };
+    return { lamps, move(t, thinking) {
+      lamps.forEach((lamp, i) => { lamp.scale.x = thinking ? 0.35 + 0.65 * ((Math.floor(t * 6 + i * 2) % 4) / 3) : 1; });
+      // The engine turns over, and every so often it snorts.
+      const snorts = (t + 0.9) % 3.6 < 0.9;
+      snout.position.set(0, 0.25 + Math.round(wave(t, 0.62)) * 0.007, 0.2 + (snorts ? 0.022 : 0));
+      for (const puff of steam) puff((t + 0.9) % 3.6, snorts);
+    } };
   },
   defensive(head) { // A turret with a shutter that comes down.
     solid(head, [
@@ -52,7 +60,9 @@ const HEADS = {
     ]);
     const lamps = [solid(head, [piece(box(0.4, 0.08, 0.02), LAMP)], { at: [0, 0.36, 0.355], glow: true })];
     const shutter = solid(head, [piece(box(0.46, 0.09, 0.03), STEEL)], { at: [0, 0.43, 0.365] });
-    return { lamps, move(t, thinking) { shutter.position.y = 0.43 - (thinking ? (Math.floor(t * 3) % 3) * 0.022 : (t + 2) % 4.3 < 0.13 ? 0.07 : 0); } };
+    const watch = pivot(head, 0, 0.635, 0);
+    solid(watch, [piece(tube(0.03, 0.04, 0.05, 8), DARK, [0, 0.02, 0]), piece(box(0.3, 0.075, 0.035), STEEL, [0, 0.08, 0]), piece(box(0.05, 0.05, 0.05), RED, [0.13, 0.08, 0.02])]);
+    return { lamps, move(t, thinking) { watch.rotation.y = Math.floor(t * (thinking ? 11 : 5)) * rad(18); shutter.position.y = 0.43 - (thinking ? (Math.floor(t * 3) % 3) * 0.022 : (t + 2) % 4.3 < 0.13 ? 0.07 : 0); } };
   },
   swarm(head) { // Seven cells that look about on their own and agree when they think.
     const cells = Array.from({ length: 7 }, (_, i) => {

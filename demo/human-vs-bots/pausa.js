@@ -237,6 +237,7 @@ export function renderPause() {
   const text = exportMatch();
   const seal = fileOf(text)?.seal || '';
   write(dom.print, seal ? inFours(seal) : t('room.print.none'));
+  dom.print.toggleAttribute('data-none', !seal);
   dom.print.title = seal;
   dom.exportMatch.disabled = !text;
   dom.importMatch.disabled = playing;

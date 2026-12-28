@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { alive, ball, box, cone, CUT, gable, merged, piece, pivot, rad, ring, smoke, solid, TAU, tube } from './hecho.js';
-import { chance, smooth, swing, wave } from './gestos.js';
+import { bump, chance, smooth, swing, wave } from './gestos.js';
 
 const STONE = '#a9a294';
 const PALE = '#cfc7b4';
@@ -523,9 +523,106 @@ export const CHIMNEYS = Object.freeze({ hermit: [-0.258, 0.64, -0.16], workshop:
 
 const NEAR = {
   ruin: { at: [0, 0.34, 0], half: 0.6 },
-  workshop: { at: [0.03, 0.33, 0], half: 0.62 },
-  tower: { at: [0, 0.84, 0], half: 0.47, pitch: 6 },
+  workshop: { at: [0.03, 0.375, 0], half: 0.67 },
+  tower: { at: [0, 0.855, 0], half: 0.49, pitch: 6 },
   bridge: { at: [0.16, 0.16, 0.02], half: 0.62, pitch: 22, yaw: 58 },
+};
+
+// ---- What moves around a place, whatever its tale --------------------------------------------
+// Only in the portraits: on the board these would be more pieces to draw for nothing.
+
+/** (site) -> move(seconds): the river runs, a crow pecks, the wind blows. */
+const AROUND = {
+  // The river goes under it, with a duck that has seen many bridges.
+  bridge(site, stage) {
+    const runs = [[0.24, 0.24, 0.0], [0.42, 0.34, 0.37], [0.55, 0.2, 0.71], [0.31, 0.16, 0.6], [-0.25, 0.3, 0.2], [-0.45, 0.24, 0.55], [-0.36, 0.18, 0.88]].map(([x, long, from]) => ({
+      from, line: solid(site, [piece(box(0.05, 0.006, long), '#b9d3e6')], { at: [x, -0.03, 0] }),
+    }));
+    const duck = pivot(site, 0.4, -0.02, 0.4);
+    solid(duck, [
+      piece(ball(0.062, 9, 6), PAPER, [0, 0.022, 0], { size: [0.8, 0.62, 1.25] }),
+      piece(cone(0.03, 0.06, 5), PAPER, [0, 0.045, -0.08], { turn: [-0.9, 0, 0] }),
+      piece(box(0.012, 0.03, 0.075), GREY, [0.046, 0.034, -0.01]), piece(box(0.012, 0.03, 0.075), GREY, [-0.046, 0.034, -0.01]),
+    ]);
+    const neck = pivot(duck, 0, 0.045, 0.055);
+    solid(neck, [
+      piece(tube(0.017, 0.024, 0.05, 6), PAPER, [0, 0.02, 0]), piece(ball(0.032, 8, 6), LEAF, [0, 0.058, 0.004]),
+      piece(cone(0.014, 0.045, 5), STRAW, [0, 0.053, 0.046], { turn: [Math.PI / 2, 0, 0] }),
+      ...sides.map(k => piece(ball(0.006, 5, 4), DARK, [k * 0.026, 0.068, 0.02])),
+    ]);
+    // The plank that did not fall yet.
+    let plank = null;
+    if (stage !== 'lit') {
+      plank = pivot(site, 0.33, 0.15, 0.17);
+      solid(plank, [piece(box(0.008, 0.1, 0.008), STRAW, [0, -0.045, 0]), piece(box(0.075, 0.022, 0.2), '#9a6a3e', [0, -0.1, 0], { turn: [0.5, 0, 0] })]);
+    }
+    return t => {
+      for (const { from, line } of runs) {
+        const way = (t / 3.2 + from) % 1;
+        line.position.z = -0.62 + way * 1.24;
+        line.scale.z = Math.max(0.05, Math.sin(way * Math.PI));
+      }
+      duck.position.set(0.4 + wave(t, 7) * 0.07, -0.02 + wave(t, 1.5) * 0.008, 0.4 + wave(t, 9, 0.2) * 0.06);
+      duck.rotation.set(wave(t, 1.5, 0.25) * 0.05, 0.9 + wave(t, 7, 0.25) * 0.7, 0);
+      // It looks for something under the water now and then.
+      neck.rotation.x = 1.9 * bump(t % 5.2, 3.1, 1.5);
+      if (plank) { plank.rotation.z = wave(t, 2.2) * 0.34; plank.rotation.x = wave(t, 3.1) * 0.14; }
+    };
+  },
+  // A crow keeps the tall pillar.
+  ruin(site) {
+    const crow = pivot(site, -0.25, 0.585, -0.12);
+    solid(crow, sides.map(k => piece(tube(0.006, 0.006, 0.05, 4), STRAW, [k * 0.02, 0.012, 0])));
+    const body = pivot(crow, 0, 0.055, 0);
+    solid(body, [
+      piece(ball(0.06, 9, 7), DARK, [0, 0.02, 0], { size: [0.8, 0.85, 1.3], turn: [-0.35, 0, 0] }),
+      piece(box(0.05, 0.012, 0.11), DARK, [0, -0.002, -0.1], { turn: [0.25, 0, 0] }),
+    ]);
+    const wings = sides.map(k => { const wing = pivot(body, k * 0.04, 0.045, 0); solid(wing, [piece(box(0.014, 0.055, 0.12), '#40362d', [k * 0.007, -0.022, -0.02])]); return { wing, k }; });
+    const head = pivot(body, 0, 0.065, 0.055);
+    solid(head, [
+      piece(ball(0.04, 9, 7), DARK, [0, 0.02, 0.005]), piece(cone(0.015, 0.06, 5), STRAW, [0, 0.014, 0.06], { turn: [Math.PI / 2, 0, 0] }),
+      ...sides.map(k => piece(ball(0.009, 5, 4), PAPER, [k * 0.031, 0.03, 0.02])),
+    ]);
+    return t => {
+      const turn = t % 6.4;
+      const peck = turn > 3.4 && turn < 4.9 ? Math.abs(Math.sin((turn - 3.4) / 1.5 * Math.PI * 3)) : 0;
+      const shake = turn > 5.4 && turn < 6 ? Math.abs(Math.sin((turn - 5.4) / 0.6 * Math.PI * 3)) : 0;
+      crow.rotation.y = 0.5 + (turn > 5 ? -0.9 : 0);
+      crow.position.y = 0.585 + shake * 0.05;
+      body.rotation.x = peck * 0.75 + wave(t, 2.4) * 0.05;
+      head.rotation.set(peck * 0.5, peck ? 0 : Math.round(wave(t, 3.2) * 1.4) * 0.65, 0);
+      for (const { wing, k } of wings) wing.rotation.z = k * shake * 1.3;
+    };
+  },
+  // The iron rooster on the roof still knows where the wind comes from.
+  workshop(site) {
+    solid(site, [piece(tube(0.01, 0.014, 0.26, 5), DARK, [-0.2, 0.5, -0.16])]);
+    const vane = pivot(site, -0.2, 0.63, -0.16);
+    solid(vane, [
+      piece(box(0.36, 0.016, 0.014), DARK), piece(cone(0.045, 0.08, 4), DARK, [0.21, 0, 0], { turn: [0, 0, -Math.PI / 2], size: [1, 1, 0.4] }),
+      // The rooster: body, neck, head, comb, beak and tail.
+      piece(ball(0.085, 10, 7), RUST, [-0.02, 0.085, 0], { size: [1.15, 0.8, 0.3] }), piece(tube(0.028, 0.05, 0.11, 7), RUST, [0.06, 0.15, 0], { turn: [0, 0, -0.3], size: [1, 1, 0.5] }),
+      piece(ball(0.036, 8, 6), RUST, [0.08, 0.205, 0], { size: [1, 1, 0.5] }), piece(box(0.05, 0.03, 0.016), STRAW, [0.075, 0.25, 0]), piece(cone(0.018, 0.055, 4), STRAW, [0.135, 0.2, 0], { turn: [0, 0, -Math.PI / 2] }),
+      piece(ring(0.085, 0.026, 9, Math.PI * 0.75), RUST, [-0.125, 0.12, 0], { turn: [0, 0, 0.5], size: [1, 1, 0.5] }),
+    ]);
+    return t => { vane.rotation.y = 0.1 + wave(t, 5.5) * 0.75 + wave(t, 1.7) * 0.16; };
+  },
+  // A pennant nobody took down.
+  tower(site) {
+    const body = site.children[0]; // it leans with the tower
+    solid(body, [piece(tube(0.008, 0.01, 0.36, 5), DARK, [-0.14, 1.02, -0.14]), piece(ball(0.016, 6, 5), STRAW, [-0.14, 1.205, -0.14])]);
+    const cloth = [0, 1, 2, 3].reduce((all, i) => {
+      const fold = i ? pivot(all[i - 1], -0.066, 0, 0) : pivot(body, -0.14, 1.14, -0.14);
+      const high = 0.12 - i * 0.024;
+      solid(fold, [piece(box(0.07, high, 0.008), i % 2 ? PAPER : RED, [-0.033, 0, 0])]);
+      return [...all, fold];
+    }, []);
+    return t => cloth.forEach((fold, i) => {
+      fold.rotation.y = (i ? 0 : 0.3 + wave(t, 6) * 0.2) + wave(t, 1.05, -i * 0.2) * (0.16 + i * 0.13);
+      fold.rotation.z = i ? wave(t, 1.05, 0.25 - i * 0.2) * 0.12 : 0.05;
+    });
+  },
 };
 
 /** The portrait of a place that has no face of its own. */
@@ -536,9 +633,10 @@ export function placePortrait(kind, tale) {
     : [piece(tube(0.62, 0.66, 0.06, 6), GRASS, [0, -0.045, 0], { turn: [0, Math.PI / 6, 0] })];
   solid(group, ground);
   const stages = Object.fromEntries(STAGES.map(stage => {
-    const made = placeSite(kind, tale, stage);
-    group.add(made.site);
-    return [stage, made];
+    const { site, move } = placeSite(kind, tale, stage);
+    const around = AROUND[kind](site, stage);
+    group.add(site);
+    return [stage, { site, move: t => { move(t); around(t); } }];
   }));
   const { at, half, pitch = 17, yaw = 26 } = NEAR[kind];
   return {
