@@ -83,12 +83,11 @@ const BUILDERS = {
 // Workers (M6): procedural models with moving parts, built once as a
 // template and cloned. Each node lists its parent, where its pivot sits and
 // its merged shape; render3d.js swings the nodes named in `rig` (the tool
-// arm and the legs, or the drill boom, its bit and the wheels).
+// arm and the legs, or the snout, its drill, the paws and the wheels).
 const SKIN = '#e0b48a';
 const HAT = '#facc15';
 const STEEL = '#9aa1ab';
 const HANDLE = '#8a5a2b';
-const DARK = '#2a2d33';
 
 // A worker is somebody: with a person (gorros.js) the plain head and the yellow
 // hat give way to theirs.
@@ -122,34 +121,6 @@ const PROCEDURAL_BUILDERS = {
       part(new THREE.BoxGeometry(0.03, 0.035, 0.2), STEEL, { y: -0.47 }),
       part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: 0.125, rx: R90 }),
       part(new THREE.ConeGeometry(0.018, 0.06, 5), STEEL, { y: -0.47, z: -0.125, rx: -R90 }),
-    ] },
-  ],
-  'unit-digger': () => [
-    { name: 'body', at: [0, 0, 0], parts: [
-      part(new THREE.BoxGeometry(0.1, 0.11, 0.48), DARK, { x: -0.19, y: 0.075 }),
-      part(new THREE.BoxGeometry(0.1, 0.11, 0.48), DARK, { x: 0.19, y: 0.075 }),
-      part(new THREE.BoxGeometry(0.3, 0.13, 0.4), GRAPHITE, { y: 0.17 }),
-      part(new THREE.BoxGeometry(0.31, 0.025, 0.12), BOT, { y: 0.245, z: -0.1 }),
-      part(new THREE.BoxGeometry(0.2, 0.13, 0.17), GRAPHITE, { y: 0.3, z: -0.08 }),
-      part(new THREE.BoxGeometry(0.17, 0.045, 0.02), BOT, { y: 0.32, z: 0.012 }),
-      part(new THREE.CylinderGeometry(0.01, 0.01, 0.16, 5), GRAPHITE, { x: -0.07, y: 0.44, z: -0.12 }),
-      part(new THREE.SphereGeometry(0.026, 6, 4), BOT, { x: -0.07, y: 0.53, z: -0.12 }),
-    ] },
-    ...[-0.15, 0, 0.15].flatMap((z, i) => [-1, 1].map(side => ({
-      name: `wheel${i}${side > 0 ? 'R' : 'L'}`, at: [side * 0.245, 0.075, z], parts: [
-        part(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 8), STEEL, { rz: R90 }),
-        part(new THREE.BoxGeometry(0.022, 0.07, 0.014), DARK),
-      ],
-    }))),
-    // The boom: pivot over the front, a drill head at its tip.
-    { name: 'arm', at: [0, 0.27, 0.14], parts: [
-      part(new THREE.BoxGeometry(0.07, 0.07, 0.07), GRAPHITE),
-      part(new THREE.BoxGeometry(0.055, 0.055, 0.28), BOT, { z: 0.15 }),
-      part(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 8), GRAPHITE, { z: 0.3, y: -0.03 }),
-    ] },
-    { name: 'drill', parent: 'arm', at: [0, -0.07, 0.3], parts: [
-      part(new THREE.ConeGeometry(0.045, 0.16, 6), STEEL, { y: -0.08, rx: Math.PI }),
-      part(new THREE.TorusGeometry(0.03, 0.008, 3, 8), DARK, { y: -0.05, rx: R90 }),
     ] },
   ],
 };
@@ -369,8 +340,10 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
   function rigOf(object) {
     const wheels = [];
     const rotors = [];
+    const paws = [];
     object.traverse(node => {
       if (node.name.startsWith('wheel')) wheels.push(node);
+      else if (node.name.startsWith('paw')) paws.push(node);
       else if (node.name.startsWith('rotor')) rotors.push(node);
     });
     return {
@@ -380,6 +353,7 @@ export function createModelLibrary({ baseUrl = '../assets/models/', onChange = (
       legR: object.getObjectByName('legR') || null,
       wheels,
       rotors,
+      paws,
     };
   }
 

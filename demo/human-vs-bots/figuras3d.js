@@ -6,7 +6,7 @@
 // portraits (nucleo.js) are of these same bodies.
 
 import * as THREE from 'three';
-import { ball, box, cone, dome, merged, piece, ring, tube } from './hecho.js';
+import { ball, box, cone, dome, merged, piece, ring, slab, tube } from './hecho.js';
 import { tankParts } from './pertrechos.js';
 
 const sides = [-1, 1];
@@ -263,36 +263,89 @@ const MACHINES = {
   },
 };
 
-// Four rotors, one eye and, hanging from its belly, the seed of a factory.
+// The seed of a factory comes down as the ones of a maple do: one wing, long and
+// lopsided, that turns around a pod with an eye.
+function mapleWing() {
+  const s = new THREE.Shape();
+  [[-0.03, -0.024], [0.09, -0.03], [0.2, -0.075], [0.33, -0.13], [0.45, -0.125], [0.535, -0.07], [0.55, -0.005], [0.5, 0.038], [0.3, 0.03], [-0.03, 0.024]].forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
+  s.closePath();
+  return slab(s, 0.012);
+}
+
 MACHINES.seeder = {
-  height: 0.5,
+  height: 0.58,
   nodes: () => [
     { name: 'body', at: [0, 0, 0], parts: [
-      piece(tube(0.15, 0.17, 0.09, 8), RED, [0, 0.29, 0], { turn: [0, Math.PI / 8, 0] }),
-      piece(dome(0.14), IRON, [0, 0.33, 0], { size: [1, 0.62, 1] }),
-      piece(tube(0.172, 0.172, 0.022, 8), DARK, [0, 0.252, 0], { turn: [0, Math.PI / 8, 0] }),
-      piece(box(0.15, 0.06, 0.05), DARK, [0, 0.31, 0.15]),
-      piece(box(0.1, 0.028, 0.02), SIGHT, [0, 0.312, 0.178]),
-      ...sides.flatMap(k => sides.flatMap(j => [
-        limb([k * 0.1, 0.29, j * 0.1], [k * 0.285, 0.31, j * 0.285], 0.024, 0.02, DARK, 5),
-        piece(tube(0.04, 0.05, 0.08, 7), IRON, [k * 0.285, 0.325, j * 0.285]),
-        piece(ball(0.022, 6, 5), j > 0 ? LAMP : SIGHT, [k * 0.285, 0.275, j * 0.285]),
-      ])),
-      piece(tube(0.02, 0.02, 0.06, 5), DARK, [0, 0.22, 0]),
-      piece(tube(0.085, 0.085, 0.09, 6), OCHRE, [0, 0.155, 0]),
-      piece(tube(0.088, 0.088, 0.024, 6), DARK, [0, 0.155, 0]),
-      piece(cone(0.085, 0.07, 6), OCHRE, [0, 0.076, 0], { turn: [Math.PI, 0, 0] }),
-      piece(tube(0.005, 0.007, 0.13, 4), DARK, [-0.05, 0.45, -0.06]),
-      piece(ball(0.018, 6, 5), SIGHT, [-0.05, 0.52, -0.06]),
+      piece(tube(0.1, 0.165, 0.13, 8), RED, [0, 0.335, 0], { turn: [0, Math.PI / 8, 0] }),
+      piece(tube(0.172, 0.172, 0.03, 8), DARK, [0, 0.262, 0], { turn: [0, Math.PI / 8, 0] }),
+      piece(cone(0.1, 0.07, 8), IRON, [0, 0.432, 0], { turn: [0, Math.PI / 8, 0] }),
+      piece(tube(0.022, 0.026, 0.1, 6), DARK, [0, 0.47, 0]),
+      // The eye, in its own tin.
+      piece(tube(0.076, 0.07, 0.085, 10), STEEL, [0, 0.335, 0.135], { turn: [Math.PI / 2, 0, 0] }),
+      piece(tube(0.059, 0.059, 0.012, 10), DARK, [0, 0.335, 0.18], { turn: [Math.PI / 2, 0, 0] }),
+      piece(tube(0.043, 0.043, 0.014, 10), LAMP, [0, 0.335, 0.184], { turn: [Math.PI / 2, 0, 0] }),
+      piece(box(0.17, 0.02, 0.09), RED, [0, 0.413, 0.142], { turn: [0.16, 0, 0] }),
+      // What it carries, as big as itself: a seed with its point down, in three claws.
+      piece(tube(0.15, 0.14, 0.08, 7), OCHRE, [0, 0.212, 0]),
+      piece(tube(0.142, 0.055, 0.12, 7), OCHRE, [0, 0.112, 0]),
+      piece(cone(0.055, 0.06, 7), DARK, [0, 0.024, 0], { turn: [Math.PI, 0, 0] }),
+      piece(tube(0.147, 0.137, 0.018, 7), DARK, [0, 0.165, 0]),
+      ...[0, 1, 2].flatMap(i => {
+        const [x, z] = [Math.sin(i * 2.1 + 1.05), Math.cos(i * 2.1 + 1.05)];
+        return [limb([x * 0.15, 0.27, z * 0.15], [x * 0.2, 0.18, z * 0.2], 0.02, 0.016, DARK, 5), limb([x * 0.2, 0.185, z * 0.2], [x * 0.12, 0.08, z * 0.12], 0.017, 0.009, PALE, 5)];
+      }),
     ] },
-    ...sides.flatMap(k => sides.map(j => ({ name: `rotor${k}${j}`, at: [k * 0.285, 0.375, j * 0.285], parts: [
-      piece(ring(0.125, 0.009, 14), RED, [0, 0, 0], { turn: [Math.PI / 2, 0, 0] }),
-      piece(box(0.24, 0.008, 0.032), PALE),
-      piece(box(0.032, 0.008, 0.24), PALE),
-      piece(tube(0.018, 0.022, 0.03, 6), DARK),
-    ] }))),
+    { name: 'rotor', at: [0, 0.515, 0], parts: [
+      piece(mapleWing(), RED, [0.03, 0.006, 0], { turn: [-Math.PI / 2, 0, 0] }),
+      limb([0, 0.006, -0.028], [0.53, 0.012, -0.03], 0.019, 0.01, DARK, 5),
+      ...[[0.16, 0.24, 0.05], [0.25, 0.36, 0.09], [0.35, 0.47, 0.085]].map(([x, u, w]) => limb([x, 0.02, -0.02], [u, 0.02, w], 0.009, 0.005, PALE, 4)),
+      limb([0, 0.006, 0], [-0.17, 0.006, 0], 0.016, 0.013, DARK, 5),
+      piece(ball(0.045, 8, 6), IRON, [-0.185, 0.006, 0]),
+      piece(tube(0.036, 0.042, 0.045, 8), STEEL),
+    ] },
+  ],
+};
+
+// Who works the land for the machines: a barrel of what it has drunk, a lamp for a
+// face and a drill for a snout, high up on four thin legs. It steps over things.
+MACHINES.digger = {
+  height: 0.72,
+  nodes: () => [
+    { name: 'body', at: [0, 0, 0], parts: [
+      piece(tube(0.112, 0.125, 0.16, 9), RED, [0, 0.445, -0.11], { turn: [1.32, 0, 0] }),
+      piece(tube(0.078, 0.112, 0.09, 9), RED, [0, 0.474, -0.232], { turn: [-1.82, 0, 0] }),
+      ...[-0.05, -0.17].map((z, i) => piece(tube(0.13 - i * 0.008, 0.13 - i * 0.008, 0.024, 9), DARK, [0, 0.43 + i * 0.03, z], { turn: [1.32, 0, 0] })),
+      piece(tube(0.03, 0.05, 0.06, 7), PALE, [0, 0.49, -0.285], { turn: [-1.82, 0, 0] }),
+      piece(tube(0.02, 0.022, 0.1, 6), DARK, [0.045, 0.585, -0.15]),
+      piece(cone(0.036, 0.03, 7), RED, [0.045, 0.645, -0.15]),
+      // The chest the legs come out of, and the neck.
+      piece(box(0.17, 0.12, 0.17), IRON, [0, 0.4, 0.03]),
+      piece(box(0.18, 0.03, 0.18), DARK, [0, 0.345, 0.03]),
+      limb([0, 0.44, 0.06], [0, 0.53, 0.13], 0.042, 0.034, DARK, 6),
+      // The lamp, with its shade.
+      piece(cone(0.105, 0.12, 9), STEEL, [0, 0.56, 0.145], { turn: [-0.95, 0, 0] }),
+      piece(tube(0.107, 0.107, 0.022, 9), RED, [0, 0.526, 0.192], { turn: [0.62, 0, 0] }),
+      piece(ball(0.066, 9, 7), LAMP, [0, 0.522, 0.198]),
+    ] },
+    ...[[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([k, j]) => ({ name: `paw${k > 0 ? 'L' : 'R'}${j > 0 ? 'F' : 'B'}`, at: [k * 0.075, 0.4, 0.03 + j * 0.06], parts: [
+      piece(ball(0.038, 7, 5), DARK),
+      limb([0, 0, 0], [k * 0.165, 0.13, j * 0.1], 0.03, 0.024, PALE, 5),
+      piece(ball(0.034, 7, 5), RED, [k * 0.165, 0.13, j * 0.1]),
+      limb([k * 0.165, 0.13, j * 0.1], [k * 0.265, -0.4, j * 0.19], 0.026, 0.01, DARK, 5),
+      piece(tube(0.03, 0.036, 0.02, 6), IRON, [k * 0.263, -0.388, j * 0.188]),
+    ] })),
+    { name: 'arm', at: [0, 0.4, 0.11], parts: [
+      piece(ball(0.045, 8, 6), DARK),
+      limb([0, 0, 0], [0, -0.015, 0.2], 0.04, 0.036, IRON, 7),
+      piece(tube(0.052, 0.058, 0.1, 8), RED, [0, -0.02, 0.215]),
+      piece(tube(0.06, 0.06, 0.02, 8), DARK, [0, -0.07, 0.215]),
+    ] },
+    { name: 'drill', parent: 'arm', at: [0, -0.08, 0.215], parts: [
+      piece(cone(0.042, 0.29, 7), STEEL, [0, -0.145, 0], { turn: [Math.PI, 0, 0] }),
+      ...[0, 1, 2, 3].map(i => piece(ring(0.046 - i * 0.0085, 0.0085, 9), PALE, [0, -0.03 - i * 0.055, 0], { turn: [Math.PI / 2 + 0.32, 0, 0] })),
+    ] },
   ],
 };
 
 /** What a unit is when nothing of its file is used, for models3d.js: { height, nodes }, or null. */
-export const wholeOf = (id, unitType) => (id === 'unit-seeder' ? MACHINES.seeder : id === 'unit-car' ? MACHINES[unitType === 'tank' ? 'tank' : 'car'] : null);
+export const wholeOf = (id, unitType) => (id === 'unit-seeder' ? MACHINES.seeder : id === 'unit-digger' ? MACHINES.digger : id === 'unit-car' ? MACHINES[unitType === 'tank' ? 'tank' : 'car'] : null);

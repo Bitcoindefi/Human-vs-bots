@@ -752,7 +752,7 @@ export function createRenderer3D(deps) {
     const swing = working ? workSwing(phase) : WORK_DOWN;
     if (rig.arm) {
       // Worker: hanging arm at rest, pickaxe from overhead to the ground at
-      // work. Digger: boom level at rest, dipping and lifting at work.
+      // work. Digger: its snout just off the ground, down and up at work.
       if (digger) rig.arm.rotation.x = working ? 0.35 + (swing - WORK_DOWN) * 0.375 : 0.08;
       else rig.arm.rotation.x = working ? -0.7 + (swing - WORK_DOWN) * 1.25 : -0.28;
     }
@@ -760,6 +760,12 @@ export function createRenderer3D(deps) {
     if (rig.legL) rig.legL.rotation.x = stride;
     if (rig.legR) rig.legR.rotation.x = -stride;
     for (const wheel of rig.wheels) wheel.rotation.x = entry.rolled / 0.12;
+    // Two paws at a time, one of each side: up and forward, then down and back.
+    for (const paw of rig.paws) {
+      const k = paw.position.x > 0 ? 1 : -1;
+      const step = (paw.name === 'pawLF' || paw.name === 'pawRB' ? 1 : -1) * stride;
+      paw.rotation.set(0, -k * step * 0.55, k * Math.max(0, step) * 0.42);
+    }
     rig.rotors.forEach((rotor, i) => { rotor.rotation.y = on ? (i % 2 ? 1 : -1) * now / 60 : i * 0.4; });
     // The blow lands: a puff of dust and a few chips where the tool hits.
     const d = working && on ? workDust(phase) : null;
@@ -778,7 +784,7 @@ export function createRenderer3D(deps) {
         return chip;
       });
       // Where the pickaxe or the drill bit meets the ground (model space).
-      group.position.set(digger ? 0 : 0.2, 0.05, digger ? 0.55 : 0.38);
+      group.position.set(digger ? 0 : 0.2, 0.05, digger ? 0.22 : 0.38);
       entry.group.add(group);
       entry.dust = { group, puff, chips };
     }

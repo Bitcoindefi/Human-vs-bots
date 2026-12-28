@@ -157,6 +157,8 @@ function vehicle({ nodes }, { yaw = 34, zoom = 1, lift = 0, hovers = false, seed
   const bounds = boxOf(body);
   const size = bounds.getSize(new THREE.Vector3());
   const middle = bounds.getCenter(new THREE.Vector3());
+  // What flies turns about its own post, wherever its wing is.
+  if (hovers) middle.x = middle.z = 0;
   const reach = 0.5 * Math.hypot(size.x, size.y, size.z);
   const spark = sparks(group, [middle.x, middle.y + size.y * 0.3, middle.z + size.z * 0.4], reach * 1.5);
   const puff = smoke(group, { at: [middle.x, middle.y + size.y * 0.2, middle.z - size.z * (hovers ? 0.1 : 0.42)], size: reach * 0.13, color: '#2b2622', rise: reach * (hovers ? 0.3 : 0.5), lean: reach * 0.35, period: 2.2 });
@@ -186,19 +188,21 @@ function digger(model, seed) {
   const group = new THREE.Group();
   const inner = pivot(group);
   inner.add(relight(model.object));
-  const { arm, drill } = model.rig;
+  const { arm, drill, paws } = model.rig;
   const hold = arm.rotation.x;
   const spark = sparks(group, [0, 0.36, 0.2], 0.5);
-  const half = 0.38;
+  const half = 0.4;
   return {
     group,
-    frame: { at: [0, 0.24, 0.06], half, fov: 22, yaw: 40, pitch: 18 },
+    frame: { at: [0, 0.35, 0.05], half, fov: 22, yaw: 34, pitch: 14 },
     pose(mood, t) {
       const down = mood === 'fallen' ? smooth(t / 0.6) : 0;
       const jolt = mood === 'hit' ? shudder(t) : 0;
       const working = mood === 'work';
       const blow = swing(t, 1.1);
       arm.rotation.x = hold + (working ? 0.35 - blow.lift * 0.3 + blow.hit * 0.05 : 0.08 + sweep(t, seed, 2) * 0.09);
+      // It shifts its weight from paw to paw.
+      paws.forEach((paw, i) => { paw.rotation.z = (paw.position.x > 0 ? 1 : -1) * (down ? 0.42 * down : i === Math.floor(t * 1.3 + seed) % 7 ? 0.16 : 0); });
       drill.rotation.y = working ? t * 22 : down ? 0 : Math.floor(t * 6) * rad(20); // it never quite stops
       const turn = mood === 'chosen' ? rad(24) * smooth(t / 0.25) : working || down ? 0 : sweep(t, seed + 1, 1) * rad(7.5);
       const lean = mood === 'weak' ? 0.12 : 0;
@@ -284,7 +288,7 @@ const MODELS = {
   'unit-warrior': (lib, seed) => person('soldier', seed),
   'unit-car': (lib, seed) => vehicle(wholeOf('unit-car', 'car'), { yaw: 42, zoom: 1.02, lift: 0.05, seed }),
   'unit-tank': (lib, seed) => vehicle(wholeOf('unit-car', 'tank'), { yaw: 58, zoom: 0.98, lift: 0.06, seed }),
-  'unit-seeder': (lib, seed) => vehicle(wholeOf('unit-seeder'), { yaw: 32, zoom: 0.8, lift: 0.06, hovers: true, seed }),
+  'unit-seeder': (lib, seed) => vehicle(wholeOf('unit-seeder'), { yaw: 32, zoom: 0.76, lift: 0.09, hovers: true, seed }),
   'unit-digger': (lib, seed) => digger(lib.createObject('unit-digger'), seed),
   'unit-raider': (lib, seed) => person('raider', seed),
 };
